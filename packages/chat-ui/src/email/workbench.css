@@ -27,7 +27,10 @@
 
 .fr__tools { display: flex; gap: 12px; margin: 2px 0 6px; font-size: 0.85rem; }
 .fr__group { margin: 8px 0; }
-.fr__head { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.fr__head { display: flex; align-items: center; gap: 6px; }
+.fr__fold, .fr__name { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.fr__fold { width: 1.2em; }
+.fr__name { text-align: left; }
 .fr__hint { margin: 2px 0 0 22px; font-size: 0.8rem; }
 .fr__rows { list-style: none; margin: 4px 0 0; padding: 0; max-height: 240px; overflow: auto; }
 .fr__rows li { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; padding: 4px 0; border-bottom: 1px dotted var(--line, #ddd); }

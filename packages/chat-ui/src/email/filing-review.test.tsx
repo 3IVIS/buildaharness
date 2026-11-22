@@ -49,4 +49,20 @@ describe('FilingReview', () => {
     expect((screen.getByLabelText('Move Mail c') as HTMLInputElement).disabled).toBe(true)
     expect(screen.getByText(/does not exist yet/)).toBeTruthy()
   })
+  it('a folder can be folded and unfolded, and keeps its ticks while folded', () => {
+    render(<FilingReview view={view} />)
+    expect(screen.queryByLabelText('Move Mail a')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Eshops' }))
+    expect(screen.queryByLabelText('Move Mail a')).toBeNull()
+    expect(screen.getByText('2 of 2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show Eshops' }))
+    expect((screen.getByLabelText('Move Mail a') as HTMLInputElement).checked).toBe(true)
+  })
+  it('with many folders they start folded', () => {
+    const many: FilingView = { ...view, groups: ['A', 'B', 'C', 'D', 'E'].map((n, i) => ({ folder: n, folderId: `f${i}`, isNew: false, rows: [row(`x${i}`)] })), undecidedRows: [], destinations: ['A', 'B', 'C', 'D', 'E'].map((n, i) => ({ id: `f${i}`, name: n })) }
+    render(<FilingReview view={many} />)
+    expect(screen.queryByLabelText('Move Mail x0')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show A' }))
+    expect(screen.queryByLabelText('Move Mail x0')).toBeTruthy()
+  })
 })

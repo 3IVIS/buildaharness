@@ -11,6 +11,8 @@ import {
 export function FilingReview({ view, onOpen }: { view: FilingView; onOpen?: (threadId: string) => void }): React.JSX.Element {
   const [choices, setChoices] = useState<Choices>(() => initialChoices(view))
   const [reviewing, setReviewing] = useState(false)
+  // Folded groups, by destination. With many groups they start folded (as the sender list does), with a few they start open; the owner's own folding wins.
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
   const groups = useMemo(() => reviewGroups(view, choices), [view, choices])
   const plan = useMemo(() => movePlan(view, choices), [view, choices])
   const newNames = useMemo(() => view.groups.filter((g) => g.isNew).map((g) => g.folder), [view])
@@ -31,12 +33,13 @@ export function FilingReview({ view, onOpen }: { view: FilingView; onOpen?: (thr
           </div>
           {groups.map((g) => {
             const movable = g.dest !== '' && !isNew(g.dest)
+            const isFolded = folded[g.dest || 'none'] ?? groups.length > 4
             return (
               <section key={g.dest || 'none'} className="fr__group">
-                <GroupHeader label={g.dest === '' ? 'No folder suggested' : isNew(g.dest) ? `New folder “${g.label}”` : g.label} ticked={g.ticked} total={g.rows.length} movable={movable}
+                <GroupHeader folded={isFolded} onFold={() => setFolded((f) => ({ ...f, [g.dest || 'none']: !isFolded }))} label={g.dest === '' ? 'No folder suggested' : isNew(g.dest) ? `New folder “${g.label}”` : g.label} ticked={g.ticked} total={g.rows.length} movable={movable}
                   onToggle={(on) => setChoices((c) => setMany(c, g.rows.map((r) => r.threadId), on))} />
-                {isNew(g.dest) && <p className="wb__muted fr__hint">This folder does not exist yet. Create it in Mail, or pick an existing folder for each email.</p>}
-                <ul className="fr__rows">
+                {!isFolded && isNew(g.dest) && <p className="wb__muted fr__hint">This folder does not exist yet. Create it in Mail, or pick an existing folder for each email.</p>}
+                {!isFolded && <ul className="fr__rows">
                   {g.rows.map((r) => {
                     const c = choices[r.threadId]
                     return (
@@ -54,7 +57,7 @@ export function FilingReview({ view, onOpen }: { view: FilingView; onOpen?: (thr
                       </li>
                     )
                   })}
-                </ul>
+                </ul>}
               </section>
             )
           })}
@@ -80,13 +83,14 @@ export function FilingReview({ view, onOpen }: { view: FilingView; onOpen?: (thr
   )
 }
 
-function GroupHeader({ label, ticked, total, movable, onToggle }: { label: string; ticked: number; total: number; movable: boolean; onToggle: (on: boolean) => void }): React.JSX.Element {
+function GroupHeader({ label, ticked, total, movable, folded, onFold, onToggle }: { label: string; ticked: number; total: number; movable: boolean; folded: boolean; onFold: () => void; onToggle: (on: boolean) => void }): React.JSX.Element {
   const box = useRef<HTMLInputElement | null>(null)
   useEffect(() => { if (box.current) box.current.indeterminate = ticked > 0 && ticked < total }, [ticked, total])
   return (
-    <label className="fr__head">
+    <div className="fr__head">
+      <button type="button" className="fr__fold" aria-expanded={!folded} aria-label={`${folded ? 'Show' : 'Hide'} ${label}`} title={folded ? 'Show' : 'Hide'} onClick={onFold}>{folded ? '▸' : '▾'}</button>
       <input ref={box} type="checkbox" aria-label={`All of ${label}`} checked={ticked === total && total > 0} disabled={!movable} onChange={(e) => onToggle(e.target.checked)} />
-      <strong>{label}</strong> <span className="wb__muted">{ticked} of {total}</span>
-    </label>
+      <button type="button" className="fr__name" onClick={onFold}><strong>{label}</strong> <span className="wb__muted">{ticked} of {total}</span></button>
+    </div>
   )
 }
