@@ -1,4 +1,4 @@
-import type { CatchUpView, FilingView, EmailReplyDraft, RuleProposal, SendersView, SpamView } from '@buildaharness/aielia'
+import type { CatchUpView, EmailReplyDraft, RuleProposal, SendersView, SpamView } from '@buildaharness/aielia'
 
 /**
  * How the review tasks answer, drawn inside a chat message of the Aielia column. Everything here reads: nothing is moved, saved to Mail or sent,
@@ -33,32 +33,6 @@ export function SpamResult({ view }: { view: SpamView }): React.JSX.Element {
       {view.rows.length} probably spam, {view.unsure} unsure, {view.notSpam} not spam of {view.threads} threads (last {view.windowDays} days).
       {view.rows.length > 0 ? ' They are listed above your messages. ' : ' '}Nothing was moved. A company&apos;s newsletter is never called spam: only suspicious senders and unsolicited sales are candidates.
     </p>
-  )
-}
-
-export function FilingResult({ view, onOpen }: { view: FilingView; onOpen?: (threadId: string) => void }): React.JSX.Element {
-  if (view.note) return <p role="status" className="wb__note">{view.note}</p>
-  const placed = view.groups.reduce((n, g) => n + g.rows.length, 0)
-  return (
-    <div>
-      <p className="wb__lead">
-        {placed} of {view.informative} informative threads have a suggested folder (last {view.windowDays} days). {view.needAction} need you and are left alone.
-        {view.undecided > 0 ? ` ${view.undecided} had no clear folder and stay in the inbox.` : ''} Nothing was moved.
-      </p>
-      {view.groups.map((g) => (
-        <details key={`${g.isNew ? 'n' : 'f'}:${g.folder}`} className="wb__group" open={view.groups.length <= 4}>
-          <summary>{g.isNew ? `New folder “${g.folder}”` : g.folder} ({g.rows.length})</summary>
-          <ul className="wb__list">
-            {g.rows.map((r) => (
-              <li key={r.threadId} title={r.reason}>
-                {onOpen ? <button type="button" className="wb__link" onClick={() => onOpen(r.threadId)}>{r.subject}</button> : r.subject}
-                <span className="wb__muted"> {r.sender} · {r.reason}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ))}
-    </div>
   )
 }
 

@@ -59,6 +59,10 @@ export interface FilingView {
   needAction: number
   /** Informative threads the model had no good folder for, or could not read. */
   undecided: number
+  /** Those threads, so the owner can still place them by hand (no folder is suggested for them). */
+  undecidedRows: FilingRow[]
+  /** The folders a thread may be filed in (the owner's own folders and the archive; never Trash, Junk, Sent, Drafts or the Inbox). */
+  destinations: Array<{ id: string; name: string }>
   groups: FilingGroup[]
   failedCalls: number
   note?: string
@@ -147,7 +151,15 @@ export async function suggestFiling(
   deps: FilingDeps,
   windowDays: number,
 ): Promise<FilingView> {
-  const view: FilingView = { windowDays, threads: items.length, informative: 0, needAction: 0, undecided: 0, groups: [], failedCalls: 0 }
+  const view: FilingView = {
+    windowDays, threads: items.length, informative: 0, needAction: 0, undecided: 0, undecidedRows: [], groups: [], failedCalls: 0,
+    destinations: deps.folders.filter((f) => DESTINATION_KINDS.has(f.kind)).map((f) => ({ id: f.id, name: f.name })),
+  }
+  const undecide = (item: TriageThread, reason: string): void => {
+    const last = item.messages[item.messages.length - 1]
+    view.undecided++
+    view.undecidedRows.push({ threadId: item.thread.id, subject: clip(item.thread.subject, 90), sender: last?.from.address ?? '', reason })
+  }
   const sendable: Array<{ item: TriageThread; text: string }> = []
   for (const item of items) {
     const tr = await triageOf(item.thread.id)
@@ -155,7 +167,7 @@ export async function suggestFiling(
     if (!v.informative) { if (v.reason !== 'not_reviewed') view.needAction++; continue }
     view.informative++
     const text = tr ? render(item, deps, tr) : undefined
-    if (!text) { view.undecided++; continue }
+    if (!text) { undecide(item, 'Aielia could not read this one.'); continue }
     sendable.push({ item, text })
   }
   const hints = folderHints(deps.folders, deps.all)
@@ -168,13 +180,13 @@ export async function suggestFiling(
     const ids = new Set(batch.map((b) => b.item.thread.id))
     const tick = (): void => { settled += batch.length; deps.onProgress?.(settled, sendable.length) }
     let answer: string
-    try { answer = await deps.model(FILING_SYSTEM_PROMPT, `The owner's folders:\n${hints}\n\nThreads:\n\n${batch.map((b) => b.text).join('\n\n=====\n\n')}`) } catch { view.failedCalls++; view.undecided += batch.length; tick(); return }
+    try { answer = await deps.model(FILING_SYSTEM_PROMPT, `The owner's folders:\n${hints}\n\nThreads:\n\n${batch.map((b) => b.text).join('\n\n=====\n\n')}`) } catch { view.failedCalls++; for (const b of batch) undecide(b.item, 'The model did not answer for this one.'); tick(); return }
     const decisions = parseFilingAnswer(answer, ids, deps.folders)
     if (decisions.size === 0) view.failedCalls++
     for (const b of batch) {
       const d = decisions.get(b.item.thread.id)
       const name = d?.folder?.name ?? d?.newName
-      if (!d || !name) { view.undecided++; continue }
+      if (!d || !name) { undecide(b.item, d?.reason ?? 'No answer for this one.'); continue }
       const key = `${d.folder ? 'f' : 'n'}:${name.toLowerCase()}`
       const g = groups.get(key) ?? { folder: name, ...(d.folder ? { folderId: d.folder.id } : {}), isNew: !d.folder, rows: [] }
       const last = b.item.messages[b.item.messages.length - 1]

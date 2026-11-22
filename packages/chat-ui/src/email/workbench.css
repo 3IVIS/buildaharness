@@ -24,3 +24,15 @@
 .achat__count { margin-top: 6px; font-style: normal; font-size: 0.85rem; }
 .achat__countbar { height: 4px; margin-top: 4px; border-radius: 2px; background: var(--line, #ddd); overflow: hidden; }
 .achat__countbar > div { height: 100%; background: var(--accent, #4a6cf7); transition: width 0.3s; }
+
+.fr__tools { display: flex; gap: 12px; margin: 2px 0 6px; font-size: 0.85rem; }
+.fr__group { margin: 8px 0; }
+.fr__head { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.fr__hint { margin: 2px 0 0 22px; font-size: 0.8rem; }
+.fr__rows { list-style: none; margin: 4px 0 0; padding: 0; max-height: 240px; overflow: auto; }
+.fr__rows li { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: start; padding: 4px 0; border-bottom: 1px dotted var(--line, #ddd); }
+.fr__rows li.is-off .fr__text { opacity: 0.55; }
+.fr__rows select { grid-column: 2; justify-self: start; max-width: 100%; font-size: 0.8rem; }
+.fr__text { min-width: 0; overflow-wrap: anywhere; }
+.fr__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; position: sticky; bottom: 0; background: var(--surface, #fff); padding: 6px 0; }
+.fr__primary { font-weight: 600; }

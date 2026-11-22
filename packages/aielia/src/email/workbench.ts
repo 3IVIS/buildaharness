@@ -245,7 +245,7 @@ export class EmailWorkbench {
     if (recent.length === 0) {
       const note = `There is no inbox mail in the last ${days} days in this account, so there is nothing to file. Try a wider window, or another account.`
       this.emit({ kind: 'result', text: note })
-      return { windowDays: days, threads: 0, informative: 0, needAction: 0, undecided: 0, groups: [], failedCalls: 0, note }
+      return { windowDays: days, threads: 0, informative: 0, needAction: 0, undecided: 0, undecidedRows: [], destinations: [], groups: [], failedCalls: 0, note }
     }
     const need: TriageThread[] = []
     for (const i of recent) if (!(await this.triage.get(i.thread.id))) need.push(i)
