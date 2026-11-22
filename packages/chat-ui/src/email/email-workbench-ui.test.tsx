@@ -61,12 +61,12 @@ describe('Email host: the capabilities on a live mailbox with a model', () => {
     await vi.waitFor(() => expect(document.querySelector('.achat__line--rich .wb__list')).toBeTruthy())
     expect(screen.getByRole('button', { name: /^To do, \d+ open$/ })).toBeTruthy()
   })
-  it('shows every model call in the activity log, with what was sent and what came back', async () => {
+  it('the activity of a task is not left under the chat: only its summary stays', async () => {
     await openLive()
     pick('catchup:90')
     await vi.waitFor(() => expect(document.querySelector('.achat__line--rich')).toBeTruthy())
-    const activity = screen.getByText(/What Aielia is doing/).closest('details')!
-    expect(activity.querySelectorAll('.wb__event summary').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/What Aielia is doing/)).toBeNull()
+    expect(document.querySelector('.achat__line--working')).toBeNull()
     expect(seen.length).toBeGreaterThan(0)
   })
   it('the spam group is read-only: no move button, and spam is only ever proposed', async () => {

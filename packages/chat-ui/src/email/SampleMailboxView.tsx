@@ -57,9 +57,12 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
   const [liveSpam, setLiveSpam] = useState<SpamView | undefined>()
   const say = (text: string, node?: React.ReactNode): void => setLines((l) => [...l, { id: next.current++, from: 'aielia', text, ...(node ? { node } : {}) }])
   const youSay = (text: string): void => setLines((l) => [...l, { id: next.current++, from: 'you', text }])
+  // Where this task's events start in the activity list, so the chat shows only what the running task does.
+  const runFrom = useRef(0)
   const runWb = async (what: string, fn: () => Promise<void>): Promise<void> => {
     if (running) return
     setRunning(what)
+    runFrom.current = activity.length
     try { await fn() } catch (e) { say(`${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { setRunning(undefined) }
   }
   const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!wb) return undefined; const t = await wb.todo(); setLiveTodo(t); return t }
@@ -196,7 +199,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
           </div>
         }
         reader={open ? <MailReader message={open} /> : <ReaderEmpty unread={unread} />}
-        aielia={<AielaChat lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(wb ? { activity } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
+        aielia={<AielaChat lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(wb && running ? { activity: activity.slice(Math.max(0, Math.min(runFrom.current, activity.length))) } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
       />
     </div>
   )

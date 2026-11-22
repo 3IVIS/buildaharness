@@ -25,3 +25,5 @@
 .wb__draft { white-space: pre-wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 4px 0; font: inherit; }
 .achat .wb__activity { margin: 0 12px 6px; font-size: 0.8rem; max-height: 40vh; overflow: auto; }
 .achat .wb__activity > summary { cursor: pointer; color: var(--muted); }
+
+.achat__line--working .wb__activity { margin: 6px 0 0; font-style: normal; max-height: 30vh; }

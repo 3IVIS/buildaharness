@@ -93,7 +93,8 @@ export function folderHints(folders: readonly Folder[], all: readonly Message[])
       if (d) counts.set(d, (counts.get(d) ?? 0) + 1)
     }
     const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([d]) => d)
-    lines.push(`- ${JSON.stringify(f.name)}${f.kind === 'archive' ? ' (archive)' : ''}: ${n} message(s)${top.length ? `, mostly from ${top.join(', ')}` : ''}`)
+    // A folder whose mail is not loaded yet has nothing to show; say so instead of claiming it is empty, so the model goes by its name.
+    lines.push(`- ${JSON.stringify(f.name)}${f.kind === 'archive' ? ' (archive)' : ''}${n > 0 ? `: ${n} message(s) loaded${top.length ? `, mostly from ${top.join(', ')}` : ''}` : ': contents not loaded, judge by the name'}`)
   }
   return lines.length ? lines.join('\n') : '(no folders yet)'
 }

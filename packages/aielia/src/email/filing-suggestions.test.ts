@@ -64,3 +64,14 @@ describe('suggestFiling', () => {
     expect(v).toMatchObject({ failedCalls: 1, undecided: 1, groups: [] })
   })
 })
+
+describe('folderHints', () => {
+  it('does not call a folder empty when its mail is simply not loaded', async () => {
+    const { folderHints } = await import('./filing-suggestions.js')
+    const filed = { ...msg('9', 't9', 'a@shop.com'), folderIds: ['fin'] } as Message
+    const h = folderHints(folders, [filed])
+    expect(h).toContain('"Finance": 1 message(s) loaded, mostly from shop.com')
+    expect(h).toContain('"Archive" (archive): contents not loaded')
+    expect(h).not.toContain('Junk')
+  })
+})

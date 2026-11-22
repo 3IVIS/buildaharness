@@ -33,7 +33,7 @@ interface Props {
   tasks?: TaskMenu
   /** What Aielia is doing now (a short phrase), shown in the chat while a task runs. */
   working?: string
-  /** Every model and tool call so far, in a fold-out under the chat. */
+  /** The model and tool calls of the task that is running, shown inside the chat while it runs and gone when it finishes (only the summary stays), as in Write. */
   activity?: readonly WorkbenchEvent[]
 }
 
@@ -67,7 +67,12 @@ export function AielaChat(p: Props): React.JSX.Element {
         onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}
       >
         {p.lines.map((l) => <li key={l.id} className={`achat__line achat__line--${l.from}${l.node ? ' achat__line--rich' : ''}`} data-from={l.from}>{l.node ?? l.text}</li>)}
-        {p.working && <li className="achat__line achat__line--aielia achat__line--working" role="status">Aielia is working: {p.working}…</li>}
+        {p.working && (
+          <li className="achat__line achat__line--aielia achat__line--working" role="status">
+            Aielia is working: {p.working}…
+            {p.activity && p.activity.length > 0 && <ActivityLog events={p.activity} working />}
+          </li>
+        )}
         {p.lines.length === 0 && !p.working && (
           <li className="achat__empty">
             <span className="achat__emptyicon" aria-hidden="true"><MailIcon name="sparkle" size={22} /></span>
@@ -80,7 +85,6 @@ export function AielaChat(p: Props): React.JSX.Element {
           </li>
         )}
       </ul>
-      {p.activity && <ActivityLog events={p.activity} working={!!p.working} />}
       {p.tasks && (
         <div className="achat__tasks" role="group" aria-label="Tasks" title="Ask Aielia to do something with this mailbox. Everything here reads: nothing is moved, saved to Mail or sent.">
           <select
