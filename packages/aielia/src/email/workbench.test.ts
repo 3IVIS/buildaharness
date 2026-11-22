@@ -102,3 +102,16 @@ describe('EmailWorkbench filing suggestions', () => {
     expect(writes).toEqual([])
   })
 })
+
+describe('EmailWorkbench running counts', () => {
+  it('filing reports how many threads are reviewed, rising to the total', async () => {
+    const { wb, events } = await setup(async () => '{"filing":[]}')
+    await wb.filing(90)
+    const counts = events.filter((e): e is Extract<WorkbenchEvent, { kind: 'count' }> => e.kind === 'count' && e.label === 'Reviewing mail')
+    expect(counts.length).toBeGreaterThan(1)
+    expect(counts[0]!.done).toBe(0)
+    const last = counts[counts.length - 1]!
+    expect(last.done).toBe(last.total)
+    expect(counts.every((c, i) => i === 0 || c.done >= counts[i - 1]!.done)).toBe(true)
+  })
+})

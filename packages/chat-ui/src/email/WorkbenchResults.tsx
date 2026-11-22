@@ -1,4 +1,4 @@
-import type { CatchUpView, FilingView, EmailReplyDraft, RuleProposal, SendersView, SpamView, WorkbenchEvent } from '@buildaharness/aielia'
+import type { CatchUpView, FilingView, EmailReplyDraft, RuleProposal, SendersView, SpamView } from '@buildaharness/aielia'
 
 /**
  * How the review tasks answer, drawn inside a chat message of the Aielia column. Everything here reads: nothing is moved, saved to Mail or sent,
@@ -8,7 +8,6 @@ import type { CatchUpView, FilingView, EmailReplyDraft, RuleProposal, SendersVie
 export interface RulesView { proposals: RuleProposal[]; filed: number; sampled: number; eligible: number }
 
 const matchText = (m: RuleProposal['rule']['match']): string => (m.kind === 'sender' ? m.address : m.kind === 'domain' ? m.domain : m.kind === 'list_header' ? m.value : m.kind === 'subject_pattern' ? m.pattern : m.text)
-const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
 
 export function CatchUpResult({ view, onOpen }: { view: CatchUpView; onOpen?: (threadId: string) => void }): React.JSX.Element {
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
@@ -100,37 +99,5 @@ export function DraftResult({ subject, draft, refused }: { subject: string; draf
       <pre className="wb__draft">{draft.body}</pre>
       <p className="wb__muted">Shown here only. It is not saved to Mail and not sent.</p>
     </div>
-  )
-}
-
-/** One line of the activity log. A model call is a fold-out with what was sent and what came back. */
-export function EventLine({ e }: { e: WorkbenchEvent }): React.JSX.Element {
-  switch (e.kind) {
-    case 'model_end':
-      return (
-        <details className="wb__event">
-          <summary>model #{e.n} · {e.label} · {seconds(e.ms)}</summary>
-          <p className="wb__muted">Instructions</p><pre>{e.system}</pre>
-          <p className="wb__muted">Sent (mail text, shortened)</p><pre>{e.prompt}</pre>
-          <p className="wb__muted">Came back</p><pre>{e.response}</pre>
-        </details>
-      )
-    case 'model_start': return <div className="wb__event wb__muted">model #{e.n} · {e.label} · sending {e.userChars} characters…</div>
-    case 'model_error': return <div className="wb__event wb__bad" role="alert">model #{e.n} failed: {e.error}</div>
-    case 'tool': return <div className="wb__event">tool {e.name} {e.args}</div>
-    case 'tool_result': return <div className="wb__event wb__muted">↳ {e.name}: {e.ok ? 'ok' : 'failed'}, {e.chars} characters, {e.citations} cited</div>
-    case 'error': return <div className="wb__event wb__bad" role="alert">{e.text}</div>
-    default: return <div className="wb__event">{e.text}</div>
-  }
-}
-
-/** What Aielia is doing, under the chat: folded away until work starts, with every model call inside it. */
-export function ActivityLog({ events, working }: { events: readonly WorkbenchEvent[]; working: boolean }): React.JSX.Element | null {
-  if (events.length === 0) return null
-  return (
-    <details className="wb__activity" open={working}>
-      <summary>What Aielia is doing ({events.length})</summary>
-      <div className="wb__log">{events.slice(-80).map((e, i) => <EventLine key={i} e={e} />)}</div>
-    </details>
   )
 }

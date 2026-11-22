@@ -73,6 +73,8 @@ export interface FilingDeps {
   batchSize?: number
   concurrency?: number
   maxBodyChars?: number
+  /** Called after each batch with how many informative threads have an answer and how many there are. */
+  onProgress?: (done: number, total: number) => void
 }
 
 const DESTINATION_KINDS = new Set<Folder['kind']>(['custom', 'archive'])
@@ -161,10 +163,12 @@ export async function suggestFiling(
   const batches: Array<typeof sendable> = []
   for (let i = 0; i < sendable.length; i += size) batches.push(sendable.slice(i, i + size))
   const groups = new Map<string, FilingGroup>()
+  let settled = 0
   await mapLimit(batches, deps.concurrency ?? 1, async (batch) => {
     const ids = new Set(batch.map((b) => b.item.thread.id))
+    const tick = (): void => { settled += batch.length; deps.onProgress?.(settled, sendable.length) }
     let answer: string
-    try { answer = await deps.model(FILING_SYSTEM_PROMPT, `The owner's folders:\n${hints}\n\nThreads:\n\n${batch.map((b) => b.text).join('\n\n=====\n\n')}`) } catch { view.failedCalls++; view.undecided += batch.length; return }
+    try { answer = await deps.model(FILING_SYSTEM_PROMPT, `The owner's folders:\n${hints}\n\nThreads:\n\n${batch.map((b) => b.text).join('\n\n=====\n\n')}`) } catch { view.failedCalls++; view.undecided += batch.length; tick(); return }
     const decisions = parseFilingAnswer(answer, ids, deps.folders)
     if (decisions.size === 0) view.failedCalls++
     for (const b of batch) {
@@ -177,6 +181,7 @@ export async function suggestFiling(
       g.rows.push({ threadId: b.item.thread.id, subject: clip((b.item.thread as Thread).subject, 90), sender: last?.from.address ?? '', reason: d.reason })
       groups.set(key, g)
     }
+    tick()
   })
   view.groups = [...groups.values()].sort((a, b) => Number(a.isNew) - Number(b.isNew) || b.rows.length - a.rows.length)
   return view

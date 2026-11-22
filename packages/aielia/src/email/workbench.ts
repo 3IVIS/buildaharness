@@ -30,6 +30,8 @@ export type ModelFn = (system: string, user: string) => Promise<string>
 
 export type WorkbenchEvent =
   | { kind: 'step' | 'result' | 'error' | 'progress'; text: string }
+  /** A running count for the chat ("Reviewing mail: 120 of 266"): replaced by each newer one, shown while the task runs. */
+  | { kind: 'count'; label: string; done: number; total: number }
   | { kind: 'model_start'; n: number; label: string; userChars: number }
   | { kind: 'model_end'; n: number; label: string; ms: number; system: string; prompt: string; response: string }
   | { kind: 'model_error'; n: number; label: string; error: string }
@@ -123,7 +125,7 @@ export class EmailWorkbench {
   async catchUp(days: ReviewWindow = 7): Promise<CatchUpView> {
     this.label = `catch-up ${days}`
     const since = windowSince(days, new Date(this.now()))
-    const deps = { account: this.account, cache: this.o.cache, store: this.triage, model: this.model, ...(since ? { since } : {}), batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: (p: { done: number; total: number }) => this.emit({ kind: 'progress', text: `catch-up ${p.done}/${p.total}` }) }
+    const deps = { account: this.account, cache: this.o.cache, store: this.triage, model: this.model, ...(since ? { since } : {}), batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: (p: { done: number; total: number }) => this.emit({ kind: 'count', label: 'Reviewing mail', done: p.done, total: p.total }) }
     const est = await estimateCatchUp(deps)
     this.emit({ kind: 'step', text: `${reviewWindowLabel(days)}: ${est.inWindow} thread(s) in the window, ${est.toReview} to review in ${est.calls} model call(s)` })
     if (est.inWindow === 0) {
@@ -249,9 +251,10 @@ export class EmailWorkbench {
     for (const i of recent) if (!(await this.triage.get(i.thread.id))) need.push(i)
     this.emit({ kind: 'step', text: `Filing: ${recent.length} inbox thread(s) in ${days} days; ${need.length} still to review so it is known which need nothing from you` })
     this.label = 'review for filing'
-    if (need.length) await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now })
+    const count = (label: string) => (done: number, total: number): void => this.emit({ kind: 'count', label, done, total })
+    if (need.length) { count('Reviewing mail')(0, need.length); await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: count('Reviewing mail') }) }
     this.label = 'filing suggestions'
-    const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS }, days)
+    const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS, onProgress: count('Choosing folders') }, days)
     this.emit({ kind: 'result', text: `Filing (last ${days} days): ${filingSummary(view)}` })
     return view
   }

@@ -65,6 +65,11 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
     runFrom.current = activity.length
     try { await fn() } catch (e) { say(`${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { setRunning(undefined) }
   }
+  // The newest running count the task has reported since it started.
+  const progress = (() => {
+    for (let i = activity.length - 1; i >= Math.min(runFrom.current, activity.length); i--) { const e = activity[i]; if (e?.kind === 'count') return { label: e.label, done: e.done, total: e.total } }
+    return undefined
+  })()
   const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!wb) return undefined; const t = await wb.todo(); setLiveTodo(t); return t }
   const todoItems = liveTodo ?? sample.todo
   const spamItems = liveSpam ? liveSpam.rows.map((r) => ({ threadId: r.threadId, subject: r.subject, sender: r.sender, reason: r.reason })) : sample.spam.filter((s) => !spamHidden.has(s.threadId) && !spamKept.has(s.threadId))
@@ -199,7 +204,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
           </div>
         }
         reader={open ? <MailReader message={open} /> : <ReaderEmpty unread={unread} />}
-        aielia={<AielaChat lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(wb && running ? { activity: activity.slice(Math.max(0, Math.min(runFrom.current, activity.length))) } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
+        aielia={<AielaChat lines={lines} input={text} onInput={setText} onSend={(t) => void send(t)} busy={busy || !!running} suggestions={SUGGESTIONS} {...(tasks ? { tasks } : {})} {...(running ? { working: running } : {})} {...(running && progress ? { progress } : {})} subtitle={sample.live ? sample.live.label.replace(/\.$/, '') : 'Sample mailbox'} />}
       />
     </div>
   )

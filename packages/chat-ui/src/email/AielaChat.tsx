@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import type { WorkbenchEvent } from '@buildaharness/aielia'
 import { MailIcon } from './mail-ui'
-import { ActivityLog } from './WorkbenchResults'
 
 export interface AielaChatLine {
   id: number
@@ -33,8 +31,8 @@ interface Props {
   tasks?: TaskMenu
   /** What Aielia is doing now (a short phrase), shown in the chat while a task runs. */
   working?: string
-  /** The model and tool calls of the task that is running, shown inside the chat while it runs and gone when it finishes (only the summary stays), as in Write. */
-  activity?: readonly WorkbenchEvent[]
+  /** How far the running task is ("Reviewing mail", 120 of 266), shown in the working line and updated as it goes; gone when the task ends. */
+  progress?: { label: string; done: number; total: number }
 }
 
 /** The Aielia column of the Email page, drawn with the same chat look as Write: a header, the lines, the empty state with things to ask, and the composer. */
@@ -70,7 +68,14 @@ export function AielaChat(p: Props): React.JSX.Element {
         {p.working && (
           <li className="achat__line achat__line--aielia achat__line--working" role="status">
             Aielia is working: {p.working}…
-            {p.activity && p.activity.length > 0 && <ActivityLog events={p.activity} working />}
+            {p.progress && p.progress.total > 0 && (
+              <div className="achat__count">
+                <span>{p.progress.label}: {Math.min(p.progress.done, p.progress.total)} of {p.progress.total}</span>
+                <div className="achat__countbar" role="progressbar" aria-label={p.progress.label} aria-valuemin={0} aria-valuemax={p.progress.total} aria-valuenow={Math.min(p.progress.done, p.progress.total)}>
+                  <div style={{ width: `${Math.min(100, (p.progress.done / p.progress.total) * 100)}%` }} />
+                </div>
+              </div>
+            )}
           </li>
         )}
         {p.lines.length === 0 && !p.working && (

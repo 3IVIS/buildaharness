@@ -62,6 +62,8 @@ export interface TriageOptions {
   maxMessagesPerThread?: number
   /** Model calls in flight at once when the set is split into several (default 1). */
   concurrency?: number
+  /** Called after each batch with how many of the threads sent to the model are settled, and how many there are. */
+  onProgress?: (done: number, total: number) => void
 }
 
 export interface TriageRunResult {
@@ -158,13 +160,16 @@ export async function triageThreads(items: readonly TriageThread[], opts: Triage
   const size = Math.max(1, opts.batchSize ?? 20)
   const batches: Array<typeof sendable> = []
   for (let i = 0; i < sendable.length; i += size) batches.push(sendable.slice(i, i + size))
+  let settled = 0
   await mapLimit(batches, opts.concurrency ?? 1, async (batch) => {
     const ids = new Set(batch.map((b) => b.id))
+    const tick = (): void => { settled += batch.length; opts.onProgress?.(settled, sendable.length) }
     let answer: string
     try {
       answer = await opts.model(TRIAGE_SYSTEM_PROMPT, batch.map((b) => b.text).join('\n\n=====\n\n'))
     } catch {
       result.failedCalls++
+      tick()
       return
     }
     const entries = parseTriageAnswer(answer)
@@ -192,6 +197,7 @@ export async function triageThreads(items: readonly TriageThread[], opts: Triage
       done.add(e.threadId)
     }
     for (const id of ids) if (!done.has(id)) result.unanswered.push(id)
+    tick()
   })
   return result
 }
