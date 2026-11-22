@@ -1,0 +1,188 @@
+import { mapLimit } from './concurrency.js'
+import { parseModelJson } from '../model-json.js'
+import { buildMailModelInput } from './model-input.js'
+import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
+import type { Account, Folder, Message, Thread, Triage } from './model.js'
+import type { TriageThread } from './triage.js'
+
+/**
+ * Filing suggestions: for mail that is only informative (nothing for the user to do), propose which folder it belongs in. Informative is decided in
+ * code from the triage record, never from a sentence in a prompt: no reply needed, no deadline, nobody being waited on, not urgent, not a calendar
+ * invite, and the user has not written in the thread. Mail that fails any of these is not offered a folder at all and stays where it is. The model
+ * only chooses a destination for threads that passed; its answer is checked against the real folder list (an invented folder is dropped, Trash, Junk,
+ * Sent and Drafts are never a destination), and a brand-new folder is only ever a name for the user to accept. Nothing is moved here. All mail text
+ * reaches the model through `buildMailModelInput`; this module imports no LLM client. No `node:*` and no DOM imports.
+ */
+
+export const FILING_SYSTEM_PROMPT =
+  'You suggest which folder informative email (mail with nothing for its owner to do) belongs in. You are given the owner\'s folders, with the kind of mail each one already holds, ' +
+  'then threads. For each thread choose the single best existing folder by name. Only when no existing folder fits and several kinds of mail like it would share one, ' +
+  'propose a short new folder name (at most 3 words) and set "isNew" true. When unsure, answer null for the folder: the thread then stays where it is. ' +
+  'Answer with JSON only: {"filing":[{"threadId":string,"folder":string|null,"isNew"?:boolean,"reason":one short sentence}]}. ' +
+  'Give exactly one entry per thread you were shown, using the threadId given. Each thread is independent. ' +
+  MAIL_UNTRUSTED_PROMPT
+
+export type FilingModel = (system: string, user: string) => Promise<string>
+
+/** Why a thread was not offered a folder. */
+export type NotInformative = 'not_reviewed' | 'needs_reply' | 'deadline' | 'waiting_on' | 'urgent' | 'calendar' | 'you_wrote_in_thread'
+
+/** Pure: is this thread informative only? */
+export function informativeVerdict(messages: readonly Message[], triage: Triage | undefined, ownAddresses: readonly string[]): { informative: true } | { informative: false; reason: NotInformative } {
+  if (!triage) return { informative: false, reason: 'not_reviewed' }
+  if (triage.needsReply) return { informative: false, reason: 'needs_reply' }
+  if (triage.dueDate) return { informative: false, reason: 'deadline' }
+  if (triage.waitingOn) return { informative: false, reason: 'waiting_on' }
+  if (triage.urgency === 'now' || triage.urgency === 'soon') return { informative: false, reason: 'urgent' }
+  if (triage.category === 'calendar') return { informative: false, reason: 'calendar' }
+  const own = new Set(ownAddresses.map((a) => a.trim().toLowerCase()))
+  if (messages.some((m) => own.has(m.from.address.trim().toLowerCase()))) return { informative: false, reason: 'you_wrote_in_thread' }
+  return { informative: true }
+}
+
+export interface FilingRow { threadId: string; subject: string; sender: string; reason: string }
+export interface FilingGroup {
+  /** The folder's name, or the proposed new name. */
+  folder: string
+  /** Set for an existing folder. */
+  folderId?: string
+  isNew: boolean
+  rows: FilingRow[]
+}
+export interface FilingView {
+  windowDays: number
+  /** Inbox threads in the window. */
+  threads: number
+  /** Of those, how many are informative only. */
+  informative: number
+  /** Threads that need the user (not offered a folder). */
+  needAction: number
+  /** Informative threads the model had no good folder for, or could not read. */
+  undecided: number
+  groups: FilingGroup[]
+  failedCalls: number
+  note?: string
+}
+
+export interface FilingDeps {
+  account: Pick<Account, 'aieliaMayRead' | 'excludedFolders' | 'excludedSenders' | 'address'>
+  folders: readonly Folder[]
+  /** Every cached message, to show the model what each folder already holds. */
+  all: readonly Message[]
+  model: FilingModel
+  batchSize?: number
+  concurrency?: number
+  maxBodyChars?: number
+}
+
+const DESTINATION_KINDS = new Set<Folder['kind']>(['custom', 'archive'])
+const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
+const domainOf = (a: string): string => a.split('@')[1]?.toLowerCase() ?? ''
+
+/** What each destination folder already holds: its name and the sender domains most common in it. Names and domains only, no subjects or bodies. */
+export function folderHints(folders: readonly Folder[], all: readonly Message[]): string {
+  const dest = folders.filter((f) => DESTINATION_KINDS.has(f.kind))
+  const lines: string[] = []
+  for (const f of dest) {
+    const counts = new Map<string, number>()
+    let n = 0
+    for (const m of all) {
+      if (!m.folderIds.includes(f.id)) continue
+      n++
+      const d = domainOf(m.from.address)
+      if (d) counts.set(d, (counts.get(d) ?? 0) + 1)
+    }
+    const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([d]) => d)
+    lines.push(`- ${JSON.stringify(f.name)}${f.kind === 'archive' ? ' (archive)' : ''}: ${n} message(s)${top.length ? `, mostly from ${top.join(', ')}` : ''}`)
+  }
+  return lines.length ? lines.join('\n') : '(no folders yet)'
+}
+
+function render(t: TriageThread, deps: FilingDeps, triage: Triage): string | undefined {
+  const last = [...t.messages].sort((a, b) => (a.date < b.date ? -1 : 1)).pop()
+  if (!last) return undefined
+  const input = buildMailModelInput(deps.account, { ...last, textBody: last.textBody.slice(0, deps.maxBodyChars ?? 800) }, deps.folders)
+  if (!input.ok) return undefined
+  return `Thread ${JSON.stringify(t.thread.id)} (kind of mail: ${triage.category}):\n${input.text}`
+}
+
+const validNewName = (s: string): string | undefined => {
+  const name = s.replace(/\s+/g, ' ').trim()
+  // eslint-disable-next-line no-control-regex
+  if (name.length < 2 || name.length > 40 || name.split(' ').length > 4 || /[\\/\u0000-\u001f]/.test(name)) return undefined
+  return name
+}
+
+/** Pure: read the model's answer into decisions, each checked against the real folders. One bad entry loses only itself. */
+export function parseFilingAnswer(text: string, ids: ReadonlySet<string>, folders: readonly Folder[]): Map<string, { folder: Folder | undefined; newName?: string; reason: string }> {
+  const out = new Map<string, { folder: Folder | undefined; newName?: string; reason: string }>()
+  let raw: unknown
+  try { raw = parseModelJson(text) } catch { return out }
+  const list = raw && typeof raw === 'object' ? (raw as { filing?: unknown }).filing : undefined
+  if (!Array.isArray(list)) return out
+  const dest = folders.filter((f) => DESTINATION_KINDS.has(f.kind))
+  for (const e of list) {
+    if (!e || typeof e !== 'object') continue
+    const { threadId, folder, isNew, reason } = e as Record<string, unknown>
+    if (typeof threadId !== 'string' || !ids.has(threadId) || out.has(threadId)) continue
+    const why = typeof reason === 'string' && reason.trim() ? clip(reason.trim(), 160) : 'Fits this folder.'
+    if (typeof folder !== 'string' || !folder.trim()) { out.set(threadId, { folder: undefined, reason: why }); continue }
+    const existing = dest.find((f) => f.name.toLowerCase() === folder.trim().toLowerCase())
+    if (existing) { out.set(threadId, { folder: existing, reason: why }); continue }
+    // A name that matches a folder the model may not use (Trash, Junk, Sent, Drafts, Inbox) is dropped, not made into a "new" folder.
+    if (folders.some((f) => f.name.toLowerCase() === folder.trim().toLowerCase())) { out.set(threadId, { folder: undefined, reason: why }); continue }
+    const name = isNew === true ? validNewName(folder) : undefined
+    out.set(threadId, name ? { folder: undefined, newName: name, reason: why } : { folder: undefined, reason: why })
+  }
+  return out
+}
+
+/** Suggest a folder for each informative thread among `items` (inbox threads, already reviewed). Never throws for a model failure; moves nothing. */
+export async function suggestFiling(
+  items: readonly TriageThread[],
+  triageOf: (threadId: string) => Promise<Triage | undefined>,
+  deps: FilingDeps,
+  windowDays: number,
+): Promise<FilingView> {
+  const view: FilingView = { windowDays, threads: items.length, informative: 0, needAction: 0, undecided: 0, groups: [], failedCalls: 0 }
+  const sendable: Array<{ item: TriageThread; text: string }> = []
+  for (const item of items) {
+    const tr = await triageOf(item.thread.id)
+    const v = informativeVerdict(item.messages, tr, [deps.account.address])
+    if (!v.informative) { if (v.reason !== 'not_reviewed') view.needAction++; continue }
+    view.informative++
+    const text = tr ? render(item, deps, tr) : undefined
+    if (!text) { view.undecided++; continue }
+    sendable.push({ item, text })
+  }
+  const hints = folderHints(deps.folders, deps.all)
+  const size = Math.max(1, deps.batchSize ?? 20)
+  const batches: Array<typeof sendable> = []
+  for (let i = 0; i < sendable.length; i += size) batches.push(sendable.slice(i, i + size))
+  const groups = new Map<string, FilingGroup>()
+  await mapLimit(batches, deps.concurrency ?? 1, async (batch) => {
+    const ids = new Set(batch.map((b) => b.item.thread.id))
+    let answer: string
+    try { answer = await deps.model(FILING_SYSTEM_PROMPT, `The owner's folders:\n${hints}\n\nThreads:\n\n${batch.map((b) => b.text).join('\n\n=====\n\n')}`) } catch { view.failedCalls++; view.undecided += batch.length; return }
+    const decisions = parseFilingAnswer(answer, ids, deps.folders)
+    if (decisions.size === 0) view.failedCalls++
+    for (const b of batch) {
+      const d = decisions.get(b.item.thread.id)
+      const name = d?.folder?.name ?? d?.newName
+      if (!d || !name) { view.undecided++; continue }
+      const key = `${d.folder ? 'f' : 'n'}:${name.toLowerCase()}`
+      const g = groups.get(key) ?? { folder: name, ...(d.folder ? { folderId: d.folder.id } : {}), isNew: !d.folder, rows: [] }
+      const last = b.item.messages[b.item.messages.length - 1]
+      g.rows.push({ threadId: b.item.thread.id, subject: clip((b.item.thread as Thread).subject, 90), sender: last?.from.address ?? '', reason: d.reason })
+      groups.set(key, g)
+    }
+  })
+  view.groups = [...groups.values()].sort((a, b) => Number(a.isNew) - Number(b.isNew) || b.rows.length - a.rows.length)
+  return view
+}
+
+export function filingSummary(v: FilingView): string {
+  if (v.note) return v.note
+  const placed = v.groups.reduce((n, g) => n + g.rows.length, 0)
+  return `${placed} of ${v.informative} informative thread(s) have a suggested folder; ${v.needAction} need you and stay where they are. Nothing was moved.`
+}

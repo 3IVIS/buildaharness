@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { InMemoryEmailCache, searchMail, type Message, type ScoredTodo, type SpamView, type WorkbenchEvent } from '@buildaharness/aielia'
+import { InMemoryEmailCache, filingSummary, searchMail, type Message, type ScoredTodo, type SpamView, type WorkbenchEvent } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
@@ -8,7 +8,7 @@ import { ReaderEmpty } from './ReaderEmpty'
 import { AielaChat, type AielaChatLine, type TaskMenu } from './AielaChat'
 import { TodoView } from './TodoView'
 import { ProbablySpam } from './ProbablySpam'
-import { CatchUpResult, DraftResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
+import { CatchUpResult, DraftResult, FilingResult, RulesResult, SendersResult, SpamResult } from './WorkbenchResults'
 import { FolderList, MailIcon } from './mail-ui'
 import { AppSwitcher } from '../components/AppSwitcher'
 import type { AppId } from '../app-switch'
@@ -117,6 +117,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
     const run = (what: string, ask: string, fn: () => Promise<void>): void => { youSay(ask); void runWb(what, fn) }
     if (kind === 'catchup') run('catch-up', `What needs a response? (last ${days} days)`, async () => { const v = await wb.catchUp(days); say(v.note ?? v.summary.join(' '), <CatchUpResult view={v} onOpen={openThread} />); await refreshTodo() })
     else if (kind === 'senders') run('sorting senders', `Sort my senders by kind (last ${days} days)`, async () => { const v = await wb.senders(days); say(v.note ?? `${v.total} senders sorted.`, <SendersResult view={v} />) })
+    else if (kind === 'filing') run('filing suggestions', `Where should my informative mail go? (last ${days} days)`, async () => { const v = await wb.filing(days); say(v.note ?? filingSummary(v), <FilingResult view={v} onOpen={openThread} />) })
     else if (kind === 'spam') run('spam check', `Spam check (last ${days} days)`, async () => { const v = await wb.spam(days); setLiveSpam(v); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, <SpamResult view={v} />); await refreshTodo() })
     else if (kind === 'rules') run('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await wb.ruleProposals(); say(`${v.proposals.length} rule proposals, none applied.`, <RulesResult view={v} />); await refreshTodo() })
     else if (kind === 'todo') run('to do', 'Update my To do list', async () => { const t = await refreshTodo(); say(`To do updated: ${(t ?? []).filter((x) => x.status === 'open').length} open.`) })
@@ -134,6 +135,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
         groups: [
           { label: 'What needs a response?', options: [7, 30, 90].map((d) => ({ value: `catchup:${d}`, label: `Catch up: last ${d} days` })) },
           { label: 'Sort senders by kind', options: [30, 90].map((d) => ({ value: `senders:${d}`, label: `Sort senders: last ${d} days` })) },
+          { label: 'Where should informative mail go?', options: [7, 30].map((d) => ({ value: `filing:${d}`, label: `Suggest folders: last ${d} days` })) },
           { label: 'Spam check', options: [7, 30].map((d) => ({ value: `spam:${d}`, label: `Spam check: last ${d} days` })) },
           { label: 'More', options: [{ value: 'rules:0', label: 'Propose rules from my folders' }, { value: 'todo:0', label: 'Update my To do list' }, ...(open ? [{ value: 'draft:0', label: 'Draft a reply to the open message' }] : [])] },
         ],

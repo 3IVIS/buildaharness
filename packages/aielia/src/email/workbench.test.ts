@@ -92,3 +92,13 @@ describe('EmailWorkbench', () => {
     expect((await wb.spam(90)).windowDays).toBe(90)
   })
 })
+
+describe('EmailWorkbench filing suggestions', () => {
+  it('reviews first, asks only about mail that needs nothing, and writes nothing', async () => {
+    const { wb, writes } = await setup(async () => '{"filing":[]}')
+    const v = await wb.filing(90)
+    expect(v.threads).toBeGreaterThan(0)
+    expect(v.informative + v.needAction).toBeLessThanOrEqual(v.threads)
+    expect(writes).toEqual([])
+  })
+})

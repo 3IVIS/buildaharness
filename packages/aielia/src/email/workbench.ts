@@ -13,6 +13,7 @@ import { draftReply, type EmailReplyDraft } from './draft.js'
 import { groupConversations } from './conversation.js'
 import { InMemorySenderStore, SENDER_KINDS, SENDER_KIND_LABEL, buildSenderProfiles, classifySenders, type SenderKind } from './sender-profile.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
+import { filingSummary, suggestFiling, type FilingView } from './filing-suggestions.js'
 import { parseModelJson } from '../model-json.js'
 
 /**
@@ -228,6 +229,30 @@ export class EmailWorkbench {
       learned: { senders: this.signals.junkSenders.length, domains: this.signals.junkDomains.length, correspondents: this.signals.correspondents.length },
     }
     this.emit({ kind: 'result', text: `Spam (last ${days} days): ${rows.length} probably spam, ${view.unsure} unsure, ${view.notSpam} not spam of ${recent.length}. Nothing was moved.` })
+    return view
+  }
+
+  /**
+   * For the inbox mail of the last `days` days that needs nothing from the user, suggest the folder each thread belongs in. Threads with no review
+   * yet are reviewed first (the same review the catch-up makes), because "informative" is decided from that record in code. Mail that needs a
+   * reply, has a deadline or is urgent is never offered a folder. Proposals only: nothing moves.
+   */
+  async filing(days: 7 | 30 | 90 = 30): Promise<FilingView> {
+    const since = Date.parse(this.now()) - days * 86_400_000
+    const recent = this.inboxThreads().filter((i) => Date.parse(i.thread.lastMessageAt) >= since)
+    if (recent.length === 0) {
+      const note = `There is no inbox mail in the last ${days} days in this account, so there is nothing to file. Try a wider window, or another account.`
+      this.emit({ kind: 'result', text: note })
+      return { windowDays: days, threads: 0, informative: 0, needAction: 0, undecided: 0, groups: [], failedCalls: 0, note }
+    }
+    const need: TriageThread[] = []
+    for (const i of recent) if (!(await this.triage.get(i.thread.id))) need.push(i)
+    this.emit({ kind: 'step', text: `Filing: ${recent.length} inbox thread(s) in ${days} days; ${need.length} still to review so it is known which need nothing from you` })
+    this.label = 'review for filing'
+    if (need.length) await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now })
+    this.label = 'filing suggestions'
+    const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS }, days)
+    this.emit({ kind: 'result', text: `Filing (last ${days} days): ${filingSummary(view)}` })
     return view
   }
 
