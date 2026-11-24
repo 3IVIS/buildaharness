@@ -34,10 +34,27 @@ describe('GuardedProvider', () => {
     expect((await f.getMessage(m.id)).folderIds).toEqual([dest.id])
   })
 
-  it('send and delete are refused by default, before the inner provider is called', async () => {
+  it('send is refused by default, before the inner provider is called', async () => {
     const { p, calls } = spy(new FakeEmailProvider())
     const g = new GuardedProvider(p, () => DEFAULT_PERMISSIONS)
     expect(await code(() => g.send('d1'))).toBe('not_permitted')
+    expect(calls).toEqual([])
+  })
+
+  it('with delete off, delete moves a message to Trash and refuses one already in Trash', async () => {
+    const f = new FakeEmailProvider()
+    const g = new GuardedProvider(f, () => DEFAULT_PERMISSIONS)
+    const trash = (await f.listFolders()).find((x) => x.kind === 'trash')!
+    const m = (await f.listMessages('fld-inbox', { limit: 1 })).items[0]!
+    await g.delete([m.id])
+    expect((await f.getMessage(m.id)).folderIds).toEqual([trash.id])
+    expect(await code(() => g.delete([m.id]))).toBe('not_permitted')
+    expect((await f.getMessage(m.id)).folderIds).toEqual([trash.id])
+  })
+
+  it('with delete off and move off, delete is refused outright', async () => {
+    const { p, calls } = spy(new FakeEmailProvider())
+    const g = new GuardedProvider(p, () => ({ move: false, send: false, delete: false }))
     expect(await code(() => g.delete(['x']))).toBe('not_permitted')
     expect(calls).toEqual([])
   })
@@ -55,6 +72,7 @@ describe('GuardedProvider', () => {
     let perms: AccountPermissions = { ...DEFAULT_PERMISSIONS }
     const g = new GuardedProvider(f, () => perms)
     const m = (await f.listMessages('fld-inbox', { limit: 1 })).items[0]!
+    await g.delete([m.id]) // moved to Trash
     expect(await code(() => g.delete([m.id]))).toBe('not_permitted')
     perms = { ...perms, delete: true }
     expect(await code(() => g.delete([m.id]))).toBe('ok')

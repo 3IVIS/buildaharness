@@ -71,7 +71,15 @@ export class GuardedProvider implements EmailProvider {
     return this.inner.send(draftId)
   }
   async delete(messageIds: string[]): Promise<void> {
-    if (!this.permissions().delete) refuse('Deleting mail', 'delete')
-    return this.inner.delete(messageIds)
+    const perms = this.permissions()
+    if (perms.delete) return this.inner.delete(messageIds)
+    // Delete switch off: a message that is not in Trash yet is MOVED there (a move, allowed when the move switch is on); one already in Trash is
+    // left alone and the call is refused, because removing it would be permanent.
+    if (!perms.move) refuse('Deleting mail', 'delete')
+    const trash = (await this.inner.listFolders()).find((f) => f.kind === 'trash')
+    if (!trash) refuse('Deleting mail (this account has no Trash folder to move it to)', 'delete')
+    const msgs = await Promise.all(messageIds.map((id) => this.inner.getMessage(id)))
+    if (msgs.some((m) => m.folderIds.includes(trash!.id))) refuse('Removing mail from Trash for good', 'delete')
+    return this.inner.move(messageIds, trash!.id)
   }
 }
