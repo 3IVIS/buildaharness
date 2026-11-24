@@ -17,3 +17,25 @@
 
 .local-setup__form { display: flex; flex-direction: column; gap: 0.6rem; max-width: 28rem; }
 .local-setup__form label { display: flex; flex-direction: column; gap: 0.2rem; }
+
+/* The Connect list: three groups, each row a card with a bold title, a plain sentence under it, and (when not available) a badge. */
+.local-setup__lead { margin: 4px 0 18px; }
+.connect-group { margin-top: 22px; }
+.connect-group h3 { margin: 0 0 10px; font-size: 0.78rem; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.connect-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.connect-row { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.connect-row:not(.is-disabled):hover { border-color: var(--accent); }
+.connect-row__text { flex: 1; min-width: 0; }
+.connect-row__title { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 1rem; font-weight: 600; text-align: left; cursor: pointer; }
+.connect-row:not(.is-disabled) .connect-row__title { color: var(--accent); }
+.connect-row:not(.is-disabled) .connect-row__title:hover { text-decoration: underline; }
+.connect-row__title:disabled { cursor: default; color: var(--muted); }
+.connect-row__detail { margin: 4px 0 0; font-size: 0.88rem; line-height: 1.45; color: var(--muted); }
+.connect-row.is-disabled { opacity: 0.75; }
+.connect-row__badge { flex: none; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
+
+/* The IMAP form: labels above fields, full-width inputs. */
+.local-setup__form { max-width: none; gap: 14px; margin-top: 12px; }
+.local-setup__form label { color: var(--text); font-size: 0.9rem; font-weight: 550; }
+.local-setup__form input, .local-setup__form select { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-weight: 400; }
+.local-setup__form input:focus, .local-setup__form select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
