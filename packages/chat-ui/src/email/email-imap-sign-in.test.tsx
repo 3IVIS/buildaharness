@@ -25,7 +25,13 @@ function fakeRemote(good = 'right-app-password') {
   const settings: AccountSettings = { getSetting: async (k) => raw.get(k), setSetting: async (k, v) => { raw.set(k, structuredClone(v)) } }
   return { remoteKit: { invoke, settings }, keychain, raw, calls }
 }
-const localKit = () => ({ source: new FixtureLocalSource(generateSyntheticMailbox({ seed: 2 })) })
+const localKit = (suggest = true) => ({
+  source: new FixtureLocalSource(generateSyntheticMailbox({ seed: 2 })),
+  ...(suggest ? { listImapSuggestions: async () => [
+    { accountId: 'A1', label: 'Work', address: 'phy@example.org', user: 'phy@example.org', imapHost: 'imap.ionos.de', smtpHost: 'smtp.ionos.de', supported: true },
+    { accountId: 'B2', label: 'Old POP', address: 'old@example.org', user: 'old@example.org', imapHost: 'pop.example.org', smtpHost: '', supported: false, reason: 'This is a POP account. Aielia needs IMAP.' },
+  ] } : {}),
+})
 
 async function openForm(r: ReturnType<typeof fakeRemote>) {
   const { default: EmailHost } = await import('./EmailHost')
@@ -95,5 +101,25 @@ describe('Email host: sign in with an app password (IMAP)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Connect' }))
     fireEvent.click(await screen.findByRole('button', { name: /Mail already on this computer/ }))
     expect(await screen.findByRole('button', { name: 'Use these accounts' })).toBeTruthy()
+  })
+
+  it('Fill in from Apple Mail takes the address and servers from Mail, lists unusable accounts with the reason, and still needs only the password', async () => {
+    const r = fakeRemote()
+    const form = await openForm(r)
+    fireEvent.click(within(form).getByRole('button', { name: /Fill in from an account in Apple Mail/ }))
+    const list = await within(form).findByRole('list', { name: 'Accounts in Apple Mail' })
+    expect(within(list).getByRole('button', { name: /Old POP/ })).toBeDisabled()
+    expect(within(list).getByText(/POP account/)).toBeTruthy()
+    fireEvent.click(within(list).getByRole('button', { name: /Work \(phy@example\.org\)/ }))
+    expect((within(form).getByLabelText(/Email address/) as HTMLInputElement).value).toBe('phy@example.org')
+    expect((within(form).getByLabelText(/Incoming server/) as HTMLInputElement).value).toBe('imap.ionos.de')
+    expect((within(form).getByLabelText(/Outgoing server/) as HTMLInputElement).value).toBe('smtp.ionos.de')
+    expect((within(form).getByLabelText(/App password/) as HTMLInputElement).value).toBe('')
+    expect(within(form).getByRole('button', { name: 'Test and connect' })).toBeDisabled()
+  })
+
+  it('tells the owner how little is downloaded', async () => {
+    const form = await openForm(fakeRemote())
+    expect(within(form).getByText(/Older mail is never fetched/)).toBeTruthy()
   })
 })

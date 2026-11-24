@@ -1,7 +1,8 @@
 import type { AccountRecord, AccountStore, ImapServerRecord } from './accounts.js'
 import { GuardedProvider, normalisePermissions, type AccountPermissions } from './guarded-provider.js'
 import { ImapEmailProvider } from './providers/imap.js'
-import { imapPreset } from './providers/imap-presets.js'
+import type { MailAccountDetails } from './providers/apple-mail-actions.js'
+import { IMAP_PRESETS, imapPreset } from './providers/imap-presets.js'
 import { TauriImapTransport } from './providers/tauri-imap-transport.js'
 import { EmailProviderError, type EmailProvider } from './provider.js'
 import type { MailInvoke } from './tauri-mail-client.js'
@@ -128,4 +129,41 @@ export async function signInImap(deps: ImapSignInDeps, input: ImapSignInInput): 
 export async function removeImapAccount(deps: ImapSignInDeps, id: string): Promise<void> {
   await deps.invoke('mail_imap_clear_password', { accountId: id })
   await deps.store.remove(id)
+}
+
+// ---- filling the form from Apple Mail ---------------------------------------------------------------------------------------
+
+/** What the sign-in form takes from an Apple Mail account. Never a password: Mail does not give one and this does not ask for it. */
+export interface ImapSuggestion {
+  accountId: string
+  /** Mail's own name for the account, for the list. */
+  label: string
+  /** Set when the server is one of the presets (so the form shows its name and the hint for that provider). */
+  preset?: string
+  address: string
+  user: string
+  imapHost: string
+  smtpHost: string
+  /** False when Aielia cannot use the account this way; `reason` says why in plain words. */
+  supported: boolean
+  reason?: string
+}
+
+/**
+ * Turn Mail's description of an account into form values. Only an IMAP-style account on the secure port can be signed in to here, so the others
+ * are listed with the reason instead of being hidden (a POP account, an Exchange account with no IMAP server, a server on another port).
+ */
+export function suggestImapSettings(d: MailAccountDetails): ImapSuggestion {
+  const address = d.addresses[0] ?? (d.user.includes('@') ? d.user : '')
+  const base = { accountId: d.id, label: d.name || address || 'Account', address, user: d.user || address, imapHost: d.host.toLowerCase(), smtpHost: d.outgoingHost.toLowerCase() }
+  const no = (reason: string): ImapSuggestion => ({ ...base, supported: false, reason })
+  const kind = d.kind.toLowerCase()
+  if (kind === 'pop') return no('This is a POP account. Aielia needs IMAP.')
+  const icloud = kind === 'icloud'
+  const host = icloud && !base.imapHost ? 'imap.mail.me.com' : base.imapHost
+  if (!host) return no('Mail does not show a mail server for this account (for example an Exchange account). Use the form with the server name instead.')
+  if (!address) return no('Mail does not show the email address for this account.')
+  if (!icloud && d.port && d.port !== 993) return no(`Mail connects to this server on port ${d.port}. Aielia can only use the secure port 993.`)
+  const preset = IMAP_PRESETS.find((p) => p.imapHost === host)
+  return { ...base, imapHost: host, smtpHost: preset?.smtpHost ?? (base.smtpHost || host.replace(/^imap\./, 'smtp.')), ...(preset ? { preset: preset.id } : {}), supported: true }
 }

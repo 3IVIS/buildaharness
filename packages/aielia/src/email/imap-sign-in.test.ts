@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { AccountStore, type AccountSettings } from './accounts.js'
-import { signInImap, resolveImapServer, reopenImapAccount, removeImapAccount, ImapSignInError } from './imap-sign-in.js'
+import { signInImap, resolveImapServer, reopenImapAccount, removeImapAccount, suggestImapSettings, ImapSignInError } from './imap-sign-in.js'
+import type { MailAccountDetails } from './providers/apple-mail-actions.js'
 import { ImapFixtureServer } from './providers/imap-fixture-server.js'
 import { generateSyntheticMailbox } from './synthetic-mailbox.js'
 import type { MailInvoke } from './tauri-mail-client.js'
@@ -98,5 +99,30 @@ describe('signInImap', () => {
     await signInImap({ invoke: rust.invoke, store, newId: () => 'a1' }, input)
     await removeImapAccount({ invoke: rust.invoke, store }, 'imap:a1')
     expect(rust.keychain.size).toBe(0); expect(await store.list()).toEqual([])
+  })
+})
+
+describe('suggestImapSettings (filling the form from Apple Mail)', () => {
+  const d = (over: Partial<MailAccountDetails> = {}): MailAccountDetails => ({ id: 'A1', name: 'Work', kind: 'imap', user: 'me@example.org', host: 'imap.ionos.de', port: 993, ssl: true, addresses: ['me@example.org'], outgoingHost: 'smtp.ionos.de', ...over })
+  it('takes address, user and servers from Mail and needs only a password', () => {
+    expect(suggestImapSettings(d())).toMatchObject({ supported: true, address: 'me@example.org', user: 'me@example.org', imapHost: 'imap.ionos.de', smtpHost: 'smtp.ionos.de' })
+  })
+  it('recognises a preset by its server and uses the preset\'s mail server', () => {
+    expect(suggestImapSettings(d({ host: 'IMAP.Fastmail.com', outgoingHost: '' }))).toMatchObject({ preset: 'fastmail', imapHost: 'imap.fastmail.com', smtpHost: 'smtp.fastmail.com' })
+  })
+  it('an iCloud account with no server shown maps to the iCloud preset', () => {
+    expect(suggestImapSettings(d({ kind: 'iCloud', host: '', port: 0, outgoingHost: '' }))).toMatchObject({ supported: true, preset: 'icloud', imapHost: 'imap.mail.me.com' })
+  })
+  it('a missing outgoing server is derived from the incoming one', () => {
+    expect(suggestImapSettings(d({ outgoingHost: '' })).smtpHost).toBe('smtp.ionos.de')
+  })
+  it('lists accounts it cannot use, with the reason', () => {
+    expect(suggestImapSettings(d({ kind: 'pop' }))).toMatchObject({ supported: false, reason: expect.stringMatching(/POP/) })
+    expect(suggestImapSettings(d({ host: '' }))).toMatchObject({ supported: false, reason: expect.stringMatching(/Exchange/) })
+    expect(suggestImapSettings(d({ port: 143 }))).toMatchObject({ supported: false, reason: expect.stringMatching(/993/) })
+    expect(suggestImapSettings(d({ addresses: [], user: 'name-only' }))).toMatchObject({ supported: false })
+  })
+  it('the suggestion carries no password field', () => {
+    expect(Object.keys(suggestImapSettings(d())).join(',')).not.toMatch(/pass|secret|token/i)
   })
 })

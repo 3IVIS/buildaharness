@@ -75,3 +75,14 @@ describe('errors', () => {
     expect(bareMessageId(' <a@b> ')).toBe('a@b')
   })
 })
+
+describe('listAccountDetails', () => {
+  it('parses one record per account and leaves absent fields empty', async () => {
+    const out = ['A1\tWork\timap\tme@example.org\timap.ionos.de\t993\ttrue\tme@example.org,alias@example.org\tsmtp.ionos.de', 'B2\tiCloud\tiCloud\t\t\t\t\tx@icloud.com\t'].join('\n') + '\n'
+    const a = new AppleMailActions({ run: async (kind) => { expect(kind).toBe('account_details'); return out } })
+    expect(await a.listAccountDetails()).toEqual([
+      { id: 'A1', name: 'Work', kind: 'imap', user: 'me@example.org', host: 'imap.ionos.de', port: 993, ssl: true, addresses: ['me@example.org', 'alias@example.org'], outgoingHost: 'smtp.ionos.de' },
+      { id: 'B2', name: 'iCloud', kind: 'iCloud', user: '', host: '', port: 0, ssl: false, addresses: ['x@icloud.com'], outgoingHost: '' },
+    ])
+  })
+})

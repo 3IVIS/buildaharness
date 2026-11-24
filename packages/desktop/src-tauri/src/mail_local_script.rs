@@ -1,7 +1,7 @@
 //! Changes to mail made through Apple Mail's own automation (plans/aielia_email_capabilities_plan.html, phase D3).
 //!
 //! Mail makes the change and syncs it to the server with its own login, so Aielia needs no sign-in. Rules this file keeps, each covered by a test:
-//!  - The webview never sends script text. It names an allow-listed action (`move`, `set_read`, `set_flagged`, `create_draft`, `list_accounts`)
+//!  - The webview never sends script text. It names an allow-listed action (`move`, `set_read`, `set_flagged`, `create_draft`, `list_accounts`, `account_details`)
 //!    and passes values; the scripts live here.
 //!  - Values reach the script only as `argv` items (after `--`), never joined into the script text, so a subject or folder name with quotes,
 //!    backslashes, newlines or script keywords cannot become code.
@@ -156,6 +156,56 @@ on run argv
 end run
 "#;
 
+/// What Mail knows about each account's server settings, so the sign-in form can be filled in and only the password asked for. Mail's scripting
+/// interface does not expose passwords and this does not try to read any: it prints only addresses, user name, server names, ports and the
+/// account type. Each property is read inside `try`, because a service account (iCloud, Exchange) may not have all of them.
+const ACCOUNT_DETAILS: &str = r#"
+on run argv
+	set out to ""
+	tell application "Mail"
+		repeat with a in accounts
+			set kindText to ""
+			set userText to ""
+			set hostText to ""
+			set portText to ""
+			set sslText to ""
+			set mailText to ""
+			set outHostText to ""
+			try
+				set kindText to (account type of a) as string
+			end try
+			try
+				set userText to user name of a
+			end try
+			try
+				set hostText to server name of a
+			end try
+			try
+				set portText to (port of a) as string
+			end try
+			try
+				set sslText to (uses ssl of a) as string
+			end try
+			try
+				set mailText to ""
+				repeat with m in (email addresses of a)
+					if mailText is "" then
+						set mailText to m as string
+					else
+						set mailText to mailText & "," & (m as string)
+					end if
+				end repeat
+			end try
+			try
+				set outHostText to server name of (smtp server of a)
+			end try
+			set out to out & (id of a) & tab & (name of a) & tab & kindText & tab & userText & tab & hostText & tab & portText & tab & sslText & tab & mailText & tab & outHostText & linefeed
+		end repeat
+	end tell
+	return out
+end run
+"#;
+
 /// (kind, script body, minimum argument count). The handlers are appended to every script.
 const SCRIPTS: &[(&str, &str, usize)] = &[
   ("move", MOVE, 4),
@@ -163,6 +213,7 @@ const SCRIPTS: &[(&str, &str, usize)] = &[
   ("set_flagged", SET_FLAGGED, 4),
   ("create_draft", CREATE_DRAFT, 5),
   ("list_accounts", LIST_ACCOUNTS, 0),
+  ("account_details", ACCOUNT_DETAILS, 0),
 ];
 
 pub fn script_for(kind: &str) -> Option<(String, usize)> {
@@ -178,8 +229,8 @@ pub fn validate(kind: &str, args: &[String]) -> Result<(), String> {
   if kind == "create_draft" && args.len() != 5 {
     return Err("bad_request: create_draft needs exactly 5 values".into());
   }
-  if kind == "list_accounts" && !args.is_empty() {
-    return Err("bad_request: list_accounts takes no values".into());
+  if (kind == "list_accounts" || kind == "account_details") && !args.is_empty() {
+    return Err("bad_request: this action takes no values".into());
   }
   if (kind == "set_read" || kind == "set_flagged") && args[2] != "true" && args[2] != "false" {
     return Err("bad_request: the third value must be true or false".into());
@@ -321,7 +372,7 @@ mod tests {
 
   #[test]
   fn only_the_listed_actions_exist() {
-    for k in ["move", "set_read", "set_flagged", "create_draft", "list_accounts"] { assert!(script_for(k).is_some(), "{k}"); }
+    for k in ["move", "set_read", "set_flagged", "create_draft", "list_accounts", "account_details"] { assert!(script_for(k).is_some(), "{k}"); }
     for k in ["send", "delete", "run", "", "move; do shell script \"x\""] { assert!(script_for(k).is_none(), "{k:?}"); }
   }
 
@@ -354,6 +405,8 @@ mod tests {
     assert!(validate("create_draft", &s(&["", "subj", "body", "", ""])).is_ok());
     assert!(validate("create_draft", &s(&["subj", "body"])).is_err());
     assert!(validate("list_accounts", &s(&["x"])).is_err());
+    assert!(validate("account_details", &s(&["x"])).is_err());
+    assert!(validate("account_details", &s(&[])).is_ok());
     assert!(validate("move", &s(&["a", "p", "q", "id\0x"])).is_err());
     assert!(validate("nope", &[]).is_err());
   }

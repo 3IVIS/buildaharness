@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AccountStore, AppleMailActions, ImapSignInError, reopenImapAccount, removeImapAccount, signInImap, tauriLocalMailSource, tauriScriptRunner,
-  type AccountRecord, type AccountSettings, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
+  suggestImapSettings, type AccountRecord, type AccountSettings, type ImapSuggestion, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
 } from '@buildaharness/aielia'
 import { appSwitchHandler, type AppId } from '../app-switch'
 import { desktopEmailPlatform, type Invoke } from './desktop-platform'
@@ -22,6 +22,8 @@ export interface LocalMailKit {
   source: LocalMailSource
   actions?: LocalMailActions
   listAccountNames?: () => Promise<Array<{ id: string; name: string }>>
+  /** The server settings of the accounts in Apple Mail (no passwords), to fill in the sign-in form. */
+  listImapSuggestions?: () => Promise<ImapSuggestion[]>
   openFullDiskAccessSettings?: () => void
   appName?: string
   revealApp?: () => void
@@ -53,6 +55,7 @@ async function tauriLocalKit(): Promise<LocalMailKit> {
   const appName = await import('@tauri-apps/api/app').then((m) => m.getName(), () => undefined)
   return {
     source: tauriLocalMailSource(invoke), actions, listAccountNames: () => actions.listAccounts(),
+    listImapSuggestions: async () => (await actions.listAccountDetails()).map(suggestImapSettings),
     openFullDiskAccessSettings: () => { void invoke('mail_local_open_privacy_settings', { pane: 'full_disk_access' }) },
     ...(appName ? { appName } : {}),
     revealApp: () => { void invoke('mail_local_reveal_app') },
@@ -207,7 +210,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     )
   }
   if (setup && connect === 'imap') {
-    return <div className="write-host write local-setup-page"><ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} /></div>
+    return <div className="write-host write local-setup-page"><ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} {...(kit?.listImapSuggestions ? { loadSuggestions: kit.listImapSuggestions } : {})} /></div>
   }
   if (setup && kit) {
     return (

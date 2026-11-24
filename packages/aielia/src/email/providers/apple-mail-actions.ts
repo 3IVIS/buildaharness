@@ -8,7 +8,7 @@ import type { LocalMailActions, LocalMessageRef } from './local-mail.js'
  * backslashes or newlines is just data. Nothing here can send or delete. No `node:*` and no DOM imports.
  */
 
-export type ScriptKind = 'move' | 'set_read' | 'set_flagged' | 'create_draft' | 'list_accounts'
+export type ScriptKind = 'move' | 'set_read' | 'set_flagged' | 'create_draft' | 'list_accounts' | 'account_details'
 
 /** Runs one allow-listed action and returns what the script printed. Implemented by the desktop app over `mail_local_script`. */
 export interface ScriptRunner { run(kind: ScriptKind, args: string[]): Promise<string> }
@@ -94,4 +94,19 @@ export class AppleMailActions implements LocalMailActions {
     const out = await this.run('list_accounts', [])
     return out.split('\n').filter(Boolean).map((l) => { const [id, ...rest] = l.split('\t'); return { id: id!, name: rest.join('\t') } })
   }
+
+  /**
+   * What Mail knows about each account's servers (never a password), so the sign-in form can be filled in. One record per account; a field Mail
+   * does not have for a service account is an empty string. Asking uses Mail's automation, the same permission as the account names.
+   */
+  async listAccountDetails(): Promise<MailAccountDetails[]> {
+    const out = await this.run('account_details', [])
+    return out.split('\n').filter(Boolean).map((l) => {
+      const [id = '', name = '', kind = '', user = '', host = '', port = '', ssl = '', mails = '', outHost = ''] = l.split('\t')
+      return { id, name, kind, user, host, port: Number(port) || 0, ssl: ssl === 'true', addresses: mails.split(',').map((x) => x.trim()).filter(Boolean), outgoingHost: outHost }
+    })
+  }
 }
+
+/** One account as Mail describes it. */
+export interface MailAccountDetails { id: string; name: string; kind: string; user: string; host: string; port: number; ssl: boolean; addresses: string[]; outgoingHost: string }
