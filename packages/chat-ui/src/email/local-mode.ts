@@ -1,9 +1,10 @@
 import type { ILLMClient } from '@buildaharness/runtime'
 import {
-  EmailWorkbench, InMemoryEmailCache, LocalMailProvider, classifyLocalFolder, inferOwnAddress, resolveFolderKinds, syncForWindow,
-  type Account, type EmailProvider, type LocalMailActions, type LocalMailSource, type Message, type SettingsStore, type WorkbenchEvent,
+  InMemoryEmailCache, LocalMailProvider, classifyLocalFolder, inferOwnAddress, resolveFolderKinds, syncForWindow,
+  type Account, type LocalMailActions, type LocalMailSource, type SettingsStore, type WorkbenchEvent,
 } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
+import { assembleMailbox } from './mailbox-assemble'
 
 /** A settings store that lives for the session (the review window and the covered range are re-derived on the next start). */
 const sessionSettings = (): SettingsStore => {
@@ -55,31 +56,5 @@ export async function createLocalMailbox(o: LocalMailboxOptions): Promise<Sample
     await syncForWindow(provider, cache, settings, o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
     parts.push({ provider, cache, suffix: o.accountIds.length > 1 ? ` (${i + 1})` : '' })
   }
-  const folders = (await Promise.all(parts.map(async (p) => (await p.cache.getFolders(p.provider.account.id)).map((f) => ({ ...f, name: `${f.name}${p.suffix}` }))))).flat()
-  const cacheOf = new Map(folders.map((f) => [f.id, parts.find((p) => p.provider.account.id === f.accountId)!.cache] as const))
-  const loadFolder = async (folderId: string): Promise<Message[]> => {
-    const cache = cacheOf.get(folderId)
-    return cache ? (await cache.queryMessages({ folderId }, { offset: 0, limit: 500 })).items : []
-  }
-  const inboxes = folders.filter((f) => f.kind === 'inbox')
-  const inbox = (await Promise.all(inboxes.map((f) => loadFolder(f.id)))).flat().sort((a, b) => b.date.localeCompare(a.date))
-  const first: EmailProvider = parts[0]!.provider
-  let workbench: EmailWorkbench | undefined
-  if (model) {
-    workbench = new EmailWorkbench({ provider: first, cache: parts[0]!.cache, model, window: o.windowDays ?? 30, ...(o.onEvent ? { onEvent: o.onEvent } : {}), ...(o.now ? { now: () => o.now!.toISOString() } : {}) })
-    await workbench.refresh()
-  }
-  const wb = workbench
-  return {
-    provider: first, folders, inbox, todo: [], spam: [],
-    live: { label: 'Apple Mail on this computer.', serverSearch: false },
-    loadFolder,
-    ...(wb ? { workbench: wb } : {}),
-    ask: wb
-      ? async (text: string) => {
-          const a = await wb.ask(text)
-          return { reply: a.cited.length ? `${a.reply}\n\nFrom: ${a.cited.map((c) => c.subject).join('; ')}` : a.reply, model: 'app' }
-        }
-      : async () => ({ reply: 'Aielia\'s mail chat is not connected to a model here, so it cannot answer about this mailbox. You can still read and search it.', model: 'local' }),
-  }
+  return assembleMailbox(parts, { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
 }
