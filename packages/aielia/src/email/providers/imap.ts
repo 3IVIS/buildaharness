@@ -44,6 +44,13 @@ const DEFAULT_LIMIT = 50
 const HEADER_FIELDS = 'MESSAGE-ID REFERENCES IN-REPLY-TO SUBJECT FROM TO CC DATE LIST-UNSUBSCRIBE LIST-ID AUTHENTICATION-RESULTS REPLY-TO'
 const KEEP_HEADERS = ['message-id', 'in-reply-to', 'references', 'list-unsubscribe', 'list-id', 'authentication-results', 'reply-to']
 const FLAG_BITS = { seen: 1, flagged: 2, draft: 4 }
+/**
+ * Network use (the owner asked that sync not use much mobile or metered data): a list or search page fetches at most this many bytes of each message
+ * (headers and the start of the body, which holds the text; attachments sit after it and are cut off). The whole message is fetched only when the
+ * owner opens it or a thread (`getMessage`, `getThread`).
+ */
+export const LIST_BODY_CAP = 64 * 1024
+const SEARCH_BODY_CAP = 256 * 1024
 
 const bare = (s: string): string => s.trim().replace(/^<+|>+$/g, '')
 
@@ -166,6 +173,9 @@ export class ImapEmailProvider implements EmailProvider {
     return { uids, validity: responseCode(sel, 'UIDVALIDITY') ?? '0' }
   }
 
+  /** `BODY.PEEK[]` limited to the first `cap` bytes (RFC 3501 partial fetch), or the whole message when `cap` is absent. */
+  private bodyItem(cap?: number): string { return cap ? `BODY.PEEK[]<0.${cap}>` : 'BODY.PEEK[]' }
+
   private async fetchEntries(f: FolderRec, uids: number[], items: string): Promise<Array<Entry & { raw?: string }>> {
     if (!uids.length) return []
     const [sel, res] = await this.t.run([{ command: `EXAMINE ${this.q(f.path)}` }, { command: `UID FETCH ${uidSet(uids)} (UID FLAGS INTERNALDATE ${items})` }])
@@ -281,13 +291,13 @@ export class ImapEmailProvider implements EmailProvider {
     }
   }
 
-  private async fullMessages(entries: Entry[], folderIdsFor: (id: string) => string[]): Promise<Message[]> {
+  private async fullMessages(entries: Entry[], folderIdsFor: (id: string) => string[], cap?: number): Promise<Message[]> {
     const byPath = new Map<string, Entry[]>()
     for (const e of entries) byPath.set(e.path, [...(byPath.get(e.path) ?? []), e])
     const out: Message[] = []
     for (const [path, list] of byPath) {
       const f = await this.requireFolder(path)
-      for (const e of await this.fetchEntries(f, list.map((x) => x.uid), 'BODY.PEEK[]')) out.push(this.toMessage(e, folderIdsFor(this.idOf(e))))
+      for (const e of await this.fetchEntries(f, list.map((x) => x.uid), this.bodyItem(cap))) out.push(this.toMessage(e, folderIdsFor(this.idOf(e))))
     }
     const order = new Map(entries.map((e, i) => [`${e.path}\n${e.uid}`, i]))
     return out.sort((a, b) => (order.get(`${a.providerId.split('|')[0]}\n${a.providerId.split('|')[2]}`) ?? 0) - (order.get(`${b.providerId.split('|')[0]}\n${b.providerId.split('|')[2]}`) ?? 0))
@@ -319,7 +329,8 @@ export class ImapEmailProvider implements EmailProvider {
   async listMessages(folderId: string, opts: PageOptions = {}): Promise<Page<Message>> {
     const f = await this.requireFolder(folderId)
     const limit = Math.max(1, opts.limit ?? DEFAULT_LIMIT)
-    const { uids, validity } = await this.uidsOf(f)
+    // With a window, the server is asked only for mail received since it, so older mail is never listed, let alone downloaded.
+    const { uids, validity } = await this.uidsOf(f, opts.since ? `SINCE ${imapDate(opts.since)}` : 'ALL')
     let rest = uids
     const cur = this.pageStart(opts.pageToken, 'u')
     if (cur !== undefined) {
@@ -328,14 +339,14 @@ export class ImapEmailProvider implements EmailProvider {
       rest = uids.filter((u) => u < Number(last))
     }
     const take = rest.slice(0, limit)
-    const items = (await this.fetchEntries(f, take, 'BODY.PEEK[]')).sort((a, b) => b.uid - a.uid).map((e) => this.toMessage(e, [f.path]))
+    const items = (await this.fetchEntries(f, take, this.bodyItem(LIST_BODY_CAP))).sort((a, b) => b.uid - a.uid).map((e) => this.toMessage(e, [f.path]))
     return { items, ...(rest.length > take.length ? { nextPageToken: `u${validity}:${take[take.length - 1]}` } : {}) }
   }
 
   async listThreads(folderId: string, opts: PageOptions = {}): Promise<Page<Thread>> {
     const f = await this.requireFolder(folderId)
     const limit = Math.max(1, opts.limit ?? DEFAULT_LIMIT)
-    const { uids } = await this.uidsOf(f)
+    const { uids } = await this.uidsOf(f, opts.since ? `SINCE ${imapDate(opts.since)}` : 'ALL')
     const heads = await this.fetchHeaders(f, uids.slice(0, this.windowSize))
     const groups = new Map<string, Array<{ id: string; entry: Entry }>>()
     for (const e of heads) {
@@ -393,7 +404,7 @@ export class ImapEmailProvider implements EmailProvider {
     const start = Number(this.pageStart(opts.pageToken, 'o') ?? 0)
     if (!Number.isInteger(start) || start < 0) throw new EmailProviderError('invalid_argument', 'unknown page token')
     const slice = ordered.slice(start, start + limit)
-    const items = await this.fullMessages(slice.map(([, es]) => es[0]), (id) => [...new Set(byId.get(id)!.map((e) => e.path))])
+    const items = await this.fullMessages(slice.map(([, es]) => es[0]), (id) => [...new Set(byId.get(id)!.map((e) => e.path))], SEARCH_BODY_CAP)
     return { items, ...(start + limit < ordered.length ? { nextPageToken: `o${start + limit}` } : {}) }
   }
 

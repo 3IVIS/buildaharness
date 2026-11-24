@@ -185,13 +185,15 @@ export class ImapFixtureServer implements ImapTransport {
       case 'FETCH': {
         const set = parseSet(t[2], max)
         const wantBody = /BODY\.PEEK\[\]/.test(line)
+        const partial = /BODY\.PEEK\[\]<0\.(\d+)>/.exec(line)
+        const cap = partial ? Number(partial[1]) : undefined
         const fields = /HEADER\.FIELDS \(([^)]*)\)/.exec(line)?.[1].split(/\s+/).map((x) => x.toLowerCase())
         let out = ''
         b.msgs.forEach((m, i) => {
           if (!set.has(m.uid)) return
           const flags = [...m.flags].join(' ')
           let body = ''
-          if (wantBody) body = ` BODY[] {${new TextEncoder().encode(m.raw).length}}\r\n${m.raw}`
+          if (wantBody) { const raw = cap === undefined ? m.raw : new TextDecoder().decode(new TextEncoder().encode(m.raw).slice(0, cap)); body = ` BODY[]${cap === undefined ? '' : '<0>'} {${new TextEncoder().encode(raw).length}}\r\n${raw}` }
           else if (fields) {
             const head = m.raw.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/).filter((l) => fields.includes(l.split(':')[0].toLowerCase())).join('\r\n')
             const blob = `${head}\r\n\r\n`
