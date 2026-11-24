@@ -14,3 +14,6 @@
 .local-setup__accounts label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; color: var(--text); }
 .local-setup__count { margin-left: auto; color: var(--muted); font-size: 0.85rem; }
 .local-setup__note { font-size: 0.85rem; }
+
+.local-setup__form { display: flex; flex-direction: column; gap: 0.6rem; max-width: 28rem; }
+.local-setup__form label { display: flex; flex-direction: column; gap: 0.2rem; }

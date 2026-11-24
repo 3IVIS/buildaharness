@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppleMailActions, tauriLocalMailSource, tauriScriptRunner, type AssistantConfig, type LocalMailActions, type LocalMailSource } from '@buildaharness/aielia'
+import {
+  AccountStore, AppleMailActions, ImapSignInError, reopenImapAccount, removeImapAccount, signInImap, tauriLocalMailSource, tauriScriptRunner,
+  type AccountRecord, type AccountSettings, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
+} from '@buildaharness/aielia'
 import { appSwitchHandler, type AppId } from '../app-switch'
 import { desktopEmailPlatform, type Invoke } from './desktop-platform'
 import type { ILLMClient } from '@buildaharness/runtime'
 import type { WorkbenchEvent } from '@buildaharness/aielia'
 import { createSampleMailbox, type SampleMailbox } from './sample-mode'
 import { createLocalMailbox } from './local-mode'
+import { createRemoteMailbox } from './remote-mode'
+import { ConnectChooser, type ConnectRoute } from './ConnectChooser'
+import { ImapSignInForm } from './ImapSignInForm'
 import { LocalMailSetup } from './LocalMailSetup'
 import { monitorLog, startEmailMonitor } from './monitor'
 import { SampleMailboxView } from './SampleMailboxView'
@@ -20,6 +26,21 @@ export interface LocalMailKit {
   appName?: string
   revealApp?: () => void
   restartApp?: () => void
+}
+
+/** What the sign-in routes need from the desktop app: Rust's commands (keychain, mail servers) and a place for the account list (never secrets). A test passes its own. */
+export interface RemoteMailKit { invoke: MailInvoke; settings: AccountSettings }
+
+/** The account list is not secret (no password or token is ever in a record), so it lives in this app's own storage. */
+const localStorageSettings = (): AccountSettings => ({
+  getSetting: async (k) => { try { const v = localStorage.getItem(`aielia-email.${k}`); return v ? JSON.parse(v) : undefined } catch { return undefined } },
+  setSetting: async (k, v) => { try { localStorage.setItem(`aielia-email.${k}`, JSON.stringify(v)) } catch { /* the list is not kept; the account still works for this session */ } },
+})
+
+async function tauriRemoteKit(): Promise<RemoteMailKit | undefined> {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return undefined
+  const core = await import('@tauri-apps/api/core')
+  return { invoke: core.invoke as MailInvoke, settings: localStorageSettings() }
 }
 
 /** A workbench event for the record: the long fields (what was sent to the model and what came back) are cut short. */
@@ -44,11 +65,15 @@ async function tauriLocalKit(): Promise<LocalMailKit> {
  * (network and secrets behind the F7 interfaces). Loaded only when opened (see App.tsx). It opens on the sample mailbox. "Connect" offers the mail Apple Mail
  * already has on this computer (no second sign-in, read-only); the sign-in route is not wired in the desktop app yet and says so.
  */
-export default function EmailHost({ config, onClose, onSwitch, localKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; localKit?: LocalMailKit }): React.JSX.Element {
+export default function EmailHost({ config, onClose, onSwitch, localKit, remoteKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; localKit?: LocalMailKit; remoteKit?: RemoteMailKit }): React.JSX.Element {
   const [mailbox, setMailbox] = useState<SampleMailbox | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [kit, setKit] = useState<LocalMailKit | undefined>()
   const [setup, setSetup] = useState(false)
+  const [connect, setConnect] = useState<'none' | 'chooser' | 'imap'>('none')
+  const [remoteKitState, setRemoteKit] = useState<RemoteMailKit | undefined>(remoteKit)
+  const [saved, setSaved] = useState<AccountRecord[]>([])
+  const remote = useRef(new Map<string, { rec: AccountRecord; provider: EmailProvider }>())
   const [notice, setNotice] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
   const [llm, setLlm] = useState<ILLMClient | undefined>()
@@ -73,14 +98,26 @@ export default function EmailHost({ config, onClose, onSwitch, localKit }: { con
 
   const openSetup = useCallback(async () => {
     setNotice(undefined)
-    try { setKit(localKit ?? (await tauriLocalKit())); setSetup(true) } catch (e) { setNotice(`Reading the mail on this computer is not available: ${e instanceof Error ? e.message : String(e)}`) }
-  }, [localKit])
+    try {
+      const rk = remoteKitState ?? (await tauriRemoteKit())
+      if (rk) {
+        setRemoteKit(rk)
+        setSaved(await new AccountStore(rk.settings).list())
+        setKit(localKit ?? (await tauriLocalKit().catch(() => undefined)))
+        setConnect('chooser'); setSetup(true)
+        return
+      }
+      setKit(localKit ?? (await tauriLocalKit())); setSetup(true)
+    } catch (e) { setNotice(`Reading the mail on this computer is not available: ${e instanceof Error ? e.message : String(e)}`) }
+  }, [localKit, remoteKitState])
 
   const [chosen, setChosen] = useState<{ ids: string[]; labels: Record<string, string>; active: string } | undefined>()
   const loaded = useRef(new Map<string, SampleMailbox>())
 
   /** One account at a time: its own folders, its own review, no ambiguity about which mail Aielia is looking at. Each is read once and kept. */
   const openAccount = async (id: string): Promise<void> => {
+    const r = remote.current.get(id)
+    if (r) { await openRemote(r.rec, r.provider); return }
     if (!kit) return
     setBusy(true)
     monitorLog('open_account', { account: id.slice(0, 8), model: llm ? 'connected' : 'none' })
@@ -101,6 +138,54 @@ export default function EmailHost({ config, onClose, onSwitch, localKit }: { con
     } finally { setBusy(false) }
   }
 
+  /** A signed-in account: its mailbox is read once and kept, like a local one. */
+  const openRemote = async (rec: AccountRecord, provider: EmailProvider): Promise<void> => {
+    setBusy(true)
+    monitorLog('open_account', { account: rec.id.slice(0, 8), route: rec.route, model: llm ? 'connected' : 'none' })
+    try {
+      let box = loaded.current.get(rec.id)
+      if (!box) {
+        setActivity([])
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: rec.windowDays, ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
+        loaded.current.set(rec.id, box)
+      }
+      remote.current.set(rec.id, { rec, provider })
+      setMailbox(box)
+      setChosen((c) => {
+        const ids = c ? [...new Set([...c.ids, rec.id])] : [rec.id]
+        return { ids, labels: { ...(c?.labels ?? {}), [rec.id]: rec.displayName }, active: rec.id }
+      })
+      setSetup(false); setConnect('none')
+      monitorLog('mailbox_ready', { account: rec.id.slice(0, 8), route: rec.route })
+    } catch (e) {
+      monitorLog('use_accounts_failed', { error: e instanceof Error ? e.message : String(e) })
+      setNotice(`Aielia could not read that mail: ${e instanceof Error ? e.message : String(e)}`)
+    } finally { setBusy(false) }
+  }
+
+  const signInWithImap = async (input: ImapSignInInput): Promise<void> => {
+    if (!remoteKitState) throw new ImapSignInError('server_error', 'Signing in is not available here.')
+    const { record, provider } = await signInImap({ invoke: remoteKitState.invoke, store: new AccountStore(remoteKitState.settings) }, input)
+    setSaved((a) => [...a, record])
+    await openRemote(record, provider)
+  }
+
+  const openSaved = async (id: string): Promise<void> => {
+    const rec = saved.find((a) => a.id === id)
+    if (!rec || !remoteKitState) return
+    setBusy(true)
+    try { await openRemote(rec, await reopenImapAccount(remoteKitState.invoke, rec)) }
+    catch (e) { setNotice(`Could not open ${rec.displayName}: ${e instanceof Error ? e.message : String(e)}`); setBusy(false) }
+  }
+
+  /** Sign out and forget (used by the accounts list in Settings, S0 part 4). */
+  const forgetAccount = async (id: string): Promise<void> => {
+    if (!remoteKitState) return
+    await removeImapAccount({ invoke: remoteKitState.invoke, store: new AccountStore(remoteKitState.settings) }, id)
+    remote.current.delete(id); loaded.current.delete(id); setSaved((a) => a.filter((x) => x.id !== id))
+  }
+  void forgetAccount
+
   const chooseAccounts = async (ids: string[], labels: Record<string, string>): Promise<void> => {
     monitorLog('use_accounts', { accounts: ids.length })
     loaded.current.clear()
@@ -112,13 +197,25 @@ export default function EmailHost({ config, onClose, onSwitch, localKit }: { con
 
   if (error) return <div className="write-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p role="alert">Email could not start: {error}</p></div>
   if (!mailbox) return <div className="write-host"><div className="write-host__bar"><button type="button" onClick={onClose}>← Back to chat</button></div><p>Opening Email…</p></div>
+  if (setup && connect === 'chooser') {
+    return (
+      <div className="write-host write local-setup-page">
+        <ConnectChooser saved={saved} appleMailAvailable={kit !== undefined} onPick={(r: ConnectRoute) => { monitorLog('route_picked', { route: r }); setConnect(r === 'imap' ? 'imap' : 'none') }} onOpenSaved={(id) => void openSaved(id)} onCancel={() => { setSetup(false); setConnect('none') }} />
+        {busy && <p role="status">Reading your mail…</p>}
+        {notice && <p role="alert">{notice}</p>}
+      </div>
+    )
+  }
+  if (setup && connect === 'imap') {
+    return <div className="write-host write local-setup-page"><ImapSignInForm onSubmit={signInWithImap} onCancel={() => setConnect('chooser')} /></div>
+  }
   if (setup && kit) {
     return (
       <div className="write-host write local-setup-page">
         <LocalMailSetup
           source={kit.source} {...(kit.listAccountNames ? { listAccountNames: kit.listAccountNames } : {})} {...(kit.openFullDiskAccessSettings ? { openFullDiskAccessSettings: kit.openFullDiskAccessSettings } : {})} {...(kit.appName ? { appName: kit.appName } : {})} {...(kit.revealApp ? { revealApp: kit.revealApp } : {})} {...(kit.restartApp ? { restartApp: kit.restartApp } : {})}
           onUse={(ids, labels) => void chooseAccounts(ids, labels)}
-          onSignIn={() => { setSetup(false); setNotice('Signing in to an account is not available in the desktop app yet. Reading the mail Apple Mail already has works without it.') }}
+          onSignIn={() => { if (remoteKitState) setConnect('chooser'); else { setSetup(false); setNotice('Signing in to an account is not available in the desktop app yet. Reading the mail Apple Mail already has works without it.') } }}
           onCancel={() => setSetup(false)}
         />
         {busy && <p role="status">Reading your mail…</p>}
