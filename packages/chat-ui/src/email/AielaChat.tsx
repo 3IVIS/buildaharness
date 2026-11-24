@@ -13,6 +13,8 @@ export interface AielaChatLine {
 export interface TaskMenu {
   groups: ReadonlyArray<{ label: string; options: ReadonlyArray<{ value: string; label: string }> }>
   onPick: (value: string) => void
+  /** A second, separate dropdown for how far back a task looks (as Write keeps its options in their own dropdown). Choosing a period runs nothing; the task uses it. */
+  period?: { label: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; onChange: (value: string) => void }
 }
 
 interface Props {
@@ -92,6 +94,14 @@ export function AielaChat(p: Props): React.JSX.Element {
       </ul>
       {p.tasks && (
         <div className="achat__tasks" role="group" aria-label="Tasks" title="Ask Aielia to do something with this mailbox. Everything here reads: nothing is moved, saved to Mail or sent.">
+          {p.tasks.period && (
+            <label className="achat__period">
+              <span>{p.tasks.period.label}</span>
+              <select aria-label={p.tasks.period.label} value={p.tasks.period.value} disabled={p.busy} onChange={(e) => p.tasks?.period?.onChange(e.target.value)}>
+                {p.tasks.period.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+          )}
           <select
             aria-label="Aielia task"
             value=""

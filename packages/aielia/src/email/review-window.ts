@@ -16,11 +16,17 @@ export type ReviewWindow = z.infer<typeof ReviewWindowSchema>
 export const REVIEW_WINDOWS: readonly ReviewWindow[] = [7, 30, 90, 365, 'all']
 export const DEFAULT_REVIEW_WINDOW: ReviewWindow = 30
 
-export const reviewWindowLabel = (w: ReviewWindow): string => (w === 'all' ? 'All messages' : `Last ${w} days`)
+/** The periods a task (catch-up, senders, folders, spam) can be run over. One day is for "what came in today", and is not a sync window. */
+export const TASK_DAYS = [1, 7, 30, 90, 365] as const
+export type TaskDays = (typeof TASK_DAYS)[number]
+/** "day" for one, "N days" otherwise, so a sentence never reads "last 1 days". */
+export const daysPhrase = (d: number): string => (d === 1 ? 'day' : `${d} days`)
+
+export const reviewWindowLabel = (w: ReviewWindow | 1): string => (w === 'all' ? 'All messages' : `Last ${daysPhrase(w)}`)
 
 const DAY_MS = 86_400_000
 /** The earliest instant inside the window, as ISO; undefined for `all`. */
-export function windowSince(w: ReviewWindow, now: Date = new Date()): string | undefined {
+export function windowSince(w: ReviewWindow | 1, now: Date = new Date()): string | undefined {
   return w === 'all' ? undefined : new Date(now.getTime() - w * DAY_MS).toISOString()
 }
 

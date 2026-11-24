@@ -344,5 +344,7 @@
 /* The task box above the text box, as in Write (its "Adjust or do…" box): a bordered row with one full-width dropdown. */
 .achat__tasks { flex: none; margin: 0 12px 8px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--tint-1, var(--bg)); }
 .write .achat__tasks select { width: 100%; min-width: 0; box-sizing: border-box; }
+.achat__tasks { display: grid; gap: 6px; }
+.achat__period { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
 .achat__line--rich { max-width: 100%; white-space: normal; }
 .achat__line--working { color: var(--muted); font-style: italic; }

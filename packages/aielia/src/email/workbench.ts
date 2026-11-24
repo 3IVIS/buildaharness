@@ -4,7 +4,7 @@ import type { EmailProvider } from './provider.js'
 import { InMemoryTriageStore, triageThreads, type TriageThread } from './triage.js'
 import { InMemoryJunkStore, classifyJunk, learnJunkSignals, type JunkSignals, type JunkVerdict } from './junk.js'
 import { catchUpParts, estimateCatchUp, runCatchUp, type CatchUpResult } from './catch-up.js'
-import { REVIEW_WINDOWS, reviewWindowLabel, windowSince, type ReviewWindow } from './review-window.js'
+import { REVIEW_WINDOWS, daysPhrase, reviewWindowLabel, windowSince, type ReviewWindow, type TaskDays } from './review-window.js'
 import { buildTodoList, type ScoredTodo } from './todo.js'
 import { RuleStore, exactMatch, learnExactRules } from './rules.js'
 import { correspondentsOf, createRuleGate, eligibleMessageIds } from './rule-gate.js'
@@ -122,7 +122,7 @@ export class EmailWorkbench {
   }
 
   /** Review the mail of a window and say what needs a response. Records the reviews; changes no mail. */
-  async catchUp(days: ReviewWindow = 7): Promise<CatchUpView> {
+  async catchUp(days: ReviewWindow | 1 = 7): Promise<CatchUpView> {
     this.label = `catch-up ${days}`
     const since = windowSince(days, new Date(this.now()))
     const deps = { account: this.account, cache: this.o.cache, store: this.triage, model: this.model, ...(since ? { since } : {}), batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: (p: { done: number; total: number }) => this.emit({ kind: 'count', label: 'Reviewing mail', done: p.done, total: p.total }) }
@@ -171,10 +171,10 @@ export class EmailWorkbench {
   }
 
   /** The senders of the last `days` days of inbox mail, grouped by what kind of sender they are. */
-  async senders(days: 7 | 30 | 90 = 30): Promise<SendersView> {
+  async senders(days: TaskDays = 30): Promise<SendersView> {
     const since = Date.parse(this.now()) - days * 86_400_000
     const recent = this.inboxThreads().filter((i) => Date.parse(i.thread.lastMessageAt) >= since)
-    if (recent.length === 0) return { windowDays: days, total: 0, groups: [], unsorted: 0, note: `There is no inbox mail in the last ${days} days in this account, so there are no senders to sort. Try a wider window, or another account.` }
+    if (recent.length === 0) return { windowDays: days, total: 0, groups: [], unsorted: 0, note: `There is no inbox mail in the last ${daysPhrase(days)} in this account, so there are no senders to sort. Try a wider window, or another account.` }
     const { profiles, unsorted } = await this.profileSenders(recent)
     const threadsIn = new Map<string, number>()
     for (const i of recent) { const s = i.messages.filter((m) => m.from.address.toLowerCase() !== this.account.address.toLowerCase()).pop()?.from.address.toLowerCase(); if (s) threadsIn.set(s, (threadsIn.get(s) ?? 0) + 1) }
@@ -187,7 +187,7 @@ export class EmailWorkbench {
     }
     const out: SenderGroup[] = SENDER_KINDS.filter((k) => groups.has(k)).map((kind) => ({ kind, label: SENDER_KIND_LABEL[kind], senders: groups.get(kind)!.sort((a, b) => b.threads - a.threads) }))
     const view: SendersView = { windowDays: days, total: [...groups.values()].reduce((n, g) => n + g.length, 0), groups: out, unsorted }
-    this.emit({ kind: 'result', text: `Senders (last ${days} days): ${view.total} sender(s): ${out.map((g) => `${g.senders.length} ${g.label.toLowerCase()}`).join(', ')}` })
+    this.emit({ kind: 'result', text: `Senders (last ${daysPhrase(days)}): ${view.total} sender(s): ${out.map((g) => `${g.senders.length} ${g.label.toLowerCase()}`).join(', ')}` })
     return view
   }
 
@@ -202,15 +202,15 @@ export class EmailWorkbench {
    * Judge the last 30 days of the inbox for spam: learned signals, then the model, then the guards. A thread is first reviewed for replies, because
    * spam may never be called on mail that needs one. Returns proposals; nothing moves.
    */
-  async spam(days: 7 | 30 | 90 = 30): Promise<SpamView> {
+  async spam(days: TaskDays = 30): Promise<SpamView> {
     const since = Date.parse(this.now()) - days * 86_400_000
     const recent = this.inboxThreads().filter((i) => Date.parse(i.thread.lastMessageAt) >= since)
     if (recent.length === 0) {
-      const note = `There is no inbox mail in the last ${days} days in this account, so there is nothing to check. Try a wider window, or another account.`
+      const note = `There is no inbox mail in the last ${daysPhrase(days)} in this account, so there is nothing to check. Try a wider window, or another account.`
       this.emit({ kind: 'result', text: note })
       return { rows: [], windowDays: days, note, threads: 0, unsure: 0, notSpam: 0, failedCalls: 0, learned: { senders: this.signals.junkSenders.length, domains: this.signals.junkDomains.length, correspondents: this.signals.correspondents.length } }
     }
-    this.emit({ kind: 'step', text: `Spam: ${recent.length} inbox thread(s) in ${days} days. Senders are profiled first (a genuine business's newsletter is not spam), then only the senders that stay unclear are judged` })
+    this.emit({ kind: 'step', text: `Spam: ${recent.length} inbox thread(s) in ${daysPhrase(days)}. Senders are profiled first (a genuine business's newsletter is not spam), then only the senders that stay unclear are judged` })
     const { records } = await this.profileSenders(recent)
     this.label = 'spam judgement'
     const res = await classifyJunk(recent, {
@@ -230,7 +230,7 @@ export class EmailWorkbench {
       rows, windowDays: days, threads: recent.length, unsure: vs.filter((v) => v.verdict === 'unsure').length, notSpam: vs.filter((v) => v.verdict === 'not_spam').length, failedCalls: res.failedCalls,
       learned: { senders: this.signals.junkSenders.length, domains: this.signals.junkDomains.length, correspondents: this.signals.correspondents.length },
     }
-    this.emit({ kind: 'result', text: `Spam (last ${days} days): ${rows.length} probably spam, ${view.unsure} unsure, ${view.notSpam} not spam of ${recent.length}. Nothing was moved.` })
+    this.emit({ kind: 'result', text: `Spam (last ${daysPhrase(days)}): ${rows.length} probably spam, ${view.unsure} unsure, ${view.notSpam} not spam of ${recent.length}. Nothing was moved.` })
     return view
   }
 
@@ -239,23 +239,23 @@ export class EmailWorkbench {
    * yet are reviewed first (the same review the catch-up makes), because "informative" is decided from that record in code. Mail that needs a
    * reply, has a deadline or is urgent is never offered a folder. Proposals only: nothing moves.
    */
-  async filing(days: 7 | 30 | 90 = 30): Promise<FilingView> {
+  async filing(days: TaskDays = 30): Promise<FilingView> {
     const since = Date.parse(this.now()) - days * 86_400_000
     const recent = this.inboxThreads().filter((i) => Date.parse(i.thread.lastMessageAt) >= since)
     if (recent.length === 0) {
-      const note = `There is no inbox mail in the last ${days} days in this account, so there is nothing to file. Try a wider window, or another account.`
+      const note = `There is no inbox mail in the last ${daysPhrase(days)} in this account, so there is nothing to file. Try a wider window, or another account.`
       this.emit({ kind: 'result', text: note })
       return { windowDays: days, threads: 0, informative: 0, needAction: 0, undecided: 0, undecidedRows: [], destinations: [], groups: [], failedCalls: 0, note }
     }
     const need: TriageThread[] = []
     for (const i of recent) if (!(await this.triage.get(i.thread.id))) need.push(i)
-    this.emit({ kind: 'step', text: `Filing: ${recent.length} inbox thread(s) in ${days} days; ${need.length} still to review so it is known which need nothing from you` })
+    this.emit({ kind: 'step', text: `Filing: ${recent.length} inbox thread(s) in ${daysPhrase(days)}; ${need.length} still to review so it is known which need nothing from you` })
     this.label = 'review for filing'
     const count = (label: string) => (done: number, total: number): void => this.emit({ kind: 'count', label, done, total })
     if (need.length) { count('Reviewing mail')(0, need.length); await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: count('Reviewing mail') }) }
     this.label = 'filing suggestions'
     const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS, onProgress: count('Choosing folders') }, days)
-    this.emit({ kind: 'result', text: `Filing (last ${days} days): ${filingSummary(view)}` })
+    this.emit({ kind: 'result', text: `Filing (last ${daysPhrase(days)}): ${filingSummary(view)}` })
     return view
   }
 

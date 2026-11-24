@@ -38,6 +38,7 @@ export async function assembleMailbox(parts: MailboxPart[], o: AssembleOptions):
   return {
     provider: first, folders, inbox, todo: [], spam: [],
     live: { label: o.label, serverSearch: o.serverSearch },
+    ...(o.windowDays === 'all' ? {} : { windowDays: o.windowDays }),
     loadFolder,
     ...(wb ? { workbench: wb } : {}),
     ask: wb
