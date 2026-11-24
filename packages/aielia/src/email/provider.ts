@@ -6,7 +6,7 @@ import type { Account, Folder, Message, Thread } from './model.js'
  * DOM imports. Provider calls return model records; a failure is a rejected promise with an `EmailProviderError`.
  */
 
-export type EmailProviderErrorCode = 'not_found' | 'invalid_argument' | 'unauthorized' | 'rate_limited' | 'unavailable'
+export type EmailProviderErrorCode = 'not_found' | 'invalid_argument' | 'unauthorized' | 'rate_limited' | 'unavailable' | 'not_permitted'
 
 export class EmailProviderError extends Error {
   constructor(public readonly code: EmailProviderErrorCode, message: string) {
