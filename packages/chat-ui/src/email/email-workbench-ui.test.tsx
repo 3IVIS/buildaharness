@@ -30,7 +30,7 @@ async function openLive() {
   // jsdom has no matchMedia, which reads as a phone (the chat is a separate tab there): ask for the desktop layout.
   window.matchMedia = ((q: string) => ({ matches: Number(/min-width: (\d+)px/.exec(q)?.[1] ?? Infinity) <= 1400, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
   const { default: EmailHost } = await import('./EmailHost')
-  const source = new FixtureLocalSource(generateSyntheticMailbox({ seed: 2 }))
+  const source = new FixtureLocalSource(generateSyntheticMailbox({ seed: 2, now: new Date().toISOString() }))
   render(<EmailHost config={config} onClose={() => undefined} localKit={{ source }} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Connect' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Use these accounts' }))
