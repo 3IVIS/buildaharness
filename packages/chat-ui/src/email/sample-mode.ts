@@ -35,6 +35,8 @@ export interface SampleMailbox {
   spam: Array<{ threadId: string; subject: string; sender: string; reason: string }>
   /** Live mailboxes with a model: the capabilities (catch-up, spam, rules, to-do, ask) over this mailbox, read-only. */
   workbench?: EmailWorkbench
+  /** Whether confirmed moves may be made now (the account's move switch, and a way to carry them out). */
+  canMove?: () => boolean
   /** A chat message is answered at once with the sample message; nothing is recorded. */
   ask: (text: string) => Promise<{ reply: string; model: string }>
 }

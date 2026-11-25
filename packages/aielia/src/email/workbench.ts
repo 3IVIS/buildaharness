@@ -1,3 +1,5 @@
+import { BULK_CEILING_PER_TURN, EmailActionError, EmailActionLog, applyChange, undoAction, type ActionContext, type EmailAction } from './action-log.js'
+import type { MovePlan } from './filing-review.js'
 import type { Account, FilingRule, Folder, Message, Thread, Triage } from './model.js'
 import type { EmailCache } from './cache.js'
 import type { EmailProvider } from './provider.js'
@@ -39,6 +41,8 @@ export type WorkbenchEvent =
   | { kind: 'tool_result'; name: string; ok: boolean; chars: number; citations: number }
 
 export interface WorkbenchOptions {
+  /** How long to wait for a mail program to write a moved message (tests shorten it). */
+  settle?: ActionContext['settle']
   provider: EmailProvider
   /** An already-synced cache of this account (see `syncForWindow`). */
   cache: EmailCache
@@ -56,6 +60,18 @@ export interface SenderGroup { kind: SenderKind; label: string; senders: SenderR
 export interface SendersView { windowDays: number; total: number; groups: SenderGroup[]; /** Senders the model did not place; asked about again next time. */ unsorted: number; note?: string }
 export interface SpamView { rows: SpamRow[]; windowDays: number; /** Set when there was nothing to judge, so a screen can say so instead of showing an empty result. */ note?: string; threads: number; unsure: number; notSpam: number; failedCalls: number; learned: { senders: number; domains: number; correspondents: number } }
 export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }> }
+
+/** What a confirmed filing move did. */
+export interface FilingMoveReport {
+  /** Messages that moved, per destination folder. */
+  moved: Array<{ folder: string; messages: number }>
+  total: number
+  /** The logged actions, in the order they ran: what undo takes back. */
+  actionIds: string[]
+  /** Set when it stopped before the end; what moved before that is listed above and can be undone. */
+  error?: string
+}
+export interface FilingUndoReport { restored: number; /** Messages left where they are: changed since the move, or gone. */ left: number; error?: string }
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
 const MAX_TOOL_STEPS = 5
@@ -76,6 +92,7 @@ export class EmailWorkbench {
   private kindOf = new Map<string, Folder['kind']>()
   private signals: JunkSignals = { junkSenders: [], junkDomains: [], correspondents: [] }
   private window: ReviewWindow
+  private readonly actions = new EmailActionLog()
 
   constructor(private readonly o: WorkbenchOptions) {
     this.window = o.window ?? 30
@@ -257,6 +274,59 @@ export class EmailWorkbench {
     const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS, onProgress: count('Choosing folders') }, days)
     this.emit({ kind: 'result', text: `Filing (last ${daysPhrase(days)}): ${filingSummary(view)}` })
     return view
+  }
+
+  private actionContext(): ActionContext {
+    return { cache: this.o.cache, provider: this.o.provider, log: this.actions, ...(this.o.now ? { now: this.o.now } : {}), ...(this.o.settle ? { settle: this.o.settle } : {}) }
+  }
+
+  /**
+   * Move what the owner confirmed on the review screen. Only the screen calls this: it is not a model tool, so mail text cannot trigger it.
+   * Only a thread's messages that are in the inbox move; its sent and already filed messages stay. More than the ceiling is refused before
+   * anything moves. It stops at the first failure and reports what had moved.
+   */
+  async moveFiled(plan: MovePlan): Promise<FilingMoveReport> {
+    const batches = plan.moves.map((m) => ({ ...m, ids: m.threadIds.flatMap((t) => (this.items.find((i) => i.thread.id === t)?.messages ?? []).filter(this.inInbox).map((x) => x.id)) })).filter((b) => b.ids.length > 0)
+    const report: FilingMoveReport = { moved: [], total: 0, actionIds: [] }
+    const asked = batches.reduce((n, b) => n + b.ids.length, 0)
+    if (asked > BULK_CEILING_PER_TURN) return { ...report, error: `${asked} messages is more than the ${BULK_CEILING_PER_TURN} that can move at once. Untick some and move the rest afterwards.` }
+    const record = (folder: string, action: EmailAction | undefined): void => {
+      if (!action) return
+      report.actionIds.push(action.id)
+      report.moved.push({ folder, messages: action.entries.length })
+      report.total += action.entries.length
+    }
+    for (const b of batches) {
+      try {
+        record(b.folder, await applyChange(this.actionContext(), { type: 'move', folderId: b.folderId }, b.ids, { confirmed: true }))
+      } catch (e) {
+        if (e instanceof EmailActionError) record(b.folder, e.action)
+        report.error = e instanceof Error ? e.message : String(e)
+        break
+      }
+    }
+    await this.refresh()
+    this.emit({ kind: 'result', text: `Filing: ${report.total} message(s) moved${report.error ? ', then stopped on an error' : ''}` })
+    return report
+  }
+
+  /** Put back what `moveFiled` moved, newest first. */
+  async undoMoves(actionIds: readonly string[]): Promise<FilingUndoReport> {
+    const out: FilingUndoReport = { restored: 0, left: 0 }
+    for (const id of [...actionIds].reverse()) {
+      try {
+        const r = await undoAction(this.actionContext(), id)
+        out.restored += r.restored.length
+        out.left += r.conflicts.length
+      } catch (e) {
+        if (e instanceof EmailActionError && e.code === 'already_undone') continue
+        out.error = e instanceof Error ? e.message : String(e)
+        break
+      }
+    }
+    await this.refresh()
+    this.emit({ kind: 'result', text: `Filing undo: ${out.restored} message(s) put back, ${out.left} left` })
+    return out
   }
 
   /** Rule proposals from how mail is already filed. Only mail that needs no real action may fall into a rule (the gate). Nothing is applied. */

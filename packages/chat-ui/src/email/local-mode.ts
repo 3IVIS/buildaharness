@@ -56,5 +56,5 @@ export async function createLocalMailbox(o: LocalMailboxOptions): Promise<Sample
     await syncForWindow(provider, cache, settings, o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
     parts.push({ provider, cache, suffix: o.accountIds.length > 1 ? ` (${i + 1})` : '' })
   }
-  return assembleMailbox(parts, { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
+  return assembleMailbox(parts, { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, ...(o.actions ? { canMove: () => true } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
 }

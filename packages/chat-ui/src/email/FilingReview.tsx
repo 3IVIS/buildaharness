@@ -1,14 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  initialChoices, isNew, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread, type Choices, type FilingView,
+  initialChoices, isNew, movePlan, newDest, plannedCount, reviewGroups, setMany, setThread, type Choices, type FilingMoveReport, type FilingUndoReport, type FilingView, type MovePlan,
 } from '@buildaharness/aielia'
 
 /**
  * The folder suggestions for informative mail, where the owner decides: tick or untick each email or a whole folder's worth, change the folder of
- * one, then review what would move. In this version moving is switched off: the review says what would move and nothing in Mail changes. The
+ * one, then review what would move. With a `mover`, confirming the review moves the mail and offers undo; without one the review is a preview. The
  * state is pure (`filing-review.ts` in the library); this only draws it. Text from mail (subjects, senders, reasons) is only ever rendered as text.
  */
-export function FilingReview({ view, onOpen }: { view: FilingView; onOpen?: (threadId: string) => void }): React.JSX.Element {
+export interface FilingMover { move(plan: MovePlan): Promise<FilingMoveReport>; undo(actionIds: readonly string[]): Promise<FilingUndoReport> }
+
+export function FilingReview({ view, onOpen, mover }: { view: FilingView; onOpen?: (threadId: string) => void; mover?: FilingMover }): React.JSX.Element {
+  const [report, setReport] = useState<FilingMoveReport | undefined>()
+  const [undone, setUndone] = useState<FilingUndoReport | undefined>()
+  const [working, setWorking] = useState(false)
+  const [failed, setFailed] = useState<string | undefined>()
+  // The ref stops a second click before the first re-render: a move must never be sent twice.
+  const inFlight = useRef(false)
+  const act = async (fn: () => Promise<void>): Promise<void> => {
+    if (inFlight.current) return
+    inFlight.current = true
+    setWorking(true)
+    setFailed(undefined)
+    try { await fn() } catch (e) { setFailed(e instanceof Error ? e.message : String(e)) } finally { inFlight.current = false; setWorking(false) }
+  }
   const [choices, setChoices] = useState<Choices>(() => initialChoices(view))
   const [reviewing, setReviewing] = useState(false)
   // Folded groups, by destination. With many groups they start folded (as the sender list does), with a few they start open; the owner's own folding wins.
@@ -19,6 +34,24 @@ export function FilingReview({ view, onOpen }: { view: FilingView; onOpen?: (thr
   if (view.note) return <p role="status" className="wb__note">{view.note}</p>
   const picked = plannedCount(plan)
   const all = groups.flatMap((g) => g.rows.map((r) => r.threadId))
+
+  if (report && mover) {
+    return (
+      <div className="fr">
+        <p className="wb__lead">{report.total === 0 ? 'Nothing was moved.' : `Moved ${report.total} ${report.total === 1 ? 'message' : 'messages'}:`}</p>
+        {report.moved.length > 0 && <ul className="wb__list">{report.moved.map((m) => <li key={m.folder}>{m.messages} → {m.folder}</li>)}</ul>}
+        {report.error && <p className="wb__note" role="alert">{report.error}</p>}
+        {undone && <p className="wb__note" role="status">{undone.restored} put back in the inbox.{undone.left > 0 ? ` ${undone.left} left as they are: changed or removed since.` : ''}{undone.error ? ` ${undone.error}` : ''}</p>}
+        {failed && <p className="wb__note" role="alert">{failed}</p>}
+        {report.actionIds.length > 0 && (!undone || undone.error) && (
+          <div className="fr__foot">
+            <span className="wb__muted">Undo is available until the app closes.</span>
+            <button type="button" className="wb__link" disabled={working} onClick={() => void act(async () => setUndone(await mover.undo(report.actionIds)))}>{working ? 'Undoing…' : 'Undo'}</button>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="fr">
@@ -69,14 +102,18 @@ export function FilingReview({ view, onOpen }: { view: FilingView; onOpen?: (thr
       )}
       {reviewing && (
         <div className="fr__plan" role="region" aria-label="Moves to review">
-          <p className="wb__lead">{picked} {picked === 1 ? 'email' : 'emails'} would move:</p>
+          <p className="wb__lead">{picked} {picked === 1 ? 'email' : 'emails'} {mover ? 'will move' : 'would move'}:</p>
           <ul className="wb__list">
             {plan.moves.map((m) => <li key={m.folderId}>{m.threadIds.length} → {m.folder}</li>)}
           </ul>
           {plan.needsFolder.map((n) => <p key={n.name} className="wb__muted">{n.threadIds.length} want a new folder “{n.name}”, which does not exist yet, so they are not included.</p>)}
           <p className="wb__muted">{plan.staying} stay in the inbox.</p>
-          <p className="wb__note" role="status">Moving mail is switched off in this test version, so nothing has been changed in Mail.</p>
-          <div className="fr__foot"><button type="button" className="wb__link" onClick={() => setReviewing(false)}>Back to the list</button></div>
+          {!mover && <p className="wb__note" role="status">Moving mail is switched off for this mailbox, so nothing has been changed.</p>}
+          {failed && <p className="wb__note" role="alert">{failed}</p>}
+          <div className="fr__foot">
+            <button type="button" className="wb__link" disabled={working} onClick={() => setReviewing(false)}>Back to the list</button>
+            {mover && <button type="button" className="fr__primary" disabled={working || picked === 0} onClick={() => void act(async () => setReport(await mover.move(plan)))}>{working ? 'Moving…' : `Move ${picked} ${picked === 1 ? 'email' : 'emails'}`}</button>}
+          </div>
         </div>
       )}
     </div>

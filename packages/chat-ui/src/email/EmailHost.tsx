@@ -149,7 +149,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       let box = loaded.current.get(rec.id)
       if (!box) {
         setActivity([])
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: rec.windowDays, ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: rec.windowDays, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
         loaded.current.set(rec.id, box)
       }
       remote.current.set(rec.id, { rec, provider })

@@ -16,6 +16,8 @@ export interface RemoteMailboxOptions {
   windowDays?: 7 | 30 | 90 | 365
   now?: Date
   llm?: ILLMClient
+  /** The account's move switch, read each time. */
+  canMove?: () => boolean
   onEvent?: (e: WorkbenchEvent) => void
   /** Called as the first sync runs, so the screen can show it is working. */
   onProgress?: (done: number, total: number) => void
@@ -33,5 +35,5 @@ export async function createRemoteMailbox(o: RemoteMailboxOptions): Promise<Samp
   const cache = new InMemoryEmailCache()
   await syncForWindow(o.provider, cache, sessionSettings(), o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
   const model = o.llm && o.provider.account.aieliaMayRead ? modelOf(o.llm) : undefined
-  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
+  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.canMove ? { canMove: o.canMove } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
 }

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { FilingView } from '@buildaharness/aielia'
 import { FilingReview } from './FilingReview'
 
@@ -28,7 +28,8 @@ describe('FilingReview', () => {
     const plan = screen.getByRole('region', { name: 'Moves to review' })
     expect(within(plan).getByText('1 → Eshops')).toBeTruthy()
     expect(plan.textContent).toContain('3 stay in the inbox')
-    expect(plan.textContent).toContain('nothing has been changed in Mail')
+    expect(plan.textContent).toContain('nothing has been changed')
+    expect(within(plan).queryByRole('button', { name: /^Move/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }))
     expect((screen.getByLabelText('Move Mail b') as HTMLInputElement).checked).toBe(false)
   })
@@ -64,5 +65,23 @@ describe('FilingReview', () => {
     expect(screen.queryByLabelText('Move Mail x0')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Show A' }))
     expect(screen.queryByLabelText('Move Mail x0')).toBeTruthy()
+  })
+  it('with a mover, confirming moves once, shows what moved and can undo', async () => {
+    const mover = {
+      move: vi.fn(async () => ({ moved: [{ folder: 'Eshops', messages: 2 }], total: 2, actionIds: ['act-1'] })),
+      undo: vi.fn(async () => ({ restored: 2, left: 0 })),
+    }
+    render(<FilingReview view={view} mover={mover} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Review 2 moves' }))
+    expect(mover.move).not.toHaveBeenCalled()
+    const go = screen.getByRole('button', { name: 'Move 2 emails' })
+    fireEvent.click(go)
+    fireEvent.click(go)
+    expect(await screen.findByText('Moved 2 messages:')).toBeTruthy()
+    expect(mover.move).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText(/2 put back in the inbox/)).toBeTruthy()
+    expect(mover.undo).toHaveBeenCalledWith(['act-1'])
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
   })
 })

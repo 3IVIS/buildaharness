@@ -289,6 +289,9 @@ export async function undoAction(ctx: ActionContext, actionId: string): Promise<
   const conflicts: UndoConflict[] = []
   const now = await find(ctx, action.entries.map((e) => ({ messageId: e.messageId, ...(e.locator ? { locator: e.locator } : {}), ...(e.after.folderIds[0] !== undefined ? { folderId: e.after.folderIds[0] } : {}) })), false)
   const moved: Array<{ from: string; target: Target }> = []
+  // Messages going back to the same folder move in one call: a mail program runs one script per call.
+  const back = new Map<string, string[]>()
+  const labels: Array<{ id: string; folder: string }> = []
   for (const [i, e] of action.entries.entries()) {
     const current = now[i] ?? (await fetchOrNone(ctx.provider, e.messageId))
     if (!current) { conflicts.push({ messageId: e.messageId, reason: 'not_found' }); continue }
@@ -300,12 +303,14 @@ export async function undoAction(ctx: ActionContext, actionId: string): Promise<
     if (cur.starred !== e.before.starred) await ctx.provider.flag(id, e.before.starred)
     const [first, ...rest] = e.before.folderIds
     if (first !== undefined && !sameState({ ...cur, read: e.before.read, starred: e.before.starred }, e.before)) {
-      await ctx.provider.move(id, first)
-      for (const f of rest) await ctx.provider.label(id, f, true)
+      back.set(first, [...(back.get(first) ?? []), current.id])
+      for (const f of rest) labels.push({ id: current.id, folder: f })
     }
     restored.push(current.id)
     moved.push({ from: current.id, target: { messageId: current.id, ...(e.locator ? { locator: e.locator } : {}), ...(first !== undefined ? { folderId: first } : {}) } })
   }
+  for (const [folder, ids] of back) await ctx.provider.move(ids, folder)
+  for (const l of labels) await ctx.provider.label([l.id], l.folder, true)
   await mirror(ctx, moved.map((m) => m.from), await find(ctx, moved.map((m) => m.target), true))
   if (restored.length > 0) ctx.log.markUndone(actionId, (ctx.now ?? (() => new Date().toISOString()))())
   return { actionId, restored, conflicts }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { InMemoryEmailCache, TASK_DAYS, daysPhrase, searchMail, type TaskDays, type Message, type ScoredTodo, type SpamView, type WorkbenchEvent } from '@buildaharness/aielia'
+import { InMemoryEmailCache, TASK_DAYS, daysPhrase, searchMail, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView, type WorkbenchEvent } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
@@ -80,13 +80,14 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
   const folder = sample.folders.find((f) => f.id === folderId) ?? inbox
   // A real mailbox loads each folder's messages on demand; the sample only has its Inbox.
   const [loaded, setLoaded] = useState<Message[] | undefined>()
+  const [moved, setMoved] = useState(0) // counts moves and undos, so the open folder is read again
   useEffect(() => {
     if (!sample.loadFolder || !folder) return undefined
     let alive = true
-    setLoaded(undefined)
+    if (!moved) setLoaded(undefined)
     void sample.loadFolder(folder.id).then((m) => { if (alive) setLoaded(m) })
     return () => { alive = false }
-  }, [sample, folder?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sample, folder?.id, moved]) // eslint-disable-line react-hooks/exhaustive-deps
   const inFolder = useMemo(() => (sample.loadFolder ? (loaded ?? []) : folder?.kind === 'inbox' ? sample.inbox.filter((m) => !spamHidden.has(m.threadId)) : []), [sample, loaded, folder?.kind, spamHidden])
   const local = useMemo(() => inFolder.filter((m) => matches(m, query)), [inFolder, query])
   // Hits from the mail server for this very query, added after the local ones (nothing already shown is repeated).
@@ -120,6 +121,13 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
   }
 
   const openThread = (tid: string): void => { const at = wb?.locate(tid); if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } }
+  const canMove = !!wb && (sample.canMove?.() ?? false)
+  const mover = wb && canMove
+    ? {
+        move: async (plan: MovePlan) => { const r = await wb.moveFiled(plan); setMoved((n) => n + 1); return r },
+        undo: async (ids: readonly string[]) => { const r = await wb.undoMoves(ids); setMoved((n) => n + 1); return r },
+      }
+    : undefined
   const runTask = (value: string): void => {
     if (!wb || running) return
     const kind = value
@@ -135,7 +143,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
     }
     if (kind === 'catchup') run('catch-up', `What needs a response? (last ${daysPhrase(days)})`, async () => { const v = await wb.catchUp(days); say(v.note ?? v.summary.join(' '), <CatchUpResult view={v} onOpen={openThread} />); await refreshTodo() })
     else if (kind === 'senders') run('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await wb.senders(days); say(v.note ?? `${v.total} senders sorted.`, <SendersResult view={v} />) })
-    else if (kind === 'filing') run('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await wb.filing(days); say(v.note ?? `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`, <FilingReview view={v} onOpen={openThread} />) })
+    else if (kind === 'filing') run('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await wb.filing(days); say(v.note ?? `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`, <FilingReview view={v} onOpen={openThread} {...(mover ? { mover } : {})} />) })
     else if (kind === 'spam') run('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await wb.spam(days); setLiveSpam(v); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, <SpamResult view={v} />); await refreshTodo() })
     else if (kind === 'rules') run('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await wb.ruleProposals(); say(`${v.proposals.length} rule proposals, none applied.`, <RulesResult view={v} />); await refreshTodo() })
     else if (kind === 'todo') run('to do', 'Update my To do list', async () => { const t = await refreshTodo(); say(`To do updated: ${(t ?? []).filter((x) => x.status === 'open').length} open.`) })
@@ -185,7 +193,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
         banner={
           sample.live ? (
             <div className="write__sample" role="note">
-              <span className="write__sample-text"><strong>{sample.live.label}</strong> Read-only: Aielia shows the mail Apple Mail already downloaded. Nothing is sent or changed.</span>
+              <span className="write__sample-text"><strong>{sample.live.label}</strong> {canMove ? 'Aielia moves mail only when you confirm it, and you can undo. Nothing is sent or deleted.' : 'Read-only: nothing is sent or changed.'}</span>
               <button type="button" className="write__sample-add" onClick={onConnect}>Connect another way</button>
             </div>
           ) : (
@@ -208,7 +216,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
             </div>
             {query.trim() && (sample.live?.serverSearch ?? true) && serverHits?.query !== query.trim() && <button type="button" className="mailpane__server" disabled={serverBusy} onClick={() => void searchServer()}>{serverBusy ? 'Searching the server…' : 'Search the whole mailbox on the server too'}</button>}
             {serverHits?.error && serverHits.query === query.trim() && <p role="status" className="mailpane__none">The server could not be searched: {serverHits.error}</p>}
-            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(wb ? { readOnlyNote: 'Read-only: nothing is moved' } : {})} onMoveAll={() => setSpamHidden(new Set([...spamHidden, ...spamItems.map((s) => s.threadId)]))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
+            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(wb ? { readOnlyNote: 'Spam is only listed: nothing is moved' } : {})} onMoveAll={() => setSpamHidden(new Set([...spamHidden, ...spamItems.map((s) => s.threadId)]))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
             <div className="mailpane__body" ref={listBox}>
               {shown.length > 0
                 ? <MessageList messages={shown} threaded={threaded} height={listHeight} activeId={openId} onOpen={setOpenId} />

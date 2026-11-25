@@ -10,6 +10,8 @@ export interface AssembleOptions {
   label: string
   /** True when the server can be asked to search (remote accounts). False for a local program's store. */
   serverSearch: boolean
+  /** Whether confirmed moves may be made now. Absent: the mailbox is read-only. */
+  canMove?: () => boolean
   now?: Date
   onEvent?: (e: WorkbenchEvent) => void
 }
@@ -41,6 +43,7 @@ export async function assembleMailbox(parts: MailboxPart[], o: AssembleOptions):
     ...(o.windowDays === 'all' ? {} : { windowDays: o.windowDays }),
     loadFolder,
     ...(wb ? { workbench: wb } : {}),
+    ...(o.canMove ? { canMove: o.canMove } : {}),
     ask: wb
       ? async (text: string) => {
           const a = await wb.ask(text)

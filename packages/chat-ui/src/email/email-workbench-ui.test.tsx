@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox } from '@buildaharness/aielia'
+import { resolveConfig, FixtureLocalSource, generateSyntheticMailbox, type LocalMailActions } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
 
 const config = resolveConfig({ llmBackend: 'anthropic', apiKey: 'k' }).config
 const seen: Array<{ system: string; user: string }> = []
 let chatCalls = 0
+let informative = false
 // A scripted model: it answers each kind of call by what it is asked, and records everything it was sent.
 const llm: ILLMClient = {
   async *callChat() { /* unused */ },
@@ -16,6 +17,11 @@ const llm: ILLMClient = {
     seen.push({ system, user })
     const ids = [...user.matchAll(/^Thread ("(?:[^"\\]|\\.)*")/gm)].map((m) => JSON.parse(m[1]!) as string)
     if (system.includes('label mail folders')) return '{"folders":[]}'
+    if (system.includes('which folder informative email')) {
+      const folder = /^- "([^"]+)"/m.exec(user)?.[1] ?? ''
+      return JSON.stringify({ filing: ids.map((threadId) => ({ threadId, folder, reason: 'goes there' })) })
+    }
+    if (informative && ids.length > 0) return JSON.stringify({ triage: ids.map((threadId) => ({ threadId, category: 'newsletter', needsReply: false, priority: 'low', urgency: 'none', reason: 'only information' })) })
     if (system.includes('You write an email reply')) return JSON.stringify({ body: 'Thank you, I will look into it.', statesDatePriceOrCommitment: false })
     if (system.includes('profile the senders')) return JSON.stringify({ senders: [...user.matchAll(/^Sender ("(?:[^"\\]|\\.)*")/gm)].map((m) => ({ sender: JSON.parse(m[1]!), kind: 'business_newsletter', reason: 'a company newsletter' })) })
     if (system.includes('answer questions about the user')) return ++chatCalls === 1 ? '{"tool":"mail_count","args":{}}' : '{"answer":"Scripted answer about your mail."}'
@@ -24,14 +30,14 @@ const llm: ILLMClient = {
   },
 }
 vi.mock('./desktop-platform', async (orig) => ({ ...(await orig<typeof import('./desktop-platform')>()), desktopEmailPlatform: async () => ({ llm }) }))
-afterEach(() => { cleanup(); seen.length = 0; chatCalls = 0 })
+afterEach(() => { cleanup(); seen.length = 0; chatCalls = 0; informative = false })
 
-async function openLive() {
+async function openLive(extra: { actions?: LocalMailActions; source?: FixtureLocalSource } = {}) {
   // jsdom has no matchMedia, which reads as a phone (the chat is a separate tab there): ask for the desktop layout.
   window.matchMedia = ((q: string) => ({ matches: Number(/min-width: (\d+)px/.exec(q)?.[1] ?? Infinity) <= 1400, media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia
   const { default: EmailHost } = await import('./EmailHost')
-  const source = new FixtureLocalSource(generateSyntheticMailbox({ seed: 2, now: new Date().toISOString() }))
-  render(<EmailHost config={config} onClose={() => undefined} localKit={{ source }} />)
+  const source = extra.source ?? new FixtureLocalSource(generateSyntheticMailbox({ seed: 2, now: new Date().toISOString() }))
+  render(<EmailHost config={config} onClose={() => undefined} localKit={{ source, ...(extra.actions ? { actions: extra.actions } : {}) }} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Connect' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Use these accounts' }))
   await screen.findByText(/Apple Mail on this computer\./)
@@ -144,5 +150,31 @@ describe('sender profiles and opening a result', () => {
     await vi.waitFor(() => expect(screen.getByRole('option', { name: 'Draft a reply to the open message' })).toBeTruthy())
     pick('draft')
     expect(await screen.findByText(/Shown here only\. It is not saved to Mail and not sent\./)).toBeTruthy()
+  })
+})
+
+describe('moving filed mail from the screen', () => {
+  it('moves only after the owner confirms the review, and undo puts it back', async () => {
+    informative = true
+    const source = new FixtureLocalSource(generateSyntheticMailbox({ seed: 2, now: new Date().toISOString() }))
+    const boxes = await source.mailboxes()
+    const moves: string[] = []
+    const actions: LocalMailActions = {
+      async move(refs, dest) { const to = boxes.find((b) => b.path.join('/') === dest.join('/'))!; moves.push(`${refs.length}:${to.path.join('/')}`); for (const r of refs) source.moveAsNewRow(r.rowid, to.rowid) },
+      async setRead() {}, async setFlagged() {}, async createDraft() {},
+    }
+    await openLive({ source, actions })
+    expect(screen.getByText(/moves mail only when you confirm it/)).toBeTruthy()
+    pick('filing', 30)
+    fireEvent.click(await screen.findByRole('button', { name: /^Review \d+ moves?$/ }))
+    expect(moves).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: /^Move \d+ emails?$/ }))
+    expect(await screen.findByText(/^Moved \d+ messages?:$/)).toBeTruthy()
+    expect(moves).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText(/\d+ put back in the inbox/)).toBeTruthy()
+    expect(moves).toHaveLength(2)
+    expect(moves[1]!.split(':')[0]).toBe(moves[0]!.split(':')[0]) // all go back in one call
+    expect(screen.queryByText(/left as they are/)).toBeNull()
   })
 })
