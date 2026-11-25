@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AccountStore, AppleMailActions, ImapSignInError, reopenImapAccount, removeImapAccount, signInImap, tauriLocalMailSource, tauriScriptRunner,
-  suggestImapSettings, type AccountRecord, type AccountSettings, type ImapSuggestion, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
+  suggestImapSettings, type AccountPermissions, type AccountRecord, type AccountSettings, type ImapSuggestion, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
 } from '@buildaharness/aielia'
 import { appSwitchHandler, type AppId } from '../app-switch'
 import { desktopEmailPlatform, type Invoke } from './desktop-platform'
@@ -10,7 +10,9 @@ import type { WorkbenchEvent } from '@buildaharness/aielia'
 import { createSampleMailbox, type SampleMailbox } from './sample-mode'
 import { createLocalMailbox } from './local-mode'
 import { createRemoteMailbox } from './remote-mode'
+import { AccountSwitches } from './AccountSwitches'
 import { ConnectChooser, type ConnectRoute } from './ConnectChooser'
+import './email.css'
 import { ImapSignInForm } from './ImapSignInForm'
 import { LocalMailSetup } from './LocalMailSetup'
 import { monitorLog, startEmailMonitor } from './monitor'
@@ -79,6 +81,8 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const remote = useRef(new Map<string, { rec: AccountRecord; provider: EmailProvider }>())
   const [notice, setNotice] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
+  const [showSwitches, setShowSwitches] = useState(false)
+  const [, setSwitchVersion] = useState(0)
   const [llm, setLlm] = useState<ILLMClient | undefined>()
   const [activity, setActivity] = useState<WorkbenchEvent[]>([])
 
@@ -181,13 +185,29 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     catch (e) { setNotice(`Could not open ${rec.displayName}: ${e instanceof Error ? e.message : String(e)}`); setBusy(false) }
   }
 
-  /** Sign out and forget (used by the accounts list in Settings, S0 part 4). */
+  /** Sign out and forget. */
   const forgetAccount = async (id: string): Promise<void> => {
     if (!remoteKitState) return
     await removeImapAccount({ invoke: remoteKitState.invoke, store: new AccountStore(remoteKitState.settings) }, id)
     remote.current.delete(id); loaded.current.delete(id); setSaved((a) => a.filter((x) => x.id !== id))
   }
-  void forgetAccount
+  const disconnect = async (id: string): Promise<void> => {
+    await forgetAccount(id)
+    setShowSwitches(false)
+    const ids = chosen?.ids.filter((x) => x !== id) ?? []
+    setChosen(ids.length && chosen ? { ids, labels: chosen.labels, active: ids[0]! } : undefined)
+    setMailbox(await createSampleMailbox())
+    setNotice('Disconnected. The password and the account are gone from this computer.')
+    if (ids[0] && remote.current.has(ids[0])) await openAccount(ids[0])
+  }
+
+  // The provider reads its switches from this very record object on every call, so it is changed in place: a switch takes effect at once.
+  const setPermissions = async (rec: AccountRecord, next: AccountPermissions): Promise<void> => {
+    if (!remoteKitState) return
+    const saved = await new AccountStore(remoteKitState.settings).update(rec.id, { permissions: next })
+    Object.assign(rec.permissions, saved.permissions)
+    setSwitchVersion((v) => v + 1)
+  }
 
   const chooseAccounts = async (ids: string[], labels: Record<string, string>): Promise<void> => {
     monitorLog('use_accounts', { accounts: ids.length })
@@ -226,9 +246,16 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       </div>
     )
   }
+  const signedIn = chosen ? remote.current.get(chosen.active)?.rec : undefined
   return (
     <div className="write-host">
       {notice && <p role="status" className="write-host__notice">{notice}</p>}
+      {signedIn && (
+        <div className="write-host__bar">
+          <button type="button" aria-expanded={showSwitches} onClick={() => setShowSwitches((v) => !v)}>Account settings</button>
+          {showSwitches && <AccountSwitches key={signedIn.id} address={signedIn.address} permissions={signedIn.permissions} onChange={(next) => setPermissions(signedIn, next)} onDisconnect={() => disconnect(signedIn.id)} />}
+        </div>
+      )}
       {chosen && chosen.ids.length > 1 && (
         <div className="write-host__bar write-host__accounts">
           <label>Account{' '}

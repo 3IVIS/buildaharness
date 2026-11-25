@@ -733,6 +733,8 @@
     "packages/aielia/src/email/providers/imap-fixture-server.ts": 3,
     "packages/aielia/src/email/providers/imap-mime.ts": 3,
     "packages/aielia/src/email/providers/imap-wire.ts": 1,
-    "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2
+    "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2,
+    "packages/aielia/src/email/imap-sign-in.ts": 1,
+    "packages/aielia/src/email/sender-profile.ts": 1
   }
 }

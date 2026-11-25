@@ -348,3 +348,6 @@
 .achat__period { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
 .achat__line--rich { max-width: 100%; white-space: normal; }
 .achat__line--working { color: var(--muted); font-style: italic; }
+
+/* What Aielia may change on a signed-in account (AccountSwitches). */
+.email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
