@@ -75,6 +75,16 @@ export class FixtureLocalSource implements LocalMailSource {
   // ---- test hooks: what Mail does while we are reading ----
   markRead(rowid: number, read: boolean): void { this.rows.get(rowid)!.read = read }
   moveTo(rowid: number, mailbox: number): void { this.rows.get(rowid)!.mailbox = mailbox; this.recount() }
+  /** A move as Apple Mail does it on a server account: the old row is marked deleted and the message gets a new one. Returns the new rowid. */
+  moveAsNewRow(rowid: number, mailbox: number): number {
+    const old = this.rows.get(rowid)!
+    const next = this.next++
+    this.rows.set(next, { ...old, rowid: next, mailbox })
+    this.recips.push(...this.recips.filter((r) => r.message === rowid).map((r) => ({ ...r, message: next })))
+    old.deleted = true
+    this.recount()
+    return next
+  }
   remove(rowid: number): void { this.rows.get(rowid)!.deleted = true; this.recount() }
   deliver(o: { mailbox: number; subject: string; from: string; text: string; conversationId?: number; dateReceived?: number }): number {
     const rowid = this.next++

@@ -34,7 +34,11 @@ const refuse = (what: string, switchName: string): never => {
  * not yet in Trash is still moved there through `move`, and a message already in Trash is left alone.
  */
 export class GuardedProvider implements EmailProvider {
-  constructor(private readonly inner: EmailProvider, private readonly permissions: () => AccountPermissions) {}
+  readonly locateMoved?: EmailProvider['locateMoved']
+
+  constructor(private readonly inner: EmailProvider, private readonly permissions: () => AccountPermissions) {
+    if (inner.locateMoved) this.locateMoved = inner.locateMoved.bind(inner)
+  }
 
   get account(): Account { return this.inner.account }
 

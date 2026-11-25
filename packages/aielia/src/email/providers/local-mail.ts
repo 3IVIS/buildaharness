@@ -1,6 +1,6 @@
 import type { Account, Folder, Message, Thread } from '../model.js'
 type FolderKind = Folder['kind']
-import { EmailProviderError, type ChangeSet, type DraftInput, type EmailProvider, type MessageChange, type Page, type PageOptions, type SearchQuery } from '../provider.js'
+import { EmailProviderError, type ChangeSet, type DraftInput, type EmailProvider, type MessageChange, type MessageLocator, type Page, type PageOptions, type SearchQuery } from '../provider.js'
 import {
   LocalSourceError, classifyLocalFolder, type LocalMailboxRow, type LocalMailSource, type LocalMessageFilter, type LocalMessageRow, type LocalRecipientRow, type LocalRowState,
 } from '../local-source.js'
@@ -222,6 +222,17 @@ export class LocalMailProvider implements EmailProvider {
       ...(after !== undefined ? { since: after } : {}), ...(before !== undefined ? { before: before + 1 } : {}),
     }, opts)
     return { items: await this.build(p.items), ...(p.nextPageToken ? { nextPageToken: p.nextPageToken } : {}) }
+  }
+
+  /** Mail gives a moved message a new row. It keeps its Message-ID and the time it was received, so it is looked up by those in the folder. */
+  async locateMoved(locator: MessageLocator, folder: string): Promise<string | undefined> {
+    const header = locator.messageIdHeader?.trim().replace(/^<|>$/g, '')
+    const sec = epoch(locator.date)
+    if (!header || sec === undefined) return undefined
+    const box = await this.requireBox(folder)
+    const p = await this.src.messages({ mailboxIds: [box.rowid], since: sec, before: sec + 1, limit: 100 })
+    const hits = p.items.filter((r) => r.messageIdHeader?.trim().replace(/^<|>$/g, '') === header)
+    return hits.length ? idOf(Math.max(...hits.map((r) => r.rowid))) : undefined
   }
 
   // ---- changes go through the program's own automation, or are refused ----
