@@ -127,6 +127,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     if (r) { await openRemote(r.rec, r.provider); return }
     if (!kit) return
     setBusy(true)
+    setNotice(undefined)
     monitorLog('open_account', { account: id.slice(0, 8), model: llm ? 'connected' : 'none' })
     try {
       let box = loaded.current.get(id)
@@ -148,6 +149,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   /** A signed-in account: its mailbox is read once and kept, like a local one. */
   const openRemote = async (rec: AccountRecord, provider: EmailProvider): Promise<void> => {
     setBusy(true)
+    setNotice(undefined)
     monitorLog('open_account', { account: rec.id.slice(0, 8), route: rec.route, model: llm ? 'connected' : 'none' })
     try {
       let box = loaded.current.get(rec.id)
@@ -223,7 +225,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   if (setup && connect === 'chooser') {
     return (
       <div className="write-host write local-setup-page">
-        <ConnectChooser saved={saved} appleMailAvailable={kit !== undefined} onPick={(r: ConnectRoute) => { monitorLog('route_picked', { route: r }); setConnect(r === 'imap' ? 'imap' : 'none') }} onOpenSaved={(id) => void openSaved(id)} onCancel={() => { setSetup(false); setConnect('none') }} />
+        <ConnectChooser saved={saved} appleMailAvailable={kit !== undefined} onPick={(r: ConnectRoute) => { monitorLog('route_picked', { route: r }); setNotice(undefined); setConnect(r === 'imap' ? 'imap' : 'none') }} onOpenSaved={(id) => void openSaved(id)} onCancel={() => { setSetup(false); setConnect('none') }} />
         {busy && <p role="status">Reading your mail…</p>}
         {notice && <p role="alert">{notice}</p>}
       </div>

@@ -14,8 +14,19 @@ const MAIL_SERVICE: &str = "com.buildaharness.assistant.mail";
 /// Prefix the page recognises as "no keyring on this machine".
 pub const NO_KEYRING_PREFIX: &str = "no_keyring:";
 
+/// Prefix for "the person closed or refused the keychain box": the store works, so it must not read as missing.
+pub const CANCELLED_PREFIX: &str = "keychain_cancelled:";
+
+/// macOS errSecUserCanceled (-128), read from the library's debug form: the number is the same in every language.
+fn cancelled(e: &dyn std::error::Error) -> bool {
+  format!("{e:?}").contains("code: -128,")
+}
+
 fn map_err(e: KeyringError) -> String {
   match e {
+    KeyringError::NoStorageAccess(ref inner) | KeyringError::PlatformFailure(ref inner) if cancelled(inner.as_ref()) => {
+      format!("{CANCELLED_PREFIX} the keychain request was cancelled")
+    }
     // No secret-service daemon, no D-Bus, a locked or missing store: the page falls back to the session.
     KeyringError::NoStorageAccess(inner) => format!("{NO_KEYRING_PREFIX} {inner}"),
     KeyringError::PlatformFailure(inner) => format!("{NO_KEYRING_PREFIX} {inner}"),
@@ -114,6 +125,28 @@ mod tests {
     assert!(e.starts_with(NO_KEYRING_PREFIX));
     let e = map_err(KeyringError::NoEntry);
     assert!(!e.starts_with(NO_KEYRING_PREFIX));
+  }
+
+  #[derive(Debug)]
+  struct Error {
+    #[allow(dead_code)]
+    code: i32,
+    #[allow(dead_code)]
+    message: &'static str,
+  }
+  impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+      f.write_str(self.message)
+    }
+  }
+  impl std::error::Error for Error {}
+
+  #[test]
+  fn a_cancelled_request_is_not_reported_as_a_missing_keyring() {
+    let e = map_err(KeyringError::PlatformFailure(Box::new(Error { code: -128, message: "User canceled the operation." })));
+    assert!(e.starts_with(CANCELLED_PREFIX), "{e}");
+    let other = map_err(KeyringError::PlatformFailure(Box::new(Error { code: -1280, message: "something else" })));
+    assert!(other.starts_with(NO_KEYRING_PREFIX), "{other}");
   }
 
   /// Real round trip through the OS store. Skips itself when the machine has no keyring (headless CI, Linux without a

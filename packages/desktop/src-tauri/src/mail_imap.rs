@@ -13,9 +13,10 @@
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::mail_net::{self, endpoints, KeychainVault, Provider};
@@ -383,10 +384,37 @@ pub fn check_server(account_id: &str, s: &ServerCfg, port: u16) -> Result<(), St
   Ok(())
 }
 
+/// App passwords already read in this run, by keychain key. Reading the keychain can put a macOS box in front of the
+/// person, and a sync makes many calls, so the keychain is asked once per account. Never written anywhere.
+static PASSWORDS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+fn passwords() -> MutexGuard<'static, BTreeMap<String, String>> {
+  PASSWORDS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The lock is held while reading, so calls that arrive together wait for one answer and do not each open a box. A
+/// failed or empty read is not remembered.
+fn cached_password(key: &str, read: impl FnOnce() -> Result<Option<String>, String>) -> Result<Option<String>, String> {
+  let mut cache = passwords();
+  if let Some(p) = cache.get(key) {
+    return Ok(Some(p.clone()));
+  }
+  let found = read()?;
+  if let Some(p) = &found {
+    cache.insert(key.to_string(), p.clone());
+  }
+  Ok(found)
+}
+
+fn forget_password(key: &str) {
+  passwords().remove(key);
+}
+
 fn credential(account_id: &str, auth: &AuthCfg) -> Result<Cred, String> {
   match auth {
     AuthCfg::Password { user } => {
-      let p = crate::mail_keychain::secret_get_impl(&format!("{PASSWORD_PREFIX}{account_id}"))?.ok_or("sign_in_needed: no app password stored for this account")?;
+      let key = format!("{PASSWORD_PREFIX}{account_id}");
+      let p = cached_password(&key, || crate::mail_keychain::secret_get_impl(&key))?.ok_or("sign_in_needed: no app password stored for this account")?;
       Ok(Cred { user: user.clone(), secret: Secret::Password(p) })
     }
     AuthCfg::Oauth { user, provider, client_id } => {
@@ -399,14 +427,22 @@ fn credential(account_id: &str, auth: &AuthCfg) -> Result<Cred, String> {
 /// Store an app password in the keychain. The page can write it; nothing can read it back out to the page.
 #[tauri::command]
 pub async fn mail_imap_set_password(account_id: String, password: String) -> Result<(), String> {
-  tauri::async_runtime::spawn_blocking(move || crate::mail_keychain::secret_set_impl(&format!("{PASSWORD_PREFIX}{account_id}"), &password))
+  tauri::async_runtime::spawn_blocking(move || {
+    let key = format!("{PASSWORD_PREFIX}{account_id}");
+    forget_password(&key);
+    crate::mail_keychain::secret_set_impl(&key, &password)
+  })
     .await
     .map_err(|e| format!("keychain error: {e}"))?
 }
 
 #[tauri::command]
 pub async fn mail_imap_clear_password(account_id: String) -> Result<(), String> {
-  tauri::async_runtime::spawn_blocking(move || crate::mail_keychain::secret_delete_impl(&format!("{PASSWORD_PREFIX}{account_id}")))
+  tauri::async_runtime::spawn_blocking(move || {
+    let key = format!("{PASSWORD_PREFIX}{account_id}");
+    forget_password(&key);
+    crate::mail_keychain::secret_delete_impl(&key)
+  })
     .await
     .map_err(|e| format!("keychain error: {e}"))?
 }
@@ -653,6 +689,23 @@ mod tests {
     });
     let r = tls_connect("127.0.0.1", port).and_then(|c| Imap::open(c).map(|_| ()));
     assert!(r.is_err(), "a plaintext greeting must never be accepted");
+  }
+
+  #[test]
+  fn the_keychain_is_read_once_per_account_until_the_password_changes() {
+    let mut reads = 0;
+    let mut get = |key: &str, answer: Result<Option<String>, String>| cached_password(key, || {
+      reads += 1;
+      answer
+    });
+    assert!(get("cache-test", Err("keychain_cancelled: x".into())).is_err());
+    assert_eq!(get("cache-test", Ok(None)).unwrap(), None);
+    assert_eq!(get("cache-test", Ok(Some("one".into()))).unwrap().as_deref(), Some("one"));
+    assert_eq!(get("cache-test", Ok(Some("two".into()))).unwrap().as_deref(), Some("one"));
+    forget_password("cache-test");
+    assert_eq!(get("cache-test", Ok(Some("two".into()))).unwrap().as_deref(), Some("two"));
+    assert_eq!(reads, 4, "a failure and an empty answer are asked again; a found password is not");
+    forget_password("cache-test");
   }
 
   #[test]

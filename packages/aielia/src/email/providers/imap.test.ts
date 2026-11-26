@@ -227,6 +227,7 @@ describe('TauriImapTransport', () => {
     expect(mapImapError('host_rejected: x')).toMatchObject({ code: 'invalid_argument' })
     expect(mapImapError('provider_error: NO [NONEXISTENT] gone')).toMatchObject({ code: 'not_found' })
     expect(mapImapError('network_error: down')).toMatchObject({ code: 'unavailable' })
+    expect(mapImapError('keychain_cancelled: x')).toMatchObject({ code: 'unavailable', message: expect.stringContaining('Always Allow') })
     const { t } = transport(() => '!provider_error: NO [THROTTLED] slow down')
     await expect(t.run([{ command: 'NOOP' }])).rejects.toMatchObject({ code: 'rate_limited' })
   })

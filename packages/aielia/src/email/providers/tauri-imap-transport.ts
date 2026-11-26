@@ -15,6 +15,7 @@ export interface ServerAddress { host: string; port: number }
 /** Map a Rust error string to the provider error codes the rest of Email already handles. */
 export function mapImapError(e: unknown): Error {
   const text = typeof e === 'string' ? e : e instanceof Error ? e.message : 'unknown error'
+  if (text.startsWith('keychain_cancelled')) return new EmailProviderError('unavailable', 'The keychain request was cancelled. Open the account again and choose Always Allow.')
   if (text.startsWith('sign_in_needed')) return new SignInNeededError('refresh_rejected', 'sign in again')
   if (text.startsWith('sign_in_failed')) return new EmailProviderError('unauthorized', 'the mail server refused the user name or password')
   if (text.startsWith('host_rejected') || text.startsWith('bad_request')) return new EmailProviderError('invalid_argument', text)
