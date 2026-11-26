@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::mail_net::{self, endpoints, KeychainVault, Provider};
 
@@ -239,18 +239,74 @@ pub fn check_command(c: &ImapCmd) -> Result<(), String> {
   Ok(())
 }
 
-/// Connect, log in, run each command in order on the one connection (so SELECT carries over), return the raw responses.
-pub fn imap_session(conn: Box<dyn Stream>, cred: &Cred, commands: &[ImapCmd]) -> Result<Vec<String>, String> {
-  for c in commands {
-    check_command(c)?;
-  }
+fn open_session(conn: Box<dyn Stream>, cred: &Cred) -> Result<Imap, String> {
   let mut imap = Imap::open(conn)?;
   imap.login(cred)?;
+  Ok(imap)
+}
+
+/// Run the commands in order on one logged-in connection (so SELECT carries over), returning the raw responses.
+fn run_all(imap: &mut Imap, commands: &[ImapCmd]) -> Result<Vec<String>, String> {
   let mut out = Vec::with_capacity(commands.len());
   for c in commands {
     out.push(imap.run(&c.command, c.literal.as_deref())?);
   }
+  Ok(out)
+}
+
+/// A one-off session: connect, log in, run, log out.
+#[cfg(test)]
+fn imap_session(conn: Box<dyn Stream>, cred: &Cred, commands: &[ImapCmd]) -> Result<Vec<String>, String> {
+  for c in commands {
+    check_command(c)?;
+  }
+  let mut imap = open_session(conn, cred)?;
+  let out = run_all(&mut imap, commands)?;
   let _ = imap.run("LOGOUT", None);
+  Ok(out)
+}
+
+/// Logged-in connections waiting for the next call, by account, server and user. A sync is dozens of calls, and mail
+/// servers (and some networks) stop answering a client that connects and signs in again for each one.
+static SESSIONS: Mutex<BTreeMap<String, (Imap, Instant)>> = Mutex::new(BTreeMap::new());
+/// An idle connection older than this is not reused (servers close idle ones, after 30 minutes at the latest).
+const IDLE_MAX: Duration = Duration::from_secs(4 * 60);
+
+fn sessions() -> MutexGuard<'static, BTreeMap<String, (Imap, Instant)>> {
+  SESSIONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn session_key(account_id: &str, server: &ServerCfg, auth: &AuthCfg) -> String {
+  let user = match auth {
+    AuthCfg::Password { user } | AuthCfg::Oauth { user, .. } => user,
+  };
+  format!("{account_id}\n{}:{}\n{user}", server.host.to_ascii_lowercase(), server.port)
+}
+
+/// Drop the open connections of an account, when its password changes or it is removed.
+fn forget_sessions(account_id: &str) {
+  let prefix = format!("{account_id}\n");
+  sessions().retain(|k, _| !k.starts_with(&prefix));
+}
+
+/// Run the commands on the account's open connection, or a new one. The connection is taken out while in use, so calls
+/// that overlap get their own. It is kept only when every command succeeded, and nothing is ever sent twice: a kept
+/// connection is checked with NOOP before use, not by retrying the commands.
+fn pooled_session(key: &str, connect: impl FnOnce() -> Result<(Box<dyn Stream>, Cred), String>, commands: &[ImapCmd]) -> Result<Vec<String>, String> {
+  for c in commands {
+    check_command(c)?;
+  }
+  let idle = sessions().remove(key);
+  let kept = idle.and_then(|(mut imap, since)| (since.elapsed() < IDLE_MAX && imap.run("NOOP", None).is_ok()).then_some(imap));
+  let mut imap = match kept {
+    Some(imap) => imap,
+    None => {
+      let (conn, cred) = connect()?;
+      open_session(conn, &cred)?
+    }
+  };
+  let out = run_all(&mut imap, commands)?;
+  sessions().insert(key.to_string(), (imap, Instant::now()));
   Ok(out)
 }
 
@@ -430,6 +486,7 @@ pub async fn mail_imap_set_password(account_id: String, password: String) -> Res
   tauri::async_runtime::spawn_blocking(move || {
     let key = format!("{PASSWORD_PREFIX}{account_id}");
     forget_password(&key);
+    forget_sessions(&account_id);
     crate::mail_keychain::secret_set_impl(&key, &password)
   })
     .await
@@ -441,6 +498,7 @@ pub async fn mail_imap_clear_password(account_id: String) -> Result<(), String> 
   tauri::async_runtime::spawn_blocking(move || {
     let key = format!("{PASSWORD_PREFIX}{account_id}");
     forget_password(&key);
+    forget_sessions(&account_id);
     crate::mail_keychain::secret_delete_impl(&key)
   })
     .await
@@ -459,8 +517,11 @@ pub async fn mail_imap_run(account_id: String, server: ServerCfg, auth: AuthCfg,
     for c in &commands {
       check_command(c)?;
     }
-    let cred = credential(&account_id, &auth)?;
-    let responses = imap_session(tls_connect(&server.host, server.port)?, &cred, &commands)?;
+    let connect = || {
+      let cred = credential(&account_id, &auth)?;
+      Ok((tls_connect(&server.host, server.port)?, cred))
+    };
+    let responses = pooled_session(&session_key(&account_id, &server, &auth), connect, &commands)?;
     Ok(ImapResult { responses })
   })
   .await
@@ -540,6 +601,7 @@ mod tests {
             log.lock().unwrap().push(format!("LITERAL:{}", String::from_utf8_lossy(&buf[..n])));
             write!(w, "{tag} OK appended\r\n").unwrap();
           }
+          "NOOP" => write!(w, "{tag} OK still here\r\n").unwrap(),
           "LOGOUT" => {
             write!(w, "* BYE\r\n{tag} OK bye\r\n").unwrap();
             return;
@@ -564,6 +626,35 @@ mod tests {
     let l = log.lock().unwrap();
     assert!(l[0].starts_with("A1 LOGIN"));
     assert!(l.iter().any(|x| x.starts_with("A4 LOGOUT")));
+  }
+
+  #[test]
+  fn calls_share_one_signed_in_connection_until_it_fails_or_is_forgotten() {
+    let log = Arc::new(Mutex::new(vec![]));
+    let connects = std::cell::Cell::new(0);
+    let call = |commands: &[ImapCmd]| {
+      pooled_session("acct-pool\nhost:993\nme", || {
+        connects.set(connects.get() + 1);
+        Ok((plain(imap_server(log.clone())), pw("me@example.org", "app-pass-1")))
+      }, commands)
+    };
+    let select = [cmd("SELECT \"INBOX\"")];
+    call(&select).unwrap();
+    call(&select).unwrap();
+    assert_eq!(connects.get(), 1, "the second call reuses the connection");
+    assert_eq!(log.lock().unwrap().iter().filter(|l| l.contains(" LOGIN ")).count(), 1);
+    // A refused command: the connection is not trusted afterwards.
+    assert!(call(&[cmd("LIST \"\" \"*\"")]).is_err());
+    call(&select).unwrap();
+    assert_eq!(connects.get(), 2);
+    forget_sessions("acct-pool");
+    call(&select).unwrap();
+    assert_eq!(connects.get(), 3, "a changed password means a new sign-in");
+    // A connection the server has closed fails the NOOP and is replaced before any command is sent.
+    sessions().get_mut("acct-pool\nhost:993\nme").unwrap().0.run("LOGOUT", None).unwrap();
+    call(&select).unwrap();
+    assert_eq!(connects.get(), 4);
+    forget_sessions("acct-pool");
   }
 
   #[test]
