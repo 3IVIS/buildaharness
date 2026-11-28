@@ -31,6 +31,12 @@
 .email__rail.is-open { width: 232px; }
 .email__railbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px 4px; }
 .email__railicons { padding: 4px 8px; }
+.email__railtodo { padding: 2px 8px; }
+.email__todoentry { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.email__todoentry:hover, .email__todoentry.is-on { background: var(--surface-2, rgba(127,127,127,0.14)); }
+.email__todolabel { flex: 1; text-align: left; }
+.email__todocount { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent, #5b8dee); color: #fff; font-size: 0.72rem; line-height: 18px; text-align: center; }
+.email__rail:not(.is-open) .email__todocount { position: absolute; top: 2px; right: 2px; }
 .email__tree { padding: 4px 8px 8px; overflow-y: auto; }
 .folders ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .write .folders__item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 38px; padding: 6px 10px; text-align: left; background: transparent; border-color: transparent; color: var(--text); border-radius: 8px; }
@@ -62,7 +68,9 @@
 .mailpane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .mailpane__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 14px 16px 8px; }
 .mailpane__head h2 { margin: 0; font-size: 1.15rem; font-weight: 650; letter-spacing: -0.005em; }
-.mailpane__meta { color: var(--muted); font-size: 0.82rem; }
+.mailpane__meta { color: var(--muted); font-size: 0.82rem; margin-left: auto; }
+.mailpane__threads { align-self: center; opacity: 0.6; }
+.mailpane__threads[aria-pressed='true'] { opacity: 1; color: var(--accent, currentColor); }
 .mailpane__body { flex: 1; min-height: 0; }
 .mailpane__none { margin: 0; padding: 32px 20px; text-align: center; color: var(--muted); }
 .mlist__bar { display: flex; gap: 8px; align-items: center; padding: 8px 14px; background: var(--amber-a18); border-bottom: 1px solid var(--amber); }
@@ -316,3 +324,30 @@
 .phone-todo h3 { margin: 0; font-size: 1.25rem; line-height: 1.3; }
 .write .phone-todo__actions button:first-child { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent); font-weight: 600; }
 .phone-todo__empty { text-align: center; color: var(--muted); padding: 40px 0; }
+
+/* Probably spam group above the list. */
+.probably-spam { margin: 0 12px 8px; padding: 6px 10px; border: 1px solid var(--amber, #c98a1b); border-radius: 8px; font-size: 0.86rem; }
+.probably-spam > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; }
+.probably-spam ul { margin: 8px 0 2px; padding: 0; list-style: none; display: grid; gap: 6px; }
+.probably-spam li { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; }
+.probably-spam__from, .probably-spam__why { color: var(--muted); grid-column: 1; }
+.probably-spam li button { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.mailpane__server { margin: 0 12px 8px; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 0.86rem; cursor: pointer; text-align: left; }
+
+/* Resizable panes. The shared handle style (Write's) makes a handle `position: absolute` at the top of its container, which put the list/reader handle at the
+   top of the whole window. Here the handles sit in the flow between the two panes, with a visible hairline, and a wider area to grab. */
+.email .email__split--list, .email .email__split--listy { position: relative; flex: none; z-index: 6; touch-action: none; background-repeat: no-repeat; background-position: center; background-color: transparent; }
+.email .email__split--list { top: auto; bottom: auto; left: auto; right: auto; width: 9px; height: auto; align-self: stretch; margin: 0 -4px; cursor: col-resize; background-image: linear-gradient(var(--border), var(--border)); background-size: 1px 100%; }
+.email .email__split--listy { top: auto; left: auto; right: auto; width: auto; height: 9px; margin: -4px 0; cursor: row-resize; background-image: linear-gradient(var(--border), var(--border)); background-size: 100% 1px; }
+.email .email__split--list:hover, .email .email__split--listy:hover, .email .email__split--list:focus-visible, .email .email__split--listy:focus-visible, body.write--resizing .email__split--list, body.write--resizing .email__split--listy { background-color: var(--accent-a18); background-image: none; outline: none; }
+
+/* The task box above the text box, as in Write (its "Adjust or do…" box): a bordered row with one full-width dropdown. */
+.achat__tasks { flex: none; margin: 0 12px 8px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--tint-1, var(--bg)); }
+.write .achat__tasks select { width: 100%; min-width: 0; box-sizing: border-box; }
+.achat__tasks { display: grid; gap: 6px; }
+.achat__period { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
+.achat__line--rich { max-width: 100%; white-space: normal; }
+.achat__line--working { color: var(--muted); font-style: italic; }
+
+/* What Aielia may change on a signed-in account (AccountSwitches). */
+.email-switches { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }

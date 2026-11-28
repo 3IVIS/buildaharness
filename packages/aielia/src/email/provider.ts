@@ -6,7 +6,7 @@ import type { Account, Folder, Message, Thread } from './model.js'
  * DOM imports. Provider calls return model records; a failure is a rejected promise with an `EmailProviderError`.
  */
 
-export type EmailProviderErrorCode = 'not_found' | 'invalid_argument' | 'unauthorized' | 'rate_limited' | 'unavailable'
+export type EmailProviderErrorCode = 'not_found' | 'invalid_argument' | 'unauthorized' | 'rate_limited' | 'unavailable' | 'not_permitted'
 
 export class EmailProviderError extends Error {
   constructor(public readonly code: EmailProviderErrorCode, message: string) {
@@ -19,6 +19,11 @@ export interface PageOptions {
   /** Opaque cursor from a previous page's `nextPageToken`. */
   pageToken?: string
   limit?: number
+  /**
+   * ISO instant. A hint to list only mail received at or after it (review window, plan C2). A provider may honour it natively or ignore it;
+   * the sync engine filters again, so a provider that ignores it is still correct, only slower.
+   */
+  since?: string
 }
 
 export interface Page<T> {
@@ -59,6 +64,9 @@ export interface ChangeSet {
   fullResyncNeeded: boolean
 }
 
+/** What identifies a message independently of the provider's id: its Message-ID header and its date. */
+export interface MessageLocator { messageIdHeader?: string; date: string }
+
 export interface EmailProvider {
   readonly account: Account
   listFolders(): Promise<Folder[]>
@@ -80,4 +88,9 @@ export interface EmailProvider {
   delete(messageIds: string[]): Promise<void>
   /** Changes since `syncToken`. With no token, returns an empty change set and the current token. */
   listChanges(syncToken?: string): Promise<ChangeSet>
+  /**
+   * Where a message went after a move, for a provider whose ids do not survive one (Apple Mail gives the moved message a new row). Returns the
+   * id it has now in `folderId`, or undefined when it is not (yet) there. A provider whose ids are stable does not have this method.
+   */
+  locateMoved?(locator: MessageLocator, folderId: string): Promise<string | undefined>
 }

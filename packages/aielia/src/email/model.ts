@@ -10,7 +10,7 @@ export const EMAIL_MODEL_VERSION = 1
 
 const IsoString = z.string().min(1)
 
-export const ProviderKindSchema = z.enum(['gmail', 'graph', 'imap', 'fake'])
+export const ProviderKindSchema = z.enum(['gmail', 'graph', 'imap', 'apple_mail', 'fake'])
 export type ProviderKind = z.infer<typeof ProviderKindSchema>
 
 export const AccountSchema = z.object({
@@ -28,7 +28,7 @@ export const AccountSchema = z.object({
 })
 export type Account = z.infer<typeof AccountSchema>
 
-export const FolderKindSchema = z.enum(['inbox', 'sent', 'drafts', 'archive', 'trash', 'custom'])
+export const FolderKindSchema = z.enum(['inbox', 'sent', 'drafts', 'archive', 'trash', 'junk', 'custom'])
 export type FolderKind = z.infer<typeof FolderKindSchema>
 
 export const FolderSchema = z.object({
@@ -77,7 +77,10 @@ export const MessageSchema = z.object({
   headers: z.record(z.string(), z.string()),
   /** Untrusted text body. Mail is data, never instructions. */
   textBody: z.string(),
-  /** Already-sanitised HTML body; shown only in a sandboxed frame. Absent when the message has none. */
+  /**
+   * The HTML body as received (decoded), when the message has one. It is NEVER given to a model (only `textBody` is) and is shown only by the reader,
+   * which rebuilds it from an allow-list inside a sandboxed frame that cannot run scripts or load anything. Absent when the message has none.
+   */
   htmlBody: z.string().optional(),
   attachments: z.array(AttachmentSchema),
   flags: MessageFlagsSchema,

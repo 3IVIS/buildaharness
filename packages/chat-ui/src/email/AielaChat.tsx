@@ -1,7 +1,21 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { MailIcon } from './mail-ui'
 
-export interface AielaChatLine { id: number; from: 'you' | 'aielia'; text: string }
+export interface AielaChatLine {
+  id: number
+  from: 'you' | 'aielia'
+  text: string
+  /** A richer answer (a list with links, say) drawn instead of the text. The text stays as the plain version. */
+  node?: React.ReactNode
+}
+
+/** The tasks Aielia can be asked to do from the dropdown beside Send, grouped as the dropdown shows them. */
+export interface TaskMenu {
+  groups: ReadonlyArray<{ label: string; options: ReadonlyArray<{ value: string; label: string }> }>
+  onPick: (value: string) => void
+  /** A second, separate dropdown for how far back a task looks (as Write keeps its options in their own dropdown). Choosing a period runs nothing; the task uses it. */
+  period?: { label: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; onChange: (value: string) => void }
+}
 
 interface Props {
   lines: readonly AielaChatLine[]
@@ -15,6 +29,12 @@ interface Props {
   subtitle?: string
   /** Replaces the empty-state sentence. */
   emptyText?: string
+  /** The task dropdown in the compose bar (the same place as Write's mode box). Choosing a task runs it. */
+  tasks?: TaskMenu
+  /** What Aielia is doing now (a short phrase), shown in the chat while a task runs. */
+  working?: string
+  /** How far the running task is ("Reviewing mail", 120 of 266), shown in the working line and updated as it goes; gone when the task ends. */
+  progress?: { label: string; done: number; total: number }
 }
 
 /** The Aielia column of the Email page, drawn with the same chat look as Write: a header, the lines, the empty state with things to ask, and the composer. */
@@ -46,8 +66,21 @@ export function AielaChat(p: Props): React.JSX.Element {
         className="achat__lines" aria-live="polite" ref={list}
         onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}
       >
-        {p.lines.map((l) => <li key={l.id} className={`achat__line achat__line--${l.from}`} data-from={l.from}>{l.text}</li>)}
-        {p.lines.length === 0 && (
+        {p.lines.map((l) => <li key={l.id} className={`achat__line achat__line--${l.from}${l.node ? ' achat__line--rich' : ''}`} data-from={l.from}>{l.node ?? l.text}</li>)}
+        {p.working && (
+          <li className="achat__line achat__line--aielia achat__line--working" role="status">
+            Aielia is working: {p.working}…
+            {p.progress && p.progress.total > 0 && (
+              <div className="achat__count">
+                <span>{p.progress.label}: {Math.min(p.progress.done, p.progress.total)} of {p.progress.total}</span>
+                <div className="achat__countbar" role="progressbar" aria-label={p.progress.label} aria-valuemin={0} aria-valuemax={p.progress.total} aria-valuenow={Math.min(p.progress.done, p.progress.total)}>
+                  <div style={{ width: `${Math.min(100, (p.progress.done / p.progress.total) * 100)}%` }} />
+                </div>
+              </div>
+            )}
+          </li>
+        )}
+        {p.lines.length === 0 && !p.working && (
           <li className="achat__empty">
             <span className="achat__emptyicon" aria-hidden="true"><MailIcon name="sparkle" size={22} /></span>
             <p>{p.emptyText ?? 'Ask about your mail, or have Aielia sort and draft for you.'}</p>
@@ -59,6 +92,31 @@ export function AielaChat(p: Props): React.JSX.Element {
           </li>
         )}
       </ul>
+      {p.tasks && (
+        <div className="achat__tasks" role="group" aria-label="Tasks" title="Ask Aielia to do something with this mailbox. Everything here reads: nothing is moved, saved to Mail or sent.">
+          {p.tasks.period && (
+            <label className="achat__period">
+              <span>{p.tasks.period.label}</span>
+              <select aria-label={p.tasks.period.label} value={p.tasks.period.value} disabled={p.busy} onChange={(e) => p.tasks?.period?.onChange(e.target.value)}>
+                {p.tasks.period.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+          )}
+          <select
+            aria-label="Aielia task"
+            value=""
+            disabled={p.busy}
+            onChange={(e) => { const v = e.target.value; if (v) p.tasks?.onPick(v) }}
+          >
+            <option value="">Ask or do…</option>
+            {p.tasks.groups.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="achat__compose">
         <textarea
           ref={box}

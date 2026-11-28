@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { ImapEmailProvider, classifyFolders } from './imap.js'
+import { ImapEmailProvider, LIST_BODY_CAP, classifyFolders } from './imap.js'
 import { ImapFixtureServer, type ImapFixtureOptions } from './imap-fixture-server.js'
 import { TauriImapTransport, mapImapError } from './tauri-imap-transport.js'
 import { IMAP_PRESETS, imapPreset } from './imap-presets.js'
@@ -227,6 +227,7 @@ describe('TauriImapTransport', () => {
     expect(mapImapError('host_rejected: x')).toMatchObject({ code: 'invalid_argument' })
     expect(mapImapError('provider_error: NO [NONEXISTENT] gone')).toMatchObject({ code: 'not_found' })
     expect(mapImapError('network_error: down')).toMatchObject({ code: 'unavailable' })
+    expect(mapImapError('keychain_cancelled: x')).toMatchObject({ code: 'unavailable', message: expect.stringContaining('Always Allow') })
     const { t } = transport(() => '!provider_error: NO [THROTTLED] slow down')
     await expect(t.run([{ command: 'NOOP' }])).rejects.toMatchObject({ code: 'rate_limited' })
   })
@@ -255,5 +256,39 @@ describe('IMAP presets', () => {
     }
     expect(imapPreset('yahoo')?.imapHost).toBe('imap.mail.yahoo.com')
     expect(imapPreset('nope')).toBeUndefined()
+  })
+})
+
+describe('IMAP network use (listing is limited by date, and list pages fetch only the start of each message)', () => {
+  function spied() {
+    const mb = generateSyntheticMailbox({ seed: 2 })
+    const server = new ImapFixtureServer(mb, {})
+    const sent: string[] = []
+    const transport = { run: async (cmds: Array<{ command: string; literal?: string }>) => { sent.push(...cmds.map((c) => c.command)); return server.run(cmds) }, sendMail: (m: never) => server.sendMail(m) }
+    const provider = new ImapEmailProvider({ account: { ...mb.account, provider: 'imap' }, transport, now: () => new Date('2026-11-02T10:00:00Z') })
+    return { provider, sent, mb }
+  }
+  it('asks the server only for mail since the window, so older mail is never listed or fetched', async () => {
+    const { provider, sent } = spied()
+    const inbox = (await provider.listFolders()).find((f) => f.kind === 'inbox')!
+    sent.length = 0
+    const page = await provider.listMessages(inbox.id, { since: '2026-10-25T00:00:00.000Z', limit: 200 })
+    expect(sent.some((c) => /^UID SEARCH SINCE 25-Oct-2026$/.test(c))).toBe(true)
+    expect(sent.some((c) => c === 'UID SEARCH ALL')).toBe(false)
+    expect(page.items.every((m) => m.date >= '2026-10-24')).toBe(true)
+    const all = await provider.listMessages(inbox.id, { limit: 1000 })
+    expect(page.items.length).toBeLessThan(all.items.length)
+  })
+  it('list pages fetch a capped part of each message; opening one fetches all of it', async () => {
+    const { provider, sent } = spied()
+    const inbox = (await provider.listFolders()).find((f) => f.kind === 'inbox')!
+    sent.length = 0
+    const page = await provider.listMessages(inbox.id, { limit: 5 })
+    const fetches = sent.filter((c) => c.startsWith('UID FETCH'))
+    expect(fetches.length).toBeGreaterThan(0)
+    expect(fetches.every((c) => c.includes(`BODY.PEEK[]<0.${LIST_BODY_CAP}>`))).toBe(true)
+    sent.length = 0
+    await provider.getMessage(page.items[0]!.id)
+    expect(sent.some((c) => c.startsWith('UID FETCH') && c.includes('BODY.PEEK[]') && !c.includes('<0.'))).toBe(true)
   })
 })

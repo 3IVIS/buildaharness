@@ -706,6 +706,26 @@
       "batch": null,
       "rationale": "protocol error-code names from the server, not user text",
       "class": "A"
+    },
+    {
+      "id": "mail-imap-sign-in-hosts",
+      "file": "packages/aielia/src/email/imap-sign-in.ts",
+      "line": 52,
+      "decides": "derives the outgoing host name from an imap. host name and recognises the transport's host-rejected error text",
+      "inputs": null,
+      "batch": null,
+      "rationale": "server name and error-code syntax; nothing about the meaning of anyone's words is decided",
+      "class": "A"
+    },
+    {
+      "id": "mail-sender-auth-results",
+      "file": "packages/aielia/src/email/sender-profile.ts",
+      "line": 105,
+      "decides": "reads spf, dkim and dmarc results from the Authentication-Results header",
+      "inputs": null,
+      "batch": null,
+      "rationale": "a machine-written mail header; nothing about message wording is decided",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -733,6 +753,8 @@
     "packages/aielia/src/email/providers/imap-fixture-server.ts": 3,
     "packages/aielia/src/email/providers/imap-mime.ts": 3,
     "packages/aielia/src/email/providers/imap-wire.ts": 1,
-    "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2
+    "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2,
+    "packages/aielia/src/email/imap-sign-in.ts": 1,
+    "packages/aielia/src/email/sender-profile.ts": 1
   }
 }
