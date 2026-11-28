@@ -115,7 +115,6 @@ function render(t: TriageThread, deps: FilingDeps, triage: Triage): string | und
 
 const validNewName = (s: string): string | undefined => {
   const name = s.replace(/\s+/g, ' ').trim()
-  // eslint-disable-next-line no-control-regex
   if (name.length < 2 || name.length > 40 || name.split(' ').length > 4 || /[\\/\u0000-\u001f]/.test(name)) return undefined
   return name
 }
