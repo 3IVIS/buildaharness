@@ -2,9 +2,9 @@
 /**
  * MCP stdio server exposing read_file/list_directory/write_file/fetch_url/
  * create_reminder/list_reminders/run_shell_command to the Claude CLI — the same
- * MCP mechanism already proven for the coaching/planner agents (see
- * the coaching and planner agents' MCP servers: both
- * FastMCP stdio servers started via --mcp-config, alongside --dangerously-skip-permissions
+ * MCP mechanism already proven for the planner agent (see
+ * its MCP server: a
+ * FastMCP stdio server started via --mcp-config, alongside --dangerously-skip-permissions
  * so a headless `claude -p` call can actually invoke them without an interactive
  * permission prompt — this server is started the same way, for the same reason).
  *

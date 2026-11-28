@@ -59,7 +59,7 @@ const REGISTRY = new Map<string, ExecutorFn>([
   ['process_concept', processConceptExecutor],
   // Harness node types — executed server-side by the Python adapter; the runtime
   // treats them as passthrough stubs that emit lifecycle events but do not
-  // modify state. This allows harness-enabled flows (coaching, etc.) to be
+  // modify state. This allows harness-enabled flows to be
   // loaded and traversed by the client-side runtime without error.
   ['gather_evidence', _stubExecutor],
   ['update_world_model', _stubExecutor],

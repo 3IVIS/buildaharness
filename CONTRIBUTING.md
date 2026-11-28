@@ -15,8 +15,7 @@ v0.8.0 — fully implemented. All four adapter runtimes are executable. Full 11-
 - npm packages: `@buildaharness/harness`, `@buildaharness/runtime`, `@buildaharness/react`, `@buildaharness/canvas`, `@buildaharness/aielia`, `@buildaharness/proxy`
 
 **Not in this repo:** a few pieces referenced in internal docs are maintained in a private overlay
-and aren't part of this public clone — most visibly the coaching agent (its tool implementations,
-example flow, persona/prompt fixtures, and session-runner tooling), the planner agent's Python
+and aren't part of this public clone — most visibly the planner agent's Python
 implementation and canonical plan templates, and a deeper pseudo-code/state-model architecture
 write-up (the public [docs/architecture.md](docs/architecture.md) covers the same system at a level
 intended for external contributors). `packages/aielia`'s TypeScript plan templates are self-contained

@@ -177,8 +177,6 @@ def gen_post_crew(spec: dict, sorted_nodes: list[dict]) -> str:
         "        pass",
         "    if not _flow_state.get('response_draft'):",
         "        _flow_state['response_draft'] = crew_response",
-        "    if not _flow_state.get('coach_response'):",
-        "        _flow_state['coach_response'] = _flow_state.get('response_draft', crew_response)",
     ]
     for nid, module, fn in post_fn_refs:
         lines += [

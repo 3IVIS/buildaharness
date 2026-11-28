@@ -716,14 +716,10 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
                     if nid not in seen_done:
                         await _emit(job_id, nid, "done", db)
 
-        # Prefer _flow_state JSON (hybrid mode — contains coach_response + full state)
+        # Prefer _flow_state JSON (hybrid mode — contains response_draft + full state)
         # over the crew's plain-text last-task output.
         _flow_state_final = namespace.get("_flow_state")
-        if (
-            _flow_state_final
-            and isinstance(_flow_state_final, dict)
-            and (_flow_state_final.get("coach_response") or _flow_state_final.get("response_draft"))
-        ):
+        if _flow_state_final and isinstance(_flow_state_final, dict) and _flow_state_final.get("response_draft"):
             import json as _json_local
 
             output = _json_local.dumps(_flow_state_final, default=str)

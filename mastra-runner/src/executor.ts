@@ -330,7 +330,7 @@ export { __allWorkflows__ }
     }, { run, stepId: firstSuspendedId });
   } else {
     // Build a flat merged state from all step outputs so the Python adapter can
-    // read coach_response, session_stage, etc. directly — the same shape that
+    // read the flow's own state keys directly — the same shape that
     // LangGraph returns as its accumulated TypedDict state.
     const stepsMap = (runResult as any).steps as Record<string, unknown> | undefined ?? {};
     let mergedState: Record<string, unknown> = { ...triggerData };

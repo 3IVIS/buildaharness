@@ -1240,7 +1240,7 @@ def gen_node_function(
             f"    # Strip qwen3 EOS artefacts: </think>, <|endoftext|>, hallucinated role turns\n"
             f"    _raw = re.sub(r'<think>.*?</think>', '', _raw, flags=re.DOTALL)\n"
             f"    _raw = re.sub(r'<\\|endoftext\\|>.*', '', _raw, flags=re.DOTALL)\n"
-            f"    _raw = re.sub(r'\\n(Human|User|Assistant|Coach):.*', '', _raw, flags=re.DOTALL)\n"
+            f"    _raw = re.sub(r'\\n(Human|User|Assistant):.*', '', _raw, flags=re.DOTALL)\n"
             f"    _final = _raw.strip()\n"
             f"return {{{out_field!r}: _final}}\n"
         )
