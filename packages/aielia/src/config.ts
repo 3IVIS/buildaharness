@@ -19,7 +19,7 @@ import type { GoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
 import type { MemoryWriteMode } from './memory-governance.js'
 
 export interface AssistantConfig {
-  llmBackend: 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter'
+  llmBackend: 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek'
   proxyUrl: string
   authToken: string
   /**
@@ -197,6 +197,8 @@ export interface AssistantConfig {
    * Presentation only — never added to LAYER_SETTINGS.
    */
   planGraphMode?: PlanGraphMode
+  /** Where the surface reads advisor instruction fragments from at session start (a file path on the CLI). Empty by default: no fragments. The loader is platform plumbing; the shared code takes the loaded set. */
+  instructionFragmentsPath?: string
   /**
    * AL7b of plans/adaptive_layer_selection_plan.html — 'static' (default; also the kill switch) |
    * 'shadow' (record what adaptive would decide, execute static) | 'adaptive'. Undefined falls back
@@ -256,6 +258,7 @@ export const CONFIG_KEYS: readonly (keyof AssistantConfig)[] = [
   'activeProject',
   'goalGraphMode',
   'planGraphMode',
+  'instructionFragmentsPath',
   'layerPolicyMode',
   'goalGraphSuggestMode',
   'layers',
@@ -321,7 +324,7 @@ export class ConfigValidationError extends Error {}
  * earlier `set`, and invalid if not. Callers (CLI's /config set, chat-ui's SettingsScreen) run
  * this before persisting, so a broken combination is rejected before it's ever written.
  */
-const DIRECT_API_BACKENDS: ReadonlySet<AssistantConfig['llmBackend']> = new Set(['anthropic', 'openai', 'openrouter'])
+const DIRECT_API_BACKENDS: ReadonlySet<AssistantConfig['llmBackend']> = new Set(['anthropic', 'openai', 'openrouter', 'deepseek'])
 
 export function validateConfig(patch: Partial<AssistantConfig>, existing: AssistantConfig): void {
   const merged = { ...existing, ...patch }

@@ -780,7 +780,7 @@ running session with `/config set` instead of an env var — see
 
 `ASSISTANT_LLM_BACKEND` also accepts `claude-cli` (shells out to the `claude` CLI already on
 your PATH, no API key needed; CLI and desktop only). Skip the proxy and call a provider directly with your own API
-key — `ASSISTANT_LLM_BACKEND=anthropic|openai|openrouter` plus `ASSISTANT_API_KEY`:
+key — `ASSISTANT_LLM_BACKEND=anthropic|openai|openrouter|deepseek` plus `ASSISTANT_API_KEY`:
 
 ```bash
 ASSISTANT_LLM_BACKEND=anthropic ASSISTANT_API_KEY=sk-ant-... \
@@ -970,7 +970,7 @@ ends the session.
 Token counts are always real, on every backend. The dollar figure attached to
 them is not always the same kind of number:
 
-- **every backend** (`proxy`, `anthropic`, `openai`, `openrouter`):
+- **every backend** (`proxy`, `anthropic`, `openai`, `openrouter`, `deepseek`):
   none of these compute a dollar cost themselves — only the raw token counts
   each provider's response already includes (`@buildaharness/proxy` is a thin
   pass-through, see `packages/proxy/src/forward.ts`; the three direct clients
