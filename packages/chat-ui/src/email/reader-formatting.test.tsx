@@ -59,7 +59,7 @@ describe('the reader uses the HTML when a message has it', () => {
 
 describe('the resize handles', () => {
   it('Email places its own handles in the flow, overriding the shared Write rule that pins them to the top of the container', () => {
-    const css = readFileSync(join(process.cwd(), 'src/email/email.css'), 'utf8')
+    const css = readFileSync(join(__dirname, 'email.css'), 'utf8')
     expect(css).toMatch(/\.email \.email__split--listy[^{]*\{[^}]*position: relative/)
     expect(css).toMatch(/\.email \.email__split--list[^-][^{]*\{[^}]*position: relative/)
   })
