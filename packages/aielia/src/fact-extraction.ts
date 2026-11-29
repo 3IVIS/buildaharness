@@ -135,7 +135,15 @@ export function factStatusLabel(fact: Pick<UserFact, 'text' | 'durable'>, pendin
 // already `durable: true` on disk should stay promoted rather than being silently demoted by a
 // migration that merely adds a label.
 export function migrateFact(fact: UserFact): UserFact {
-  return fact.source ? fact : { ...fact, source: 'user_asserted' }
+  const keyed = withoutBlankKey(fact)
+  return keyed.source ? keyed : { ...keyed, source: 'user_asserted' }
+}
+
+/** A key of only whitespace names no attribute: left in place, two unrelated facts carrying one would supersede each other. */
+export function withoutBlankKey<T extends UserFact>(fact: T): T {
+  if (fact.key === undefined || fact.key.trim() !== '') return fact
+  const { key: _blank, ...rest } = fact
+  return rest as T
 }
 
 /**

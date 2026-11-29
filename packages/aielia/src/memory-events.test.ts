@@ -112,7 +112,7 @@ describe('memory events (E1)', () => {
     const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'memory-service.ts'), 'utf8')
     expect(src.match(/repo\.put\(DURABLE_FACTS_KEY/g)?.length).toBe(1)
     const body = src.slice(src.indexOf('private async commitDurable'), src.indexOf('private async commitDurable') + 400)
-    expect(body).toContain('this.appendAudit(drafts)')
+    expect(body).toContain('this.appendAudit(drafts, repo)')
     const funnel = src.slice(src.indexOf('private async appendAudit'), src.indexOf('private async appendAudit') + 400)
     expect(funnel).toContain('this.emitEvents(')
   })

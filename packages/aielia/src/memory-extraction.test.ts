@@ -75,9 +75,8 @@ describe('stated-fact extraction', () => {
     expect(r.statesDurableFacts).toEqual([])
   })
 
-  // BUG: a whitespace-only key is kept as a key, so two unrelated facts that both come back with one would supersede
-  // each other. Python reads a blank key as "no key".
-  it.fails('a blank key counts as no key', async () => {
+  // Otherwise two unrelated facts that both come back with one would supersede each other.
+  it('a blank key counts as no key', async () => {
     const [f] = buildTurnFacts('s', 'hi', await facts([item({ key: '  ' })]))
     expect(f.key).toBeUndefined()
   })

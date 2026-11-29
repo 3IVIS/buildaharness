@@ -1,3 +1,4 @@
+import { withMemoryWriteLock } from './memory-write-lock.js'
 import { actionRecordSuffix, stripActionRecord } from './action-record.js'
 import { deletePlanFiles } from './plan-store.js'
 import { deleteGoalGraphRecord } from './goal-graph-store.js'
@@ -542,7 +543,8 @@ export class AssistantSession {
   async clearSession(sessionId: string): Promise<void> {
     this.absorbedSteering.delete(sessionId)
     await this.memory.delete(`transcript:${sessionId}`)
-    await this.memory.delete(`facts:${sessionId}`)
+    // Under the memory write lock, so a fact write already in progress cannot put the list back afterwards.
+    await withMemoryWriteLock(() => this.memory.delete(`facts:${sessionId}`))
     await this.memory.delete(`plan:${sessionId}`)
     const planFs = this.undoWorkspace()
     if (planFs) await deletePlanFiles(planFs, sessionId)
