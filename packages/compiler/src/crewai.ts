@@ -412,7 +412,9 @@ function localTool(tid: string, tool: Dict): [string[], string[]] {
     const schemaCls = `_${capitalize(vid)}Input`
     imports.push('from pydantic import BaseModel as _BM', 'from typing import Optional as _Opt, List as _List')
     body.push(`class ${schemaCls}(_BM):`)
-    const fieldSigs: string[] = []
+    // _run is called by keyword; the arguments with a default have to come last
+    const required: string[] = []
+    const optional: string[] = []
     const fieldNames = Object.keys(inputSchema)
     for (const [fname, definition] of Object.entries(inputSchema)) {
       const fdef: Dict = isDict(definition) ? definition : {}
@@ -421,11 +423,11 @@ function localTool(tid: string, tool: Dict): [string[], string[]] {
         const itemType = get<unknown>(dictOrEmpty(get(fdef, 'items', null), 'input_schema items'), 'type', 'string')
         const item_t = PY_TYPES.get(key(itemType, 'input_schema items.type')) ?? 'str'
         body.push(`    ${fname}: _Opt[_List[${item_t}]] = None`)
-        fieldSigs.push(`${fname}=None`)
+        optional.push(`${fname}=None`)
       } else {
         const py_t = PY_TYPES.get(key(ftype, 'input_schema type')) ?? 'str'
         body.push(`    ${fname}: ${py_t}`)
-        fieldSigs.push(fname)
+        required.push(fname)
       }
     }
     const kwExpr = '{' + fieldNames.map((f) => `${repr(f)}: ${f}`).join(', ') + '}'
@@ -434,7 +436,7 @@ function localTool(tid: string, tool: Dict): [string[], string[]] {
       `    name: str = ${repr(tid)}`,
       `    description: str = ${repr(desc)}`,
       `    args_schema: type[_BM] = ${schemaCls}`,
-      `    def _run(self, ${fieldSigs.join(', ')}) -> str:`,
+      `    def _run(self, ${[...required, ...optional].join(', ')}) -> str:`,
       '        import json as _json',
       `        from ${module} import ${run} as _fn`,
       `        _kw = ${kwExpr}`,
