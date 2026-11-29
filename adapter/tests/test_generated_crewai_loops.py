@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from compiler import compile_crewai
 from tests.test_generated_crewai import _ask, _execute, _graph, _prompted, _route, model
 
@@ -135,3 +137,43 @@ def test_a_loop_is_reported_and_one_without_a_way_out_is_named() -> None:
     spec = _graph([_fn("a"), _fn("b"), {"id": "end", "type": "output"}], "in>a a>b b>a b>end")
     _, warnings = compile_crewai(spec)
     assert any("has no condition that could leave it" in w for w in warnings)
+
+
+@pytest.mark.parametrize("process", ["sequential", "hierarchical"])
+def test_a_loop_with_parallel_branches_goes_round(model, tmp_path: Path, process: str) -> None:
+    spec = _graph(
+        [
+            {"id": "fork", "type": "parallel_fork"},
+            _ask("one", "ONE [{{$.state.n}}]"),
+            _ask("two", "TWO [{{$.state.n}}]"),
+            _fn("count"),
+            _route("$.state.again == 'yes'", "fork", "end", "check"),
+            {"id": "end", "type": "output"},
+        ],
+        "in>fork fork>one fork>two one>count two>count count>check check>fork check>end",
+        flow_config={"process_type": process},
+    )
+    result = _execute(spec, model, tmp_path, {"rounds": 2}, steps=_STEPS)
+    assert result["status"] == "done", result.get("error")
+    assert result["state"]["n"] == 2
+    for branch in ("ONE", "TWO"):
+        first, again = (_times(result, f"{branch} [{n}]") for n in ("", "1"))
+        # a hierarchical manager is offered delegation tools, in the second round as in the first
+        assert first == again == (2 if process == "hierarchical" else 1)
+
+
+def test_a_tool_step_in_a_loop_has_its_tool_each_time(model, tmp_path: Path) -> None:
+    spec = _graph(
+        [
+            {"id": "use", "type": "tool_invoke", "tool_id": "look"},
+            _fn("count"),
+            _route("$.state.again == 'yes'", "use", "end", "check"),
+            {"id": "end", "type": "output"},
+        ],
+        "in>use use>count count>check check>use check>end",
+        tools={"look": {"tool_ref": "x:y", "source": "mcp", "mcp_server_url": "${URL}", "description": "d"}},
+    )
+    result = _execute(spec, model, tmp_path, {"rounds": 3}, steps=_STEPS)
+    assert result["status"] == "done", result.get("error")
+    # the scripted model calls an offered tool once in each of the three conversations
+    assert sum("TOOL:hello" in request for request in result["asked"]) == 3

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -22,12 +23,12 @@ def _child(flow_id: str, nodes: list[dict], edges: str, **extra: object) -> dict
     return {**_graph(nodes, edges, **extra), "id": flow_id}
 
 
-def _call(flow_ref: str, node: str = "child", **more: object) -> dict:
+def _call(flow_ref: str, node: str = "child", **more: Any) -> dict:
     return {"id": node, "type": "subgraph", "flow_ref": flow_ref, **more}
 
 
-def _parent(**node: object) -> dict:
-    node = {"input_map": {"question": "$.state.message"}, "output_map": {"reply": "child_reply"}, **node}
+def _parent(**more: Any) -> dict:
+    node = {"input_map": {"question": "$.state.message"}, "output_map": {"reply": "child_reply"}, **more}
     return _graph([_call("kid", **node), _ask("after", "GOT={{$.state.child_reply}}")], "in>child child>after")
 
 
@@ -178,3 +179,26 @@ async def test_the_runner_does_not_run_another_users_flow(server, monkeypatch) -
     assert job.status == "error"
     assert "not in _subflows" in job.error
     assert not marker.exists()
+
+
+async def test_the_runner_reports_the_steps_of_a_loop(server, monkeypatch, tmp_path) -> None:
+    _, run, _, _ = server
+    monkeypatch.setenv("EXTRA_CALLABLE_MODULES", "crewai_loop_probe")
+    (tmp_path / "crewai_loop_probe.py").write_text(
+        "def tick(state):\n    n = state.get('n', 0) + 1\n    return {'n': n, 'response_draft': f'rounds={n}'}\n"
+    )
+    nodes: list[dict[str, Any]] = [
+        {"id": "count", "type": "transform", "mode": "fn_ref", "fn_ref": "crewai_loop_probe:tick"},
+        {
+            "id": "check",
+            "type": "condition",
+            "branches": [{"condition": {"type": "expr", "expr": "$.state.n < 3"}, "target": "count"}],
+            "default_target": "end",
+        },
+        {"id": "end", "type": "output"},
+    ]
+    job = await run({**_graph(nodes, "in>count count>check check>count check>end"), "id": "looping"})
+    assert job.status == "done", job.error
+    assert "rounds=3" in job.result
+    latest = {event["node_id"]: event["status"] for event in job.node_events}
+    assert latest == {"count": "done", "check": "done"}

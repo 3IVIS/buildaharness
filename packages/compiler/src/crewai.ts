@@ -116,7 +116,7 @@ export function safeId(id: unknown): string {
 
 /** Names the generated module uses itself; a variable of the same name would replace them. */
 const TAKEN = new Set(
-  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks bool dict float int list str type'.split(' '),
+  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks _debate _ends bool dict float int list str type'.split(' '),
 )
 
 /** The variable an agent or tool is held in: its id, with `_` added when Python or the module already uses the word. */
@@ -234,10 +234,10 @@ function inferContext(node: Node, outputs: Map<unknown, string>): string[] {
 }
 
 // ─── Flows with steps CrewAI has no counterpart for ───────────────────────────
-// A condition, transform, memory_read, memory_write or subgraph is carried out by Python, in its place among the tasks,
-// and the state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
+// A condition, transform, memory_read, memory_write, subgraph or agent_debate is carried out by Python, in its place
+// among the tasks, and the state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
 
-const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write', 'subgraph'])
+const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write', 'subgraph', 'agent_debate'])
 
 const STEP_HEADER = `# ─── Flow state and routing ──────────────────────────────────────────────────
 # CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
@@ -490,6 +490,36 @@ def _subflow(ref: str, inputs: dict, outputs: dict) -> str:
     return _set({name: _resolve(field, state) for name, field in outputs.items()} if outputs else state)
 `
 
+const DEBATE_HELPERS = `
+def _ends(expr: str, last: str) -> bool:
+    """A debate's termination condition, which sees the state and what was just said as last_message."""
+    scope = {**_flow_state, 'last_message': last}
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": lambda path: _resolve(path, scope)}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _debate(speakers: list, turns: int, opening: str, until: str | None, into: str) -> str:
+    """The agents speak in turn, each in a task of its own that is given what was said before."""
+    topic = _render(opening) or _text({k: v for k, v in _flow_state.items() if not k.startswith('_')})
+    said: list = []
+    for turn in range(turns):
+        agent = speakers[turn % len(speakers)]
+        task = Task(
+            description=f'Take your turn in a discussion with the other participants. It is about:\\n{topic}',
+            expected_output='What you say in this turn, answering what has been said so far.',
+            agent=agent,
+        )
+        answer = task.execute_sync(agent=agent, context='\\n'.join(said)).raw
+        said.append(f'[{agent.role}]: {answer}')
+        if until and _ends(until, answer):
+            break
+    _flow_state[into] = '\\n'.join(said)
+    return _flow_state[into]
+`
+
 const MEMORY_HELPERS = `
 _memory: dict = {}  # in-process stores: they last as long as this module
 
@@ -647,6 +677,7 @@ function routing(spec: RawSpec, warnings: string[]): Routing {
 function stepHeader(spec: RawSpec, graph: Routing): string {
   const memory = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'memory_read' || n.type === 'memory_write')
   const subgraphs = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'subgraph')
+  const debates = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'agent_debate')
   const table = (map: Map<string, string[]>) => repr(Object.fromEntries(map))
   return [
     STEP_HEADER,
@@ -655,6 +686,7 @@ function stepHeader(spec: RawSpec, graph: Routing): string {
     memory ? MEMORY_HELPERS : '',
     memory && qdrantStores(spec).length ? QDRANT_SEARCH : '',
     subgraphs ? SUBFLOW_HELPERS : '',
+    debates ? DEBATE_HELPERS : '',
   ]
     .filter(Boolean)
     .join('\n')
@@ -663,6 +695,38 @@ function stepHeader(spec: RawSpec, graph: Routing): string {
 const withoutPrefix = (path: string, prefixes: string[]) => {
   const found = prefixes.find((prefix) => path.startsWith(prefix))
   return found ? path.slice(found.length) : path
+}
+
+const DEFAULT_TURNS = 10
+
+/** The step of an agent_debate. max_rounds counts turns, as the FlowSpec reference says. */
+function debateBody(spec: RawSpec, node: Node, warnings: string[]): string[] | null {
+  const nid: string = node.id
+  const cfg = dict(get(node, 'config', {}), 'node.config')
+  const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
+  const speakers: string[] = []
+  for (const ref of items(get(cfg, 'agents', []), 'config.agents')) {
+    if (agentIds.has(key(ref, 'config.agents'))) speakers.push(varName(ref))
+    else warnings.push(`agent_debate '${nid}': agent '${str(ref)}' is not in agents[] and takes no turn`)
+  }
+  if (!speakers.length) {
+    warnings.push(`agent_debate '${nid}': none of its agents is in agents[]; this step does nothing`)
+    return null
+  }
+  const rounds = Number(get<unknown>(cfg, 'max_rounds', DEFAULT_TURNS) ?? DEFAULT_TURNS)
+  const turns = Number.isFinite(rounds) ? Math.trunc(rounds) : DEFAULT_TURNS
+
+  const condition = dictOrEmpty(get(cfg, 'termination_condition', null), 'config.termination_condition')
+  const until = truthy(get<unknown>(condition, 'expr', '')) ? repr(pythonCondition(condition)) : 'None'
+  if (truthy(condition) && until === 'None') warnings.push(`agent_debate '${nid}': only a termination_condition with an expr is carried out; the debate takes all ${turns} turns`)
+  const selection = get<unknown>(cfg, 'speaker_selection', 'round_robin')
+  if (selection !== 'round_robin') warnings.push(`agent_debate '${nid}': speaker_selection '${str(selection)}' is not carried out; the agents speak in the order listed`)
+
+  warnings.push(`agent_debate '${nid}': CrewAI has no group chat; the generated code gives the agents their turns itself, at most ${turns} turns in all`)
+  const opening = text(get(cfg, 'initial_message', '{{$.state.input}}'), 'config.initial_message')
+  const named = get<unknown>(cfg, 'output_field', '')
+  const into = truthy(named) ? text(named, 'config.output_field') : 'debate_transcript'
+  return [`return _debate([${speakers.join(', ')}], ${turns}, ${repr(opening)}, ${until}, ${repr(into)})`]
 }
 
 /** The body of the function that carries out a code node, or null when there is nothing it can carry out. */
@@ -716,6 +780,8 @@ function stepBody(spec: RawSpec, node: Node, graph: Routing, warnings: string[])
     warnings.push(`transform '${nid}': only mode=fn_ref and a mapping[] list are carried out in the CrewAI export; this step does nothing`)
     return null
   }
+
+  if (node.type === 'agent_debate') return debateBody(spec, node, warnings)
 
   if (node.type === 'subgraph') {
     const ref = text(get(node, 'flow_ref', ''), 'node.flow_ref')
@@ -1356,7 +1422,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         ')',
       )
       emitTask(`Orchestrate a ${str(max_rounds)}-round debate between agents ${str(a_refs)}.`, 'Debate transcript and verdict.' + storedIn(out_field, 'config.output_field'), '_executor', [`# invoke _debate_crew_${vid}.kickoff() inside the agent callback`], '', out_field)
-      warnings.push(`agent_debate '${nid}': synthesised as sequential inner Crew — implement round loop or use MS Agent Framework for native GroupChat`)
+      warnings.push(`agent_debate '${nid}': not carried out in a harness flow with fn_ref transforms, whose Python steps run when the module is loaded and after the Crew; a model is asked to stand in for the debate`)
       continue
     }
 
@@ -1411,7 +1477,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       continue
     }
 
-    // memory, transform and condition nodes reach this point in hybrid mode only
+    // memory, transform and condition nodes reach this point in hybrid mode only, as do agent_debate and subgraph
     if (ntype === 'memory_read') {
       const store_id = get<unknown>(node, 'store_id', '')
       const retrieval_mode = get<unknown>(node, 'retrieval_mode', 'key_value')
