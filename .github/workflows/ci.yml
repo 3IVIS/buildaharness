@@ -31,10 +31,6 @@ jobs:
       - name: Test (schema + validation)
         run: npm test -- --reporter=verbose
 
-      # Fix #35: ensure canvas schema stays in sync with canonical spec
-      - name: Check schema sync
-        run: node scripts/check-schema-sync.mjs
-
       # packages/aielia/src/version.ts's CLI_VERSION must match packages/aielia/package.json.
       - name: Check CLI version sync
         run: node scripts/check-cli-version-sync.mjs
@@ -100,10 +96,6 @@ jobs:
       - name: Type-check canvas package
         working-directory: packages/canvas
         run: npm run typecheck
-
-      # Verify schema bundled in canvas package stays in sync with canonical spec
-      - name: Check canvas schema sync
-        run: node scripts/check-schema-sync.mjs
 
       - name: Test canvas package
         working-directory: packages/canvas
@@ -428,10 +420,6 @@ jobs:
           cache: 'npm'
 
       - name: Install root deps
-        run: npm ci
-
-      - name: Install spec deps
-        working-directory: spec
         run: npm ci
 
       - name: Type-check spec

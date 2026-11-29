@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2020",
-    "module": "Node16",
-    "moduleResolution": "node16",
+    "module": "ES2020",
+    "moduleResolution": "bundler",
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
@@ -11,6 +11,15 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["schema.ts"],
-  "exclude": ["dist", "node_modules"]
+  "include": [
+    "schema.ts",
+    "define.ts",
+    "editor.ts",
+    "editor-types.ts",
+    "support-matrix.ts"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules"
+  ]
 }

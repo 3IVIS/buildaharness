@@ -8,6 +8,17 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Changed — one definition, two entry points (package 1.1.0, not yet published)
+
+- The shapes are defined once in `define.ts`. `@buildaharness/flow-spec` stays the strict published contract;
+  `@buildaharness/flow-spec/editor` is the lenient view the canvas apps and the client runtime use (it replaces their
+  three hand-kept copies).
+- Added to the published schema: `tool_invoke.fail_branch` and `verification_gate.harness_config.result_key` (both
+  already read by the compilers).
+- Editor view: now accepts `dapr` and `orleans` checkpoint backends, and keeps `runtime_hints.python_version`,
+  `runtime_hints.node_version` and `harness_meta.process_concept_id` instead of silently dropping them.
+- Fixed the package's ESM build, which held CommonJS code.
+
 ### Added — fields the adapter already reads but the schema didn't type
 
 **`harness_meta.input_key: string`** (optional) — State key the LangGraph adapter reads as the turn input when no `tool_output` is present yet (`adapter/langgraph_adapter.py`); defaults to `"input"` when absent. Was already consumed by codegen and used by `coaching-agent-flow`, but missing from the schema, so any flow setting it failed `tsc` excess-property checks.

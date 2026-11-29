@@ -1,0 +1,32 @@
+// Generated from spec/support.json by spec/gen-support.mjs: do not edit by hand.
+import type { AdapterName, AnyNodeType, SupportLevel } from './editor-types.js'
+
+export const NODE_SUPPORT_MATRIX: Record<AnyNodeType, Record<AdapterName, SupportLevel>> = {
+  input:                   { langgraph: 'full', crewai: 'full', mastra: 'full', microsoft_agent_framework: 'full' },
+  output:                  { langgraph: 'full', crewai: 'full', mastra: 'full', microsoft_agent_framework: 'full' },
+  llm_call:                { langgraph: 'full', crewai: 'full', mastra: 'full', microsoft_agent_framework: 'full' },
+  tool_invoke:             { langgraph: 'missing', crewai: 'full', mastra: 'missing', microsoft_agent_framework: 'missing' },
+  condition:               { langgraph: 'full', crewai: 'missing', mastra: 'full', microsoft_agent_framework: 'full' },
+  parallel_fork:           { langgraph: 'full', crewai: 'partial', mastra: 'full', microsoft_agent_framework: 'full' },
+  parallel_join:           { langgraph: 'full', crewai: 'partial', mastra: 'full', microsoft_agent_framework: 'full' },
+  hitl_breakpoint:         { langgraph: 'full', crewai: 'partial', mastra: 'full', microsoft_agent_framework: 'full' },
+  memory_read:             { langgraph: 'full', crewai: 'missing', mastra: 'missing', microsoft_agent_framework: 'full' },
+  memory_write:            { langgraph: 'full', crewai: 'missing', mastra: 'missing', microsoft_agent_framework: 'full' },
+  subgraph:                { langgraph: 'missing', crewai: 'missing', mastra: 'missing', microsoft_agent_framework: 'missing' },
+  transform:               { langgraph: 'full', crewai: 'missing', mastra: 'full', microsoft_agent_framework: 'full' },
+  agent_role:              { langgraph: 'partial', crewai: 'full', mastra: 'partial', microsoft_agent_framework: 'partial' },
+  agent_debate:            { langgraph: 'partial', crewai: 'missing', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  world_model:             { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  hypothesis_set:          { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  gather_evidence:         { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  apply_tool_reliability:  { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  update_world_model:      { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  control_state:           { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  task_graph_node:         { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  verification_gate:       { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  recovery_node:           { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  evidence_store_node:     { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  experience_store_node:   { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  reviewer_pass:           { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+  process_concept:         { langgraph: 'missing', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'missing' },
+}

@@ -1,27 +1,39 @@
 {
   "name": "@buildaharness/flow-spec",
-  "version": "1.0.0",
-  "description": "Runtime-agnostic AI agent workflow specification — Zod schema and JSON Schema",
+  "version": "1.1.0",
+  "description": "Runtime-agnostic AI agent workflow specification \u2014 Zod schema and JSON Schema",
   "exports": {
     ".": {
-      "import":  "./dist/esm/schema.js",
+      "types": "./dist/cjs/schema.d.ts",
+      "import": "./dist/esm/schema.js",
       "require": "./dist/cjs/schema.js",
-      "types":   "./dist/schema.d.ts"
+      "default": "./dist/esm/schema.js"
+    },
+    "./editor": {
+      "types": "./dist/cjs/editor.d.ts",
+      "import": "./dist/esm/editor.js",
+      "require": "./dist/cjs/editor.js",
+      "default": "./dist/esm/editor.js"
     }
   },
-  "main":  "./dist/cjs/schema.js",
+  "main": "./dist/cjs/schema.js",
   "types": "./dist/schema.d.ts",
   "files": [
     "dist/",
     "schema.json",
     "schema.ts",
+    "define.ts",
+    "editor.ts",
+    "editor-types.ts",
+    "support-matrix.ts",
     "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.esm.json && node scripts/build-cjs.mjs",
     "typecheck": "tsc -p tsconfig.build.json --noEmit",
     "gen:json-schema": "node scripts/gen-json-schema.mjs",
-    "validate:example": "node scripts/validate-example.cjs"
+    "validate:example": "node scripts/validate-example.cjs",
+    "prepare": "npm run build"
   },
   "peerDependencies": {
     "zod": ">=3.22.0"
@@ -32,10 +44,29 @@
     "zod-to-json-schema": "^3.23.0"
   },
   "keywords": [
-    "ai-agents", "langgraph", "crewai", "mastra", "workflow", "spec", "schema"
+    "ai-agents",
+    "langgraph",
+    "crewai",
+    "mastra",
+    "workflow",
+    "spec",
+    "schema"
   ],
   "license": "Apache-2.0",
-  "repository": { "type": "git", "url": "git+https://github.com/3IVIS/buildaharness.git", "directory": "spec" },
-  "bugs":       { "url": "https://github.com/3IVIS/buildaharness/issues" },
-  "homepage":   "https://buildaharness.com"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3IVIS/buildaharness.git",
+    "directory": "spec"
+  },
+  "bugs": {
+    "url": "https://github.com/3IVIS/buildaharness/issues"
+  },
+  "homepage": "https://buildaharness.com",
+  "typesVersions": {
+    "*": {
+      "editor": [
+        "./dist/cjs/editor.d.ts"
+      ]
+    }
+  }
 }

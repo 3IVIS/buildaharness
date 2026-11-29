@@ -213,7 +213,6 @@ All run scripts accept `BASE_URL` (default `http://localhost:8000`) and `POLL_IN
 
 | Script | What it checks |
 |---|---|
-| `check-schema-sync.mjs` | The canvas copy of the schema exports the same names as the canonical `spec/schema.ts` (and the runtime package copy matches the canvas package copy) |
 | `check-memory-core-sync.mjs` | `spec/memory-core.json` generated files are fresh and the TS contract test passes |
 | `check-lexical-patterns-sync.mjs` | Lexical pattern JSON files that exist in two copies stay identical |
 | `check-lexical-gates.mjs` / `lexical-gate-scan.mjs` | Scans shipped source for natural-language regex/keyword decisions not registered in `lexical-gates.json` |

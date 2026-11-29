@@ -750,6 +750,44 @@
                         ],
                         "additionalProperties": false,
                         "description": "Post-execution output validation. Runs after node completes, before state is updated."
+                      },
+                      "fail_branch": {
+                        "type": "object",
+                        "properties": {
+                          "target": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9-_]*$"
+                          },
+                          "retry": {
+                            "type": "object",
+                            "properties": {
+                              "max_attempts": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10,
+                                "default": 3
+                              },
+                              "backoff": {
+                                "type": "string",
+                                "enum": [
+                                  "fixed",
+                                  "exponential"
+                                ],
+                                "default": "exponential"
+                              },
+                              "delay_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "default": 1000
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "target"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -2703,6 +2741,9 @@
                       "harness_config": {
                         "type": "object",
                         "properties": {
+                          "result_key": {
+                            "type": "string"
+                          },
                           "enabled_layers": {
                             "type": "array",
                             "items": {

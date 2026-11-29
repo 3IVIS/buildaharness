@@ -79,17 +79,7 @@ click-to-insert as a connected chain of real nodes — the harness nodes
 themselves are also grouped by category (Observation · State · Policy · Control
 Flow · Effect) rather than one flat list.
 
-## Keeping the schema in sync
+## One schema
 
-`spec/schema.ts` is the canonical FlowSpec Zod schema. Four copies must stay in
-sync — the canonical file plus the canvas app copy (`src/spec/schema.ts`), the
-`@buildaharness/canvas` package copy and the `@buildaharness/runtime` package
-copy. The three non-canonical copies drop the
-`.refine()` calls on discriminated-union members (`z.discriminatedUnion()`
-requires bare `ZodObject` members). Cross-field validation lives in
-`src/spec/validation.ts` instead. After editing the schema:
-
-1. Sync the four copies.
-2. Regenerate the JSON Schema: `cd spec && npm run gen:json-schema`.
-3. Add a `spec/CHANGELOG.md` entry.
-4. Verify: `node scripts/check-schema-sync.mjs`.
+The node shapes are defined once, in `spec/define.ts`. See
+[Making schema changes](../CONTRIBUTING.md#making-schema-changes).

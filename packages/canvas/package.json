@@ -1,7 +1,7 @@
 {
   "name": "@buildaharness/canvas",
   "version": "0.2.0",
-  "description": "Embeddable Build A Harness flow canvas — author a FlowSpec visually, get spec changes out",
+  "description": "Embeddable Build A Harness flow canvas \u2014 author a FlowSpec visually, get spec changes out",
   "license": "Apache-2.0",
   "homepage": "https://buildaharness.com",
   "type": "module",
@@ -36,7 +36,8 @@
     "@dagrejs/dagre": "^3.0.0",
     "lucide-react": "^0.383.0",
     "zod": "^3.23.8",
-    "zustand": "^4.5.4"
+    "zustand": "^4.5.4",
+    "@buildaharness/flow-spec": "^1.1.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.1",

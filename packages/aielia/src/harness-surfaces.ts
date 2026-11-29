@@ -108,7 +108,7 @@ export const KERNEL_PATHS: readonly string[] = [
   // The advisor itself
   'packages/aielia/src/harness-surfaces.ts', 'packages/aielia/src/admission-gate.ts', 'packages/aielia/src/advisor-consent.ts', 'packages/aielia/src/advisor-send.ts',
   // Always frozen
-  '*.test.ts', '.github/workflows/', 'scripts/check-schema-sync.mjs', 'packages/proxy/',
+  '*.test.ts', '.github/workflows/', 'scripts/check-test-ledger.mjs', 'packages/proxy/',
 ]
 
 function matchesPattern(path: string, pattern: string): boolean {

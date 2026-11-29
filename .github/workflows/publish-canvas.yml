@@ -45,12 +45,6 @@ jobs:
         working-directory: packages/canvas
         run: npm run typecheck
 
-      # ── Verify spec/schema is in sync with src/spec/schema ──────────────────
-      # Re-uses the existing check-schema-sync script that already guards the
-      # flow-spec publish. Canvas bundles its own copy; they must stay aligned.
-      - name: Check canvas schema sync
-        run: node scripts/check-schema-sync.mjs
-
       # ── Unit tests ──────────────────────────────────────────────────────────
       - name: Run canvas tests
         working-directory: packages/canvas
@@ -84,6 +78,11 @@ jobs:
             exit 1
           fi
           echo "✅  Version $PKG_VERSION matches tag"
+
+      # This package depends on @buildaharness/flow-spec: publishing before it is on npm would ship a package nobody
+      # can install. Publish flow-spec first (tag flow-spec-v*).
+      - name: Check the schema package is published
+        run: npm view "@buildaharness/flow-spec@$(node -p "require('./packages/canvas/package.json').dependencies['@buildaharness/flow-spec']")" version | grep .
 
       # ── Publish ──────────────────────────────────────────────────────────────
       - name: Publish to npm

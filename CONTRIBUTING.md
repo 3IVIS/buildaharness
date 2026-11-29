@@ -99,19 +99,19 @@ before starting.
 
 ## Making schema changes
 
-`spec/schema.ts` is the canonical source of truth. `spec/schema.json` is derived — never edit it directly.
+The FlowSpec shapes are defined once, in `spec/define.ts` (package `@buildaharness/flow-spec`). `spec/schema.ts` (the
+published contract, with cross-field rules) and `spec/editor.ts` (what the canvas apps and the client runtime hold while
+a flow is being built) are built from it; `src/spec/schema.ts`, `packages/canvas/src/spec/schema.ts` and
+`packages/runtime/src/spec/schema.ts` only re-export it. `spec/schema.json` is derived; never edit it.
 
 Every schema PR must include:
 
-1. **`spec/schema.ts`** — the change with a `describe()` string explaining field semantics
-2. **`src/spec/schema.ts`** — kept in sync (omit `.refine()` calls on discriminated union members)
-3. **`packages/canvas/src/spec/schema.ts`** — same sync, same rule
-4. **`packages/runtime/src/spec/schema.ts`** — same sync, same rule (runtime's own copy — see that file's header comment for why it doesn't just depend on `@buildaharness/canvas` or `@buildaharness/flow-spec`)
-5. **`spec/schema.json`** — regenerated
-6. **`spec/CHANGELOG.md`** — one entry under the appropriate version header
-7. **At least one example flow** in `flows/` demonstrating the change
+1. **`spec/define.ts`** — the change, with a `describe()` string explaining field semantics
+2. **`spec/schema.json`** — regenerated: `npm run build -w spec && npm run gen:json-schema -w spec`
+3. **`spec/CHANGELOG.md`** — one entry under the appropriate version header
+4. **At least one example flow** in `flows/` demonstrating the change
 
-Run `node scripts/check-schema-sync.mjs` to verify all copies are aligned.
+Other packages import the built schema, so run `npm run build -w spec` after editing it (`npm ci` does this for you).
 
 Spec version follows semver. Minor versions are additive only (new optional fields). Removing or renaming fields requires a major bump and a migration note in `CHANGELOG.md`.
 
@@ -142,9 +142,12 @@ If execution requires a sidecar (like Mastra's Node.js runner), add it to `docke
 | `context_from` on edges | Map to the runtime's native context mechanism. Generate a descriptive comment block if no native equivalent exists. |
 | `memory_write.tier` | Map to the runtime's memory tier API. Generate a comment if no native tier system exists. |
 
-### NODE_SUPPORT_MATRIX — mark compat for all four runtimes
+### Support levels — measured, not declared
 
-Every node type has an entry in `NODE_SUPPORT_MATRIX` (`src/spec/schema.ts`) with a level for `langgraph`, `crewai`, `mastra` and `microsoft_agent_framework`. Mark full / partial / missing for each. The canvas shows a warning badge when the selected runtime has partial support.
+`spec/support.json` holds, for every node type and runtime, the level and the result of running the exported code.
+`node spec/gen-support.mjs` generates the canvas's `NODE_SUPPORT_MATRIX` and the adapter's capability table from it. A
+level is claimed only as far as `adapter/tests/test_export_support.py` shows it: add a case in
+`adapter/tests/exports/baseline.py` for a new node type, and run it with `EXPORT_BASELINE=1`.
 
 ### Testing your adapter
 
@@ -172,12 +175,12 @@ def test_all_flows_compile(flow_path):
 
 ## Adding a node type
 
-Touches nine places:
+Touches these places:
 
-1. **`spec/schema.ts`** — Zod schema entry with `describe()` strings
-2. **`src/spec/schema.ts`** — canvas copy (omit `.refine()` calls)
-3. **`packages/canvas/src/spec/schema.ts`** — canvas package copy (same rule)
-4. **`packages/runtime/src/spec/schema.ts`** — runtime's own copy (same rule); also add/skip an executor in `packages/runtime/src/executors/` depending on whether runtime should execute the new type or treat it as a passthrough stub
+1. **`spec/define.ts`** — Zod schema entry with `describe()` strings, added to `nodeMembers` (or `HarnessNode`)
+2. **`spec/support.json`** — a support row, backed by a case in `adapter/tests/exports/baseline.py`
+3. **`packages/runtime/src/executors/`** — add or skip an executor, depending on whether the client runtime runs the type or passes it through
+4. **`packages/canvas/src/canvas/nodes/BaseNode.tsx`** — icon, colour and label for the embeddable canvas
 5. **`src/store/index.ts`** — `NODE_DEFAULTS` entry
 6. **`src/canvas/nodes/NodeComponents.tsx`** — the React component, exported by name
 7. **`src/canvas/nodes/index.ts`** — add to the `nodeTypes` export map
