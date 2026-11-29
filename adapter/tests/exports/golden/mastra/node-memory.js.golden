@@ -17,6 +17,11 @@ const _openaiProvider = createOpenAI({
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
 })
 
+// ─── Memory ─────────────────────────────────────────────────────────────────
+// Kept in this module, so it lasts as long as the process. Replace for a real backend.
+const _memory = new Map()
+const _memoryKey = (store, key) => JSON.stringify([store, String(key)])
+
 // ─── Steps ──────────────────────────────────────────────────────────────────
 
 const saveStep = createStep({
@@ -27,12 +32,9 @@ const saveStep = createStep({
   execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_write: store='notes', tier='short', mode='upsert'
     const _state = { ...(triggerData ?? {}), ...inputData }
-    const memory = mastra?.memory
-    const key    = `$.state.message`   // key_expr
-    const value  = `$.state.secret`  // value_expr
-    if (memory) {
-      await memory.set({ key, value, overwrite: false })
-    }
+    const _key = (_state?.["message"] ?? null)
+    const _value = (_state?.["secret"] ?? null)
+    _memory.set(_memoryKey("notes", _key), _value)
     return { ..._state, written: true }
   },
 })
@@ -43,20 +45,12 @@ const loadStep = createStep({
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
   execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    // memory_read: store='notes', mode='key_value'
+    // memory_read: key-value from store 'notes'
     const _state = { ...(triggerData ?? {}), ...inputData }
-    const memory = mastra?.memory
-    let recalled = null
-    if (memory) {
-      if ("key_value" === 'semantic') {
-        const query = `` // resolves query_expr
-        const results = await memory.query({ query, topK: 5 })
-        recalled = results
-      } else {
-        recalled = await memory.get({ key: "notes" })
-      }
-    }
-    return { ..._state, recalled }
+    const _key = (_state?.["message"] ?? null)
+    // a key nothing wrote to keeps a value the state already has
+    const _value = _memory.get(_memoryKey("notes", _key)) ?? _state["recalled"] ?? null
+    return { ..._state, ["recalled"]: _value }
   },
 })
 

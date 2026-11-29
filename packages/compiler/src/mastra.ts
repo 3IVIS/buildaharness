@@ -280,6 +280,20 @@ function tools(spec: RawSpec): string {
   return lines.join('\n')
 }
 
+/** Stores behind the adapter's memory bridge; the others are kept in the generated module. */
+const BRIDGED = new Set(['postgres', 'redis'])
+const backendOf = (spec: RawSpec, storeId: string): string =>
+  str(get(get<any>(truthy(spec.memory_stores) ? (spec.memory_stores as object) : {}, storeId, {}), 'backend', ''))
+const isLocalMemory = (spec: RawSpec, node: Node): boolean =>
+  (node.type === 'memory_write' || (node.type === 'memory_read' && get<string>(node, 'retrieval_mode', 'key_value') !== 'semantic')) &&
+  !BRIDGED.has(backendOf(spec, get<string>(node, 'store_id', '')))
+
+const LOCAL_MEMORY = `// ─── Memory ─────────────────────────────────────────────────────────────────
+// Kept in this module, so it lasts as long as the process. Replace for a real backend.
+const _memory = new Map()
+const _memoryKey = (store, key) => JSON.stringify([store, String(key)])
+`
+
 const PASSTHROUGH = 'z.object({}).passthrough()'
 const RECORD = 'z.record(z.unknown())'
 
@@ -547,18 +561,19 @@ ${merge}
     const _data = await _resp.json()
     const _readResult = (_data?.value !== undefined) ? _data.value : null
     return { ..._state, ${out_key}: _readResult }`
-    } else body = `    // memory_read: store='${store_id}', mode='${mode}'
+    } else if (mode !== 'semantic') body = `    // memory_read: key-value from store '${store_id}'
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _key = ${jsValue(get(node, 'key_expr', ''), '_state')}
+    // a key nothing wrote to keeps a value the state already has
+    const _value = _memory.get(_memoryKey(${dumps(store_id)}, _key)) ?? _state[${dumps(out_key)}] ?? null
+    return { ..._state, [${dumps(out_key)}]: _value }`
+    else body = `    // memory_read: store='${store_id}', mode='${mode}'
     const _state = { ...(triggerData ?? {}), ...inputData }
     const memory = mastra?.memory
     let ${out_key} = null
     if (memory) {
-      if (${dumps(mode)} === 'semantic') {
-        const query = ${tsStr(query_exp)} // resolves query_expr
-        const results = await memory.query({ query, topK: ${top_k} })
-        ${out_key} = results
-      } else {
-        ${out_key} = await memory.get({ key: ${dumps(store_id)} })
-      }
+      const query = ${tsStr(query_exp)} // resolves query_expr
+      ${out_key} = await memory.query({ query, topK: ${top_k} })
     }
     return { ..._state, ${out_key} }`
     return wrap(PASSTHROUGH, RECORD, body)
@@ -591,15 +606,15 @@ ${merge}
       throw new Error(\`memory_write ${store_id} failed (\${_resp.status}): \${_err}\`)
     }
     return { ..._state, written: true }`
-    } else body = `    // memory_write: store='${store_id}', tier='${tier}', mode='${write_mode}'
+    } else {
+      if (!['', 'in_memory'].includes(backend)) warnings.push(`memory_write '${nid}': backend '${backend}' is not wired; the value is kept in memory only`)
+      body = `    // memory_write: store='${store_id}', tier='${tier}', mode='${write_mode}'
     const _state = { ...(triggerData ?? {}), ...inputData }
-    const memory = mastra?.memory
-    const key    = ${tsStr(key_expr)}   // key_expr
-    const value  = ${tsStr(val_expr)}  // value_expr
-    if (memory) {
-      await memory.set({ key, value, overwrite: ${dumps(write_mode === 'overwrite')} })
-    }
+    const _key = ${jsValue(key_expr, '_state')}
+    const _value = ${jsValue(val_expr, '_state')}
+    _memory.set(_memoryKey(${dumps(store_id)}, _key), _value)
     return { ..._state, written: true }`
+    }
     return wrap(PASSTHROUGH, RECORD, body)
   }
 
@@ -895,6 +910,7 @@ export function compileMastra(input: RawSpec): CompileResult {
   }
 
   const [flattenSteps, chain] = workflowChain(spec)
-  const code = [header(spec), tools(spec), "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
+  const memory = nodes.some((n) => isLocalMemory(spec, n)) ? LOCAL_MEMORY : ''
+  const code = [header(spec), tools(spec), memory, "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
   return { code, warnings }
 }

@@ -118,3 +118,43 @@ def test_mastra_tool_gets_its_mapped_arguments_and_writes_the_mapped_key(retried
     state = run_mastra(code.replace(stub, body), INPUTS, tmp_path)
     assert state["found"] == "owls|3|news"
     assert state["message"] == "owls"
+
+
+# ─── memory ──────────────────────────────────────────────────────────────────
+
+
+def write(node_id: str, value_expr: str, **extra: Any) -> dict:
+    return {
+        "id": node_id,
+        "type": "memory_write",
+        "store_id": "notes",
+        "key_expr": "$.state.who",
+        "value_expr": value_expr,
+        **extra,
+    }
+
+
+LOAD = {
+    "id": "load",
+    "type": "memory_read",
+    "store_id": "notes",
+    "retrieval_mode": "key_value",
+    "key_expr": "$.state.who",
+    "output_key": "recalled",
+}
+
+
+@pytest.mark.parametrize("backend", ["in_memory", None], ids=["in-memory", "undeclared-store"])
+def test_mastra_memory_read_returns_what_was_written(backend: str | None, tmp_path: Path) -> None:
+    stores = {"memory_stores": {"notes": {"type": "key_value", "backend": backend}}} if backend else {}
+    nodes = [write("save", "$.state.fact"), write("update", "$.state.newer.fact"), LOAD]
+    code, _ = compile_mastra(flow(nodes, **stores))
+    state = run_mastra(code, {"who": "ada", "fact": "old", "newer": {"fact": "S3CRET"}}, tmp_path)
+    # the second write replaced the first, as upsert does
+    assert state["recalled"] == "S3CRET"
+
+
+def test_mastra_memory_read_of_a_key_never_written_keeps_the_value_in_state(tmp_path: Path) -> None:
+    code, _ = compile_mastra(flow([LOAD]))
+    assert run_mastra(code, {"who": "ada", "recalled": "given"}, tmp_path)["recalled"] == "given"
+    assert run_mastra(code, {"who": "ada"}, tmp_path)["recalled"] is None
