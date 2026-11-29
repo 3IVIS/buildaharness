@@ -41,6 +41,180 @@ def _sub(s: str) -> str:
     return s
 
 
+# ─── Flow state and routing ──────────────────────────────────────────────────
+# CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
+# description from the state when its turn comes, _CodeTask runs Python instead of a model. Both are skipped when the
+# conditions before them chose another branch.
+import importlib as _imp
+import json as _js
+import re as _re_s
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from crewai.tasks.task_output import TaskOutput
+
+_flow_state: dict = dict(_inputs)
+_routes: dict = {}    # condition → the step it chose
+_stored: set = set()  # tasks whose answer is already in the state
+
+
+def _parsed(text: str):
+    """A model's JSON answer, with or without a code fence; None when it is not JSON."""
+    text = _re_s.sub(r'^\x60{3}\w*\s*|\s*\x60{3}$', '', text.strip())
+    try:
+        return _js.loads(text)
+    except ValueError:
+        return None
+
+
+def _resolve(path: str):
+    value = _flow_state
+    for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
+        if isinstance(value, str):
+            value = _parsed(value)
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _value(expr: str):
+    """A $. path is looked up in the state; any other text stands for itself."""
+    return _resolve(expr) if expr.startswith('$') else expr
+
+
+def _text(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else _js.dumps(value, default=str, ensure_ascii=False)
+
+
+def _render(template: str) -> str:
+    def _one(match):
+        return _text(_resolve(match[1]) if match[1] else _flow_state.get(match[2]))
+    return _re_s.sub(r'\{\{\s*\$\.state\.([^}]+?)\s*\}\}|\{([A-Za-z_]\w*)\}', _one, template)
+
+
+def _set(updates: dict) -> str:
+    """Write into the state. Returns what was written, which is what later tasks get as context."""
+    _flow_state.update(updates)
+    written = {k: v for k, v in updates.items() if v is not None}
+    return _text(written) if written else ''
+
+
+def _call(module: str, fn: str) -> str:
+    result = _imp.import_module(module).__dict__[fn](dict(_flow_state))
+    if not isinstance(result, dict):
+        return ''
+    # a function may hand back the whole state; only what it changed is worth passing on
+    return _set({k: v for k, v in result.items() if k not in _flow_state or _flow_state[k] != v})
+
+
+def _eval_cond(expr: str) -> bool:
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _choose(condition: str, target: str | None) -> str:
+    if target in _LOOPS.get(condition, ()):
+        raise RuntimeError(
+            f'condition {condition!r} chose {target!r}, which loops back. '
+            'The CrewAI export runs each step at most once.'
+        )
+    _routes[condition] = target
+    return ''
+
+
+def _runs(node: str, seen: dict | None = None) -> bool:
+    """A step runs when a step before it ran and, if that step is a condition, chose it."""
+    seen = {} if seen is None else seen
+    if node not in seen:
+        sources = _BEFORE.get(node, ())
+        seen[node] = not sources or any(
+            (node not in _CHOICES.get(source, ()) or _routes.get(source) == node) and _runs(source, seen)
+            for source in sources
+        )
+    return seen[node]
+
+
+def _sync_state() -> None:
+    """Put the answers of finished tasks into the state, in task order."""
+    for task in crew.tasks:
+        answered = task.output is not None and task.output.raw and task.output.agent != 'skipped'
+        if task.state_key and task.id not in _stored and answered:
+            _flow_state[task.state_key] = task.output.raw
+            _stored.add(task.id)
+
+
+def _or_done(task: Task, raw: str) -> str:
+    """CrewAI fails a run in which no task answered; when that would happen, the last one says it is done."""
+    if raw or task is not crew.tasks[-1] or any(t.output and t.output.raw for t in crew.tasks[:-1]):
+        return raw
+    return 'Done.'
+
+
+class _StateTask(Task):
+    node_id: str = ''
+    template: str = ''
+    state_key: str = ''
+
+    def _prepare(self) -> bool:
+        _sync_state()
+        if not _runs(self.node_id):
+            return False
+        if self.template:
+            self.description = _render(self.template)
+        return True
+
+    def _skipped(self) -> TaskOutput:
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, ''), agent='skipped')
+        return self.output
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        return super().execute_sync(agent, context, tools) if self._prepare() else self._skipped()
+
+    def execute_async(self, agent=None, context=None, tools=None) -> Future:
+        if self._prepare():
+            return super().execute_async(agent, context, tools)
+        done: Future = Future()
+        done.set_result(self._skipped())
+        return done
+
+
+class _CodeTask(_StateTask):
+    step: Callable[[], str]
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        if not self._prepare():
+            return self._skipped()
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, self.step()), agent='python')
+        if self.callback:
+            self.callback(self.output)
+        return self.output
+
+
+def _before_kickoff(inputs: dict | None) -> dict:
+    _flow_state.clear()
+    _flow_state.update(_inputs)
+    _flow_state.update(inputs or {})
+    _routes.clear()
+    _stored.clear()
+    for task in crew.tasks:
+        task.output = None
+    return inputs or {}
+
+
+def _after_kickoff(result):
+    _sync_state()
+    return result
+
+_BEFORE: dict = {'clarify_goal': ['start'], 'generate_flowspec': ['clarify_goal'], 'scrutinise_plan': ['generate_flowspec'], 'route_scrutiny': ['scrutinise_plan'], 'refine_flowspec': ['route_scrutiny', 'route_validation'], 'validate_schema': ['route_scrutiny'], 'route_validation': ['validate_schema'], 'finalise_flowspec': ['route_validation'], 'done': ['finalise_flowspec']}
+_CHOICES: dict = {'route_scrutiny': ['refine_flowspec', 'validate_schema'], 'route_validation': ['refine_flowspec', 'finalise_flowspec']}
+_LOOPS: dict = {'route_scrutiny': ['refine_flowspec'], 'route_validation': ['refine_flowspec']}
+
+
 # (no tools defined)
 
 
@@ -94,7 +268,9 @@ _executor = Agent(
 # Ordered by execution sequence (topological sort of spec edges).
 
 # 'start' (input) — no Task needed
-task_clarify_goal = Task(
+task_clarify_goal = _StateTask(
+    node_id='clarify_goal',
+    template='Before generating a flow plan, I need a few details.\n\nGoal: {{$.state.goal}}\nAvailable tools: {{$.state.skills_available}}\n\nPlease answer:\n1. Preferred adapter runtime (langgraph / crewai / mastra / microsoft_agent_framework)\n2. Does this flow need human-in-the-loop steps? (yes/no — will add hitl_breakpoint nodes)\n3. Will tasks run in parallel? (yes/no — will add parallel_fork/join)\n4. Should clarification questions be asked at runtime? (yes/no — will add a clarify hitl_breakpoint at flow start)\n5. Min tasks (default: 3) and max tasks (default: 8)',
     description=_sub('Before generating a flow plan, I need a few details.\n\nGoal: {{$.state.goal}}\nAvailable tools: {{$.state.skills_available}}\n\nPlease answer:\n1. Preferred adapter runtime (langgraph / crewai / mastra / microsoft_agent_framework)\n2. Does this flow need human-in-the-loop steps? (yes/no — will add hitl_breakpoint nodes)\n3. Will tasks run in parallel? (yes/no — will add parallel_fork/join)\n4. Should clarification questions be asked at runtime? (yes/no — will add a clarify hitl_breakpoint at flow start)\n5. Min tasks (default: 3) and max tasks (default: 8)'),
     expected_output='Human reviewer decision. Stored in state.clarifications',
     agent=_executor,
@@ -102,54 +278,72 @@ task_clarify_goal = Task(
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 
-task_generate_flowspec = Task(
+task_generate_flowspec = _StateTask(
+    node_id='generate_flowspec',
+    template='Generate a complete FlowSpec v0.2.0 JSON for this goal.\n\nGoal: {{$.state.goal}}\nPreferred adapter: {{$.state.clarifications.preferred_adapter}}\nNeeds HITL: {{$.state.clarifications.needs_hitl}}\nParallel tasks: {{$.state.clarifications.parallel_tasks}}\nNeeds clarify node: {{$.state.clarifications.needs_clarify}}\nMin tasks: {{$.state.clarifications.min_tasks}}\nMax tasks: {{$.state.clarifications.max_tasks}}\nAvailable tools: {{$.state.skills_available}}\n\nFlowSpec v0.2.0 rules:\n- spec_version must be "0.2.0"\n- id must be kebab-case\n- nodes[] must include exactly one input node and at least one output node\n- Every node needs: id, type, label, position {x, y}\n- Node types: input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role\n- Every edge needs: type ("direct"), from, to\n- All edge targets must reference valid node ids\n- state_schema must cover all values read/written by nodes via output_key\n- For llm_call: include system_prompt, prompt_template with {{$.state.field}} references\n- For condition: branches[] with condition.type and condition.expr, plus default_target\n- For parallel_fork: targets[] must match existing node ids\n- For hitl_breakpoint: include prompt and resume_schema\n- Positions: space nodes 280px apart horizontally, 260px vertically for branches\n\nRespond with valid FlowSpec JSON only — no explanation, no markdown fences.',
+    state_key='draft_flowspec',
     description=_sub('Generate a complete FlowSpec v0.2.0 JSON for this goal.\n\nGoal: {goal}\nPreferred adapter: {clarifications.preferred_adapter}\nNeeds HITL: {clarifications.needs_hitl}\nParallel tasks: {clarifications.parallel_tasks}\nNeeds clarify node: {clarifications.needs_clarify}\nMin tasks: {clarifications.min_tasks}\nMax tasks: {clarifications.max_tasks}\nAvailable tools: {skills_available}\n\nFlowSpec v0.2.0 rules:\n- spec_version must be "0.2.0"\n- id must be kebab-case\n- nodes[] must include exactly one input node and at least one output node\n- Every node needs: id, type, label, position {x, y}\n- Node types: input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role\n- Every edge needs: type ("direct"), from, to\n- All edge targets must reference valid node ids\n- state_schema must cover all values read/written by nodes via output_key\n- For llm_call: include system_prompt, prompt_template with {field} references\n- For condition: branches[] with condition.type and condition.expr, plus default_target\n- For parallel_fork: targets[] must match existing node ids\n- For hitl_breakpoint: include prompt and resume_schema\n- Positions: space nodes 280px apart horizontally, 260px vertically for branches\n\nRespond with valid FlowSpec JSON only — no explanation, no markdown fences.'),
     expected_output='A complete, valid FlowSpec v0.2.0 JSON object.',
     agent=planner,
-    # output_field='draft_flowspec' — capture via callback or post-process
     context=[task_clarify_goal],
 )
 
-task_scrutinise_plan = Task(
+task_scrutinise_plan = _StateTask(
+    node_id='scrutinise_plan',
+    template='Scrutinise this FlowSpec draft for correctness.\n\nOriginal goal: {{$.state.goal}}\nPreferred adapter: {{$.state.clarifications.preferred_adapter}}\nDraft FlowSpec: {{$.state.draft_flowspec}}\n\nCheck:\n1. Every edge from/to references a valid node id\n2. Every condition branch target references a valid node id\n3. Every parallel_fork target references a valid node id\n4. Every output_key used in a node is defined in state_schema.properties\n5. The flow can actually achieve the goal (correct node types, prompts are task-appropriate)\n6. At least one path from input to output exists\n7. No isolated nodes (every non-input/output node has at least one incoming and one outgoing edge)\n\nRespond with JSON: { "issues": [ { "severity": "error|warning", "node_id": "...", "field": "...", "message": "..." } ], "overall": "pass|fail" }',
+    state_key='scrutiny_result',
     description=_sub('Scrutinise this FlowSpec draft for correctness.\n\nOriginal goal: {goal}\nPreferred adapter: {clarifications.preferred_adapter}\nDraft FlowSpec: {draft_flowspec}\n\nCheck:\n1. Every edge from/to references a valid node id\n2. Every condition branch target references a valid node id\n3. Every parallel_fork target references a valid node id\n4. Every output_key used in a node is defined in state_schema.properties\n5. The flow can actually achieve the goal (correct node types, prompts are task-appropriate)\n6. At least one path from input to output exists\n7. No isolated nodes (every non-input/output node has at least one incoming and one outgoing edge)\n\nRespond with JSON: { "issues": [ { "severity": "error|warning", "node_id": "...", "field": "...", "message": "..." } ], "overall": "pass|fail" }'),
     expected_output='A JSON scrutiny report listing all issues found, or { "issues": [], "overall": "pass" } if the spec is correct.',
     agent=scrutiniser,
-    # output_field='scrutiny_result' — capture via callback or post-process
-    context=[task_clarify_goal, task_refine_flowspec],
+    context=[task_clarify_goal],
 )
 
-task_route_scrutiny = Task(
-    description='Evaluate conditions and return the name of the branch to follow.',
-    expected_output='One of: refine_flowspec, validate_schema (default).',
+def _step_route_scrutiny() -> str:
+    if _eval_cond("_resolve('$.state.scrutiny_result.overall') == 'fail'"):
+        return _choose('route_scrutiny', 'refine_flowspec')
+    return _choose('route_scrutiny', 'validate_schema')
+
+task_route_scrutiny = _CodeTask(
+    node_id='route_scrutiny',
+    description="condition 'route_scrutiny' (Python)",
+    expected_output='Python step.',
     agent=_executor,
+    step=_step_route_scrutiny,
 )
 
-task_refine_flowspec = Task(
-    description=_sub('Fix the FlowSpec based on scrutiny feedback.\n\nOriginal FlowSpec: {draft_flowspec}\nScrutiny issues: {scrutiny_result.issues}\n\nFix each error-severity issue. Address warning-severity issues if they are straightforward.\nDo not restructure the entire flow — make targeted corrections only.\n\nRespond with the corrected FlowSpec JSON only — no explanation.'),
-    expected_output='The corrected FlowSpec v0.2.0 JSON.',
-    agent=refiner,
-    # output_field='draft_flowspec' — capture via callback or post-process
-    context=[task_scrutinise_plan],
-)
-
-task_validate_schema = Task(
+task_validate_schema = _StateTask(
+    node_id='validate_schema',
+    template='You are a FlowSpec v0.2.0 schema validator. Check the spec against the schema rules. Respond with JSON only.\n\nValidate this FlowSpec against the v0.2.0 rules.\n\nFlowSpec: {{$.state.draft_flowspec}}\n\nRequired top-level fields: spec_version (must be "0.2.0"), id (kebab-case), nodes (array, min 2), edges (array).\nRequired per node: id, type, position.\nRequired per edge: type ("direct"), from, to.\n\nRespond with JSON: { "valid": true/false, "errors": ["error 1", ...] }',
+    state_key='validation_result',
     description=_sub('You are a FlowSpec v0.2.0 schema validator. Check the spec against the schema rules. Respond with JSON only.\n\nValidate this FlowSpec against the v0.2.0 rules.\n\nFlowSpec: {draft_flowspec}\n\nRequired top-level fields: spec_version (must be "0.2.0"), id (kebab-case), nodes (array, min 2), edges (array).\nRequired per node: id, type, position.\nRequired per edge: type ("direct"), from, to.\n\nRespond with JSON: { "valid": true/false, "errors": ["error 1", ...] }'),
     expected_output='LLM-generated text. Stored in state.validation_result',
     agent=_executor,
-    context=[task_refine_flowspec],
 )
 
-task_route_validation = Task(
-    description='Evaluate conditions and return the name of the branch to follow.',
-    expected_output='One of: refine_flowspec, finalise_flowspec (default).',
+def _step_route_validation() -> str:
+    if _eval_cond("_resolve('$.state.validation_result.valid') == False"):
+        return _choose('route_validation', 'refine_flowspec')
+    return _choose('route_validation', 'finalise_flowspec')
+
+task_route_validation = _CodeTask(
+    node_id='route_validation',
+    description="condition 'route_validation' (Python)",
+    expected_output='Python step.',
     agent=_executor,
+    step=_step_route_validation,
 )
 
-task_finalise_flowspec = Task(
-    description='Transform the current state.',
-    expected_output='Transformed state fields populated.',
-    agent=_executor,
+task_refine_flowspec = _StateTask(
+    node_id='refine_flowspec',
+    template='Fix the FlowSpec based on scrutiny feedback.\n\nOriginal FlowSpec: {{$.state.draft_flowspec}}\nScrutiny issues: {{$.state.scrutiny_result.issues}}\n\nFix each error-severity issue. Address warning-severity issues if they are straightforward.\nDo not restructure the entire flow — make targeted corrections only.\n\nRespond with the corrected FlowSpec JSON only — no explanation.',
+    state_key='draft_flowspec',
+    description=_sub('Fix the FlowSpec based on scrutiny feedback.\n\nOriginal FlowSpec: {draft_flowspec}\nScrutiny issues: {scrutiny_result.issues}\n\nFix each error-severity issue. Address warning-severity issues if they are straightforward.\nDo not restructure the entire flow — make targeted corrections only.\n\nRespond with the corrected FlowSpec JSON only — no explanation.'),
+    expected_output='The corrected FlowSpec v0.2.0 JSON.',
+    agent=refiner,
+    context=[task_scrutinise_plan],
 )
+
+# 'finalise_flowspec' (transform) — nothing to carry out, no Task
 
 # 'done' (output) — no Task needed
 
@@ -158,12 +352,14 @@ task_finalise_flowspec = Task(
 
 crew = Crew(
     agents=[planner, scrutiniser, refiner, _executor],
-    tasks=[task_clarify_goal, task_generate_flowspec, task_scrutinise_plan, task_route_scrutiny, task_refine_flowspec, task_validate_schema, task_route_validation, task_finalise_flowspec],
+    tasks=[task_clarify_goal, task_generate_flowspec, task_scrutinise_plan, task_route_scrutiny, task_validate_schema, task_route_validation, task_refine_flowspec],
     process=Process.sequential,
     memory=True,  # checkpoint.backend=postgres
     # telemetry.provider='langfuse'
     # set CREWAI_TRACING_ENABLED=true or tracing=True below for Langfuse traces
     tracing=True,  # telemetry.enabled=true in spec
+    before_kickoff_callbacks=[_before_kickoff],
+    after_kickoff_callbacks=[_after_kickoff],
     verbose=True,
 )
 

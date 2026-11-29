@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The TypeScript compiler must generate exactly what the Python adapter generated (the golden files).
+// The compiler must generate exactly the golden files.
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -26,15 +26,15 @@ describe('CrewAI output matches the golden files', () => {
   })
 })
 
-// Branches the golden flows do not reach. The expected hashes and warnings were produced by the Python compiler
-// (compile_crewai) from the same specs; the snippets show what each case is about.
+// Branches the golden flows do not reach. The expected hashes and warnings were first produced by the Python compiler
+// (compile_crewai) from the same specs and change with intended changes; the snippets show what each case is about.
 const CASES: { name: string; spec: RawSpec; sha256: string; warnings: string[]; snippets: string[] }[] = [
   {
     name: "hybrid mode: fn_refs, memory, conditions, joins, breakpoints and the post-crew transforms",
     spec: {"id": "h", "harness_meta": {"enabled": true}, "memory_stores": {"kb-1": {"backend": "qdrant", "embedding_model": "embed", "top_k": 3}, "pg": {"backend": "postgres"}, "rd": {"backend": "redis"}, "mem": {"backend": "memory"}}, "agents": [{"id": "Senior Writer"}], "nodes": [{"id": "load", "type": "transform", "mode": "fn_ref", "fn_ref": "pkg.mod:load"}, {"id": "fork", "type": "parallel_fork", "targets": ["read-q", "read-p"]}, {"id": "read-q", "type": "memory_read", "store_id": "kb-1", "retrieval_mode": "semantic", "query_expr": "$.state.question", "output_key": "chunks"}, {"id": "read-p", "type": "memory_read", "store_id": "pg", "query_expr": "session"}, {"id": "read-r", "type": "memory_read", "store_id": "rd", "output_key": "profile"}, {"id": "read-m", "type": "memory_read", "store_id": "mem", "query_expr": "$.state.k"}, {"id": "join", "type": "parallel_join"}, {"id": "world", "type": "world_model"}, {"id": "route", "type": "condition", "branches": [{"condition": {"expr": "$.state.a == 'x' && true"}, "target": "ask"}, {"target": "agent"}], "default_target": "agent"}, {"id": "ask", "type": "hitl_breakpoint", "prompt": "Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 it's \"done\"\n"}, {"id": "agent", "type": "agent_role", "config": {"agent_ref": "Senior Writer", "task_description": "Use {{$.state.chunks}}", "output_field": "draft"}}, {"id": "after", "type": "transform", "mode": "fn_ref", "fn_ref": "post"}, {"id": "save-r", "type": "memory_write", "store_id": "rd", "key_expr": "$.state.user", "value_expr": "$.state.profile"}, {"id": "save-p", "type": "memory_write", "store_id": "pg", "key_expr": "session", "tier": "long"}, {"id": "llm", "type": "llm_call", "prompt_template": "Sum up {{$.state.draft}}"}], "edges": [{"from": "load", "to": "fork"}, {"from": "fork", "to": "read-q"}, {"from": "read-q", "to": "read-p"}, {"from": "read-p", "to": "read-r"}, {"from": "read-r", "to": "read-m"}, {"from": "read-m", "to": "join"}, {"from": "join", "to": "world"}, {"from": "world", "to": "route"}, {"from": "route", "to": "ask"}, {"from": "ask", "to": "agent"}, {"from": "agent", "to": "after"}, {"from": "after", "to": "save-r"}, {"from": "save-r", "to": "save-p"}, {"from": "save-p", "to": "llm"}]},
-    sha256: "ffa462efdfeace537ffd4854c6765d69924e4736118d1c5968f96b189363fd64",
+    sha256: "8429654da1b1d4e59617edb0d030d8c65baef65280064653fe297c0f6540d507",
     warnings: [],
-    snippets: ["def _post_crew(crew_response: str) -> None:", "_fn_ref('post', 'transform')", "    # post-agent fn_ref: post:transform  (after)", "_flow_state['_route_route'] = 'ask'", "[hybrid stub]", "(redis, upsert) [hybrid Python]", "_q_read_q", "tasks=[task_agent, task_llm],"],
+    snippets: ["def _post_crew(crew_response: str) -> None:", "_fn_ref('post', 'transform')", "    # transform fn_ref: post (Python, hybrid mode)", "_flow_state['_route_route'] = 'ask'", "[hybrid stub]", "(redis, upsert) [hybrid Python]", "_q_read_q", "tasks=[task_agent, task_llm],"],
   },
   {
     name: "hybrid mode without an agent has no post-crew function",
@@ -60,30 +60,30 @@ const CASES: { name: string; spec: RawSpec; sha256: string; warnings: string[]; 
   {
     name: "task mode: harness nodes with parallel and context, unknown types and agents, a manager",
     spec: {"flow_config": {"process_type": "hierarchical", "manager_agent_ref": "boss"}, "agents": [{"id": "boss"}], "nodes": [{"id": "first", "type": "llm_call", "output_key": "found"}, {"id": "fork", "type": "parallel_fork"}, {"id": "gate", "type": "verification_gate"}, {"id": "r", "type": "agent_role", "config": {"agent_ref": "ghost", "task_description": "{{$.state.found}}"}}, {"id": "odd", "type": "mystery"}], "edges": [{"from": "first", "to": "fork"}, {"from": "fork", "to": "gate"}, {"from": "gate", "to": "r"}, {"from": "r", "to": "odd"}, {"from": "first", "to": "gate", "context_from": ["first", "first"]}]},
-    sha256: "875be548020ccec56995429ecb1dcf8df1645a073637f36a8d0b735d8a48c535",
-    warnings: ["agent_role 'r': agent_ref 'ghost' not in agents[]", "Unknown node type 'mystery' for 'odd' — stub task emitted"],
-    snippets: ["    async_execution=True,  # parallel_fork branch\n    context=[task_first],", "    manager_agent=boss,"],
+    sha256: "f64ccc56fa5172459fd646783e3339f8f6008a6ce4fb90305058d391f2b10f2a",
+    warnings: ["hierarchical process: the branches of a parallel_fork run one after another", "agent_role 'r': agent_ref 'ghost' not in agents[]", "Unknown node type 'mystery' for 'odd' — stub task emitted"],
+    snippets: ["    context=[task_first],", "branches run one after another", "    agents=[_executor],", "    manager_agent=boss,"],
   },
   {
-    name: "a harness flow without fn_refs leaves python-run node types out of the crew (as Python does)",
+    name: "a harness flow without fn_refs keeps every step in the crew",
     spec: {"harness_meta": {"enabled": true}, "nodes": [{"id": "ask", "type": "hitl_breakpoint"}, {"id": "w", "type": "memory_write"}, {"id": "j", "type": "parallel_join"}, {"id": "c", "type": "condition"}, {"id": "g", "type": "control_state"}, {"id": "l", "type": "llm_call"}]},
-    sha256: "ab77c4b8ea93e9bcfa0f17f509dac67ed4f5f4669fea57f1003740509bf75661",
-    warnings: ["condition 'c': CrewAI has no native routing — inspect task_c.output after kickoff to branch manually"],
-    snippets: ["task_ask = Task(", "tasks=[task_l],"],
+    sha256: "46f74e63447bacb44a6d3bb84e73b62d300ccf0a45fc9296939f183b1c046346",
+    warnings: ["condition 'c': CrewAI has no router of its own; the generated code evaluates it and skips the tasks of the branches not taken"],
+    snippets: ["task_ask = _StateTask(", "task_w = _CodeTask("],
   },
   {
-    name: "a flow with fn_refs but no harness does the same",
+    name: "a flow with fn_refs but no harness does too",
     spec: {"nodes": [{"id": "t", "type": "transform", "mode": "fn_ref", "fn_ref": "a:b"}, {"id": "ask", "type": "hitl_breakpoint"}, {"id": "l", "type": "llm_call"}]},
-    sha256: "b1adfe5a449b421cdc421b1b0a84845ee63afe7ce98b8248ec73193661f53f07",
+    sha256: "36425cc0bff0e7ee84c8c5eb456275d62b84a3ae99fe768ee1f22fb34988779c",
     warnings: [],
-    snippets: ["task_t = Task(", "task_ask = Task(", "tasks=[task_l],"],
+    snippets: ["task_t = _CodeTask(", "task_ask = _StateTask(", "tasks=[task_t, task_ask, task_l],"],
   },
   {
     name: "no process, tracing, tiers and kickoff inputs",
     spec: {"flow_config": {"process_type": "consensual", "checkpoint": {"enabled": true, "backend": "postgres"}, "telemetry": {"enabled": true, "provider": "langfuse"}}, "state_schema": {"required": ["q", "missing", "q"], "properties": {"q": {"type": "integer"}}}, "nodes": [{"id": "b", "type": "memory_write", "tier": "user"}, {"id": "a", "type": "memory_write", "tier": "odd"}, {"id": "c", "type": "memory_write", "tier": "user"}]},
-    sha256: "894f20944d99337425c4fc5cde468dc9119f7391863c5e8700b75f046b2c8f7c",
+    sha256: "115687014c1ba3e3ef4aedbeee240545ab61266b130545a461c5b37bf0614d7a",
     warnings: [],
-    snippets: ["inputs={'q': '<integer>', 'missing': '<str>'},", "# memory tier 'odd': odd", "# process_type=consensual"],
+    snippets: ["inputs={'q': '<integer>', 'missing': '<str>'},", "    memory=True,  # checkpoint.backend=postgres", "# process_type=consensual"],
   },
   {
     name: "text is quoted as Python repr() does",
@@ -123,7 +123,6 @@ const BAD: [string, RawSpec][] = [
   ["a flow_config that is null", {"flow_config": null, "nodes": [{"id": "a", "type": "input"}]}],
   ["a branch target that is a number", {"nodes": [{"id": "a", "type": "condition", "branches": [{"target": 1}]}]}],
   ["a number as the output key of a breakpoint", {"nodes": [{"id": "a", "type": "hitl_breakpoint", "output_key": 1}]}],
-  ["memory tiers of mixed kinds", {"nodes": [{"id": "a", "type": "memory_write", "tier": 1}, {"id": "b", "type": "memory_write", "tier": "x"}]}],
 ] as [string, RawSpec][]
 
 describe('CrewAI input the Python compiler cannot read', () => {

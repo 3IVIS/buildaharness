@@ -74,10 +74,11 @@ task_a = Task(
     async_execution=True,  # parallel_fork branch
 )
 
+_agent_for_b = _executor.copy()
 task_b = Task(
     description=_sub('Answer briefly.\n\nBRANCH-B {message}'),
     expected_output='LLM-generated text. Stored in state.right',
-    agent=_executor,
+    agent=_agent_for_b,
     async_execution=True,  # parallel_fork branch
 )
 
@@ -100,7 +101,7 @@ task_after = Task(
 # ─── Crew ───────────────────────────────────────────────────────────────────
 
 crew = Crew(
-    agents=[_executor],
+    agents=[_executor, _agent_for_b],
     tasks=[task_a, task_b, task_join, task_after],
     process=Process.sequential,
     verbose=True,

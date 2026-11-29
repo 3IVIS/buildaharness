@@ -41,6 +41,180 @@ def _sub(s: str) -> str:
     return s
 
 
+# ─── Flow state and routing ──────────────────────────────────────────────────
+# CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
+# description from the state when its turn comes, _CodeTask runs Python instead of a model. Both are skipped when the
+# conditions before them chose another branch.
+import importlib as _imp
+import json as _js
+import re as _re_s
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from crewai.tasks.task_output import TaskOutput
+
+_flow_state: dict = dict(_inputs)
+_routes: dict = {}    # condition → the step it chose
+_stored: set = set()  # tasks whose answer is already in the state
+
+
+def _parsed(text: str):
+    """A model's JSON answer, with or without a code fence; None when it is not JSON."""
+    text = _re_s.sub(r'^\x60{3}\w*\s*|\s*\x60{3}$', '', text.strip())
+    try:
+        return _js.loads(text)
+    except ValueError:
+        return None
+
+
+def _resolve(path: str):
+    value = _flow_state
+    for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
+        if isinstance(value, str):
+            value = _parsed(value)
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _value(expr: str):
+    """A $. path is looked up in the state; any other text stands for itself."""
+    return _resolve(expr) if expr.startswith('$') else expr
+
+
+def _text(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else _js.dumps(value, default=str, ensure_ascii=False)
+
+
+def _render(template: str) -> str:
+    def _one(match):
+        return _text(_resolve(match[1]) if match[1] else _flow_state.get(match[2]))
+    return _re_s.sub(r'\{\{\s*\$\.state\.([^}]+?)\s*\}\}|\{([A-Za-z_]\w*)\}', _one, template)
+
+
+def _set(updates: dict) -> str:
+    """Write into the state. Returns what was written, which is what later tasks get as context."""
+    _flow_state.update(updates)
+    written = {k: v for k, v in updates.items() if v is not None}
+    return _text(written) if written else ''
+
+
+def _call(module: str, fn: str) -> str:
+    result = _imp.import_module(module).__dict__[fn](dict(_flow_state))
+    if not isinstance(result, dict):
+        return ''
+    # a function may hand back the whole state; only what it changed is worth passing on
+    return _set({k: v for k, v in result.items() if k not in _flow_state or _flow_state[k] != v})
+
+
+def _eval_cond(expr: str) -> bool:
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _choose(condition: str, target: str | None) -> str:
+    if target in _LOOPS.get(condition, ()):
+        raise RuntimeError(
+            f'condition {condition!r} chose {target!r}, which loops back. '
+            'The CrewAI export runs each step at most once.'
+        )
+    _routes[condition] = target
+    return ''
+
+
+def _runs(node: str, seen: dict | None = None) -> bool:
+    """A step runs when a step before it ran and, if that step is a condition, chose it."""
+    seen = {} if seen is None else seen
+    if node not in seen:
+        sources = _BEFORE.get(node, ())
+        seen[node] = not sources or any(
+            (node not in _CHOICES.get(source, ()) or _routes.get(source) == node) and _runs(source, seen)
+            for source in sources
+        )
+    return seen[node]
+
+
+def _sync_state() -> None:
+    """Put the answers of finished tasks into the state, in task order."""
+    for task in crew.tasks:
+        answered = task.output is not None and task.output.raw and task.output.agent != 'skipped'
+        if task.state_key and task.id not in _stored and answered:
+            _flow_state[task.state_key] = task.output.raw
+            _stored.add(task.id)
+
+
+def _or_done(task: Task, raw: str) -> str:
+    """CrewAI fails a run in which no task answered; when that would happen, the last one says it is done."""
+    if raw or task is not crew.tasks[-1] or any(t.output and t.output.raw for t in crew.tasks[:-1]):
+        return raw
+    return 'Done.'
+
+
+class _StateTask(Task):
+    node_id: str = ''
+    template: str = ''
+    state_key: str = ''
+
+    def _prepare(self) -> bool:
+        _sync_state()
+        if not _runs(self.node_id):
+            return False
+        if self.template:
+            self.description = _render(self.template)
+        return True
+
+    def _skipped(self) -> TaskOutput:
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, ''), agent='skipped')
+        return self.output
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        return super().execute_sync(agent, context, tools) if self._prepare() else self._skipped()
+
+    def execute_async(self, agent=None, context=None, tools=None) -> Future:
+        if self._prepare():
+            return super().execute_async(agent, context, tools)
+        done: Future = Future()
+        done.set_result(self._skipped())
+        return done
+
+
+class _CodeTask(_StateTask):
+    step: Callable[[], str]
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        if not self._prepare():
+            return self._skipped()
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, self.step()), agent='python')
+        if self.callback:
+            self.callback(self.output)
+        return self.output
+
+
+def _before_kickoff(inputs: dict | None) -> dict:
+    _flow_state.clear()
+    _flow_state.update(_inputs)
+    _flow_state.update(inputs or {})
+    _routes.clear()
+    _stored.clear()
+    for task in crew.tasks:
+        task.output = None
+    return inputs or {}
+
+
+def _after_kickoff(result):
+    _sync_state()
+    return result
+
+_BEFORE: dict = {'fork': ['start'], 'research_a': ['fork'], 'research_b': ['fork'], 'research_c': ['fork'], 'join': ['research_a', 'research_b', 'research_c'], 'cross_analyse': ['join'], 'write_report': ['cross_analyse'], 'quality_check': ['write_report'], 'route_quality': ['quality_check'], 'done': ['route_quality']}
+_CHOICES: dict = {'route_quality': ['done']}
+_LOOPS: dict = {'route_quality': ['write_report']}
+
+
 from ddgs import DDGS as _DDGS
 
 # ─── Tools ──────────────────────────────────────────────────────────────────
@@ -142,67 +316,85 @@ _executor = Agent(
 # Ordered by execution sequence (topological sort of spec edges).
 
 # 'start' (input) — no Task needed
-# parallel_fork 'fork' — downstream tasks have async_execution=True
+# parallel_fork 'fork' — branches run one after another (hierarchical process)
 # targets: ['research_a', 'research_b', 'research_c']
 
-task_research_a = Task(
+task_research_a = _StateTask(
+    node_id='research_a',
+    template='Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[0]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context',
+    state_key='findings_a',
     description=_sub('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {topics[0]}\nContext: {context}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context'),
     expected_output='5+ structured findings, each with insight, source URL, and relevance note. JSON: { "topic": "...", "findings": [ { "insight": "...", "source": "...", "relevance": "..." } ] }',
     agent=researcher_a,
-    async_execution=True,  # parallel_fork branch
-    # output_field='findings_a' — capture via callback or post-process
 )
 
-task_research_b = Task(
+task_research_b = _StateTask(
+    node_id='research_b',
+    template='Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[1]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context',
+    state_key='findings_b',
     description=_sub('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {topics[1]}\nContext: {context}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context'),
     expected_output='5+ structured findings, each with insight, source URL, and relevance note. JSON: { "topic": "...", "findings": [ { "insight": "...", "source": "...", "relevance": "..." } ] }',
     agent=researcher_b,
-    async_execution=True,  # parallel_fork branch
-    # output_field='findings_b' — capture via callback or post-process
 )
 
-task_research_c = Task(
+task_research_c = _StateTask(
+    node_id='research_c',
+    template='Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[2]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context',
+    state_key='findings_c',
     description=_sub('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {topics[2]}\nContext: {context}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context'),
     expected_output='5+ structured findings, each with insight, source URL, and relevance note. JSON: { "topic": "...", "findings": [ { "insight": "...", "source": "...", "relevance": "..." } ] }',
     agent=researcher_c,
-    async_execution=True,  # parallel_fork branch
-    # output_field='findings_c' — capture via callback or post-process
 )
 
-task_join = Task(
+task_join = _StateTask(
+    node_id='join',
     description='Collect and merge parallel branch results (wait_for=all, reducer=merge).',
     expected_output='Merged state from all parallel branches.',
     agent=_executor,
 )
 
-task_cross_analyse = Task(
+task_cross_analyse = _StateTask(
+    node_id='cross_analyse',
+    template='Analyse the findings across all research topics. Identify:\n1. Shared themes (what appears across multiple topics)\n2. Key contrasts (where topics diverge or conflict)\n3. Synthesis insights (what the combined picture reveals that no single topic shows)\n\nContext: {{$.state.context}}\nFindings A: {{$.state.findings_a}}\nFindings B: {{$.state.findings_b}}\nFindings C: {{$.state.findings_c}}',
+    state_key='cross_analysis',
     description=_sub('Analyse the findings across all research topics. Identify:\n1. Shared themes (what appears across multiple topics)\n2. Key contrasts (where topics diverge or conflict)\n3. Synthesis insights (what the combined picture reveals that no single topic shows)\n\nContext: {context}\nFindings A: {findings_a}\nFindings B: {findings_b}\nFindings C: {findings_c}'),
     expected_output='Structured cross-analysis: shared themes (2–4), key contrasts (2–4), synthesis insights (1–3). 400–600 words.',
     agent=analyst,
-    # output_field='cross_analysis' — capture via callback or post-process
     context=[task_research_a, task_research_b, task_research_c],
 )
 
-task_write_report = Task(
+task_write_report = _StateTask(
+    node_id='write_report',
+    template='Write the final comparative report.\n\nTopics researched: {{$.state.topics}}\nContext: {{$.state.context}}\nRequested format: {{$.state.output_format}}\nCross-analysis: {{$.state.cross_analysis}}\nFindings A: {{$.state.findings_a}}\nFindings B: {{$.state.findings_b}}\nFindings C: {{$.state.findings_c}}',
+    state_key='final_report',
     description=_sub('Write the final comparative report.\n\nTopics researched: {topics}\nContext: {context}\nRequested format: {output_format}\nCross-analysis: {cross_analysis}\nFindings A: {findings_a}\nFindings B: {findings_b}\nFindings C: {findings_c}'),
     expected_output='A polished comparative report in the requested format, covering all topics, incorporating cross-analysis insights, and citing sources.',
     agent=report_writer,
-    # output_field='final_report' — capture via callback or post-process
     human_input=True,  # tool_approval=human
     context=[task_join, task_cross_analyse, task_research_a, task_research_b, task_research_c],
 )
 
-task_quality_check = Task(
+task_quality_check = _StateTask(
+    node_id='quality_check',
+    template='You are a quality reviewer. Check whether the report covers all topics and addresses the context. Respond with JSON only.\n\nQuality check this comparative report.\n\nTopics: {{$.state.topics}}\nContext: {{$.state.context}}\nReport: {{$.state.final_report}}\n\nCheck: (1) all topics covered, (2) cross-analysis present, (3) sources cited, (4) addresses context.\n\nRespond with JSON: { "passed": true/false, "issues": ["issue 1", ...] }',
+    state_key='verification_result',
     description=_sub('You are a quality reviewer. Check whether the report covers all topics and addresses the context. Respond with JSON only.\n\nQuality check this comparative report.\n\nTopics: {topics}\nContext: {context}\nReport: {final_report}\n\nCheck: (1) all topics covered, (2) cross-analysis present, (3) sources cited, (4) addresses context.\n\nRespond with JSON: { "passed": true/false, "issues": ["issue 1", ...] }'),
     expected_output='LLM-generated text. Stored in state.verification_result',
     agent=_executor,
     context=[task_write_report],
 )
 
-task_route_quality = Task(
-    description='Evaluate conditions and return the name of the branch to follow.',
-    expected_output='One of: write_report, done (default).',
+def _step_route_quality() -> str:
+    if _eval_cond("_resolve('$.state.verification_result.passed') == False"):
+        return _choose('route_quality', 'write_report')
+    return _choose('route_quality', 'done')
+
+task_route_quality = _CodeTask(
+    node_id='route_quality',
+    description="condition 'route_quality' (Python)",
+    expected_output='Python step.',
     agent=_executor,
+    step=_step_route_quality,
 )
 
 # 'done' (output) — no Task needed
@@ -214,10 +406,13 @@ crew = Crew(
     agents=[researcher_a, researcher_b, researcher_c, analyst, report_writer, _executor],
     tasks=[task_research_a, task_research_b, task_research_c, task_join, task_cross_analyse, task_write_report, task_quality_check, task_route_quality],
     process=Process.hierarchical,
+    manager_llm=_make_llm(_executor_model),  # no manager_agent_ref: CrewAI makes a manager
     memory=True,  # checkpoint.backend=sqlite
     # telemetry.provider='langfuse'
     # set CREWAI_TRACING_ENABLED=true or tracing=True below for Langfuse traces
     tracing=True,  # telemetry.enabled=true in spec
+    before_kickoff_callbacks=[_before_kickoff],
+    after_kickoff_callbacks=[_after_kickoff],
     verbose=True,
 )
 
