@@ -6,6 +6,7 @@ each node did to the harness state and added to the flow state is checked. No mo
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
 from types import SimpleNamespace
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 
 from compiler import compile_langgraph, compile_maf
+from harness.escalation import EscalationHalt
 from harness.evidence import Evidence
 from harness.world_model import Belief, Contradiction
 from tests.exports.baseline import HARNESS_TYPES
@@ -52,10 +54,15 @@ class Export:
         self.code = code
         self.ns: dict[str, Any] = {}
         exec(compile(code, "<generated>", "exec", dont_inherit=True), self.ns)
+        # LangGraph builds a harness state per run: give every run of this export one object, to seed and inspect
+        self.pinned: Any = None
+        if runtime == "langgraph" and "_build_harness_run_state" in self.ns:
+            self.pinned = self.ns["_build_harness_run_state"]("pinned")
+            self.ns["_build_harness_run_state"] = lambda _run_id: self.pinned
 
     @property
     def harness(self) -> Any:
-        return self.ns["_harness_state"]
+        return self.pinned if self.runtime == "langgraph" else self.ns["_harness_state"]
 
     def run(self, **inputs: Any) -> dict:
         state = {"message": "hello", **inputs}
@@ -251,6 +258,184 @@ def test_a_node_named_like_a_harness_state_key_still_builds() -> None:
     export = Export("langgraph", spec)
     export.run()
     assert any("control_state" in w for w in export.warnings)
+
+
+# ── LangGraph: one harness state per run ──────────────────────────────────────
+
+
+def _compiled(spec: dict) -> dict:
+    """The exec'd LangGraph export as a user gets it."""
+    pytest.importorskip("langgraph")
+    ns: dict[str, Any] = {}
+    exec(compile(compile_langgraph(spec)[0], "<generated>", "exec", dont_inherit=True), ns)
+    return ns
+
+
+def _seen(ns: dict, state: dict) -> list[str]:
+    """What the evidence store of the run that ended in `state` holds."""
+    return [e.obs for e in ns["harness_state"](state["_harness_run"]).evidence_store.observations]
+
+
+def _paused_flow() -> dict:
+    """input -> gather -> a pause -> gather -> output, without flow_config.checkpoint."""
+    spec = _flow(GATHER, ("hitl_breakpoint", None), GATHER)
+    spec["nodes"][2].update(prompt="Go on?", output_key="answer")
+    return spec
+
+
+def _thread(name: str) -> dict:
+    return {"configurable": {"thread_id": name}}
+
+
+def test_each_run_starts_with_a_clean_harness_state() -> None:
+    ns = _compiled(_flow(GATHER))
+    first = ns["compiled"].invoke({"message": "one"})
+    second = ns["compiled"].invoke({"message": "two"})
+    assert (_seen(ns, first), _seen(ns, second)) == (["one"], ["two"])
+
+
+def test_a_new_run_on_the_same_thread_starts_clean_too() -> None:
+    ns = _compiled(_flow(GATHER, flow_config={"checkpoint": {"enabled": True}}))
+    first = ns["compiled"].invoke({"message": "one"}, config=_thread("t"))
+    second = ns["compiled"].invoke({"message": "two"}, config=_thread("t"))
+    assert (_seen(ns, first), _seen(ns, second)) == (["one"], ["two"])
+
+
+def test_a_resume_sees_the_harness_state_of_its_own_run() -> None:
+    from langgraph.types import Command
+
+    ns = _compiled(_paused_flow())
+    graph = ns["compiled"]
+    for run in ("a", "b"):  # both paused before either goes on
+        assert graph.invoke({"message": run}, config=_thread(run))["__interrupt__"]
+    for run in ("a", "b"):
+        done = graph.invoke(Command(resume={"ok": run}), config=_thread(run))
+        assert _seen(ns, done) == [run, run]
+
+
+def test_runs_at_the_same_time_do_not_share_harness_state() -> None:
+    ns = _compiled(_flow(GATHER, GATHER, GATHER))
+    messages = [f"m{i}" for i in range(20)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        states = list(pool.map(lambda m: ns["compiled"].invoke({"message": m}), messages))
+    assert [_seen(ns, s) for s in states] == [[m] * 3 for m in messages]
+
+
+def test_runs_that_nothing_can_resume_are_not_kept_for_ever() -> None:
+    ns = _compiled(_flow(GATHER))
+    ns["_HARNESS_RUNS_KEPT"] = 2
+    for message in ("one", "two", "three"):
+        ns["compiled"].invoke({"message": message})
+    assert len(ns["_harness_runs"]) == 2
+    assert _compiled(_paused_flow())["_HARNESS_RUNS_KEPT"] is None  # a paused run must stay
+
+
+def test_a_subflow_does_not_take_over_its_parents_harness_run() -> None:
+    child = _compiled(_flow(GATHER))
+    parent_spec = _flow(GATHER, ("subgraph", None), GATHER)
+    parent_spec["nodes"][2].update(flow_ref="child", input_map={"message": "$.state.message"})
+    parent = _compiled(parent_spec)
+    parent["child_compiled"] = child["compiled"]
+    state = parent["compiled"].invoke({"message": "m"})
+    assert _seen(parent, state) == ["m", "m"]
+
+
+def test_a_join_does_not_collect_the_harness_run_id() -> None:
+    spec = _flow(GATHER, ("parallel_join", None))
+    spec["nodes"][2].update(join_reducer="append", output_key="joined")
+    spec["state_schema"]["properties"]["joined"] = {"type": "array"}
+    state = _compiled(spec)["compiled"].invoke({"message": "m"})
+    assert state["joined"] == ["m"]
+
+
+# ── LangGraph: a BLOCKED control state stops the flow's actions ───────────────
+
+ACTIONS: dict[str, dict] = {
+    "llm_call": {"prompt_template": "hi", "output_key": "out"},
+    "tool_invoke": {"tool_id": "echo", "output_map": {"result": "out"}},
+    "memory_read": {"store_id": "s", "key_expr": "$.state.message", "output_key": "out"},
+    "memory_write": {"store_id": "s", "key_expr": "$.state.message", "value_expr": "$.state.message"},
+    "agent_role": {"config": {"agent_ref": "w", "output_field": "out"}},
+    "agent_debate": {"config": {"agents": ["w"], "output_field": "out"}},
+    "subgraph": {"flow_ref": "child"},
+    "transform": {"mode": "fn_ref", "fn_ref": "no_such_module:fn"},
+    "parallel_join": {"join_reducer": "fn_ref", "join_fn_ref": "no_such_module:fn"},
+}
+
+
+def _guarded(kind: str, **fields: Any) -> dict:
+    """input -> control_state -> one node that does something -> output."""
+    spec = _flow(
+        ("control_state", None),
+        (kind, None),
+        tools={"echo": {"tool_ref": "echo"}},
+        agents=[{"id": "w", "role": "Writer"}],
+    )
+    spec["nodes"][2].update({**ACTIONS[kind], **fields})
+    return spec
+
+
+def _blocked(export: Export) -> None:
+    export.harness.world_model.add_contradiction(_contradiction("SYSTEM_BREAKING"))
+
+
+@pytest.mark.parametrize("kind", ACTIONS)
+def test_a_blocked_control_state_stops_the_flow_before_it_acts(kind: str) -> None:
+    export = Export("langgraph", _guarded(kind))
+    _blocked(export)
+    # a node that ran would fail on one of these instead
+    export.ns["_make_llm"] = export.ns["_store_get"] = export.ns["_store_set"] = export.ns["echo"] = None
+    with pytest.raises(EscalationHalt) as halt:
+        export.run()
+    assert halt.value.blocker.reason == "blocked_state"
+    assert "'h1'" in halt.value.blocker.current_task_summary
+
+
+def test_a_blocked_flow_is_not_retried_or_sent_to_the_fail_branch() -> None:
+    spec = _guarded("tool_invoke", fail_branch={"target": "h2"})
+    spec["nodes"].insert(3, {"id": "h2", "type": "world_model"})
+    spec["edges"].append({"type": "direct", "from": "h2", "to": "done"})
+    export = Export("langgraph", spec)
+    _blocked(export)
+    with pytest.raises(EscalationHalt):
+        export.run()
+
+
+@pytest.mark.parametrize("severity", [None, "HIGH"])
+def test_a_control_state_that_is_not_blocked_lets_the_flow_act(severity: str | None) -> None:
+    export = Export("langgraph", _guarded("memory_write"))
+    if severity:
+        export.harness.world_model.add_contradiction(_contradiction(severity))
+    export.run()
+    assert export.ns["_store_get"]("s", "hello") == "hello"
+
+
+def test_a_blocked_flow_may_still_route_to_a_person() -> None:
+    spec = _flow(("control_state", None), ("hitl_breakpoint", None))
+    spec["nodes"][2].update(prompt="Blocked. What now?", output_key="answer")
+    export = Export("langgraph", spec)
+    _blocked(export)
+    state = export.ns["compiled"].invoke({"message": "m"}, config=_thread("t"))
+    assert state["control_state"] == "BLOCKED"
+    assert state["__interrupt__"][0].value["prompt"] == "Blocked. What now?"
+
+
+def test_a_block_that_the_world_model_no_longer_supports_is_resolved_again_before_acting() -> None:
+    """As the action gate does with a control state older than the world model."""
+    spec = _flow(
+        ("control_state", None), ("hitl_breakpoint", None), ("update_world_model", None), ("memory_write", None)
+    )
+    spec["nodes"][2].update(prompt="Repair?", output_key="answer")
+    spec["nodes"][4].update(ACTIONS["memory_write"])
+    export = Export("langgraph", spec)
+    _blocked(export)
+    graph = export.ns["compiled"]
+    assert graph.invoke({"message": "hello"}, config=_thread("t"))["control_state"] == "BLOCKED"
+    export.harness.world_model.contradictions.clear()  # the person repaired it
+    from langgraph.types import Command
+
+    graph.invoke(Command(resume="done"), config=_thread("t"))
+    assert export.ns["_store_get"]("s", "hello") == "hello"
 
 
 # ── state_schema types ────────────────────────────────────────────────────────

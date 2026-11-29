@@ -25,7 +25,7 @@ def _load(spec: dict, **tools: str) -> dict:
         assert stub in code
         code = code.replace(stub, body)
     namespace: dict = {}
-    exec(compile(code, "<langgraph_generated>", "exec"), namespace)
+    exec(compile(code, "<langgraph_generated>", "exec", dont_inherit=True), namespace)
     return namespace
 
 
@@ -227,6 +227,53 @@ def test_conditional_edge_that_cannot_be_routed_is_left_with_a_warning() -> None
 
 
 # ─── imports ─────────────────────────────────────────────────────────────────
+
+
+PAUSE = {"id": "review", "type": "hitl_breakpoint", "prompt": "Approve?", "output_key": "answer"}
+APPROVAL = {
+    "id": "work",
+    "type": "agent_role",
+    "config": {"agent_ref": "w", "tool_approval": "human", "output_field": "work_result"},
+}
+
+
+@pytest.mark.parametrize(
+    "node",
+    [PAUSE, APPROVAL],
+    ids=["hitl", "tool-approval"],
+)
+def test_a_flow_that_pauses_can_be_resumed_without_a_checkpoint_setting(node: dict) -> None:
+    from langgraph.types import Command
+
+    namespace = _load(_flow(node, agents=[{"id": "w", "role": "Writer"}], state=("answer",)))
+    graph = namespace["compiled"]
+    config = {"configurable": {"thread_id": "t"}}
+    assert graph.invoke({}, config=config)["__interrupt__"]
+    state = graph.invoke(Command(resume={"approved": False}), config=config)
+    assert "__interrupt__" not in state
+    expected = ({"approved": False}, "Tool call rejected by human reviewer.")
+    assert state.get("answer", state.get("work_result")) in expected
+
+
+def test_run_flow_of_a_pausing_flow_gives_each_call_its_own_thread() -> None:
+    from langgraph.types import Command
+
+    spec = _flow(PAUSE, state=("answer", "log"))
+    spec["state_schema"]["properties"]["log"] = {"type": "array", "reducer": "append"}
+    namespace = _load(spec)
+    run_flow, graph = namespace["run_flow"], namespace["compiled"]
+    run_flow({"log": ["a"]}, thread_id="mine")
+    run_flow({"log": ["b"]})
+    run_flow({"log": ["c"]})
+    threads = {c.config["configurable"]["thread_id"] for c in graph.checkpointer.list(None)}
+    assert len(threads) == 3
+    state = graph.invoke(Command(resume="yes"), config={"configurable": {"thread_id": "mine"}})
+    assert (state["log"], state["answer"]) == (["a"], "yes")
+
+
+def test_a_flow_that_does_not_pause_gets_no_checkpointer() -> None:
+    namespace = _load(_flow(_tool_node(), tools={"echo": {"tool_ref": "echo"}}))
+    assert namespace["compiled"].checkpointer is None
 
 
 def test_agent_with_human_tool_approval_pauses_for_a_person() -> None:
