@@ -1,10 +1,11 @@
 # Node palette
 
 Harnesses are built from **14 core nodes** and **13 harness-layer nodes** (27
-node types in all), each with a compiler in all four runtime adapters
-(LangGraph, CrewAI, Mastra, MS Agent Framework); the support level per node
-(`full` / `partial`) differs and can be overridden per node with
-`runtime_support`. Harness-layer nodes are only valid when
+node types in all). Four runtime adapters compile them (LangGraph, CrewAI, Mastra,
+MS Agent Framework), but not every node works in every one: the support level
+per node (`full` / `partial` / `missing`) is recorded in
+[`spec/support.json`](../spec/support.json) from runs of the exported code, shown
+in the canvas, and can be overridden per node with `runtime_support`. Harness-layer nodes are only valid when
 `harness_meta.enabled` is `true`. Hover a node name for its description.
 
 For the full field-level reference (edges, validators, `fn_ref` rules), see

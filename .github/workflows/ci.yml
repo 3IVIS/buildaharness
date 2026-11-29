@@ -54,6 +54,9 @@ jobs:
       - name: Check harness core generated files are current
         run: node spec/gen-harness-core.mjs --check
 
+      - name: Check support tables are current
+        run: node spec/gen-support.mjs --check
+
       # M8 (agent memory): the same shared-contract pattern for the memory
       # port — spec/memory-core.json generates adapter/harness/agent_memory/_core_generated.py
       # and packages/aielia/src/_memory-core-generated.ts. Fail if either is stale.
@@ -488,3 +491,34 @@ jobs:
       # and docs/stats.md all quote those exact numbers.
       - name: Check doc stats are up to date
         run: node scripts/gen-stats.mjs --check
+
+  exports:
+    name: 'Exports run in all four frameworks'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            adapter/requirements.txt
+            adapter/requirements-dev.txt
+            adapter/tests/exports/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The framework versions the results in spec/support.json were recorded with.
+      - name: Install the adapter and the pinned frameworks
+        run: pip install -r adapter/requirements.txt -r adapter/requirements-dev.txt -r adapter/tests/exports/requirements.txt
+      - name: Build the Mastra runner
+        working-directory: mastra-runner
+        run: npm ci && npm run build
+      # Compiles each case, runs the generated code against a scripted local model and compares with spec/support.json.
+      - name: Run the exports
+        run: cd adapter && pytest tests/test_export_support.py -v
+        env:
+          EXPORT_BASELINE: '1'
+          JWT_SECRET: test-secret-for-ci-only
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+          TESTING: 'true'

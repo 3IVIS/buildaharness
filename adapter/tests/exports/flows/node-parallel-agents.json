@@ -1,0 +1,153 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-parallel-agents",
+  "name": "node-parallel-agents",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "left": {
+        "type": "string"
+      },
+      "right": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "fork",
+      "type": "parallel_fork",
+      "targets": [
+        "a",
+        "b"
+      ],
+      "label": "fork",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "a",
+      "type": "agent_role",
+      "config": {
+        "agent_ref": "x",
+        "task_description": "BRANCH-A {{$.state.message}}",
+        "expected_output": "One line.",
+        "output_field": "left"
+      },
+      "label": "a",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "b",
+      "type": "agent_role",
+      "config": {
+        "agent_ref": "y",
+        "task_description": "BRANCH-B {{$.state.message}}",
+        "expected_output": "One line.",
+        "output_field": "right"
+      },
+      "label": "b",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "join",
+      "type": "parallel_join",
+      "wait_for": "all",
+      "join_reducer": "merge",
+      "label": "join",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 1280,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "fork"
+    },
+    {
+      "type": "direct",
+      "from": "fork",
+      "to": "a"
+    },
+    {
+      "type": "direct",
+      "from": "fork",
+      "to": "b"
+    },
+    {
+      "type": "direct",
+      "from": "a",
+      "to": "join"
+    },
+    {
+      "type": "direct",
+      "from": "b",
+      "to": "join"
+    },
+    {
+      "type": "direct",
+      "from": "join",
+      "to": "done"
+    }
+  ],
+  "agents": [
+    {
+      "id": "x",
+      "role": "ROLE-X",
+      "goal": "GOAL-ROLE-X",
+      "backstory": "A test agent.",
+      "max_iter": 2
+    },
+    {
+      "id": "y",
+      "role": "ROLE-Y",
+      "goal": "GOAL-ROLE-Y",
+      "backstory": "A test agent.",
+      "max_iter": 2
+    }
+  ]
+}

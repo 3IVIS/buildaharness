@@ -1,0 +1,163 @@
+{
+  "_about": [
+    "Single source for what each export supports. Edit this file, then: node spec/gen-support.mjs",
+    "Node level = claim when the export test passed, 'partial' when only a weaker property held, 'missing' when it failed.",
+    "The results are checked against real runs of the exported code by adapter/tests/test_export_support.py."
+  ],
+  "runtimes": [
+    "langgraph",
+    "crewai",
+    "mastra",
+    "microsoft_agent_framework"
+  ],
+  "nodes": {
+    "input": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "pass", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "output": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "pass", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "llm_call": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "pass", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "tool_invoke": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "fail", "crewai": "pass", "mastra": "fail", "microsoft_agent_framework": "fail" }
+    },
+    "condition": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "parallel_fork": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "weak", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "parallel_join": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "weak", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "hitl_breakpoint": {
+      "claim": { "langgraph": "full", "crewai": "partial", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "weak", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "memory_read": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "pass" }
+    },
+    "memory_write": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "pass" }
+    },
+    "subgraph": {
+      "claim": { "langgraph": "full", "crewai": "partial", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "fail", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "fail" }
+    },
+    "transform": {
+      "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "agent_role": {
+      "claim": { "langgraph": "partial", "crewai": "full", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "pass", "crewai": "pass", "mastra": "pass", "microsoft_agent_framework": "pass" }
+    },
+    "agent_debate": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "fail" }
+    },
+    "world_model": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "hypothesis_set": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "gather_evidence": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "apply_tool_reliability": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "update_world_model": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "control_state": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "task_graph_node": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "verification_gate": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "recovery_node": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "evidence_store_node": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "experience_store_node": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "reviewer_pass": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    },
+    "process_concept": {
+      "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
+      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+    }
+  },
+  "edges": {
+    "conditional": { "langgraph": "fail", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "fail" }
+  },
+  "resume": {
+    "langgraph": "pass",
+    "microsoft_agent_framework": "pass"
+  },
+  "capabilities": {
+    "langgraph": {
+      "durable_checkpoint": "partial",
+      "human_interrupt": "full",
+      "parallel_join": "full",
+      "transactional_tool": "missing",
+      "streaming_tokens": "missing"
+    },
+    "crewai": {
+      "durable_checkpoint": "partial",
+      "human_interrupt": "partial",
+      "parallel_join": "partial",
+      "transactional_tool": "missing",
+      "streaming_tokens": "missing"
+    },
+    "mastra": {
+      "durable_checkpoint": "missing",
+      "human_interrupt": "full",
+      "parallel_join": "full",
+      "transactional_tool": "missing",
+      "streaming_tokens": "missing"
+    },
+    "microsoft_agent_framework": {
+      "durable_checkpoint": "partial",
+      "human_interrupt": "full",
+      "parallel_join": "full",
+      "transactional_tool": "missing",
+      "streaming_tokens": "missing"
+    }
+  },
+  "unverified": {
+    "crewai.durable_checkpoint": "Crew(memory=True) is conversational memory and no test resumes a CrewAI run. Kept at partial because 'missing' would make /compile refuse these flows."
+  }
+}

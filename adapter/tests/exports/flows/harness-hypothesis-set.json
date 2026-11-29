@@ -1,0 +1,86 @@
+{
+  "spec_version": "0.2.0",
+  "id": "harness-hypothesis-set",
+  "name": "harness-hypothesis-set",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "h",
+      "type": "hypothesis_set",
+      "label": "h",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "ask",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "ASK {{$.state.message}}",
+      "output_key": "answer",
+      "label": "ask",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "h"
+    },
+    {
+      "type": "direct",
+      "from": "h",
+      "to": "ask"
+    },
+    {
+      "type": "direct",
+      "from": "ask",
+      "to": "done"
+    }
+  ]
+}

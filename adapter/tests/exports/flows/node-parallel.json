@@ -1,0 +1,151 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-parallel",
+  "name": "node-parallel",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "left": {
+        "type": "string"
+      },
+      "right": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "fork",
+      "type": "parallel_fork",
+      "targets": [
+        "a",
+        "b"
+      ],
+      "label": "fork",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "a",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "BRANCH-A {{$.state.message}}",
+      "output_key": "left",
+      "label": "a",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "b",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "BRANCH-B {{$.state.message}}",
+      "output_key": "right",
+      "label": "b",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "join",
+      "type": "parallel_join",
+      "wait_for": "all",
+      "join_reducer": "merge",
+      "label": "join",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    },
+    {
+      "id": "after",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "AFTER-JOIN {{$.state.left}} {{$.state.right}}",
+      "output_key": "answer",
+      "label": "after",
+      "position": {
+        "x": 1280,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 1520,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "fork"
+    },
+    {
+      "type": "direct",
+      "from": "fork",
+      "to": "a"
+    },
+    {
+      "type": "direct",
+      "from": "fork",
+      "to": "b"
+    },
+    {
+      "type": "direct",
+      "from": "a",
+      "to": "join"
+    },
+    {
+      "type": "direct",
+      "from": "b",
+      "to": "join"
+    },
+    {
+      "type": "direct",
+      "from": "join",
+      "to": "after"
+    },
+    {
+      "type": "direct",
+      "from": "after",
+      "to": "done"
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-memory",
+  "name": "node-memory",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "secret": {
+        "type": "string"
+      },
+      "recalled": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "save",
+      "type": "memory_write",
+      "store_id": "notes",
+      "key_expr": "$.state.message",
+      "value_expr": "$.state.secret",
+      "label": "save",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "load",
+      "type": "memory_read",
+      "store_id": "notes",
+      "retrieval_mode": "key_value",
+      "key_expr": "$.state.message",
+      "output_key": "recalled",
+      "label": "load",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "ask",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "RECALLED={{$.state.recalled}}",
+      "output_key": "answer",
+      "label": "ask",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "save"
+    },
+    {
+      "type": "direct",
+      "from": "save",
+      "to": "load"
+    },
+    {
+      "type": "direct",
+      "from": "load",
+      "to": "ask"
+    },
+    {
+      "type": "direct",
+      "from": "ask",
+      "to": "done"
+    }
+  ],
+  "memory_stores": {
+    "notes": {
+      "type": "key_value",
+      "backend": "in_memory"
+    }
+  }
+}

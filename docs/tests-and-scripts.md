@@ -76,6 +76,9 @@ No running stack is required for any of the above. The adapter tests use an in-m
 | `test_maf_adapter.py` | 42 | MS Agent Framework adapter — all node types (14 execution + 13 harness), `agent_debate → AgentGroupChat`, `agent_role → ChatCompletionAgent`, `hitl_breakpoint → _HitlPause`, `parallel_fork/join → asyncio.gather`, condition routing, `POST /compile?runtime=microsoft_agent_framework`, HITL resume, `NODE_SUPPORT_MATRIX` |
 | `test_mastra_runner.py` | 11 | Mastra sidecar integration — `/runtimes` reports mastra executable, `POST /run?runtime=mastra` creates a job, background task drives job to `done`/`error`, sidecar-unreachable error path |
 
+| `test_export_golden.py` | 149 | The code each adapter generates for every baseline flow, saved as golden files |
+| `test_export_support.py` | 100 | Runs the exported code in all four frameworks against a scripted model and compares with `spec/support.json` (set `EXPORT_BASELINE=1`) |
+
 ### Example flow end-to-end tests
 
 These tests compile each reference flow spec through all four adapters, then execute the generated code with mocked LLMs — no real API keys or running services needed.

@@ -1,0 +1,96 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-transform",
+  "name": "node-transform",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "copied": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "copy",
+      "type": "transform",
+      "mode": "mapping",
+      "mapping": [
+        {
+          "from": "$.state.message",
+          "to": "$.state.copied"
+        }
+      ],
+      "label": "copy",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "ask",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "COPY={{$.state.copied}}",
+      "output_key": "answer",
+      "label": "ask",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "copy"
+    },
+    {
+      "type": "direct",
+      "from": "copy",
+      "to": "ask"
+    },
+    {
+      "type": "direct",
+      "from": "ask",
+      "to": "done"
+    }
+  ]
+}

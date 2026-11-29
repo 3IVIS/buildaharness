@@ -1,0 +1,84 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-agent-role",
+  "name": "node-agent-role",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "worker",
+      "type": "agent_role",
+      "config": {
+        "agent_ref": "x",
+        "task_description": "TASK {{$.state.message}}",
+        "expected_output": "One line.",
+        "output_field": "answer"
+      },
+      "label": "worker",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "worker"
+    },
+    {
+      "type": "direct",
+      "from": "worker",
+      "to": "done"
+    }
+  ],
+  "agents": [
+    {
+      "id": "x",
+      "role": "ROLE-X",
+      "goal": "GOAL-ROLE-X",
+      "backstory": "A test agent.",
+      "max_iter": 2
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-agent-debate",
+  "name": "node-agent-debate",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "debate",
+      "type": "agent_debate",
+      "config": {
+        "agents": [
+          "x",
+          "y"
+        ],
+        "max_rounds": 2,
+        "speaker_selection": "round_robin",
+        "output_field": "answer"
+      },
+      "label": "debate",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "debate"
+    },
+    {
+      "type": "direct",
+      "from": "debate",
+      "to": "done"
+    }
+  ],
+  "agents": [
+    {
+      "id": "x",
+      "role": "ROLE-X",
+      "goal": "GOAL-ROLE-X",
+      "backstory": "A test agent.",
+      "max_iter": 2
+    },
+    {
+      "id": "y",
+      "role": "ROLE-Y",
+      "goal": "GOAL-ROLE-Y",
+      "backstory": "A test agent.",
+      "max_iter": 2
+    }
+  ]
+}

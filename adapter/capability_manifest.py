@@ -8,7 +8,8 @@ adapter actually implements. `runtime_support` (spec/schema.ts:121-128) already 
 override full/partial/missing per node, but no adapter code ever read it and no compile-time
 check ever enforced it — this module is the first thing that does.
 
-Support levels below were derived by reading each adapter's actual codegen, not assumed:
+The levels live in spec/support.json (generated into _support_generated.py), checked by running the exported code
+(tests/test_export_support.py). The reading of each adapter's codegen that they started from:
 
   - durable_checkpoint: langgraph_adapter.py always emits `MemorySaver` regardless of the
     `checkpoint.backend` the spec declares (sqlite/postgres/redis/dapr/orleans all silently
@@ -17,10 +18,10 @@ Support levels below were derived by reading each adapter's actual codegen, not 
     "partial". maf_adapter.py's own comment (maf_adapter.py:29-31) documents full
     checkpoint-based resume as "a follow-up item" — "partial". mastra_adapter.py has no
     `checkpoint` handling at all — "missing".
-  - human_interrupt: all four adapters implement `hitl_breakpoint` and `tool_approval: human`
-    (confirmed in each adapter's node-compilation branch) — "full" everywhere.
-  - parallel_join: all four adapters implement the `parallel_join` node type — "full"
-    everywhere.
+  - human_interrupt: "full" except crewai, whose human input is a console prompt a server cannot
+    answer — "partial".
+  - parallel_join: "full" except crewai, where parallel plain model calls fail at run time and only
+    agent branches work — "partial".
   - transactional_tool: no schema field exists yet for a tool to declare transactional
     semantics (ToolDef has no such property), so no adapter can claim to support it and no
     spec can require it — "missing" everywhere until a producer exists (same "declared but
@@ -34,9 +35,16 @@ Support levels below were derived by reading each adapter's actual codegen, not 
 
 from __future__ import annotations
 
-from typing import Literal
+from _support_generated import RUNTIME_CAPABILITIES, SupportLevel
 
-SupportLevel = Literal["full", "partial", "missing"]
+__all__ = [
+    "CAPABILITIES",
+    "RUNTIME_CAPABILITIES",
+    "SupportLevel",
+    "missing_capabilities",
+    "partial_capability_warnings",
+    "required_capabilities",
+]
 
 CAPABILITIES = (
     "durable_checkpoint",
@@ -45,38 +53,6 @@ CAPABILITIES = (
     "transactional_tool",
     "streaming_tokens",
 )
-
-# Runtime name -> capability -> support level. Runtime names match SUPPORTED_RUNTIMES in main.py.
-RUNTIME_CAPABILITIES: dict[str, dict[str, SupportLevel]] = {
-    "langgraph": {
-        "durable_checkpoint": "partial",
-        "human_interrupt": "full",
-        "parallel_join": "full",
-        "transactional_tool": "missing",
-        "streaming_tokens": "missing",
-    },
-    "crewai": {
-        "durable_checkpoint": "partial",
-        "human_interrupt": "full",
-        "parallel_join": "full",
-        "transactional_tool": "missing",
-        "streaming_tokens": "missing",
-    },
-    "mastra": {
-        "durable_checkpoint": "missing",
-        "human_interrupt": "full",
-        "parallel_join": "full",
-        "transactional_tool": "missing",
-        "streaming_tokens": "missing",
-    },
-    "microsoft_agent_framework": {
-        "durable_checkpoint": "partial",
-        "human_interrupt": "full",
-        "parallel_join": "full",
-        "transactional_tool": "missing",
-        "streaming_tokens": "missing",
-    },
-}
 
 
 def required_capabilities(spec: dict) -> set[str]:

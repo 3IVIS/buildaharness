@@ -87,10 +87,13 @@ def test_durable_checkpoint_partial_on_langgraph_warns_not_fails():
     assert "durable_checkpoint" in warnings[0]
 
 
-def test_human_interrupt_and_parallel_join_are_full_everywhere():
+def test_human_interrupt_and_parallel_join_levels():
+    # Measured by running the exports (spec/support.json): crewai asks for a person at a console prompt, and runs
+    # parallel branches only when they are agents. Neither is "missing", so /compile still accepts such flows.
     for runtime, support in RUNTIME_CAPABILITIES.items():
-        assert support["human_interrupt"] == "full", runtime
-        assert support["parallel_join"] == "full", runtime
+        expected = "partial" if runtime == "crewai" else "full"
+        assert support["human_interrupt"] == expected, runtime
+        assert support["parallel_join"] == expected, runtime
 
 
 def test_transactional_tool_never_required_no_schema_producer_yet():
