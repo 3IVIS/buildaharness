@@ -971,29 +971,6 @@
    }
   },
   {
-   "name": "a state type that is a list",
-   "spec": {
-    "id": "case",
-    "nodes": [
-     {
-      "id": "a",
-      "type": "llm_call"
-     }
-    ],
-    "edges": [],
-    "state_schema": {
-     "properties": {
-      "x": {
-       "type": [
-        "string",
-        "null"
-       ]
-      }
-     }
-    }
-   }
-  },
-  {
    "name": "a flow_ref that is not text",
    "spec": {
     "id": "case",

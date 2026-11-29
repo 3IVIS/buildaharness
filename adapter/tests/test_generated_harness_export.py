@@ -251,3 +251,29 @@ def test_a_node_named_like_a_harness_state_key_still_builds() -> None:
     export = Export("langgraph", spec)
     export.run()
     assert any("control_state" in w for w in export.warnings)
+
+
+# ── state_schema types ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("reducer", ["replace", "last_wins", "append", "merge"])
+@pytest.mark.parametrize(
+    ("types", "annotation"),
+    [
+        (["string", "null"], "str | None"),
+        (["integer", "number"], "int | float"),
+        (["object"], "dict"),
+        (["null"], "Any"),
+        (["string", "no-such-type"], "Any"),
+    ],
+)
+def test_langgraph_takes_a_state_property_with_a_list_of_types(types: list, annotation: str, reducer: str) -> None:
+    spec = _flow(("world_model", None))
+    spec["state_schema"] = {"type": "object", "properties": {"value": {"type": types, "reducer": reducer}}}
+    export = Export("langgraph", spec)
+    if reducer == "replace":
+        assert f"    value: {annotation}\n" in export.code
+    if reducer == "last_wins":
+        assert f"    value: Annotated[{annotation}, lambda a, b: b]\n" in export.code
+    value = {"append": [1], "merge": {"a": 1}}.get(reducer, "x")
+    assert export.ns["compiled"].invoke({"value": value})["value"] == value

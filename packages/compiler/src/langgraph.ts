@@ -681,6 +681,14 @@ const HARNESS_KEY_TYPES: Record<wiring.KeyUse, string> = {
   appended: 'Annotated[list, operator.add]',
 }
 
+/** The annotation of a JSON Schema type list such as ["string", "null"]; Any when a member says nothing more. */
+function unionType(types: unknown[]): string {
+  const members = new Set(types.filter((t) => t !== 'null').map((t) => TYPE_MAP.get(hashable(t, 'a state_schema type'))))
+  if (!members.size || members.has(undefined)) return 'Any'
+  if (types.includes('null')) members.add('None')
+  return [...members].join(' | ')
+}
+
 function stateTypedDict(spec: RawSpec, warnings: string[]): string {
   const properties = get<unknown>(stateSchemaOf(spec), 'properties', null)
   const fields: [name: string, type: string, comment: string][] = []
@@ -693,7 +701,7 @@ function stateTypedDict(spec: RawSpec, warnings: string[]): string {
       const rawType = get<unknown>(pdef, 'type', 'string')
       const desc = get<unknown>(pdef, 'description', '')
       const comment = truthy(desc) ? `  # ${str(desc)}` : ''
-      const mapped = () => TYPE_MAP.get(hashable(rawType, 'a state_schema type')) ?? 'Any'
+      const mapped = () => (Array.isArray(rawType) ? unionType(rawType) : (TYPE_MAP.get(hashable(rawType, 'a state_schema type')) ?? 'Any'))
       let pyType: string
       if (reducer === 'append') pyType = 'Annotated[list, operator.add]'
       else if (reducer === 'merge') pyType = 'dict'
