@@ -1,0 +1,826 @@
+// Compiles a FlowSpec to a Mastra workflow. Ported from adapter/mastra_adapter.py and checked byte for byte against
+// the golden files it produced (adapter/tests/exports/golden/mastra/).
+//
+// The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
+// different things to the generated code, so the compiler reads it the way the Python did.
+import { checkShape } from './check-shape.js'
+import { dumps, get, replaceAll, repr, splitOnce, str, truthy } from './python.js'
+import type { CompileResult, RawSpec } from './types.js'
+
+type Node = any
+
+export const ADAPTER_VERSION = '0.1.0'
+export const MASTRA_PKG = '@mastra/core@^0.10.0'
+
+/** A node or agent id as a camelCase TypeScript identifier. */
+export function safeId(id: string): string {
+  const [first, ...rest] = replaceAll(id, '-', '_').split('_')
+  return first + rest.map((p) => p.slice(0, 1).toUpperCase() + p.slice(1).toLowerCase()).join('')
+}
+
+const tsStr = (s: string) => `\`${replaceAll(replaceAll(s, '`', '\\`'), '${', '\\${')}\``
+
+/** A `{{key}}` / `{{$.state.key}}` prompt template as a TypeScript template literal. */
+export function tsPrompt(s: string, dataVar = 'triggerData'): string {
+  const escaped = replaceAll(replaceAll(s, '`', '\\`'), '${', '\\${')
+  const result = escaped.replace(/\{\{([^}]+)\}\}/g, (_match, inner: string) => {
+    const key = inner.trim().replace(/^\$\.state\./, '').replace(/^\$\./, '')
+    const accessor = dataVar + key.split('.').map((segment) => `?.[${dumps(segment)}]`).join('')
+    return `\${String(${accessor} ?? '')}`
+  })
+  return `\`${result}\``
+}
+
+function tsResolveStateExpr(expr: string, stateVar: string, asString: boolean): string {
+  const key = expr.trim().replace(/^\$\.state\./, '')
+  if (!key || key === expr) return dumps(expr)
+  const accessor = `${stateVar}?.[${dumps(key)}]`
+  return asString ? `String(${accessor} ?? '')` : `(${accessor} ?? null)`
+}
+
+const edgeFrom = (e: any): string => get(e, 'from', get(e, 'source', ''))
+const edgeTo = (e: any): string => get(e, 'to', get(e, 'target', ''))
+
+function buildGraph(nodes: Node[], edges: any[]) {
+  const byId = new Map<string, Node>(nodes.map((n) => [n.id, n]))
+  const fwd = new Map<string, string[]>()
+  const bwd = new Map<string, string[]>()
+  const push = (map: Map<string, string[]>, key: string, value: string) => map.set(key, [...(map.get(key) ?? []), value])
+  for (const e of edges) {
+    const from = edgeFrom(e)
+    const to = edgeTo(e)
+    if (byId.has(from) && byId.has(to)) {
+      push(fwd, from, to)
+      push(bwd, to, from)
+    }
+  }
+  return { byId, fwd, bwd }
+}
+
+/** Kahn's topological sort; nodes in a cycle follow in the order they are written. */
+function topoSort(nodes: Node[], edges: any[]): string[] {
+  const { fwd } = buildGraph(nodes, edges)
+  const inDegree = new Map<string, number>(nodes.map((n) => [n.id, 0]))
+  for (const targets of fwd.values()) for (const t of targets) inDegree.set(t, (inDegree.get(t) as number) + 1)
+  const queue = [...inDegree].filter(([, d]) => d === 0).map(([id]) => id)
+  const order: string[] = []
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i] as string
+    order.push(id)
+    for (const t of fwd.get(id) ?? []) {
+      inDegree.set(t, (inDegree.get(t) as number) - 1)
+      if (inDegree.get(t) === 0) queue.push(t)
+    }
+  }
+  const seen = new Set(order)
+  for (const n of nodes) if (!seen.has(n.id)) order.push(n.id)
+  return order
+}
+
+function findParallelGroups(nodes: Node[], edges: any[]): Map<string, string[]> {
+  const fwd = new Map<string, string[]>()
+  for (const e of edges) fwd.set(edgeFrom(e), [...(fwd.get(edgeFrom(e)) ?? []), edgeTo(e)])
+  return new Map(nodes.filter((n) => n.type === 'parallel_fork').map((n) => [n.id, fwd.get(n.id) ?? []]))
+}
+
+const ZOD_TYPES: Record<string, string> = {
+  string: 'z.string()',
+  number: 'z.number()',
+  integer: 'z.number().int()',
+  boolean: 'z.boolean()',
+  object: 'z.record(z.unknown())',
+  array: 'z.array(z.unknown())',
+}
+
+function stateSchemaToZod(schema: any): string {
+  if (!truthy(schema) || !truthy(schema.properties)) return 'z.object({})'
+  const required = new Set<string>(get(schema, 'required', []))
+  const lines = ['z.object({']
+  for (const [key, definition] of Object.entries<any>(schema.properties)) {
+    const type = ZOD_TYPES[get(definition, 'type', 'string') as string] ?? 'z.unknown()'
+    const description = get(definition, 'description', '')
+    const optional = required.has(key) ? '' : '.optional()'
+    const comment = truthy(description) ? `  // ${str(description)}` : ''
+    lines.push(`  ${key}: ${type}${optional},${comment}`)
+  }
+  lines.push('})')
+  return lines.join('\n')
+}
+
+const HARNESS_DESCRIPTIONS: Record<string, string> = {
+  gather_evidence: "collect tool output into the harness evidence store",
+  apply_tool_reliability: "cap evidence reliability by tool envelope",
+  update_world_model: "integrate evidence and recompute belief health",
+  world_model: "snapshot current world model for canvas display",
+  hypothesis_set: "generate and score hypotheses from evidence",
+  control_state: "resolve control state from diagnostics",
+  task_graph_node: "validate task graph and select next task",
+  verification_gate: "run multi-layer verification on the result",
+  recovery_node: "initialise recovery strategy state",
+  evidence_store_node: "initialise evidence store and tool manifest",
+  experience_store_node: "warm-start from prior experience",
+  reviewer_pass: "adversarial reviewer pass and propagation queue drain",
+  process_concept: "seed task graph from process concept",
+}
+
+function harnessStep(node: Node): string {
+  const ntype = node.type
+  const nid = node.id
+  const vid = safeId(nid)
+  const desc = HARNESS_DESCRIPTIONS[ntype] ?? ntype
+  return `// Harness node: ${ntype} — ${desc}
+// State-transparent: receives the full accumulated state and passes it through.
+// Harness side-effects (evidence, world model, etc.) run via the fn_ref bridge.
+const ${vid}Step = createStep({
+  id: ${dumps(nid)},
+  description: ${dumps(`Harness: ${desc}`)},
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => {
+    // Pass the full state through unchanged — harness state is maintained
+    // server-side; the adapter updates it via the harness Python layer.
+    return inputData ?? {}
+  },
+})
+`
+}
+
+function branchFlattenStep(conditionId: string): string {
+  const fid = `_bf_${safeId(conditionId)}`
+  return `// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
+// This step merges all branch outputs into a flat state object.
+const ${fid}Step = createStep({
+  id: ${dumps(fid)},
+  description: "Flatten keyed branch output after condition ${conditionId}",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => {
+    const _raw = inputData ?? {}
+    const _vals = Object.values(_raw)
+    // Flatten when every value is either null/undefined (non-ran branch step) OR an object
+    // (ran branch step output). Mastra delivers { step_id: output | null } after .branch().
+    const _canFlatten = _vals.length > 0 && _vals.every(
+      v => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v))
+    )
+    if (_canFlatten) {
+      return _vals
+        .filter(v => v !== null && v !== undefined)
+        .reduce((acc, v) => ({ ...acc, ...v }), {})
+    }
+    return _raw
+  },
+})
+`
+}
+
+function header(spec: RawSpec): string {
+  const name = str(get(spec, 'name', get(spec, 'id', 'unknown')))
+  const fid = str(get(spec, 'id', 'unknown'))
+  const nc = get<any[]>(spec, 'nodes', []).length
+  const ec = get<any[]>(spec, 'edges', []).length
+  return `/**
+ * Mastra workflow generated by buildaharness-adapter v${ADAPTER_VERSION}
+ * Flow   : ${name}  (${fid})
+ * Nodes  : ${nc}  |  Edges: ${ec}
+ *
+ * Install: npm install ${MASTRA_PKG} @ai-sdk/openai zod
+ * Run    : npx mastra dev
+ */
+
+import { createOpenAI } from '@ai-sdk/openai'
+import { generateText, generateObject } from 'ai'
+import { z } from 'zod'
+
+// Routes to Ollama (or any OpenAI-compatible endpoint) when OPENAI_BASE_URL is set.
+const _openaiProvider = createOpenAI({
+  baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+  apiKey: process.env.OPENAI_API_KEY || 'ollama',
+})
+`
+}
+
+/** Built-in tool bodies: tool id → the lines of its execute function. */
+const BUILTIN_TOOLS: Record<string, string[]> = {
+  web_search: [
+    "    const q = encodeURIComponent(context.query ?? '');",
+    "    const res = await fetch(`https://api.duckduckgo.com/?q=${q}&format=json&no_html=1&skip_disambig=1`);",
+    "    const data = await res.json();",
+    "    const hits = (data.RelatedTopics ?? []).slice(0, 5)",
+    "      .map((t) => t.Text ?? t.Result ?? '').filter(Boolean);",
+    "    const result = hits.length ? hits.join('\\n') : (data.AbstractText ?? 'No results found.');",
+    "    return { result };",
+  ],
+}
+
+function tools(spec: RawSpec): string {
+  const defined = get<any>(spec, 'tools', {})
+  if (!truthy(defined)) return ''
+  const lines = ["// ─── Tool stubs ──────────────────────────────────────────────────────────────", '// See: https://mastra.ai/docs/tools', '']
+  for (const [id, tool] of Object.entries<any>(defined)) {
+    const vid = safeId(id)
+    const body = BUILTIN_TOOLS[id]
+    lines.push(
+      `// tool_ref: ${str(get(tool, 'tool_ref', id))}`,
+      `const ${vid}Tool = {`,
+      `  id: ${dumps(id)},`,
+      `  description: ${dumps(get(tool, 'description', id))},`,
+      '  inputSchema: z.object({ query: z.string() }),',
+      '  outputSchema: z.object({ result: z.string() }),',
+      '  execute: async ({ context }) => {',
+      body ? body.join('\n') : `    throw new Error(${dumps(`Implement ${id} tool`)})`,
+      '  },',
+      '}',
+      '',
+    )
+  }
+  return lines.join('\n')
+}
+
+const PASSTHROUGH = 'z.object({}).passthrough()'
+const RECORD = 'z.record(z.unknown())'
+
+/** fail_branch of a node: where a failure goes and how often to try first. */
+function failBranch(node: Node): { target: string; attempts: unknown } {
+  const branch = truthy(node.fail_branch) ? node.fail_branch : {}
+  const retry = truthy(branch.retry) ? branch.retry : {}
+  return { target: get(branch, 'target', ''), attempts: get(retry, 'max_attempts', 3) }
+}
+
+/** One createStep(...) for a node. */
+function stepForNode(node: Node, spec: RawSpec, warnings: string[], contextFrom: string[] | undefined): string {
+  const ntype: string = node.type
+  const nid: string = node.id
+  const vid = safeId(nid)
+  const label = get(node, 'label', nid)
+  const agents = new Map<string, any>(get<any[]>(spec, 'agents', []).map((a) => [a.id, a]))
+  const stateSchema = get<any>(spec, 'state_schema', {})
+  const modelDefault = get(get<any>(spec, 'model_defaults', {}), 'model', 'gpt-4o')
+
+  const wrap = (input_schema: string, output_schema: string, body: string): string => `const ${vid}Step = createStep({
+  id: ${dumps(nid)},
+  description: ${dumps(label)},
+  inputSchema: ${input_schema},
+  outputSchema: ${output_schema},
+  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+${body}
+  },
+})
+`
+
+  if (ntype === 'llm_call') {
+    const sys_p = get(node, 'system_prompt', 'You are a helpful assistant.')
+    const prompt = get<string>(node, 'prompt_template', '{{$.state.input}}')
+    const out_key = str(get(node, 'output_key', 'result'))
+    const model = get(node, 'model', modelDefault)
+    const params = truthy(node.model_params) ? node.model_params : {}
+    const max_tok = str(get(params, 'max_tokens', 512))
+    const temp = str(get(params, 'temperature', 0.7))
+    const { target: fb_target, attempts: fb_retry } = failBranch(node)
+    const state_merge = '    const _state = { ...(triggerData ?? {}), ...inputData }'
+    const core_body = truthy(node.structured_output)
+      ? `${state_merge}
+    const { object } = await generateObject({
+      model: _openaiProvider(${dumps(model)}),
+      system: ${dumps(sys_p)},
+      prompt: ${tsPrompt(prompt, '_state')},
+      schema: z.object({ ${out_key}: z.unknown() }),
+      temperature: ${temp},
+      maxTokens: ${max_tok},
+    })
+    return { ..._state, ${out_key}: object.${out_key} }`
+      : `${state_merge}
+    const { text } = await generateText({
+      model: _openaiProvider(${dumps(model)}),
+      system: ${dumps(sys_p)},
+      prompt: ${tsPrompt(prompt, '_state')},
+      temperature: ${temp},
+      maxTokens: ${max_tok},
+    })
+    return { ..._state, ${out_key}: text }`
+    const indented = core_body.trim().split('\n').map((line) => `        ${line}`).join('\n')
+    const body = truthy(fb_target) ? `    // fail_branch: on error route to '${fb_target}' (max_attempts=${fb_retry})
+    for (let _attempt = 0; _attempt < ${fb_retry}; _attempt++) {
+      try {
+${indented}
+      } catch (err) {
+        if (_attempt === ${fb_retry} - 1) {
+          // All retries exhausted — the workflow engine should route to '${fb_target}'
+          throw Object.assign(new Error(String(err)), { failTarget: ${dumps(fb_target)} })
+        }
+      }
+    }
+    throw new Error('Unreachable')` : core_body
+    const input = truthy(stateSchema) ? `${stateSchemaToZod(stateSchema)}.passthrough()` : PASSTHROUGH
+    return wrap(input, RECORD, body)
+  }
+
+  if (ntype === 'tool_invoke') {
+    const tool_id = str(get(node, 'tool_id', ''))
+    const tool_var = tool_id ? `${safeId(tool_id)}Tool` : 'undefined'
+    const out_key = 'result'
+    const { target: fb_target, attempts: fb_retry } = failBranch(node)
+    const body = truthy(fb_target) ? `    // Invoke tool '${tool_id}' with fail_branch → '${fb_target}' (max_attempts=${fb_retry})
+    for (let _attempt = 0; _attempt < ${fb_retry}; _attempt++) {
+      try {
+        const result = await ${tool_var}.execute({ context: inputData ?? {} })
+        return { ${out_key}: result }
+      } catch (err) {
+        if (_attempt === ${fb_retry} - 1) {
+          throw Object.assign(new Error(String(err)), { failTarget: ${dumps(fb_target)} })
+        }
+      }
+    }
+    throw new Error('Unreachable')` : `    // Invoke tool '${tool_id}'
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const result = await ${tool_var}.execute({ context: _state })
+    return { ..._state, ${out_key}: result }`
+    return wrap(PASSTHROUGH, RECORD, body)
+  }
+
+  if (ntype === 'transform') {
+    const mode = get<string>(node, 'mode', 'mapping')
+    const fn_ref = get<string>(node, 'fn_ref', '')
+    const mapping = get<any[]>(node, 'mapping', [])
+    let body: string
+    if (mode === 'fn_ref' && truthy(fn_ref)) {
+      // Python fn_refs cannot be imported in the Mastra runner: pure ones are written inline, the others go to the
+      // adapter's /run/fn_ref endpoint.
+      if (fn_ref === 'rag_utils:format_chunks') body = `    // fn_ref: rag_utils:format_chunks (inlined — no Python state needed)
+    const state = inputData ?? {}
+    const chunks = Array.isArray(state.retrieved_chunks) ? state.retrieved_chunks : []
+    const parts = chunks.map((chunk, i) => {
+      if (typeof chunk === 'string') return \`[\${i + 1}]\\n\${chunk.trim()}\`
+      const text = String(chunk.text ?? chunk.page_content ?? chunk.content ?? '').trim()
+      const src = String(chunk.source ?? (chunk.metadata && chunk.metadata.source) ?? '')
+      const header = src ? \`[\${i + 1}] \${src}\` : \`[\${i + 1}]\`
+      return \`\${header}\\n\${text}\`
+    })
+    return { ...state, formatted_context: parts.join('\\n\\n') }`
+      else if (fn_ref.includes(':')) {
+        const [mod_name, fn_name] = splitOnce(fn_ref, ':')
+        body = `    // fn_ref: ${fn_ref} → Python adapter bridge
+    // Merge triggerData + all prior step outputs so the Python function sees
+    // the full accumulated state (not just the immediate predecessor's output).
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
+    const _resp = await fetch(\`\${_adapterUrl}/run/fn_ref\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ module: ${dumps(mod_name)}, function: ${dumps(fn_name)}, state: _state }),
+    })
+    if (!_resp.ok) {
+      const _err = await _resp.text()
+      throw new Error(\`fn_ref ${fn_ref} failed (\${_resp.status}): \${_err}\`)
+    }
+    const _delta = await _resp.json()
+    // Spread full accumulated state + delta so downstream steps see all fields.
+    return { ..._state, ..._delta }`
+      } else body = `    // fn_ref: ${fn_ref} (bare module — not callable via bridge)
+    // TODO: implement ${fn_ref} or add it to the bridge allowlist
+    return inputData ?? {}`
+    } else {
+      const lines = ['    const state = inputData ?? {}', '    const out = {}']
+      for (const m of mapping) {
+        const from = get<string>(m, 'from', '')
+        const to = get<string>(m, 'to', '')
+        const expression = replaceAll(replaceAll(from, '$.state.', 'state.'), '$.output.', 'out.')
+        const key = to.includes('.') ? (to.split('.').pop() as string) : to
+        lines.push(`    out[${dumps(key)}] = ${expression}`)
+      }
+      lines.push('    return out')
+      body = lines.join('\n')
+    }
+    return wrap(PASSTHROUGH, RECORD, body)
+  }
+
+  if (ntype === 'hitl_breakpoint') {
+    const prompt = get(node, 'prompt', 'Please review and provide input.')
+    const out_key = str(get(node, 'output_key', 'reviewerOutcome'))
+    const resume = get<any>(node, 'resume_schema', {})
+    const timeout_s = str(get(node, 'timeout_seconds', 86400))
+    const zod_resume = truthy(resume) ? stateSchemaToZod(resume) : 'z.object({ decision: z.string() })'
+    const resume_fields = truthy(resume) ? Object.keys(truthy(resume.properties) ? resume.properties : {}) : []
+    return wrap(PASSTHROUGH, RECORD, `    // Suspend workflow and wait for human input
+    // timeout_seconds: ${timeout_s}
+    // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
+    // resume with resumeData set — so we check resumeData first.
+    if (resumeData !== undefined && resumeData !== null) {
+      return { ${out_key}: resumeData }
+    }
+    await suspend({
+      prompt: ${dumps(prompt)},
+      schema: ${zod_resume},
+      resume_schema_fields: ${dumps(resume_fields)},
+    })
+    return { ${out_key}: null }`)
+  }
+
+  if (ntype === 'memory_read') {
+    const store_id = get<string>(node, 'store_id', '')
+    const mode = get<string>(node, 'retrieval_mode', 'key_value')
+    const query_exp = get<string>(node, 'query_expr', '')
+    const top_k = str(get(node, 'top_k', 5))
+    const score = get<number>(node, 'min_score', 0)
+    // Python's default is the float 0.0
+    const min_sc = score ? String(score) : '0.0'
+    const out_key = str(get(node, 'output_key', 'retrieved'))
+    const store = get<any>(truthy(spec.memory_stores) ? (spec.memory_stores as object) : {}, store_id, {})
+    const backend = str(get(store, 'backend', ''))
+    const emb_model = get(store, 'embedding_model', 'nomic-embed-text')
+    let body: string
+    if (mode === 'semantic' && backend === 'qdrant') body = `    // memory_read: semantic retrieval from Qdrant store '${store_id}'
+    const _state   = { ...(triggerData ?? {}), ...inputData }
+    const _question = String(_state.question ?? _state[Object.keys(_state)[0]] ?? '')
+    // Embed via LiteLLM (EMBED_BASE_URL) so the call appears in Langfuse
+    const _embBase = process.env.EMBED_BASE_URL || process.env.OPENAI_BASE_URL || 'http://localhost:11434/v1'
+    const _embResp = await fetch(\`\${_embBase}/embeddings\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+                 'Authorization': \`Bearer \${process.env.OPENAI_API_KEY || 'ollama'}\` },
+      body: JSON.stringify({ model: ${dumps(emb_model)}, input: _question }),
+    })
+    const _embData = await _embResp.json()
+    const _vector  = _embData?.data?.[0]?.embedding
+    if (!_vector) throw new Error('Embedding failed: ' + JSON.stringify(_embData))
+    // Search Qdrant
+    const _qdrantUrl = process.env.QDRANT_URL || 'http://localhost:6333'
+    const _srchResp  = await fetch(
+      \`\${_qdrantUrl}/collections/${store_id}/points/search\`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' },
+         body: JSON.stringify({ vector: _vector, limit: ${top_k},
+                                score_threshold: ${min_sc}, with_payload: true }) },
+    )
+    const _srchData = await _srchResp.json()
+    const ${out_key} = (_srchData?.result || []).map((h) => ({
+      text: h.payload?.text || '', source: h.payload?.source || '', score: h.score,
+    }))
+    return { ..._state, ${out_key} }`
+    else if (backend === 'postgres' || backend === 'redis') {
+      const backend2 = backend
+      const key_access = tsResolveStateExpr(query_exp, '_state', true)
+      body = `    // memory_read: store='${store_id}', backend='${backend2}' → Python adapter bridge
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _key = ${key_access}
+    const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
+    const _resp = await fetch(\`\${_adapterUrl}/run/memory_read\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ store_id: ${dumps(store_id)}, key: _key }),
+    })
+    if (!_resp.ok) {
+      const _err = await _resp.text()
+      throw new Error(\`memory_read ${store_id} failed (\${_resp.status}): \${_err}\`)
+    }
+    const _data = await _resp.json()
+    const _readResult = (_data?.value !== undefined) ? _data.value : null
+    return { ..._state, ${out_key}: _readResult }`
+    } else body = `    // memory_read: store='${store_id}', mode='${mode}'
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const memory = mastra?.memory
+    let ${out_key} = null
+    if (memory) {
+      if (${dumps(mode)} === 'semantic') {
+        const query = ${tsStr(query_exp)} // resolves query_expr
+        const results = await memory.query({ query, topK: ${top_k} })
+        ${out_key} = results
+      } else {
+        ${out_key} = await memory.get({ key: ${dumps(store_id)} })
+      }
+    }
+    return { ..._state, ${out_key} }`
+    return wrap(PASSTHROUGH, RECORD, body)
+  }
+
+  if (ntype === 'memory_write') {
+    const store_id = get<string>(node, 'store_id', '')
+    const key_expr = get<string>(node, 'key_expr', '')
+    const val_expr = get<string>(node, 'value_expr', '')
+    const write_mode = str(get(node, 'write_mode', 'upsert'))
+    const tier = str(get(node, 'tier', 'short'))
+    const store = get<any>(truthy(spec.memory_stores) ? (spec.memory_stores as object) : {}, store_id, {})
+    const backend = str(get(store, 'backend', ''))
+    let body: string
+    if (backend === 'postgres' || backend === 'redis') {
+      const key_access = tsResolveStateExpr(key_expr, '_state', true)
+      const val_access = tsResolveStateExpr(val_expr, '_state', false)
+      body = `    // memory_write: store='${store_id}', backend='${backend}' → Python adapter bridge
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _key = ${key_access}
+    const _value = ${val_access}
+    const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
+    const _resp = await fetch(\`\${_adapterUrl}/run/memory_write\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ store_id: ${dumps(store_id)}, key: _key, value: _value }),
+    })
+    if (!_resp.ok) {
+      const _err = await _resp.text()
+      throw new Error(\`memory_write ${store_id} failed (\${_resp.status}): \${_err}\`)
+    }
+    return { ..._state, written: true }`
+    } else body = `    // memory_write: store='${store_id}', tier='${tier}', mode='${write_mode}'
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const memory = mastra?.memory
+    const key    = ${tsStr(key_expr)}   // key_expr
+    const value  = ${tsStr(val_expr)}  // value_expr
+    if (memory) {
+      await memory.set({ key, value, overwrite: ${dumps(write_mode === 'overwrite')} })
+    }
+    return { ..._state, written: true }`
+    return wrap(PASSTHROUGH, RECORD, body)
+  }
+
+  if (ntype === 'agent_role') {
+    const cfg = get<any>(node, 'config', {})
+    const agent_ref = str(get(cfg, 'agent_ref', ''))
+    const task_desc = get<string>(cfg, 'task_description', 'Complete the task.')
+    const expected = get(cfg, 'expected_output', '')
+    const out_field = str(get(cfg, 'output_field', 'result'))
+    const mem_acc = str(get(cfg, 'memory_access', 'isolated'))
+    const agent = agents.get(agent_ref) ?? {}
+    const model = get(agent, 'model', modelDefault)
+    const role = `You are a ${str(get(agent, 'role', 'specialist'))}. ${str(get(agent, 'goal', ''))}`
+    const hitl_comment = get<string>(cfg, 'tool_approval', 'auto') === 'human' ? '    // tool_approval=human — consider adding a suspend() gate before tool calls\n' : ''
+
+    // context_from: the prior steps' outputs are appended to the system prompt
+    const context: string[] = []
+    let system_expr = dumps(role)
+    if (contextFrom?.length) {
+      context.push('    const _ctxParts = []')
+      for (const id of contextFrom) {
+        const v = `_ctx${safeId(id)}`
+        context.push(`    const ${v} = getStepResult({ id: ${dumps(id)} })`)
+        context.push(`    if (${v}) _ctxParts.push(Object.entries(${v}).map(([k, v]) => \`\${k}: \${String(v)}\`).join('\\n'))`)
+      }
+      context.push("    const _ctxStr = _ctxParts.length > 0 ? `\\n\\nContext from prior steps:\\n${_ctxParts.join('\\n\\n')}` : ''")
+      system_expr = `\`${replaceAll(role, '`', '\\`')}\${_ctxStr}\``
+    }
+    const ctx_block = context.length ? `\n${context.join('\n')}` : ''
+    return wrap(PASSTHROUGH, RECORD, `${hitl_comment}    // agent_role → agent_ref='${agent_ref}', memory_access='${mem_acc}'${ctx_block}
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const agentModel = _openaiProvider(${dumps(model)})
+    const { text } = await generateText({
+      model: agentModel,
+      system: ${system_expr},
+      prompt: ${tsPrompt(task_desc, '_state')},
+      maxTokens: 2048,
+    })
+    // expected_output: ${dumps(expected)}
+    return { ..._state, ${out_field}: text }`)
+  }
+
+  if (ntype === 'agent_debate') {
+    const cfg = get<any>(node, 'config', {})
+    const a_refs = get<string[]>(cfg, 'agents', [])
+    const max_rounds = str(get(cfg, 'max_rounds', 10))
+    const out_field = str(get(cfg, 'output_field', 'debateTranscript'))
+    const term_cond = get<string>(truthy(cfg.termination_condition) ? cfg.termination_condition : {}, 'expr', '')
+    const members = a_refs.map((ref) => ({
+      ref,
+      model: get(agents.get(ref) ?? {}, 'model', modelDefault),
+      role: get(agents.get(ref) ?? {}, 'role', ref),
+    }))
+    const agent_inits = members.map((m) => `    const ${safeId(m.ref)}Model = _openaiProvider(${dumps(m.model)}) // ${str(m.role)}`).join('\n')
+    warnings.push(`agent_debate '${nid}': multi-agent loop synthesised — consider using Mastra's Agent API with custom turn management for production`)
+    const keyword = term_cond.includes(' contains ') ? (term_cond.split(' contains ').pop() as string) : 'VERDICT'
+    const _break_cond = term_cond ? `if (lastMessage.includes(${dumps(keyword)})) break` : ''
+    const termination = term_cond ? dumps(term_cond) : 'max_rounds reached'
+    const model_map = members.map((m) => `      [${dumps(`${safeId(m.ref)}Model`)}]: ${safeId(m.ref)}Model,`).join('\n')
+    const speakers = members.map((m) => `        [${dumps(`${safeId(m.ref)}Model`)}, ${dumps(m.role)}],`).join('\n')
+    return wrap(PASSTHROUGH, RECORD, `    // agent_debate: ${max_rounds} rounds, agents: ${repr(a_refs)}
+    // termination: ${termination}
+${agent_inits}
+    const transcript = []
+    let lastMessage = inputData?.proposition ?? ''
+    // Model map avoids eval() — keys match the const names emitted above.
+    const _modelMap = {
+${model_map}
+    }
+    for (let round = 0; round < ${max_rounds}; round++) {
+      for (const [modelId, role] of [
+${speakers}
+      ]) {
+        const { text } = await generateText({
+          model: _modelMap[modelId],  // explicit map — no eval()
+          system: \`You are \${role}. Respond to the discussion.\`,
+          prompt: lastMessage,
+        })
+        transcript.push(\`[\${role}]: \${text}\`)
+        lastMessage = text
+        ${_break_cond}
+      }
+    }
+    return { ${out_field}: transcript.join("\\n") }`)
+  }
+
+  if (ntype === 'subgraph') {
+    const flow_ref = str(get(node, 'flow_ref', ''))
+    warnings.push(`subgraph '${nid}': import and invoke '${flow_ref}' workflow manually`)
+    return wrap(PASSTHROUGH, RECORD, `    // subgraph: flow_ref='${flow_ref}'
+    // Import the compiled workflow and trigger it:
+    // const { ${safeId(flow_ref)}Workflow } = await import('${flow_ref}')
+    // const run = ${safeId(flow_ref)}Workflow.createRun()
+    // const result = await run.start({ triggerData: inputData })
+    throw new Error('Subgraph ${flow_ref} not yet wired — see comment above')`)
+  }
+
+  if (ntype in HARNESS_DESCRIPTIONS) return harnessStep(node)
+
+  if (ntype === 'parallel_join') {
+    // the branches' results arrive keyed by step id (.parallel())
+    const reducer = get<string>(node, 'join_reducer', 'merge')
+    const _join_fn_ref = get<string>(node, 'join_fn_ref', '')
+    let body: string
+    if (reducer === 'fn_ref' && truthy(_join_fn_ref) && _join_fn_ref.includes(':')) {
+      const [_mod_name, _fn_name] = splitOnce(_join_fn_ref, ':')
+      body = `    // parallel_join with join_fn_ref: ${_join_fn_ref} → Python adapter bridge
+    // Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten values first,
+    // then merge triggerData so Python functions receive a single-level state dict.
+    const _rawIn = inputData ?? {}
+    const _flatIn = Object.values(_rawIn)
+      .filter(v => v !== null && v !== undefined && typeof v === 'object' && !Array.isArray(v))
+      .reduce((acc, v) => ({ ...acc, ...v }), {})
+    const _state = { ...triggerData, ..._flatIn }
+    const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
+    const _resp = await fetch(\`\${_adapterUrl}/run/fn_ref\`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ module: ${dumps(_mod_name)}, function: ${dumps(_fn_name)}, state: _state }),
+    })
+    if (!_resp.ok) {
+      const _err = await _resp.text()
+      throw new Error(\`join_fn_ref ${_join_fn_ref} failed (\${_resp.status}): \${_err}\`)
+    }
+    const _result = await _resp.json()
+    return { ..._state, ..._result }`
+    } else body = `    // parallel_join: Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten all
+    // step outputs so downstream steps see a single-level state dict (no step-ID wrapper).
+    const _raw = inputData ?? {}
+    const _flat = Object.values(_raw)
+      .filter(v => v !== null && v !== undefined && typeof v === 'object' && !Array.isArray(v))
+      .reduce((acc, v) => ({ ...acc, ...v }), {})
+    return { ..._flat }`
+    return wrap(RECORD, RECORD, body)
+  }
+
+  warnings.push(`Node type '${ntype}' ('${nid}'): stub step emitted`)
+  return wrap(PASSTHROUGH, 'z.object({})', `    // TODO: implement ${ntype} step\n    return {}`)
+}
+
+const NO_STEP_IN_BRANCH = new Set(['input', 'output', 'annotation', 'parallel_fork', 'condition'])
+
+/**
+ * The workflow builder chain: .then() for a sequence, .branch() for a condition, .parallel() for a fork.
+ * Returns the branch-flatten step definitions (emitted before the chain) and the chain itself.
+ */
+function workflowChain(spec: RawSpec): [string, string] {
+  const nodes = get<Node[]>(spec, 'nodes', [])
+  const edges = get<any[]>(spec, 'edges', [])
+  const graph = buildGraph(nodes, edges)
+  const name = get(spec, 'name', get(spec, 'id', 'workflow'))
+  const state = get<any>(spec, 'state_schema', undefined)
+  const trigger = truthy(state) ? stateSchemaToZod(state) : 'z.object({ input: z.string() })'
+  const lines = [
+    '',
+    "// ─── Workflow ─────────────────────────────────────────────────────────────────",
+    '',
+    `export const ${safeId(str(get(spec, 'id', 'workflow')))}Workflow = createWorkflow({`,
+    `  name: ${dumps(name)},`,
+    `  triggerSchema: ${trigger},`,
+    '})',
+    '',
+    `${safeId(str(get(spec, 'id', 'workflow')))}Workflow`,
+  ]
+
+  const input = nodes.find((n) => n.type === 'input')
+  if (!input) {
+    lines.push('  // No input node found — chain manually', '  .commit()')
+    return ['', lines.join('\n')]
+  }
+
+  const visited = new Set<string>()
+  const flattenSteps: string[] = []
+  const parallel = findParallelGroups(nodes, edges)
+
+  // which join each fork leads to
+  const forkToJoin = new Map<string, string>()
+  const joins = nodes.filter((n) => n.type === 'parallel_join').map((n) => n.id as string)
+  for (const [fork, branches] of parallel) {
+    const join = joins.find((j) => (graph.bwd.get(j) ?? []).some((p) => branches.includes(p) || p === fork))
+    if (join) forkToJoin.set(fork, join)
+  }
+
+  const next = (id: string): string | undefined => graph.fwd.get(id)?.[0]
+
+  function walk(nid: string): void {
+    if (visited.has(nid)) return
+    const node = graph.byId.get(nid)
+    if (!node) return
+    const ntype: string = node.type
+    const vid = safeId(nid)
+    const follow = (id: string | undefined) => { if (id !== undefined) walk(id) }
+
+    if (ntype === 'input' || ntype === 'annotation') {
+      visited.add(nid)
+      follow(next(nid))
+      return
+    }
+    if (ntype === 'output') {
+      visited.add(nid)
+      lines.push('  // output node — workflow ends here')
+      return
+    }
+    if (ntype === 'parallel_fork') {
+      visited.add(nid)
+      const branches = parallel.get(nid) ?? []
+      lines.push(`  .parallel([${branches.map((b) => `${safeId(b)}Step`).join(', ')}])`)
+      for (const b of branches) visited.add(b)
+      const join = forkToJoin.get(nid)
+      if (join) walk(join)
+      return
+    }
+    if (ntype === 'parallel_join') {
+      visited.add(nid)
+      lines.push(`  .then(${vid}Step)`)
+      follow(next(nid))
+      return
+    }
+    if (ntype === 'condition') {
+      visited.add(nid)
+      const branches = get<any[]>(node, 'branches', [])
+      const fallback = get<string>(node, 'default_target', '')
+      const branchLines: string[] = []
+      // Mastra 0.10 runs every branch whose condition holds, so the default negates all the others.
+      const prior: string[] = []
+      for (const b of branches) {
+        const expr = get<string>(truthy(b.condition) ? b.condition : {}, 'expr', 'true')
+        const target = get<string>(b, 'target', '')
+        if (target && graph.byId.has(target)) {
+          if (NO_STEP_IN_BRANCH.has(graph.byId.get(target).type)) continue
+          const safe = replaceAll(expr, '$.state.', 'inputData?.') || 'true'
+          branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${safeId(target)}Step],`)
+          prior.push(safe)
+        }
+      }
+      let chainsCondition = false // the default is itself a condition: walk into it after this .branch()
+      if (fallback && graph.byId.has(fallback)) {
+        const type = graph.byId.get(fallback).type
+        if (type === 'condition') chainsCondition = true
+        else if (!NO_STEP_IN_BRANCH.has(type)) {
+          if (prior.length) {
+            const negated = prior.map((e) => `!(${e})`).join(' && ')
+            branchLines.push(`    [async ({ inputData }) => Boolean(${negated}), ${safeId(fallback)}Step],  // default`)
+          } else branchLines.push(`    [async () => true, ${safeId(fallback)}Step],  // default`)
+        }
+      }
+      lines.push('  .branch([', ...branchLines, '  ])')
+      // .branch() output is keyed by step id: flatten it for the steps that follow
+      flattenSteps.push(branchFlattenStep(nid))
+      lines.push(`  .then(_bf_${safeId(nid)}Step)`)
+
+      const targets = new Set<string>([...branches.map((b) => get<string>(b, 'target', '')), ...(fallback ? [fallback] : [])])
+      if (chainsCondition) walk(fallback)
+      else if (fallback && graph.byId.has(fallback) && !visited.has(fallback)) {
+        visited.add(fallback) // already in the branch list: continue from what follows it
+        follow((graph.fwd.get(fallback) ?? []).find((s) => !visited.has(s)))
+      } else follow((graph.fwd.get(nid) ?? []).find((s) => !targets.has(s) && !visited.has(s)))
+      return
+    }
+    visited.add(nid)
+    lines.push(`  .then(${vid}Step)`)
+    follow(next(nid))
+  }
+
+  const first = next(input.id)
+  if (first !== undefined) walk(first)
+  lines.push('  .commit()')
+  return [flattenSteps.join('\n'), lines.join('\n')]
+}
+
+const NO_STEP = new Set(['input', 'output', 'annotation', 'parallel_fork', 'condition'])
+
+export function compileMastra(spec: RawSpec): CompileResult {
+  checkShape(spec)
+  const warnings: string[] = []
+  const nodes = get<Node[]>(spec, 'nodes', [])
+  const edges = get<any[]>(spec, 'edges', [])
+  if (!truthy(nodes)) return { code: '// Empty spec — no nodes to compile.\n', warnings: [] }
+
+  // target node → the nodes whose output it takes as context
+  const contextFrom = new Map<string, string[]>()
+  for (const e of edges) {
+    const to = edgeTo(e)
+    const context = get<string[]>(e, 'context_from', [])
+    if (to && truthy(context)) contextFrom.set(to, [...context])
+  }
+
+  const steps: string[] = []
+  for (const id of topoSort(nodes, edges)) {
+    const node = nodes.find((n) => n.id === id)
+    if (node && !NO_STEP.has(node.type)) steps.push(stepForNode(node, spec, warnings, contextFrom.get(id)))
+  }
+
+  const [flattenSteps, chain] = workflowChain(spec)
+  const code = [header(spec), tools(spec), "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
+  return { code, warnings }
+}

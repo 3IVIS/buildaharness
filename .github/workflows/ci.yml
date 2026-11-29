@@ -50,6 +50,9 @@ jobs:
       - name: Check harness core generated files are current
         run: node spec/gen-harness-core.mjs --check
 
+      - name: Type-check the compiler package
+        run: npm run typecheck --workspace=packages/compiler
+
       - name: Check support tables are current
         run: node spec/gen-support.mjs --check
 

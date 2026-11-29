@@ -1,0 +1,72 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-text-escaping",
+  "name": "compiler-text-escaping",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "ask",
+      "type": "llm_call",
+      "label": "\u00dcn\u00efcode \"quoted\" label with ${braces} and `ticks`",
+      "system_prompt": "Back\\slash, `tick`, ${dollar}, \u00e9 \ud83c\udf89\nsecond line",
+      "prompt_template": "{{$.state.message.inner}} {{ $.message }} {{message}} $& $1 ' \"",
+      "output_key": "answer",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "ask"
+    },
+    {
+      "type": "direct",
+      "from": "ask",
+      "to": "done"
+    }
+  ]
+}
