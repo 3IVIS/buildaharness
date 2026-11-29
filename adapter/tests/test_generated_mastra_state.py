@@ -130,7 +130,7 @@ def test_a_node_the_export_cannot_do_keeps_the_state(tmp_path: Path) -> None:
 
 
 def test_no_step_reads_a_value_mastra_does_not_pass() -> None:
-    nodes = [
+    nodes: list[dict[str, Any]] = [
         {"id": "l", "type": "llm_call"},
         {"id": "t", "type": "tool_invoke", "tool_id": "s"},
         {"id": "r", "type": "memory_read", "store_id": "n", "key_expr": "k"},
