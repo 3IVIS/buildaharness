@@ -237,3 +237,20 @@ def test_a_mapping_source_that_is_a_state_path_is_read() -> None:
     code = _mapped([{"from": "$.state.a.b", "to": "x"}, {"from": "$.output.x", "to": "$.output.y"}])
     assert 'out["x"] = (state?.["a"]?.["b"] ?? null)' in code
     assert 'out["y"] = (out?.["x"] ?? null)' in code
+
+
+@pytest.mark.parametrize("value", [[["a"]], ["a"], {"a": "b"}])
+@pytest.mark.parametrize("field", ["output_key", "store_id", "flow_ref", "fn_ref", "tool_ref", "expr"])
+def test_a_setting_that_names_one_thing_takes_no_list_or_object(field: str, value: object) -> None:
+    with pytest.raises(UnsafeSpecError, match="must be a single value"):
+        prepare_for_codegen({"nodes": [{"id": "n", "type": "llm_call", field: value}]})
+
+
+def test_a_nested_list_of_names_is_checked_item_by_item() -> None:
+    with pytest.raises(UnsafeSpecError, match="not allowed"):
+        prepare_for_codegen({"nodes": [{"id": "n", "type": "parallel_join", "wait_for": [["a\nb"]]}]})
+
+
+def test_a_schema_may_have_a_property_with_a_setting_name() -> None:
+    spec = {"state_schema": {"properties": {"output_key": {"type": "string"}}}}
+    assert prepare_for_codegen(spec) == spec

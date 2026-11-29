@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from compiler import compile_mastra
+from compiler import CompilerError, compile_mastra
 from tests.exports.scripted_model import scripted_model
 from tests.test_generated_mastra_maf import flow, run_mastra
 from tests.test_generated_mastra_state import copy, graph, picked, route, run, step, when
@@ -191,30 +191,40 @@ def test_a_node_called_create_does_not_replace_the_function_that_makes_steps(tmp
     assert result["state"]["first"] == "hi"
 
 
-# Where a spec string is written into code, each of these would leave the text it belongs to. Nested lists pass the
-# spec guard's character check, so the compiler has to write them safely on its own.
-EVIL = "x*/\n;globalThis.__pwned__=1;//'\"`${globalThis.__pwned__=2} throw 1;/*"
+# Where a spec string is written into code, each of these would leave the text it belongs to.
+EVIL = "x*/\n;globalThis.__pwned__=1;//'\"`${globalThis.__pwned__=2} throw 1;/*"
 NESTED = [[EVIL]]
 
 
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"type": "llm_call", "output_key": NESTED},
+        {"type": "llm_call", "fail_branch": {"target": NESTED}},
+        {"type": "transform", "mode": "fn_ref", "fn_ref": NESTED},
+        {"type": "memory_write", "store_id": NESTED},
+        {"type": "memory_write", "store_id": "s", "tier": NESTED},
+        {"type": "agent_role", "config": {"agent_ref": NESTED}},
+        {"type": "subgraph", "flow_ref": NESTED},
+    ],
+)
+def test_a_nested_value_where_a_name_belongs_is_refused(node: dict[str, Any]) -> None:
+    with pytest.raises(CompilerError):
+        compile_mastra(flow([{"id": "n", **node}]))
+
+
 def test_spec_values_are_never_written_as_code(tmp_path: Path) -> None:
-    config = {"agent_ref": NESTED, "memory_access": NESTED, "output_field": NESTED}
     nodes: list[dict[str, Any]] = [
-        {"id": "l", "type": "llm_call", "label": NESTED, "output_key": NESTED, "fail_branch": {"target": NESTED}},
-        {"id": "t", "type": "tool_invoke", "tool_id": "s", "fail_branch": {"target": NESTED}},
-        {"id": "f", "type": "transform", "mode": "fn_ref", "fn_ref": NESTED},
+        {"id": "l", "type": "llm_call", "label": NESTED},
+        {"id": "t", "type": "tool_invoke", "tool_id": "s"},
         {"id": "h", "type": "hitl_breakpoint", "timeout_seconds": None, "prompt": EVIL},
-        {"id": "r", "type": "memory_read", "store_id": NESTED, "retrieval_mode": NESTED, "output_key": NESTED},
-        {"id": "w", "type": "memory_write", "store_id": NESTED, "tier": NESTED, "write_mode": NESTED},
-        {"id": "g", "type": "agent_role", "config": config},
-        {"id": "u", "type": "subgraph", "flow_ref": NESTED},
-        {"id": "d", "type": "agent_debate", "config": {"agents": ["a"], "output_field": EVIL.split()[0][:1]}},
+        {"id": "g", "type": "agent_role", "config": {"agent_ref": "a"}},
     ]
     code, _ = compile_mastra(
         flow(
             nodes,
             name=NESTED,
-            tools={"s": {"tool_ref": NESTED, "source": "local", "description": EVIL}},
+            tools={"s": {"tool_ref": "s", "source": "local", "description": EVIL}},
             agents=[{"id": "a", "role": NESTED}],
             state_schema={"type": "object", "properties": {"p": {"type": "string", "description": NESTED}}},
         )

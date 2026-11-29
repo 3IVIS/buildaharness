@@ -31,6 +31,8 @@ const NAME_FIELDS = words(
 )
 const REF_FIELDS = words('tool_ref fn_ref join_fn_ref speaker_selection_fn_ref reducer_fn_ref connection_env model embedding_model namespace')
 const AGENT_FIELDS = words('agent_ref manager_agent_ref agents')
+// settings that name one thing: a list or object here would be written into code with its contents unchecked
+const SINGLE_FIELDS = words('expr output_key output_field store_id tool_id memory_store_id flow_ref default_target input_key result_key concept_id process_concept_id tool_ref fn_ref join_fn_ref speaker_selection_fn_ref reducer_fn_ref')
 // maps from a name to a path (parallel_fork nests one level deeper)
 const PATH_MAPS = words('input_map output_map')
 const NUMBER_FIELDS = words('max_rounds max_iter max_tokens temperature top_p top_k min_score timeout_seconds max_attempts max_retries delay_ms dimensions frequency_penalty presence_penalty')
@@ -65,7 +67,7 @@ function match(value: unknown, pattern: RegExp, where: string): void {
     if (!pattern.test(text)) throw new UnsafeSpecError(`${where} has characters that are not allowed: ${repr([...text].slice(0, 80).join(''))}`)
   }
   if (typeof value === 'string') check(value)
-  else if (Array.isArray(value)) for (const item of value) if (typeof item === 'string') check(item)
+  else if (Array.isArray(value)) for (const item of value) match(item, pattern, where)
 }
 
 function paths(value: unknown, where: string): void {
@@ -84,6 +86,7 @@ function walk(value: unknown, where: string, inSchema: boolean, depth: number): 
     if (!KEY.test(key)) throw new UnsafeSpecError(`key has characters that are not allowed in ${where || 'spec'}: ${repr([...key].slice(0, 80).join(''))}`)
     const here = where ? `${where}.${key}` : key
     const schemaHere = inSchema || SCHEMA_FIELDS.has(key)
+    if (!schemaHere && SINGLE_FIELDS.has(key) && (isObject(item) || Array.isArray(item))) throw new UnsafeSpecError(`${here} must be a single value`)
     if (key === 'expr' && typeof item === 'string') checkExpression(item)
     else if (AGENT_FIELDS.has(key)) match(item, AGENT, here)
     else if (key === 'type' && schemaHere) match(item, NAME, here)

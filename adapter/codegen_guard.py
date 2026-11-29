@@ -45,6 +45,11 @@ _REF_FIELDS = frozenset(
 _URL_FIELDS = frozenset(["mcp_server_url"])
 _AGENT_FIELDS = frozenset(["agent_ref", "manager_agent_ref", "agents"])
 _PROJECT_FIELDS = frozenset(["project"])
+# Settings that name one thing: a list or object here would be written into code with its contents unchecked.
+_SINGLE_FIELDS = frozenset(
+    "expr output_key output_field store_id tool_id memory_store_id flow_ref default_target input_key result_key "
+    "concept_id process_concept_id tool_ref fn_ref join_fn_ref speaker_selection_fn_ref reducer_fn_ref".split()
+)
 # Maps from a name to a path (parallel_fork nests one level deeper).
 _PATH_MAPS = frozenset(["input_map", "output_map"])
 _NUMBER_FIELDS = frozenset(
@@ -155,8 +160,7 @@ def _match(value: Any, pattern: re.Pattern[str], where: str) -> None:
             raise UnsafeSpecError(f"{where} has characters that are not allowed: {value[:80]!r}")
     elif isinstance(value, list):
         for item in value:
-            if isinstance(item, str):
-                _match(item, pattern, where)
+            _match(item, pattern, where)
 
 
 def _paths(value: Any, where: str) -> None:
@@ -180,6 +184,8 @@ def _walk(value: Any, where: str, in_schema: bool, depth: int) -> Any:
             raise UnsafeSpecError(f"key has characters that are not allowed in {where or 'spec'}: {str(key)[:80]!r}")
         here = f"{where}.{key}" if where else key
         schema_here = in_schema or key in _SCHEMA_FIELDS
+        if not schema_here and key in _SINGLE_FIELDS and isinstance(item, (dict, list)):
+            raise UnsafeSpecError(f"{here} must be a single value")
         if key == "expr" and isinstance(item, str):
             check_expression(item)
         elif key in _AGENT_FIELDS:
