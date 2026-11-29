@@ -60,30 +60,30 @@ const CASES: { name: string; spec: RawSpec; sha256: string; warnings: string[]; 
   {
     name: "task mode: harness nodes with parallel and context, unknown types and agents, a manager",
     spec: {"flow_config": {"process_type": "hierarchical", "manager_agent_ref": "boss"}, "agents": [{"id": "boss"}], "nodes": [{"id": "first", "type": "llm_call", "output_key": "found"}, {"id": "fork", "type": "parallel_fork"}, {"id": "gate", "type": "verification_gate"}, {"id": "r", "type": "agent_role", "config": {"agent_ref": "ghost", "task_description": "{{$.state.found}}"}}, {"id": "odd", "type": "mystery"}], "edges": [{"from": "first", "to": "fork"}, {"from": "fork", "to": "gate"}, {"from": "gate", "to": "r"}, {"from": "r", "to": "odd"}, {"from": "first", "to": "gate", "context_from": ["first", "first"]}]},
-    sha256: "875be548020ccec56995429ecb1dcf8df1645a073637f36a8d0b735d8a48c535",
-    warnings: ["agent_role 'r': agent_ref 'ghost' not in agents[]", "Unknown node type 'mystery' for 'odd' — stub task emitted"],
-    snippets: ["    async_execution=True,  # parallel_fork branch\n    context=[task_first],", "    manager_agent=boss,"],
+    sha256: "f64ccc56fa5172459fd646783e3339f8f6008a6ce4fb90305058d391f2b10f2a",
+    warnings: ["hierarchical process: the branches of a parallel_fork run one after another", "agent_role 'r': agent_ref 'ghost' not in agents[]", "Unknown node type 'mystery' for 'odd' — stub task emitted"],
+    snippets: ["    context=[task_first],", "branches run one after another", "    agents=[_executor],", "    manager_agent=boss,"],
   },
   {
     name: "a harness flow without fn_refs keeps every step in the crew",
     spec: {"harness_meta": {"enabled": true}, "nodes": [{"id": "ask", "type": "hitl_breakpoint"}, {"id": "w", "type": "memory_write"}, {"id": "j", "type": "parallel_join"}, {"id": "c", "type": "condition"}, {"id": "g", "type": "control_state"}, {"id": "l", "type": "llm_call"}]},
-    sha256: "c5d16b9086e1cdf606f2581aba1c1da08c80ba7334055102a708ddcf21887153",
-    warnings: ["condition 'c': CrewAI has no native routing — inspect task_c.output after kickoff to branch manually"],
-    snippets: ["task_ask = Task(", "tasks=[task_ask, task_w, task_j, task_c, task_g, task_l],"],
+    sha256: "46f74e63447bacb44a6d3bb84e73b62d300ccf0a45fc9296939f183b1c046346",
+    warnings: ["condition 'c': CrewAI has no router of its own; the generated code evaluates it and skips the tasks of the branches not taken"],
+    snippets: ["task_ask = _StateTask(", "task_w = _CodeTask("],
   },
   {
     name: "a flow with fn_refs but no harness does too",
     spec: {"nodes": [{"id": "t", "type": "transform", "mode": "fn_ref", "fn_ref": "a:b"}, {"id": "ask", "type": "hitl_breakpoint"}, {"id": "l", "type": "llm_call"}]},
-    sha256: "cb8eb9c576837d5d0cfdc2a54fe05a072e71bb48d6d5c737a9f686ca9d984087",
+    sha256: "36425cc0bff0e7ee84c8c5eb456275d62b84a3ae99fe768ee1f22fb34988779c",
     warnings: [],
-    snippets: ["task_t = Task(", "task_ask = Task(", "tasks=[task_t, task_ask, task_l],"],
+    snippets: ["task_t = _CodeTask(", "task_ask = _StateTask(", "tasks=[task_t, task_ask, task_l],"],
   },
   {
     name: "no process, tracing, tiers and kickoff inputs",
     spec: {"flow_config": {"process_type": "consensual", "checkpoint": {"enabled": true, "backend": "postgres"}, "telemetry": {"enabled": true, "provider": "langfuse"}}, "state_schema": {"required": ["q", "missing", "q"], "properties": {"q": {"type": "integer"}}}, "nodes": [{"id": "b", "type": "memory_write", "tier": "user"}, {"id": "a", "type": "memory_write", "tier": "odd"}, {"id": "c", "type": "memory_write", "tier": "user"}]},
-    sha256: "894f20944d99337425c4fc5cde468dc9119f7391863c5e8700b75f046b2c8f7c",
+    sha256: "115687014c1ba3e3ef4aedbeee240545ab61266b130545a461c5b37bf0614d7a",
     warnings: [],
-    snippets: ["inputs={'q': '<integer>', 'missing': '<str>'},", "# memory tier 'odd': odd", "# process_type=consensual"],
+    snippets: ["inputs={'q': '<integer>', 'missing': '<str>'},", "    memory=True,  # checkpoint.backend=postgres", "# process_type=consensual"],
   },
   {
     name: "text is quoted as Python repr() does",
@@ -123,7 +123,6 @@ const BAD: [string, RawSpec][] = [
   ["a flow_config that is null", {"flow_config": null, "nodes": [{"id": "a", "type": "input"}]}],
   ["a branch target that is a number", {"nodes": [{"id": "a", "type": "condition", "branches": [{"target": 1}]}]}],
   ["a number as the output key of a breakpoint", {"nodes": [{"id": "a", "type": "hitl_breakpoint", "output_key": 1}]}],
-  ["memory tiers of mixed kinds", {"nodes": [{"id": "a", "type": "memory_write", "tier": 1}, {"id": "b", "type": "memory_write", "tier": "x"}]}],
 ] as [string, RawSpec][]
 
 describe('CrewAI input the Python compiler cannot read', () => {

@@ -41,6 +41,180 @@ def _sub(s: str) -> str:
     return s
 
 
+# ─── Flow state and routing ──────────────────────────────────────────────────
+# CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
+# description from the state when its turn comes, _CodeTask runs Python instead of a model. Both are skipped when the
+# conditions before them chose another branch.
+import importlib as _imp
+import json as _js
+import re as _re_s
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from crewai.tasks.task_output import TaskOutput
+
+_flow_state: dict = dict(_inputs)
+_routes: dict = {}    # condition → the step it chose
+_stored: set = set()  # tasks whose answer is already in the state
+
+
+def _parsed(text: str):
+    """A model's JSON answer, with or without a code fence; None when it is not JSON."""
+    text = _re_s.sub(r'^\x60{3}\w*\s*|\s*\x60{3}$', '', text.strip())
+    try:
+        return _js.loads(text)
+    except ValueError:
+        return None
+
+
+def _resolve(path: str):
+    value = _flow_state
+    for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
+        if isinstance(value, str):
+            value = _parsed(value)
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _value(expr: str):
+    """A $. path is looked up in the state; any other text stands for itself."""
+    return _resolve(expr) if expr.startswith('$') else expr
+
+
+def _text(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else _js.dumps(value, default=str, ensure_ascii=False)
+
+
+def _render(template: str) -> str:
+    def _one(match):
+        return _text(_resolve(match[1]) if match[1] else _flow_state.get(match[2]))
+    return _re_s.sub(r'\{\{\s*\$\.state\.([^}]+?)\s*\}\}|\{([A-Za-z_]\w*)\}', _one, template)
+
+
+def _set(updates: dict) -> str:
+    """Write into the state. Returns what was written, which is what later tasks get as context."""
+    _flow_state.update(updates)
+    written = {k: v for k, v in updates.items() if v is not None}
+    return _text(written) if written else ''
+
+
+def _call(module: str, fn: str) -> str:
+    result = _imp.import_module(module).__dict__[fn](dict(_flow_state))
+    if not isinstance(result, dict):
+        return ''
+    # a function may hand back the whole state; only what it changed is worth passing on
+    return _set({k: v for k, v in result.items() if k not in _flow_state or _flow_state[k] != v})
+
+
+def _eval_cond(expr: str) -> bool:
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _choose(condition: str, target: str | None) -> str:
+    if target in _LOOPS.get(condition, ()):
+        raise RuntimeError(
+            f'condition {condition!r} chose {target!r}, which loops back. '
+            'The CrewAI export runs each step at most once.'
+        )
+    _routes[condition] = target
+    return ''
+
+
+def _runs(node: str, seen: dict | None = None) -> bool:
+    """A step runs when a step before it ran and, if that step is a condition, chose it."""
+    seen = {} if seen is None else seen
+    if node not in seen:
+        sources = _BEFORE.get(node, ())
+        seen[node] = not sources or any(
+            (node not in _CHOICES.get(source, ()) or _routes.get(source) == node) and _runs(source, seen)
+            for source in sources
+        )
+    return seen[node]
+
+
+def _sync_state() -> None:
+    """Put the answers of finished tasks into the state, in task order."""
+    for task in crew.tasks:
+        answered = task.output is not None and task.output.raw and task.output.agent != 'skipped'
+        if task.state_key and task.id not in _stored and answered:
+            _flow_state[task.state_key] = task.output.raw
+            _stored.add(task.id)
+
+
+def _or_done(task: Task, raw: str) -> str:
+    """CrewAI fails a run in which no task answered; when that would happen, the last one says it is done."""
+    if raw or task is not crew.tasks[-1] or any(t.output and t.output.raw for t in crew.tasks[:-1]):
+        return raw
+    return 'Done.'
+
+
+class _StateTask(Task):
+    node_id: str = ''
+    template: str = ''
+    state_key: str = ''
+
+    def _prepare(self) -> bool:
+        _sync_state()
+        if not _runs(self.node_id):
+            return False
+        if self.template:
+            self.description = _render(self.template)
+        return True
+
+    def _skipped(self) -> TaskOutput:
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, ''), agent='skipped')
+        return self.output
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        return super().execute_sync(agent, context, tools) if self._prepare() else self._skipped()
+
+    def execute_async(self, agent=None, context=None, tools=None) -> Future:
+        if self._prepare():
+            return super().execute_async(agent, context, tools)
+        done: Future = Future()
+        done.set_result(self._skipped())
+        return done
+
+
+class _CodeTask(_StateTask):
+    step: Callable[[], str]
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        if not self._prepare():
+            return self._skipped()
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, self.step()), agent='python')
+        if self.callback:
+            self.callback(self.output)
+        return self.output
+
+
+def _before_kickoff(inputs: dict | None) -> dict:
+    _flow_state.clear()
+    _flow_state.update(_inputs)
+    _flow_state.update(inputs or {})
+    _routes.clear()
+    _stored.clear()
+    for task in crew.tasks:
+        task.output = None
+    return inputs or {}
+
+
+def _after_kickoff(result):
+    _sync_state()
+    return result
+
+_BEFORE: dict = {'clarify': ['start'], 'plan_queries': ['clarify'], 'fork_research': ['plan_queries'], 'research_a': ['fork_research'], 'research_b': ['fork_research'], 'research_c': ['fork_research'], 'join_research': ['research_a', 'research_b', 'research_c'], 'synthesise': ['join_research'], 'draft_document': ['synthesise'], 'quality_review': ['draft_document'], 'route_review': ['quality_review'], 'revise_document': ['route_review'], 'finalise': ['route_review'], 'done': ['finalise']}
+_CHOICES: dict = {'route_review': ['revise_document', 'finalise']}
+_LOOPS: dict = {'route_review': ['revise_document', 'start']}
+
+
 from ddgs import DDGS as _DDGS
 
 # ─── Tools ──────────────────────────────────────────────────────────────────
@@ -118,7 +292,9 @@ _executor = Agent(
 # Ordered by execution sequence (topological sort of spec edges).
 
 # 'start' (input) — no Task needed
-task_clarify = Task(
+task_clarify = _StateTask(
+    node_id='clarify',
+    template='Before planning, I need a few details to scope the research correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. Target audience (e.g. executive summary, technical deep-dive, blog post)\n2. Desired output format (e.g. markdown report, bullet summary, long-form article)\n3. Any sources to prefer or exclude\n4. Approximate length (e.g. 500 words, 2000 words)',
     description=_sub('Before planning, I need a few details to scope the research correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. Target audience (e.g. executive summary, technical deep-dive, blog post)\n2. Desired output format (e.g. markdown report, bullet summary, long-form article)\n3. Any sources to prefer or exclude\n4. Approximate length (e.g. 500 words, 2000 words)'),
     expected_output='Human reviewer decision. Stored in state.clarifications',
     agent=_executor,
@@ -126,7 +302,10 @@ task_clarify = Task(
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 
-task_plan_queries = Task(
+task_plan_queries = _StateTask(
+    node_id='plan_queries',
+    template='You are the planning engine of an autonomous task-execution system. Your job is to decompose a research goal into 2–4 concrete sub-topics that can be researched in parallel. Respond with JSON only — no explanation, no markdown.\n\nDecompose this research goal into 2–4 parallel sub-topics.\n\nGoal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\nFormat: {{$.state.clarifications.output_format}}\n\nRespond with JSON: { "queries": ["sub-topic 1", "sub-topic 2", ...] }',
+    state_key='research_queries',
     description=_sub('You are the planning engine of an autonomous task-execution system. Your job is to decompose a research goal into 2–4 concrete sub-topics that can be researched in parallel. Respond with JSON only — no explanation, no markdown.\n\nDecompose this research goal into 2–4 parallel sub-topics.\n\nGoal: {goal}\nAudience: {clarifications.audience}\nFormat: {clarifications.output_format}\n\nRespond with JSON: { "queries": ["sub-topic 1", "sub-topic 2", ...] }'),
     expected_output='LLM-generated text. Stored in state.research_queries',
     agent=_executor,
@@ -136,56 +315,69 @@ task_plan_queries = Task(
 # parallel_fork 'fork_research' — downstream tasks have async_execution=True
 # targets: ['research_a', 'research_b', 'research_c']
 
-task_research_a = Task(
+task_research_a = _StateTask(
+    node_id='research_a',
+    template='Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[0]}}\nOverall goal: {{$.state.goal}}',
+    state_key='raw_findings',
     description=_sub('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {research_queries[0]}\nOverall goal: {goal}'),
     expected_output='At least 3 key findings with source URLs. One finding per paragraph.',
     agent=researcher,
     async_execution=True,  # parallel_fork branch
-    # output_field='raw_findings' — capture via callback or post-process
     context=[task_plan_queries],
 )
 
-task_research_b = Task(
+task_research_b = _StateTask(
+    node_id='research_b',
+    template='Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[1]}}\nOverall goal: {{$.state.goal}}',
+    state_key='raw_findings',
     description=_sub('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {research_queries[1]}\nOverall goal: {goal}'),
     expected_output='At least 3 key findings with source URLs. One finding per paragraph.',
     agent=researcher,
     async_execution=True,  # parallel_fork branch
-    # output_field='raw_findings' — capture via callback or post-process
     context=[task_plan_queries],
 )
 
-task_research_c = Task(
+task_research_c = _StateTask(
+    node_id='research_c',
+    template='Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[2]}}\nOverall goal: {{$.state.goal}}',
+    state_key='raw_findings',
     description=_sub('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {research_queries[2]}\nOverall goal: {goal}'),
     expected_output='At least 3 key findings with source URLs. One finding per paragraph.',
     agent=researcher,
     async_execution=True,  # parallel_fork branch
-    # output_field='raw_findings' — capture via callback or post-process
     context=[task_plan_queries],
 )
 
-task_join_research = Task(
+task_join_research = _StateTask(
+    node_id='join_research',
     description='Collect and merge parallel branch results (wait_for=all, reducer=append).',
     expected_output='Merged state from all parallel branches.',
     agent=_executor,
 )
 
-task_synthesise = Task(
+task_synthesise = _StateTask(
+    node_id='synthesise',
+    template='Synthesise these parallel research findings into a single coherent summary. De-duplicate overlapping points. Preserve source attributions.\n\nGoal: {{$.state.goal}}\nFindings: {{$.state.raw_findings}}',
+    state_key='synthesis',
     description=_sub('Synthesise these parallel research findings into a single coherent summary. De-duplicate overlapping points. Preserve source attributions.\n\nGoal: {goal}\nFindings: {raw_findings}'),
     expected_output='A structured synthesis: key themes, supporting evidence, source URLs. 400–600 words.',
     agent=synthesiser,
-    # output_field='synthesis' — capture via callback or post-process
     context=[task_join_research],
 )
 
-task_draft_document = Task(
+task_draft_document = _StateTask(
+    node_id='draft_document',
+    template='Write a first draft of the document.\n\nGoal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\nFormat: {{$.state.clarifications.output_format}}\nApproximate length: {{$.state.clarifications.length}}\n\nSynthesised research:\n{{$.state.synthesis}}',
+    state_key='draft',
     description=_sub('Write a first draft of the document.\n\nGoal: {goal}\nAudience: {clarifications.audience}\nFormat: {clarifications.output_format}\nApproximate length: {clarifications.length}\n\nSynthesised research:\n{synthesis}'),
     expected_output='A complete first draft in the requested format, addressing the goal and audience.',
     agent=writer,
-    # output_field='draft' — capture via callback or post-process
     context=[task_join_research, task_clarify, task_synthesise],
 )
 
-task_quality_review = Task(
+task_quality_review = _StateTask(
+    node_id='quality_review',
+    template='Please review the draft document below.\n\nOriginal goal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\n\n---\n{{$.state.draft}}\n---\n\nProvide your decision and any specific revision notes.',
     description=_sub('Please review the draft document below.\n\nOriginal goal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\n\n---\n{{$.state.draft}}\n---\n\nProvide your decision and any specific revision notes.'),
     expected_output='Human reviewer decision. Stored in state.reviewer_feedback',
     agent=_executor,
@@ -193,25 +385,32 @@ task_quality_review = Task(
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 
-task_route_review = Task(
-    description='Evaluate conditions and return the name of the branch to follow.',
-    expected_output='One of: revise_document, start, finalise (default).',
+def _step_route_review() -> str:
+    if _eval_cond("_resolve('$.state.reviewer_feedback.decision') == 'revise'"):
+        return _choose('route_review', 'revise_document')
+    if _eval_cond("_resolve('$.state.reviewer_feedback.decision') == 'reject'"):
+        return _choose('route_review', 'start')
+    return _choose('route_review', 'finalise')
+
+task_route_review = _CodeTask(
+    node_id='route_review',
+    description="condition 'route_review' (Python)",
+    expected_output='Python step.',
     agent=_executor,
+    step=_step_route_review,
 )
 
-task_revise_document = Task(
+task_revise_document = _StateTask(
+    node_id='revise_document',
+    template='Revise the draft based on reviewer feedback.\n\nOriginal draft:\n{{$.state.draft}}\n\nReviewer notes:\n{{$.state.reviewer_feedback.revision_notes}}',
+    state_key='draft',
     description=_sub('Revise the draft based on reviewer feedback.\n\nOriginal draft:\n{draft}\n\nReviewer notes:\n{reviewer_feedback.revision_notes}'),
     expected_output='Revised document incorporating all reviewer feedback.',
     agent=writer,
-    # output_field='draft' — capture via callback or post-process
     context=[task_quality_review],
 )
 
-task_finalise = Task(
-    description='Transform the current state.',
-    expected_output='Transformed state fields populated.',
-    agent=_executor,
-)
+# 'finalise' (transform) — nothing to carry out, no Task
 
 # 'done' (output) — no Task needed
 
@@ -220,12 +419,14 @@ task_finalise = Task(
 
 crew = Crew(
     agents=[researcher, synthesiser, writer, _executor],
-    tasks=[task_clarify, task_plan_queries, task_research_a, task_research_b, task_research_c, task_join_research, task_synthesise, task_draft_document, task_quality_review, task_route_review, task_revise_document, task_finalise],
+    tasks=[task_clarify, task_plan_queries, task_research_a, task_research_b, task_research_c, task_join_research, task_synthesise, task_draft_document, task_quality_review, task_route_review, task_revise_document],
     process=Process.sequential,
     memory=True,  # checkpoint.backend=postgres
     # telemetry.provider='langfuse'
     # set CREWAI_TRACING_ENABLED=true or tracing=True below for Langfuse traces
     tracing=True,  # telemetry.enabled=true in spec
+    before_kickoff_callbacks=[_before_kickoff],
+    after_kickoff_callbacks=[_after_kickoff],
     verbose=True,
 )
 

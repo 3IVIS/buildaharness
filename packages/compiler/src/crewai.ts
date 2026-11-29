@@ -116,7 +116,7 @@ export function safeId(id: unknown): string {
 
 /** Names the generated module uses itself; a variable of the same name would replace them. */
 const TAKEN = new Set(
-  'Agent Task Crew Process LLM BaseTool os crew _executor _executor_model _inputs _sub _make_llm bool dict float int list str type'.split(' '),
+  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm bool dict float int list str type'.split(' '),
 )
 
 /** The variable an agent or tool is held in: its id, with `_` added when Python or the module already uses the word. */
@@ -231,6 +231,406 @@ function inferContext(node: Node, outputs: Map<unknown, string>): string[] {
     }
   }
   return refs
+}
+
+// ─── Flows with steps CrewAI has no counterpart for ───────────────────────────
+// A condition, transform, memory_read or memory_write is carried out by Python, in its place among the tasks, and the
+// state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
+
+const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write'])
+
+const STEP_HEADER = `# ─── Flow state and routing ──────────────────────────────────────────────────
+# CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
+# description from the state when its turn comes, _CodeTask runs Python instead of a model. Both are skipped when the
+# conditions before them chose another branch.
+import importlib as _imp
+import json as _js
+import re as _re_s
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from crewai.tasks.task_output import TaskOutput
+
+_flow_state: dict = dict(_inputs)
+_routes: dict = {}    # condition → the step it chose
+_stored: set = set()  # tasks whose answer is already in the state
+
+
+def _parsed(text: str):
+    """A model's JSON answer, with or without a code fence; None when it is not JSON."""
+    text = _re_s.sub(r'^\\x60{3}\\w*\\s*|\\s*\\x60{3}$', '', text.strip())
+    try:
+        return _js.loads(text)
+    except ValueError:
+        return None
+
+
+def _resolve(path: str):
+    value = _flow_state
+    for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
+        if isinstance(value, str):
+            value = _parsed(value)
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _value(expr: str):
+    """A $. path is looked up in the state; any other text stands for itself."""
+    return _resolve(expr) if expr.startswith('$') else expr
+
+
+def _text(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else _js.dumps(value, default=str, ensure_ascii=False)
+
+
+def _render(template: str) -> str:
+    def _one(match):
+        return _text(_resolve(match[1]) if match[1] else _flow_state.get(match[2]))
+    return _re_s.sub(r'\\{\\{\\s*\\$\\.state\\.([^}]+?)\\s*\\}\\}|\\{([A-Za-z_]\\w*)\\}', _one, template)
+
+
+def _set(updates: dict) -> str:
+    """Write into the state. Returns what was written, which is what later tasks get as context."""
+    _flow_state.update(updates)
+    written = {k: v for k, v in updates.items() if v is not None}
+    return _text(written) if written else ''
+
+
+def _call(module: str, fn: str) -> str:
+    result = _imp.import_module(module).__dict__[fn](dict(_flow_state))
+    if not isinstance(result, dict):
+        return ''
+    # a function may hand back the whole state; only what it changed is worth passing on
+    return _set({k: v for k, v in result.items() if k not in _flow_state or _flow_state[k] != v})
+
+
+def _eval_cond(expr: str) -> bool:
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _choose(condition: str, target: str | None) -> str:
+    if target in _LOOPS.get(condition, ()):
+        raise RuntimeError(
+            f'condition {condition!r} chose {target!r}, which loops back. '
+            'The CrewAI export runs each step at most once.'
+        )
+    _routes[condition] = target
+    return ''
+
+
+def _runs(node: str, seen: dict | None = None) -> bool:
+    """A step runs when a step before it ran and, if that step is a condition, chose it."""
+    seen = {} if seen is None else seen
+    if node not in seen:
+        sources = _BEFORE.get(node, ())
+        seen[node] = not sources or any(
+            (node not in _CHOICES.get(source, ()) or _routes.get(source) == node) and _runs(source, seen)
+            for source in sources
+        )
+    return seen[node]
+
+
+def _sync_state() -> None:
+    """Put the answers of finished tasks into the state, in task order."""
+    for task in crew.tasks:
+        answered = task.output is not None and task.output.raw and task.output.agent != 'skipped'
+        if task.state_key and task.id not in _stored and answered:
+            _flow_state[task.state_key] = task.output.raw
+            _stored.add(task.id)
+
+
+def _or_done(task: Task, raw: str) -> str:
+    """CrewAI fails a run in which no task answered; when that would happen, the last one says it is done."""
+    if raw or task is not crew.tasks[-1] or any(t.output and t.output.raw for t in crew.tasks[:-1]):
+        return raw
+    return 'Done.'
+
+
+class _StateTask(Task):
+    node_id: str = ''
+    template: str = ''
+    state_key: str = ''
+
+    def _prepare(self) -> bool:
+        _sync_state()
+        if not _runs(self.node_id):
+            return False
+        if self.template:
+            self.description = _render(self.template)
+        return True
+
+    def _skipped(self) -> TaskOutput:
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, ''), agent='skipped')
+        return self.output
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        return super().execute_sync(agent, context, tools) if self._prepare() else self._skipped()
+
+    def execute_async(self, agent=None, context=None, tools=None) -> Future:
+        if self._prepare():
+            return super().execute_async(agent, context, tools)
+        done: Future = Future()
+        done.set_result(self._skipped())
+        return done
+
+
+class _CodeTask(_StateTask):
+    step: Callable[[], str]
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        if not self._prepare():
+            return self._skipped()
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, self.step()), agent='python')
+        if self.callback:
+            self.callback(self.output)
+        return self.output
+
+
+def _before_kickoff(inputs: dict | None) -> dict:
+    _flow_state.clear()
+    _flow_state.update(_inputs)
+    _flow_state.update(inputs or {})
+    _routes.clear()
+    _stored.clear()
+    for task in crew.tasks:
+        task.output = None
+    return inputs or {}
+
+
+def _after_kickoff(result):
+    _sync_state()
+    return result
+`
+
+const MEMORY_HELPERS = `
+_memory: dict = {}  # in-process stores: they last as long as this module
+
+
+def _redis():
+    url = os.environ.get('REDIS_URL')
+    if not url:
+        return None
+    import redis
+    return redis.from_url(url, decode_responses=True)
+
+
+def _remember(store: str, key, value, shared: bool) -> str:
+    """shared: a redis store, which uses Redis when REDIS_URL is set and process memory otherwise."""
+    if key is None or value is None:
+        return ''
+    client = _redis() if shared else None
+    if client:
+        client.setex(f'buildaharness:store:{store}:{key}', 86400, _js.dumps(value, default=str))
+    else:
+        _memory.setdefault(store, {})[str(key)] = value
+    return ''
+
+
+def _recall(store: str, key, shared: bool):
+    client = _redis() if shared else None
+    if not client:
+        return _memory.get(store, {}).get(str(key))
+    found = client.get(f'buildaharness:store:{store}:{key}')
+    return None if found is None else _js.loads(found)
+`
+
+const QDRANT_SEARCH = `
+def _qdrant_search(collection: str, embedding_model: str, query, limit: int, min_score: float | None) -> list:
+    if query is None or query == '':
+        return []
+    base = os.environ.get('EMBED_BASE_URL') or os.environ.get('OPENAI_BASE_URL', '')
+    embeddings = _OAIEmb(model=embedding_model, base_url=base or None,
+                         api_key=os.environ.get('OPENAI_API_KEY', 'ollama'), check_embedding_ctx_length=False)
+    client = _QdrantClient(url=os.environ.get('QDRANT_URL', 'http://localhost:6333'))
+    try:
+        found = client.query_points(collection_name=collection, query=embeddings.embed_query(_text(query)),
+                                    limit=limit, score_threshold=min_score, with_payload=True)
+    except Exception as error:
+        if getattr(error, 'status_code', None) == 404 or "doesn't exist" in str(error):
+            return []
+        raise
+    return [{'text': hit.payload.get('text', ''), 'source': hit.payload.get('source', ''), 'score': hit.score}
+            for hit in found.points if hit.payload]
+`
+
+interface Routing {
+  /** The nodes in an order in which every edge but a loop back goes forward. */
+  order: Node[]
+  /** node id → the nodes with a forward edge to it. */
+  before: Map<string, string[]>
+  /** condition id → the targets among which it chooses. */
+  choices: Map<string, string[]>
+  /** condition id → the targets that need a loop to carry on. */
+  loops: Map<string, string[]>
+}
+
+const branchTargets = (node: Node): string[] =>
+  [...items(get(node, 'branches', []), 'node.branches').map((b) => get<unknown>(dict(b, 'a branch'), 'target', '')), get<unknown>(node, 'default_target', '')]
+    .filter(truthy)
+    .map((t) => text(t, 'branch.target'))
+
+/** The graph of a flow's edges and condition targets, with the edges that close a loop set apart. */
+function routing(spec: RawSpec, warnings: string[]): Routing {
+  const nodes = get<Node[]>(spec, 'nodes', [])
+  const next = new Map<string, string[]>(nodes.map((n) => [n.id, []]))
+  const link = (from: unknown, to: unknown) => {
+    key(from, 'edge.from')
+    key(to, 'edge.to')
+    const out = next.get(from as string)
+    if (out && next.has(to as string) && !out.includes(to as string)) out.push(to as string)
+  }
+  for (const e of get<any[]>(spec, 'edges', [])) link(edgeFrom(e), edgeTo(e))
+  const conditions = nodes.filter((n) => n.type === 'condition')
+  for (const node of conditions) for (const target of branchTargets(node)) link(node.id, target)
+
+  // depth first from the entry nodes: an edge to a node still being visited closes a loop
+  const entered = new Set([...next.values()].flat())
+  const roots = [...nodes.filter((n) => n.type === 'input'), ...nodes.filter((n) => !entered.has(n.id)), ...nodes].map((n) => n.id as string)
+  const open = new Set<string>()
+  const done = new Set<string>()
+  const back: [string, string][] = []
+  const visit = (id: string) => {
+    if (done.has(id) || open.has(id)) return
+    open.add(id)
+    for (const to of next.get(id) as string[]) {
+      if (open.has(to)) back.push([id, to])
+      else visit(to)
+    }
+    open.delete(id)
+    done.add(id)
+  }
+  roots.forEach(visit)
+
+  const closes = (from: string, to: string) => back.some(([f, t]) => f === from && t === to)
+  const forward = [...next].flatMap(([from, out]) => out.filter((to) => !closes(from, to)).map((to) => ({ from, to })))
+  const before = new Map<string, string[]>()
+  for (const { from, to } of forward) before.set(to, [...(before.get(to) ?? []), from])
+
+  // a node from which every way on is a loop back
+  const known = new Map<string, boolean>()
+  const loopOnly = (id: string): boolean => {
+    if (!known.has(id)) {
+      const on = forward.filter((e) => e.from === id)
+      known.set(id, on.length ? on.every((e) => loopOnly(e.to)) : back.some(([from]) => from === id))
+    }
+    return known.get(id) as boolean
+  }
+
+  const choices = new Map<string, string[]>()
+  const loops = new Map<string, string[]>()
+  for (const node of conditions) {
+    const targets = [...new Set(branchTargets(node).filter((t) => next.has(t)))]
+    choices.set(node.id, targets.filter((t) => !closes(node.id, t)))
+    const looping = targets.filter((t) => closes(node.id, t) || loopOnly(t))
+    if (looping.length) loops.set(node.id, looping)
+  }
+  for (const [from, to] of back) {
+    warnings.push(`loop '${from}' → '${to}': the CrewAI export runs each step at most once; a condition that chooses to go round stops the run with an error`)
+  }
+  return { order: topoSort(nodes, forward), before, choices, loops }
+}
+
+/** What the steps need before the tasks: the runtime, the graph, and the memory functions the flow uses. */
+function stepHeader(spec: RawSpec, graph: Routing): string {
+  const memory = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'memory_read' || n.type === 'memory_write')
+  const table = (map: Map<string, string[]>) => repr(Object.fromEntries(map))
+  return [
+    STEP_HEADER,
+    `_BEFORE: dict = ${table(graph.before)}\n_CHOICES: dict = ${table(graph.choices)}\n_LOOPS: dict = ${table(graph.loops)}\n`,
+    memory ? MEMORY_HELPERS : '',
+    memory && qdrantStores(spec).length ? QDRANT_SEARCH : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** The body of the function that carries out a code node, or null when there is nothing it can carry out. */
+function stepBody(spec: RawSpec, node: Node, graph: Routing, warnings: string[]): string[] | null {
+  const nid: string = node.id
+  const stores = () => dictOrEmpty(get(spec, 'memory_stores', null), 'spec.memory_stores')
+
+  if (node.type === 'condition') {
+    const body: string[] = []
+    for (const branch of items(get(node, 'branches', []), 'node.branches')) {
+      const b = dict(branch, 'a branch')
+      const cond = dict(get(b, 'condition', {}), 'branch.condition')
+      const target = get<unknown>(b, 'target', '')
+      if (!truthy(get<unknown>(cond, 'expr', ''))) {
+        warnings.push(`condition '${nid}': the branch to '${str(target)}' has no expression and is never taken`)
+        continue
+      }
+      body.push(`if _eval_cond(${repr(pythonCondition(cond))}):`, `    return _choose(${repr(nid)}, ${repr(target)})`)
+    }
+    const fallback = get<unknown>(node, 'default_target', '')
+    body.push(`return _choose(${repr(nid)}, ${truthy(fallback) ? repr(fallback) : 'None'})`)
+    warnings.push(`condition '${nid}': CrewAI has no router of its own; the generated code evaluates it and skips the tasks of the branches not taken`)
+    // a person's answer at a console pause is not captured, so nothing sets such a field
+    const read = [...JSON.stringify(get(node, 'branches', [])).matchAll(/\$\.(?:state\.)?([A-Za-z_]\w*)/g)].map((m) => m[1])
+    for (const other of get<Node[]>(spec, 'nodes', [])) {
+      const output = get<unknown>(other, 'output_key', '')
+      if (other.type === 'hitl_breakpoint' && read.includes(output as string)) {
+        warnings.push(`'${nid}' reads '${str(output)}', the output of hitl_breakpoint '${other.id}': the export does not capture a person's answer, so no branch can match on it`)
+      }
+    }
+    return body
+  }
+
+  if (node.type === 'transform') {
+    const mode = get<unknown>(node, 'mode', 'mapping')
+    const fnRef = get<unknown>(node, 'fn_ref', '')
+    if (mode === 'fn_ref' && truthy(fnRef)) {
+      const [module, fn] = fnRefParts(fnRef)
+      return [`# fn_ref: ${str(fnRef)}`, `return _call(${repr(module)}, ${repr(fn)})`]
+    }
+    const mapping = get<unknown>(node, 'mapping', [])
+    if (truthy(mapping)) {
+      if (!Array.isArray(mapping)) throw new SpecError('node.mapping must be a list')
+      const pairs = mapping.map((pair) => {
+        const m = dict(pair, 'a mapping entry')
+        const to = text(get(m, 'to', ''), 'mapping.to').split('.').pop()
+        return `${repr(to)}: _resolve(${repr(text(get(m, 'from', ''), 'mapping.from'))})`
+      })
+      return [`return _set({${pairs.join(', ')}})`]
+    }
+    warnings.push(`transform '${nid}': only mode=fn_ref and a mapping[] list are carried out in the CrewAI export; this step does nothing`)
+    return null
+  }
+
+  const storeId = get<unknown>(node, 'store_id', '')
+  const store = entry(stores(), storeId, 'node.store_id')
+  const backend = get<unknown>(store, 'backend', 'in_memory')
+  const shared = backend === 'redis' ? 'True' : 'False'
+  const read = node.type === 'memory_read'
+  const semantic = read && get<unknown>(node, 'retrieval_mode', 'key_value') === 'semantic'
+  const expression = (name: string) => text(get(node, name, ''), `node.${name}`)
+  const search = semantic && backend === 'qdrant'
+  if (!search && !semantic && backend !== 'in_memory' && backend !== 'redis') {
+    warnings.push(`${node.type} '${nid}': backend '${str(backend)}' is not implemented in the CrewAI export; values are kept in process memory and lost when the run ends`)
+  }
+  if (!read) {
+    return [`return _remember(${repr(storeId)}, _value(${repr(expression('key_expr'))}), _value(${repr(expression('value_expr'))}), ${shared})`]
+  }
+  const declared = get<unknown>(node, 'output_key', '')
+  const into = repr(truthy(declared) ? declared : safeId(nid))
+  if (search) {
+    const topK = get<unknown>(node, 'top_k', null) ?? get<unknown>(store, 'top_k', 5)
+    const model = get<unknown>(store, 'embedding_model', 'nomic-embed-text')
+    const minScore = get<unknown>(node, 'min_score', null)
+    return [`return _set({${into}: _qdrant_search(${repr(storeId)}, ${repr(model)}, _value(${repr(expression('query_expr'))}), ${repr(topK)}, ${repr(minScore)})})`]
+  }
+  if (semantic) {
+    warnings.push(`memory_read '${nid}': semantic search is only implemented for qdrant; with backend '${str(backend)}' the step reads nothing`)
+    return [`return _set({${into}: None})`]
+  }
+  const from = truthy(get<unknown>(node, 'key_expr', '')) ? 'key_expr' : 'query_expr'
+  return [`return _set({${into}: _recall(${repr(storeId)}, _value(${repr(expression(from))}), ${shared})})`]
 }
 
 // ─── Sections ─────────────────────────────────────────────────────────────────
@@ -632,13 +1032,23 @@ function lastSegment(expression: unknown, where: string): unknown {
   return truthy(expression) ? expression : ''
 }
 
-/** `deferred` collects the hybrid steps that have to run after the Crew, for postCrew(). */
-function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: boolean, deferred: string[]): string {
+/**
+ * `crewTasks` collects the variables of the tasks, in order, and `deferred` the hybrid steps that have to run after the
+ * Crew, for postCrew(). `graph` is given for a flow whose code nodes are carried out by Python.
+ */
+function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: boolean, graph: Routing | null, crewTasks: string[], deferred: string[]): string {
   const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
-  const parallel = parallelTargets(spec)
+  // CrewAI's manager runs every task of a hierarchical crew, and one agent cannot run two tasks at once
+  const hierarchical = get(dictOrEmpty(get(spec, 'flow_config', null), 'spec.flow_config'), 'process_type', null) === 'hierarchical'
+  const forked = parallelTargets(spec)
+  const parallel = hierarchical ? new Set<unknown>() : forked
+  if (hierarchical && forked.size && !hybrid) warnings.push('hierarchical process: the branches of a parallel_fork run one after another')
   const contexts = contextMap(get<any[]>(spec, 'edges', []))
   const outputs = outputKeyToNode(get<Node[]>(spec, 'nodes', []))
   const stores = () => dictOrEmpty(get(spec, 'memory_stores', null), 'spec.memory_stores')
+  /** Ids of the nodes that have a task so far: only these can be another task's context. */
+  const emitted = new Set<unknown>()
+  const taskClass = graph ? '_StateTask' : 'Task'
 
   const lines: string[] = ['# ─── Tasks ──────────────────────────────────────────────────────────────────', '# Ordered by execution sequence (topological sort of spec edges).', '']
 
@@ -660,6 +1070,12 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     const nid: string = node.id
     const vid = safeId(nid)
     const context = contexts.get(nid) ?? []
+    const open = (kind: string) => {
+      lines.push(`task_${vid} = ${kind}(`)
+      if (graph) lines.push(`    node_id=${repr(nid)},`)
+      crewTasks.push(`task_${vid}`)
+      emitted.add(nid)
+    }
     const isParallel = parallel.has(nid)
 
     if (ntype === 'input' || ntype === 'output' || ntype === 'annotation') {
@@ -669,7 +1085,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
     if (ntype === 'parallel_fork') {
       const tgts = get<unknown>(node, 'targets', [])
-      lines.push(`# parallel_fork '${nid}' — downstream tasks have async_execution=True`)
+      lines.push(`# parallel_fork '${nid}' — ${hierarchical ? 'branches run one after another (hierarchical process)' : 'downstream tasks have async_execution=True'}`)
       lines.push(`# targets: ${str(tgts)}`)
       lines.push('')
       continue
@@ -679,7 +1095,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     const mergedContext = (): unknown[] => {
       const inferred = inferContext(node, outputs)
       const all = [...context, ...inferred.filter((c) => !context.includes(c))]
-      return [...new Map(all.map((c) => [key(c, 'edge.context_from'), c])).values()]
+      return [...new Map(all.map((c) => [key(c, 'edge.context_from'), c])).values()].filter((c) => emitted.has(c))
     }
     const contextLine = (ids: unknown[]) => {
       const ctx_vars = ids.map((c) => `task_${safeId(c)}`).join(', ')
@@ -697,7 +1113,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const desc = harness(nid)
       const expected = `Harness ${ntype} node executed; state updated in _harness_state.`
       const merged = mergedContext()
-      lines.push(`task_${vid} = Task(`)
+      open(taskClass)
       lines.push(`    description=${repr(desc)},`)
       lines.push(`    expected_output=${repr(expected)},`)
       lines.push('    agent=_executor,')
@@ -711,8 +1127,26 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
     const merged = mergedContext()
 
-    const emitTask = (description: unknown, expected_output: unknown, agentVar: string, extra: string[] = []) => {
-      lines.push(`task_${vid} = Task(`)
+    // ── steps Python carries out ─────────────────────────────────────────
+    if (graph && CODE_NODES.has(ntype)) {
+      const body = stepBody(spec, node, graph, warnings)
+      if (!body) {
+        lines.push(`# '${nid}' (${ntype}) — nothing to carry out, no Task`, '')
+        continue
+      }
+      lines.push(`def _step_${vid}() -> str:`, ...body.map((line) => `    ${line}`), '')
+      open('_CodeTask')
+      lines.push(`    description=${repr(`${ntype} '${nid}' (Python)`)},`, "    expected_output='Python step.',", '    agent=_executor,', `    step=_step_${vid},`)
+      if (merged.length) lines.push(contextLine(merged))
+      lines.push(')', '')
+      continue
+    }
+
+    /** `template` and `stateKey`: the text to fill in from the state and where the answer goes (Python-step flows). */
+    const emitTask = (description: unknown, expected_output: unknown, agentVar: string, extra: string[] = [], template: unknown = '', stateKey: unknown = '') => {
+      open(taskClass)
+      if (graph && typeof template === 'string' && template.includes('{')) lines.push(`    template=${repr(template)},`)
+      if (graph && truthy(stateKey)) lines.push(`    state_key=${repr(text(stateKey, 'an output key'))},`)
       // in hybrid mode _sub_state, which the fn_ref transforms have enriched
       const subFn = hybrid ? '_sub_state' : '_sub'
       const desc_expr = contains(description, '{', 'a task description') ? `${subFn}(${repr(description)})` : repr(description)
@@ -740,9 +1174,9 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const humanInput = get<unknown>(cfg, 'tool_approval', 'auto') === 'human'
 
       const extra: string[] = []
-      if (truthy(out_field)) extra.push(`# output_field=${repr(out_field)} — capture via callback or post-process`)
+      if (truthy(out_field) && !graph) extra.push(`# output_field=${repr(out_field)} — capture via callback or post-process`)
       if (humanInput) extra.push('human_input=True,  # tool_approval=human')
-      emitTask(taskDesc, expected, agentVar, extra)
+      emitTask(taskDesc, expected, agentVar, extra, get(cfg, 'task_description', ''), out_field)
       continue
     }
 
@@ -766,7 +1200,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         `    # max_rounds=${str(max_rounds)}`,
         ')',
       )
-      emitTask(`Orchestrate a ${str(max_rounds)}-round debate between agents ${str(a_refs)}.`, 'Debate transcript and verdict.' + storedIn(out_field, 'config.output_field'), '_executor', [`# invoke _debate_crew_${vid}.kickoff() inside the agent callback`])
+      emitTask(`Orchestrate a ${str(max_rounds)}-round debate between agents ${str(a_refs)}.`, 'Debate transcript and verdict.' + storedIn(out_field, 'config.output_field'), '_executor', [`# invoke _debate_crew_${vid}.kickoff() inside the agent callback`], '', out_field)
       warnings.push(`agent_debate '${nid}': synthesised as sequential inner Crew — implement round loop or use MS Agent Framework for native GroupChat`)
       continue
     }
@@ -782,7 +1216,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         lines.push(`# hitl_breakpoint: ${nid} — flagged in _flow_state (hybrid, no console pause)`, `_flow_state.setdefault('_hitl_flags', []).append({'node': ${repr(nid)}, 'prompt': ${repr(start)}})`, '')
         continue
       }
-      emitTask(prompt, 'Human reviewer decision.' + storedIn(out_key, 'node.output_key'), '_executor', ['human_input=True,  # hitl_breakpoint', `# timeout_seconds=${str(timeout_s)} — enforce at orchestration layer`])
+      emitTask(prompt, 'Human reviewer decision.' + storedIn(out_key, 'node.output_key'), '_executor', ['human_input=True,  # hitl_breakpoint', `# timeout_seconds=${str(timeout_s)} — enforce at orchestration layer`], prompt)
       continue
     }
 
@@ -801,7 +1235,8 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         extra.push(`# Use Task(max_retries=${str(max_a)}) or wrap crew.kickoff() in a try/except`)
         warnings.push(`llm_call '${nid}': fail_branch.target='${str(target)}' noted above`)
       }
-      emitTask(desc, 'LLM-generated text.' + storedIn(out_key, 'node.output_key'), '_executor', extra)
+      const written = [get(node, 'system_prompt', ''), get(node, 'prompt_template', '')].filter(Boolean).join('\n\n')
+      emitTask(desc, 'LLM-generated text.' + storedIn(out_key, 'node.output_key'), '_executor', extra, written, out_key)
       continue
     }
 
@@ -821,6 +1256,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       continue
     }
 
+    // memory, transform and condition nodes reach this point in hybrid mode only
     if (ntype === 'memory_read') {
       const store_id = get<unknown>(node, 'store_id', '')
       const retrieval_mode = get<unknown>(node, 'retrieval_mode', 'key_value')
@@ -829,28 +1265,18 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const queryExpr = get<unknown>(node, 'query_expr', '')
       const backend = get<unknown>(entry(stores(), store_id, 'node.store_id'), 'backend', '')
 
-      if (hybrid) {
-        // read in Python, so that _flow_state is filled before the Crew runs
-        const qkey = lastSegment(queryExpr, 'node.query_expr')
-        if (retrieval_mode === 'semantic' && backend === 'qdrant') {
-          const inst_name = `${safeId(store_id)}_search_tool`
-          lines.push(`# memory_read: ${nid} → ${str(store_id)} (qdrant, semantic) [hybrid Python]`, 'try:', `    _q_${vid} = str(_flow_state.get(${repr(qkey)}, '') or '') if ${repr(qkey)} else ''`, `    if _q_${vid}:`, `        _flow_state[${repr(out_key)}] = ${inst_name}._run(_q_${vid})`, '    else:', `        _flow_state.setdefault(${repr(out_key)}, None)`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${nid} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
-        } else if (backend === 'postgres') {
-          lines.push(`# memory_read: ${nid} → ${str(store_id)} (postgres, key_value) [hybrid Python]`, `_flow_state.setdefault(${repr(out_key)}, _inputs.get(${repr(out_key)}) or None)`, '')
-        } else if (backend === 'redis') {
-          const key_suffix = truthy(qkey) ? qkey : 'session_id'
-          lines.push(`# memory_read: ${nid} → ${str(store_id)} (redis, key_value) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _rjson', "    _redis_r = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _rkey_${vid} = str(_flow_state.get(${repr(key_suffix)}, '') or '')`, `    _rval_${vid} = _redis_r.get(f'profile:{_rkey_${vid}}') if _rkey_${vid} else None`, `    _flow_state[${repr(out_key)}] = _rjson.loads(_rval_${vid}) if _rval_${vid} else None`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${nid} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
-        } else {
-          lines.push(`# memory_read: ${nid} → ${str(store_id)} (${str(backend)}, ${str(retrieval_mode)}) [hybrid stub]`, `_flow_state.setdefault(${repr(out_key)}, None)`, '')
-        }
-        continue
-      }
-
+      // read in Python, so that _flow_state is filled before the Crew runs
+      const qkey = lastSegment(queryExpr, 'node.query_expr')
       if (retrieval_mode === 'semantic' && backend === 'qdrant') {
-        const tool_name = `${safeId(store_id)}_search`
-        emitTask(`Use the ${tool_name} tool to find relevant information about: {question}`, `Retrieved document chunks from the '${str(store_id)}' knowledge base.`, '_executor')
+        const inst_name = `${safeId(store_id)}_search_tool`
+        lines.push(`# memory_read: ${nid} → ${str(store_id)} (qdrant, semantic) [hybrid Python]`, 'try:', `    _q_${vid} = str(_flow_state.get(${repr(qkey)}, '') or '') if ${repr(qkey)} else ''`, `    if _q_${vid}:`, `        _flow_state[${repr(out_key)}] = ${inst_name}._run(_q_${vid})`, '    else:', `        _flow_state.setdefault(${repr(out_key)}, None)`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${nid} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
+      } else if (backend === 'postgres') {
+        lines.push(`# memory_read: ${nid} → ${str(store_id)} (postgres, key_value) [hybrid Python]`, `_flow_state.setdefault(${repr(out_key)}, _inputs.get(${repr(out_key)}) or None)`, '')
+      } else if (backend === 'redis') {
+        const key_suffix = truthy(qkey) ? qkey : 'session_id'
+        lines.push(`# memory_read: ${nid} → ${str(store_id)} (redis, key_value) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _rjson', "    _redis_r = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _rkey_${vid} = str(_flow_state.get(${repr(key_suffix)}, '') or '')`, `    _rval_${vid} = _redis_r.get(f'profile:{_rkey_${vid}}') if _rkey_${vid} else None`, `    _flow_state[${repr(out_key)}] = _rjson.loads(_rval_${vid}) if _rval_${vid} else None`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${nid} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
       } else {
-        emitTask(`Read from memory store '${str(store_id)}' using ${str(retrieval_mode)} retrieval.`, 'Retrieved content.' + storedIn(out_key, 'node.output_key'), '_executor', ['# CrewAI uses built-in agent memory — configure via Agent(memory=True)'])
+        lines.push(`# memory_read: ${nid} → ${str(store_id)} (${str(backend)}, ${str(retrieval_mode)}) [hybrid stub]`, `_flow_state.setdefault(${repr(out_key)}, None)`, '')
       }
       continue
     }
@@ -859,24 +1285,18 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const store_id = get<unknown>(node, 'store_id', '')
       const key_expr = get<unknown>(node, 'key_expr', '')
       const val_expr = get<unknown>(node, 'value_expr', '')
-      const tier = get<unknown>(node, 'tier', 'short')
       const backend = get<unknown>(entry(stores(), store_id, 'node.store_id'), 'backend', '')
       const write_mode = get<unknown>(node, 'write_mode', 'upsert')
 
-      if (hybrid) {
-        const kkey = lastSegment(key_expr, 'node.key_expr')
-        const vkey = lastSegment(val_expr, 'node.value_expr')
-        const out = python(ntype)
-        if (backend === 'redis') {
-          out.push(`# memory_write: ${nid} → ${str(store_id)} (redis, ${str(write_mode)}) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _wjson', "    _redis_w = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _wkey_${vid} = str(_flow_state.get(${repr(kkey)}, '') or '') if ${repr(kkey)} else ''`, `    _wval_${vid} = _flow_state.get(${repr(vkey)})`, `    if _wkey_${vid} and _wval_${vid} is not None:`, `        _redis_w.set(f'profile:{_wkey_${vid}}', _wjson.dumps(_wval_${vid}, default=str))`, "        _flow_state.setdefault('_memory_write_log', []).append(", `            {'store': ${repr(store_id)}, 'key': _wkey_${vid}, 'status': 'written'})`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_write:${nid} -> {type(_me).__name__}: {_me}')`, '')
-        } else {
-          // Postgres and others: run_api's output handler takes the snapshot from _flow_state
-          out.push(`# memory_write: ${nid} → ${str(store_id)} (${str(backend)}, ${str(write_mode)}) [hybrid Python]`, '# session_snapshot persists via cross-turn state injection', "_flow_state.setdefault('_memory_write_log', []).append(", `    {'store': ${repr(store_id)}, 'key': _flow_state.get(${repr(kkey)}), 'status': 'captured'})`, '')
-        }
-        continue
+      const kkey = lastSegment(key_expr, 'node.key_expr')
+      const vkey = lastSegment(val_expr, 'node.value_expr')
+      const out = python(ntype)
+      if (backend === 'redis') {
+        out.push(`# memory_write: ${nid} → ${str(store_id)} (redis, ${str(write_mode)}) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _wjson', "    _redis_w = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _wkey_${vid} = str(_flow_state.get(${repr(kkey)}, '') or '') if ${repr(kkey)} else ''`, `    _wval_${vid} = _flow_state.get(${repr(vkey)})`, `    if _wkey_${vid} and _wval_${vid} is not None:`, `        _redis_w.set(f'profile:{_wkey_${vid}}', _wjson.dumps(_wval_${vid}, default=str))`, "        _flow_state.setdefault('_memory_write_log', []).append(", `            {'store': ${repr(store_id)}, 'key': _wkey_${vid}, 'status': 'written'})`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_write:${nid} -> {type(_me).__name__}: {_me}')`, '')
+      } else {
+        // Postgres and others: run_api's output handler takes the snapshot from _flow_state
+        out.push(`# memory_write: ${nid} → ${str(store_id)} (${str(backend)}, ${str(write_mode)}) [hybrid Python]`, '# session_snapshot persists via cross-turn state injection', "_flow_state.setdefault('_memory_write_log', []).append(", `    {'store': ${repr(store_id)}, 'key': _flow_state.get(${repr(kkey)}), 'status': 'captured'})`, '')
       }
-
-      emitTask(`Write to memory store '${str(store_id)}': key=${str(key_expr)}, value=${str(val_expr)}.`, 'Memory write confirmed.', '_executor', [`# memory tier: '${str(tier)}' → unified memory via Crew(memory=True) (crewai 1.x, ADR-001 RFC-2)`])
       continue
     }
 
@@ -909,28 +1329,18 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     if (ntype === 'condition') {
       const branches = items(get(node, 'branches', []), 'node.branches')
       const def_target = get<unknown>(node, 'default_target', '')
-      if (hybrid) {
-        // evaluated in Python; later steps read the route from _flow_state
-        const out = python(ntype)
-        out.push(`# condition: ${nid} (Python evaluation, hybrid mode)`)
-        for (const branch of branches) {
-          const b = dict(branch, 'a branch')
-          const cond = dict(get(b, 'condition', {}), 'branch.condition')
-          const expr = get<unknown>(cond, 'expr', '')
-          const target = get<unknown>(b, 'target', '')
-          if (truthy(expr)) out.push(`if _eval_cond(${repr(pythonCondition(cond))}):`, `    _flow_state['_route_${vid}'] = ${repr(target)}`)
-        }
-        if (truthy(def_target)) out.push(`if '_route_${vid}' not in _flow_state:`, `    _flow_state['_route_${vid}'] = ${repr(def_target)}`)
-        out.push('')
-        continue
+      // evaluated in Python; later steps read the route from _flow_state
+      const out = python(ntype)
+      out.push(`# condition: ${nid} (Python evaluation, hybrid mode)`)
+      for (const branch of branches) {
+        const b = dict(branch, 'a branch')
+        const cond = dict(get(b, 'condition', {}), 'branch.condition')
+        const expr = get<unknown>(cond, 'expr', '')
+        const target = get<unknown>(b, 'target', '')
+        if (truthy(expr)) out.push(`if _eval_cond(${repr(pythonCondition(cond))}):`, `    _flow_state['_route_${vid}'] = ${repr(target)}`)
       }
-      const branchList = [
-        ...branches.map((b) => get<unknown>(dict(b, 'a branch'), 'target', '')),
-        ...(truthy(def_target) ? [`${str(def_target)} (default)`] : []),
-      ]
-      const targets = branchList.filter(truthy).map((t) => text(t, 'branch.target')).join(', ')
-      emitTask('Evaluate conditions and return the name of the branch to follow.', 'One of: ' + targets + '.', '_executor')
-      warnings.push(`condition '${nid}': CrewAI has no native routing — inspect task_${vid}.output after kickoff to branch manually`)
+      if (truthy(def_target)) out.push(`if '_route_${vid}' not in _flow_state:`, `    _flow_state['_route_${vid}'] = ${repr(def_target)}`)
+      out.push('')
       continue
     }
 
@@ -965,30 +1375,7 @@ const PROCESSES = new Map<unknown, string>([
   ['consensual', 'Process.sequential'], // no direct equivalent
 ])
 
-const TIER_COMMENTS = new Map<unknown, string>([
-  ['short', 'short-term (unified memory, crewai 1.x)'],
-  ['long', 'long-term  (unified memory, crewai 1.x)'],
-  ['entity', 'entity     (unified memory, crewai 1.x)'],
-  ['user', 'user       (unified memory, crewai 1.x)'],
-])
-
-/** `sorted()` of the set of memory tiers written to. */
-function writtenTiers(nodes: Node[]): unknown[] {
-  const tiers = new Map<unknown, unknown>()
-  for (const n of nodes) {
-    if (n.type !== 'memory_write') continue
-    const tier = get<unknown>(n, 'tier', 'short')
-    const id = key(tier, 'node.tier')
-    if (!tiers.has(id)) tiers.set(id, tier)
-  }
-  const found = [...tiers.values()]
-  if (found.length < 2) return found
-  if (found.every((t) => typeof t === 'string')) return (found as string[]).sort()
-  if (found.every((t) => typeof t === 'number' || typeof t === 'boolean')) return found.sort((a, b) => Number(a) - Number(b))
-  throw new SpecError('memory tiers must all be text')
-}
-
-function crewAndKickoff(spec: RawSpec, sortedNodes: Node[], hybrid: boolean, post: string): string {
+function crewAndKickoff(spec: RawSpec, crewTasks: string[], hybrid: boolean, stepped: boolean, post: string): string {
   const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
   const flowConfig = dict(get(spec, 'flow_config', {}), 'spec.flow_config')
   const processType = get<unknown>(flowConfig, 'process_type', 'sequential')
@@ -997,15 +1384,13 @@ function crewAndKickoff(spec: RawSpec, sortedNodes: Node[], hybrid: boolean, pos
   const telemetry = get<unknown>(flowConfig, 'telemetry', {})
   const process_val = PROCESSES.get(key(processType, 'flow_config.process_type')) ?? 'Process.sequential'
 
-  const skipped = new Set(['input', 'output', 'annotation', 'parallel_fork'])
-  const pythonTypes = new Set(['condition', 'memory_read', 'memory_write', 'parallel_join', 'hitl_breakpoint'])
-  const isPython = (n: Node) => hybrid && (isFnRefTransform(n) || pythonTypes.has(n.type) || HARNESS_DESCRIPTIONS.has(n.type))
+  const manager = processType === 'hierarchical' && agentIds.has(key(managerRef, 'flow_config.manager_agent_ref')) ? varName(managerRef) : null
+  // CrewAI refuses a manager that is also one of the agents
+  const agentVars = [...get<Node[]>(spec, 'agents', []).map((a) => varName(a.id)), '_executor'].filter((a) => a !== manager)
 
-  const taskVars = sortedNodes.filter((n) => !skipped.has(n.type) && !isPython(n)).map((n) => `task_${safeId(n.id)}`)
-  const agentVars = [...get<Node[]>(spec, 'agents', []).map((a) => varName(a.id)), '_executor']
-
-  const lines: string[] = ['', '# ─── Crew ───────────────────────────────────────────────────────────────────', '', 'crew = Crew(', `    agents=[${agentVars.join(', ')}],`, `    tasks=[${taskVars.join(', ')}],`, `    process=${process_val},`]
-  if (processType === 'hierarchical' && agentIds.has(key(managerRef, 'flow_config.manager_agent_ref'))) lines.push(`    manager_agent=${varName(managerRef)},`)
+  const lines: string[] = ['', '# ─── Crew ───────────────────────────────────────────────────────────────────', '', 'crew = Crew(', `    agents=[${agentVars.join(', ')}],`, `    tasks=[${crewTasks.join(', ')}],`, `    process=${process_val},`]
+  if (manager) lines.push(`    manager_agent=${manager},`)
+  else if (processType === 'hierarchical') lines.push('    manager_llm=_make_llm(_executor_model),  # no manager_agent_ref: CrewAI makes a manager')
   if (processType === 'consensual') lines.push('    # process_type=consensual → no direct equivalent; using sequential')
 
   // hybrid mode: no CrewAI memory or tracing, which need OpenAI; state is in _flow_state
@@ -1015,12 +1400,6 @@ function crewAndKickoff(spec: RawSpec, sortedNodes: Node[], hybrid: boolean, pos
     if (checkpointed) {
       const backend = get<unknown>(saved, 'backend', 'memory')
       lines.push(`    memory=True,  # checkpoint.backend=${str(backend)}`)
-    }
-    const tiers = writtenTiers(get<Node[]>(spec, 'nodes', []))
-    if (tiers.length && !checkpointed) lines.push('    memory=True,  # memory_write nodes present — unified memory (crewai 1.x)')
-    for (const tier of tiers) {
-      const desc = str(TIER_COMMENTS.get(tier) ?? tier)
-      lines.push(`    # memory tier '${str(tier)}': ${desc} — configure storage via CREWAI_STORAGE_DIR env`)
     }
     const traced = dict(telemetry, 'flow_config.telemetry')
     if (truthy(get(traced, 'enabled', null))) {
@@ -1033,6 +1412,7 @@ function crewAndKickoff(spec: RawSpec, sortedNodes: Node[], hybrid: boolean, pos
     lines.push('    # memory/tracing disabled in hybrid mode (state via _flow_state; Langfuse via adapter)')
   }
 
+  if (stepped) lines.push('    before_kickoff_callbacks=[_before_kickoff],', '    after_kickoff_callbacks=[_after_kickoff],')
   lines.push('    verbose=True,', ')', '')
 
   // example kickoff inputs from state_schema.required
@@ -1093,19 +1473,23 @@ export function compileCrewAI(input: RawSpec): CompileResult {
   const edges = get<any[]>(spec, 'edges', [])
   if (!truthy(nodes)) return { code: "# Empty spec — no nodes to compile.\n", warnings: [] }
 
-  const sortedNodes = topoSort(nodes, edges)
   const harnessEnabled = harnessMetaEnabled(spec)
   // Hybrid mode (fn_ref transforms run as Python beside the CrewAI tasks) only for harness flows that have them.
   const hybrid = harnessEnabled && hasFnRefs(spec)
+  const stepped = !hybrid && nodes.some((n) => CODE_NODES.has(n.type))
+  let sortedNodes = topoSort(nodes, edges)
 
   // built in the Python's order, so that bad input fails at the same place
   const head = header(spec)
   const toolSection = tools(spec)
   const agentSection = agents(spec)
+  const graph = stepped ? routing(spec, warnings) : null
+  if (graph) sortedNodes = graph.order
+  const crewTasks: string[] = []
   const deferred: string[] = []
-  const taskSection = tasks(spec, sortedNodes, warnings, hybrid, deferred)
-  const crewSection = crewAndKickoff(spec, sortedNodes, hybrid, postCrew(sortedNodes, deferred))
-  const stateHeader = hybrid ? STATE_HEADER : ''
+  const taskSection = tasks(spec, sortedNodes, warnings, hybrid, graph, crewTasks, deferred)
+  const crewSection = crewAndKickoff(spec, crewTasks, hybrid, stepped, postCrew(sortedNodes, deferred))
+  const stateHeader = hybrid ? STATE_HEADER : graph ? stepHeader(spec, graph) : ''
 
   const code = [head, harnessEnabled ? HARNESS_PREAMBLE : '', stateHeader, toolSection, agentSection, taskSection, crewSection]
     .filter(Boolean)

@@ -41,6 +41,180 @@ def _sub(s: str) -> str:
     return s
 
 
+# ─── Flow state and routing ──────────────────────────────────────────────────
+# CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
+# description from the state when its turn comes, _CodeTask runs Python instead of a model. Both are skipped when the
+# conditions before them chose another branch.
+import importlib as _imp
+import json as _js
+import re as _re_s
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from crewai.tasks.task_output import TaskOutput
+
+_flow_state: dict = dict(_inputs)
+_routes: dict = {}    # condition → the step it chose
+_stored: set = set()  # tasks whose answer is already in the state
+
+
+def _parsed(text: str):
+    """A model's JSON answer, with or without a code fence; None when it is not JSON."""
+    text = _re_s.sub(r'^\x60{3}\w*\s*|\s*\x60{3}$', '', text.strip())
+    try:
+        return _js.loads(text)
+    except ValueError:
+        return None
+
+
+def _resolve(path: str):
+    value = _flow_state
+    for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
+        if isinstance(value, str):
+            value = _parsed(value)
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _value(expr: str):
+    """A $. path is looked up in the state; any other text stands for itself."""
+    return _resolve(expr) if expr.startswith('$') else expr
+
+
+def _text(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else _js.dumps(value, default=str, ensure_ascii=False)
+
+
+def _render(template: str) -> str:
+    def _one(match):
+        return _text(_resolve(match[1]) if match[1] else _flow_state.get(match[2]))
+    return _re_s.sub(r'\{\{\s*\$\.state\.([^}]+?)\s*\}\}|\{([A-Za-z_]\w*)\}', _one, template)
+
+
+def _set(updates: dict) -> str:
+    """Write into the state. Returns what was written, which is what later tasks get as context."""
+    _flow_state.update(updates)
+    written = {k: v for k, v in updates.items() if v is not None}
+    return _text(written) if written else ''
+
+
+def _call(module: str, fn: str) -> str:
+    result = _imp.import_module(module).__dict__[fn](dict(_flow_state))
+    if not isinstance(result, dict):
+        return ''
+    # a function may hand back the whole state; only what it changed is worth passing on
+    return _set({k: v for k, v in result.items() if k not in _flow_state or _flow_state[k] != v})
+
+
+def _eval_cond(expr: str) -> bool:
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _choose(condition: str, target: str | None) -> str:
+    if target in _LOOPS.get(condition, ()):
+        raise RuntimeError(
+            f'condition {condition!r} chose {target!r}, which loops back. '
+            'The CrewAI export runs each step at most once.'
+        )
+    _routes[condition] = target
+    return ''
+
+
+def _runs(node: str, seen: dict | None = None) -> bool:
+    """A step runs when a step before it ran and, if that step is a condition, chose it."""
+    seen = {} if seen is None else seen
+    if node not in seen:
+        sources = _BEFORE.get(node, ())
+        seen[node] = not sources or any(
+            (node not in _CHOICES.get(source, ()) or _routes.get(source) == node) and _runs(source, seen)
+            for source in sources
+        )
+    return seen[node]
+
+
+def _sync_state() -> None:
+    """Put the answers of finished tasks into the state, in task order."""
+    for task in crew.tasks:
+        answered = task.output is not None and task.output.raw and task.output.agent != 'skipped'
+        if task.state_key and task.id not in _stored and answered:
+            _flow_state[task.state_key] = task.output.raw
+            _stored.add(task.id)
+
+
+def _or_done(task: Task, raw: str) -> str:
+    """CrewAI fails a run in which no task answered; when that would happen, the last one says it is done."""
+    if raw or task is not crew.tasks[-1] or any(t.output and t.output.raw for t in crew.tasks[:-1]):
+        return raw
+    return 'Done.'
+
+
+class _StateTask(Task):
+    node_id: str = ''
+    template: str = ''
+    state_key: str = ''
+
+    def _prepare(self) -> bool:
+        _sync_state()
+        if not _runs(self.node_id):
+            return False
+        if self.template:
+            self.description = _render(self.template)
+        return True
+
+    def _skipped(self) -> TaskOutput:
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, ''), agent='skipped')
+        return self.output
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        return super().execute_sync(agent, context, tools) if self._prepare() else self._skipped()
+
+    def execute_async(self, agent=None, context=None, tools=None) -> Future:
+        if self._prepare():
+            return super().execute_async(agent, context, tools)
+        done: Future = Future()
+        done.set_result(self._skipped())
+        return done
+
+
+class _CodeTask(_StateTask):
+    step: Callable[[], str]
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        if not self._prepare():
+            return self._skipped()
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, self.step()), agent='python')
+        if self.callback:
+            self.callback(self.output)
+        return self.output
+
+
+def _before_kickoff(inputs: dict | None) -> dict:
+    _flow_state.clear()
+    _flow_state.update(_inputs)
+    _flow_state.update(inputs or {})
+    _routes.clear()
+    _stored.clear()
+    for task in crew.tasks:
+        task.output = None
+    return inputs or {}
+
+
+def _after_kickoff(result):
+    _sync_state()
+    return result
+
+_BEFORE: dict = {'clarify': ['start'], 'plan_goal': ['clarify'], 'verify_plan': ['plan_goal'], 'route_plan': ['verify_plan'], 'execute_tasks': ['route_plan'], 'detect_human_steps': ['execute_tasks'], 'route_human_steps': ['detect_human_steps'], 'human_action': ['route_human_steps'], 'synthesise_output': ['route_human_steps', 'human_action'], 'final_quality_gate': ['synthesise_output'], 'route_final': ['final_quality_gate'], 'done': ['route_final']}
+_CHOICES: dict = {'route_plan': ['execute_tasks'], 'route_human_steps': ['human_action', 'synthesise_output'], 'route_final': ['done']}
+_LOOPS: dict = {'route_plan': ['plan_goal'], 'route_final': ['synthesise_output']}
+
+
 from ddgs import DDGS as _DDGS
 
 # ─── Tools ──────────────────────────────────────────────────────────────────
@@ -147,7 +321,9 @@ _executor = Agent(
 # Ordered by execution sequence (topological sort of spec edges).
 
 # 'start' (input) — no Task needed
-task_clarify = Task(
+task_clarify = _StateTask(
+    node_id='clarify',
+    template='Before planning, I need a few details to scope the work correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. What does a successful outcome look like? (specific deliverable)\n2. Are there constraints I should know about? (time, tools, access, format)\n3. Are there steps that will require your action in the real world? (e.g. sending emails, publishing content, running commands locally)',
     description=_sub('Before planning, I need a few details to scope the work correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. What does a successful outcome look like? (specific deliverable)\n2. Are there constraints I should know about? (time, tools, access, format)\n3. Are there steps that will require your action in the real world? (e.g. sending emails, publishing content, running commands locally)'),
     expected_output='Human reviewer decision. Stored in state.clarifications',
     agent=_executor,
@@ -155,49 +331,75 @@ task_clarify = Task(
     # timeout_seconds=86400 — enforce at orchestration layer
 )
 
-task_plan_goal = Task(
+task_plan_goal = _StateTask(
+    node_id='plan_goal',
+    template='Decompose this goal into a task plan (3–8 tasks).\n\nGoal: {{$.state.goal}}\nSuccess criteria: {{$.state.clarifications.success_criteria}}\nConstraints: {{$.state.clarifications.constraints}}\n\nFor each task produce:\n- node_id (kebab-case)\n- description (one sentence)\n- dependencies (list of node_ids this task depends on)\n- execution_steps (ordered list: each step has execution_type, description, produces)\n  - LLM-executable: search_web, fetch_url, run_code, analyse_data, write_file, write_plan, write_document\n  - Human-required: post_to_reddit, send_email, publish_blog_post, run_terminal_command, deploy_service, open_pull_request\n- required_input (list: name, type, description)\n- output (list: name, type, description)\n\nRespond with JSON: { "tasks": [ { ...task } ] }',
+    state_key='task_plan',
     description=_sub('Decompose this goal into a task plan (3–8 tasks).\n\nGoal: {goal}\nSuccess criteria: {clarifications.success_criteria}\nConstraints: {clarifications.constraints}\n\nFor each task produce:\n- node_id (kebab-case)\n- description (one sentence)\n- dependencies (list of node_ids this task depends on)\n- execution_steps (ordered list: each step has execution_type, description, produces)\n  - LLM-executable: search_web, fetch_url, run_code, analyse_data, write_file, write_plan, write_document\n  - Human-required: post_to_reddit, send_email, publish_blog_post, run_terminal_command, deploy_service, open_pull_request\n- required_input (list: name, type, description)\n- output (list: name, type, description)\n\nRespond with JSON: { "tasks": [ { ...task } ] }'),
     expected_output='A JSON task plan with 3–8 tasks. Valid JSON only — no explanation.',
     agent=planner_agent,
-    # output_field='task_plan' — capture via callback or post-process
     context=[task_clarify],
 )
 
-task_verify_plan = Task(
+task_verify_plan = _StateTask(
+    node_id='verify_plan',
+    template='You are a plan scrutiniser. Check the task plan for completeness and dependency correctness. Respond with JSON only.\n\nScrutinise this task plan for the goal below.\n\nGoal: {{$.state.goal}}\nPlan: {{$.state.task_plan}}\n\nCheck: (1) all declared dependencies exist, (2) no circular dependencies, (3) every task has at least one execution_step, (4) the plan covers the full goal.\n\nRespond with JSON: { "valid": true/false, "issues": ["issue 1", ...] }',
+    state_key='verification_result',
     description=_sub('You are a plan scrutiniser. Check the task plan for completeness and dependency correctness. Respond with JSON only.\n\nScrutinise this task plan for the goal below.\n\nGoal: {goal}\nPlan: {task_plan}\n\nCheck: (1) all declared dependencies exist, (2) no circular dependencies, (3) every task has at least one execution_step, (4) the plan covers the full goal.\n\nRespond with JSON: { "valid": true/false, "issues": ["issue 1", ...] }'),
     expected_output='LLM-generated text. Stored in state.verification_result',
     agent=_executor,
     context=[task_plan_goal],
 )
 
-task_route_plan = Task(
-    description='Evaluate conditions and return the name of the branch to follow.',
-    expected_output='One of: plan_goal, execute_tasks (default).',
+def _step_route_plan() -> str:
+    if _eval_cond("_resolve('$.state.verification_result.valid') == False"):
+        return _choose('route_plan', 'plan_goal')
+    return _choose('route_plan', 'execute_tasks')
+
+task_route_plan = _CodeTask(
+    node_id='route_plan',
+    description="condition 'route_plan' (Python)",
+    expected_output='Python step.',
     agent=_executor,
+    step=_step_route_plan,
 )
 
-task_execute_tasks = Task(
+task_execute_tasks = _StateTask(
+    node_id='execute_tasks',
+    template='Execute each task in the plan in dependency order. For each task:\n1. Use tools to complete it (search_web, fetch_url, run_code, write_file as needed)\n2. Produce a self-contained result that can be passed to downstream tasks\n3. Accumulate all results\n\nTask plan: {{$.state.task_plan}}\nGoal: {{$.state.goal}}\nPrevious results: {{$.state.task_results}}',
+    state_key='task_results',
     description=_sub('Execute each task in the plan in dependency order. For each task:\n1. Use tools to complete it (search_web, fetch_url, run_code, write_file as needed)\n2. Produce a self-contained result that can be passed to downstream tasks\n3. Accumulate all results\n\nTask plan: {task_plan}\nGoal: {goal}\nPrevious results: {task_results}'),
     expected_output='Completed results for all LLM-executable tasks. Each result is self-contained and references its task node_id.',
     agent=executor_agent,
-    # output_field='task_results' — capture via callback or post-process
     context=[task_plan_goal],
 )
 
-task_detect_human_steps = Task(
+task_detect_human_steps = _StateTask(
+    node_id='detect_human_steps',
+    template='You are an execution planner. Identify which tasks in the plan have execution_steps that require human action. Respond with JSON only.\n\nIdentify all pending human-required steps from the task plan.\n\nPlan: {{$.state.task_plan}}\nCompleted LLM results: {{$.state.task_results}}\n\nHuman-required execution_types: post_to_reddit, post_to_linkedin, send_email, send_newsletter, publish_blog_post, run_terminal_command, deploy_service, open_pull_request, schedule_meeting\n\nRespond with JSON: { "has_human_steps": true/false, "pending_steps": ["step description 1", ...], "handoff_artifact": "full instructions for the user" }',
+    state_key='pending_human_steps',
     description=_sub('You are an execution planner. Identify which tasks in the plan have execution_steps that require human action. Respond with JSON only.\n\nIdentify all pending human-required steps from the task plan.\n\nPlan: {task_plan}\nCompleted LLM results: {task_results}\n\nHuman-required execution_types: post_to_reddit, post_to_linkedin, send_email, send_newsletter, publish_blog_post, run_terminal_command, deploy_service, open_pull_request, schedule_meeting\n\nRespond with JSON: { "has_human_steps": true/false, "pending_steps": ["step description 1", ...], "handoff_artifact": "full instructions for the user" }'),
     expected_output='LLM-generated text. Stored in state.pending_human_steps',
     agent=_executor,
     context=[task_plan_goal, task_execute_tasks],
 )
 
-task_route_human_steps = Task(
-    description='Evaluate conditions and return the name of the branch to follow.',
-    expected_output='One of: human_action, synthesise_output (default).',
+def _step_route_human_steps() -> str:
+    if _eval_cond("_resolve('$.state.pending_human_steps.has_human_steps') == True"):
+        return _choose('route_human_steps', 'human_action')
+    return _choose('route_human_steps', 'synthesise_output')
+
+task_route_human_steps = _CodeTask(
+    node_id='route_human_steps',
+    description="condition 'route_human_steps' (Python)",
+    expected_output='Python step.',
     agent=_executor,
+    step=_step_route_human_steps,
 )
 
-task_human_action = Task(
+task_human_action = _StateTask(
+    node_id='human_action',
+    template='The following steps require your action before the workflow can continue.\n\n{{$.state.pending_human_steps.handoff_artifact}}\n\nSteps:\n{{$.state.pending_human_steps.pending_steps}}\n\nOnce you have completed all steps, confirm below.',
     description=_sub('The following steps require your action before the workflow can continue.\n\n{{$.state.pending_human_steps.handoff_artifact}}\n\nSteps:\n{{$.state.pending_human_steps.pending_steps}}\n\nOnce you have completed all steps, confirm below.'),
     expected_output='Human reviewer decision. Stored in state.human_confirmation',
     agent=_executor,
@@ -205,25 +407,37 @@ task_human_action = Task(
     # timeout_seconds=172800 — enforce at orchestration layer
 )
 
-task_synthesise_output = Task(
+task_synthesise_output = _StateTask(
+    node_id='synthesise_output',
+    template='Synthesise all task results into a final output that directly addresses the original goal.\n\nOriginal goal: {{$.state.goal}}\nSuccess criteria: {{$.state.clarifications.success_criteria}}\nAll task results: {{$.state.task_results}}\nHuman step confirmation: {{$.state.human_confirmation}}',
+    state_key='final_output',
     description=_sub('Synthesise all task results into a final output that directly addresses the original goal.\n\nOriginal goal: {goal}\nSuccess criteria: {clarifications.success_criteria}\nAll task results: {task_results}\nHuman step confirmation: {human_confirmation}'),
     expected_output='A polished final output that directly addresses the original goal and success criteria.',
     agent=synthesiser_agent,
-    # output_field='final_output' — capture via callback or post-process
     context=[task_clarify, task_execute_tasks, task_human_action],
 )
 
-task_final_quality_gate = Task(
+task_final_quality_gate = _StateTask(
+    node_id='final_quality_gate',
+    template='You are a quality gate. Verify the final output meets the original goal and success criteria. Respond with JSON only.\n\nVerify the final output.\n\nOriginal goal: {{$.state.goal}}\nSuccess criteria: {{$.state.clarifications.success_criteria}}\nFinal output: {{$.state.final_output}}\n\nRespond with JSON: { "passed": true/false, "verdict": "one sentence", "missing": ["gap 1", ...] }',
+    state_key='verification_result',
     description=_sub('You are a quality gate. Verify the final output meets the original goal and success criteria. Respond with JSON only.\n\nVerify the final output.\n\nOriginal goal: {goal}\nSuccess criteria: {clarifications.success_criteria}\nFinal output: {final_output}\n\nRespond with JSON: { "passed": true/false, "verdict": "one sentence", "missing": ["gap 1", ...] }'),
     expected_output='LLM-generated text. Stored in state.verification_result',
     agent=_executor,
     context=[task_clarify, task_synthesise_output],
 )
 
-task_route_final = Task(
-    description='Evaluate conditions and return the name of the branch to follow.',
-    expected_output='One of: synthesise_output, done (default).',
+def _step_route_final() -> str:
+    if _eval_cond("_resolve('$.state.verification_result.passed') == False"):
+        return _choose('route_final', 'synthesise_output')
+    return _choose('route_final', 'done')
+
+task_route_final = _CodeTask(
+    node_id='route_final',
+    description="condition 'route_final' (Python)",
+    expected_output='Python step.',
     agent=_executor,
+    step=_step_route_final,
 )
 
 # 'done' (output) — no Task needed
@@ -239,6 +453,8 @@ crew = Crew(
     # telemetry.provider='langfuse'
     # set CREWAI_TRACING_ENABLED=true or tracing=True below for Langfuse traces
     tracing=True,  # telemetry.enabled=true in spec
+    before_kickoff_callbacks=[_before_kickoff],
+    after_kickoff_callbacks=[_after_kickoff],
     verbose=True,
 )
 
