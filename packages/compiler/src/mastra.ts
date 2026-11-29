@@ -5,7 +5,7 @@
 // different things to the generated code, so the compiler reads it the way the Python did.
 import { checkShape } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
-import { dumps, get, replaceAll, repr, splitOnce, str, truthy } from './python.js'
+import { dumps, get, lookup, replaceAll, repr, splitOnce, str, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
 type Node = any
@@ -100,7 +100,7 @@ function stateSchemaToZod(schema: any): string {
   const required = new Set<string>(get(schema, 'required', []))
   const lines = ['z.object({']
   for (const [key, definition] of Object.entries<any>(schema.properties)) {
-    const type = ZOD_TYPES[get(definition, 'type', 'string') as string] ?? 'z.unknown()'
+    const type = lookup(ZOD_TYPES, str(get(definition, 'type', 'string'))) ?? 'z.unknown()'
     const description = get(definition, 'description', '')
     const optional = required.has(key) ? '' : '.optional()'
     const comment = truthy(description) ? `  // ${str(description)}` : ''
@@ -130,7 +130,7 @@ function harnessStep(node: Node): string {
   const ntype = node.type
   const nid = node.id
   const vid = safeId(nid)
-  const desc = HARNESS_DESCRIPTIONS[ntype] ?? ntype
+  const desc = lookup(HARNESS_DESCRIPTIONS, ntype) ?? ntype
   return `// Harness node: ${ntype} — ${desc}
 // State-transparent: receives the full accumulated state and passes it through.
 // Harness side-effects (evidence, world model, etc.) run via the fn_ref bridge.
@@ -221,7 +221,7 @@ function tools(spec: RawSpec): string {
   const lines = ["// ─── Tool stubs ──────────────────────────────────────────────────────────────", '// See: https://mastra.ai/docs/tools', '']
   for (const [id, tool] of Object.entries<any>(defined)) {
     const vid = safeId(id)
-    const body = BUILTIN_TOOLS[id]
+    const body = lookup(BUILTIN_TOOLS, id)
     lines.push(
       `// tool_ref: ${str(get(tool, 'tool_ref', id))}`,
       `const ${vid}Tool = {`,
@@ -627,7 +627,7 @@ ${speakers}
     throw new Error('Subgraph ${flow_ref} not yet wired — see comment above')`)
   }
 
-  if (ntype in HARNESS_DESCRIPTIONS) return harnessStep(node)
+  if (lookup(HARNESS_DESCRIPTIONS, ntype) !== undefined) return harnessStep(node)
 
   if (ntype === 'parallel_join') {
     // the branches' results arrive keyed by step id (.parallel())

@@ -32,6 +32,8 @@ export default defineConfig({
     setupFiles: ['./packages/chat-ui/src/test-setup.ts'],
     exclude: [
       '**/node_modules/**',
+      // local git worktrees hold copies of every test
+      '.claude/**',
       '**/dist/**',
       '**/cypress/**',
       '**/.{idea,git,cache,output,temp}/**',

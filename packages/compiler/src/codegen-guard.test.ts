@@ -28,6 +28,7 @@ describe('condition expressions', () => {
     '1; 2',
     '(1)(2)',
     '$.state.a ==',
+    'True\u00a0&& False',
   ])('refuses %j', (expression) => {
     expect(() => checkExpression(expression)).toThrow(UnsafeSpecError)
   })

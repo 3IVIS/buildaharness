@@ -27,6 +27,13 @@ export function dumps(value: unknown): string {
   return String(value)
 }
 
+/** The escape repr() writes for a character Python calls unprintable. */
+function unprintable(code: number): string {
+  const hex = (width: number) => code.toString(16).padStart(width, '0')
+  if (code < 0x100) return `\\x${hex(2)}`
+  return code < 0x10000 ? `\\u${hex(4)}` : `\\U${hex(8)}`
+}
+
 function reprString(text: string): string {
   const quote = text.includes("'") && !text.includes('"') ? '"' : "'"
   let out = ''
@@ -36,7 +43,7 @@ function reprString(text: string): string {
     else if (c === '\n') out += '\\n'
     else if (c === '\r') out += '\\r'
     else if (c === '\t') out += '\\t'
-    else if (code < 0x20 || code === 0x7f) out += `\\x${code.toString(16).padStart(2, '0')}`
+    else if (c !== ' ' && /[\p{C}\p{Z}]/u.test(c)) out += unprintable(code)
     else out += c
   }
   return `${quote}${out}${quote}`
@@ -57,6 +64,9 @@ export function repr(value: unknown): string {
 export function str(value: unknown): string {
   return typeof value === 'string' ? value : repr(value)
 }
+
+/** A table lookup that does not find names every object inherits, such as toString. */
+export const lookup = <T>(table: Record<string, T>, key: string): T | undefined => (Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined)
 
 /** str.replace: every occurrence, with no special meaning for `$` in the replacement. */
 export const replaceAll = (text: string, find: string, replacement: string) => text.split(find).join(replacement)

@@ -37,7 +37,8 @@ const LINE_FIELDS = words('name label description role')
 // JSON Schemas written by the flow's author: their keys are property names, their values are not settings of ours
 const SCHEMA_FIELDS = words('output_schema input_schema resume_schema schema state_schema')
 
-const TOKEN = /\s*(?:(?<path>\$(?:\.[A-Za-z_]\w*|\[\d+\])+)|(?<number>-?\d+(?:\.\d+)?)|(?<string>'[^'"\\\n\r{}`$]*'|"[^'"\\\n\r{}`$]*")|(?<word>[A-Za-z_]\w*)|(?<op>==|!=|>=|<=|&&|\|\||>|<|!|\(|\)))/y
+// ASCII spaces only, as Python's re.ASCII
+const TOKEN = /[ \t\n\r\f\v]*(?:(?<path>\$(?:\.[A-Za-z_]\w*|\[\d+\])+)|(?<number>-?\d+(?:\.\d+)?)|(?<string>'[^'"\\\n\r{}`$]*'|"[^'"\\\n\r{}`$]*")|(?<word>[A-Za-z_]\w*)|(?<op>==|!=|>=|<=|&&|\|\||>|<|!|\(|\)))/y
 const COMPARISONS = new Set(['==', '!=', '>', '>=', '<', '<=', 'contains', 'in'])
 const LITERALS = new Set(['true', 'false', 'null', 'True', 'False', 'None'])
 
@@ -52,7 +53,7 @@ export function checkExpression(expression: string): void {
     )
   const tokens: { kind: string; text: string }[] = []
   let position = 0
-  while (expression.slice(position).trim()) {
+  while (/[^ \t\n\r\f\v]/.test(expression.slice(position))) {
     TOKEN.lastIndex = position
     const match = TOKEN.exec(expression)
     if (!match?.groups) throw fail()
@@ -167,7 +168,7 @@ function walk(value: unknown, where: string, inSchema: boolean, depth: number): 
     if (key === 'mapping' && Array.isArray(item)) {
       for (const entry of item) if (isObject(entry)) paths(Object.fromEntries(['from', 'to'].filter((k) => k in entry).map((k) => [k, entry[k]])), here)
     }
-    if (key === 'prompt_ref' && isObject(item) && 'version' in item && !(item['version'] === null || typeof item['version'] === 'number')) {
+    if (key === 'prompt_ref' && isObject(item) && 'version' in item && !(item['version'] === null || typeof item['version'] === 'boolean' || Number.isInteger(item['version']))) {
       throw new UnsafeSpecError(`${here}.version must be a number`)
     }
     result.push([key, LINE_FIELDS.has(key) && typeof item === 'string' ? singleLine(item) : walk(item, here, schemaHere, depth + 1)])
