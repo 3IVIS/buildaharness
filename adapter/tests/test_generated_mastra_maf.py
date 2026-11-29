@@ -1,0 +1,120 @@
+"""Runs code generated for Mastra and Microsoft Agent Framework and checks what it does.
+
+The flows here call no model. The Mastra ones go through the real runner and are skipped when it is not built
+(`npm ci && npm run build` in mastra-runner).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+from itertools import pairwise
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from compiler import compile_maf, compile_mastra
+
+TESTS = Path(__file__).resolve().parent
+RUNNER = TESTS.parents[1] / "mastra-runner"
+RUNNER_BUILT = (RUNNER / "dist" / "executor.js").is_file() and (RUNNER / "node_modules" / "@mastra").is_dir()
+
+
+def flow(nodes: list[dict], edges: list[Any] | None = None, **extra: Any) -> dict:
+    """input → the nodes in order → output, unless edges are given as (from, to) pairs or edge objects."""
+    every = [{"id": "start", "type": "input"}, *nodes, {"id": "done", "type": "output"}]
+    if edges is None:
+        ids = [n["id"] for n in every]
+        edges = list(pairwise(ids))
+    edges = [e if isinstance(e, dict) else {"type": "direct", "from": e[0], "to": e[1]} for e in edges]
+    return {"spec_version": "0.2.0", "id": "generated", "name": "generated", "nodes": every, "edges": edges, **extra}
+
+
+def run_maf(code: str, inputs: dict) -> dict:
+    namespace: dict = {}
+    exec(compile(code, "<maf_generated>", "exec"), namespace)
+    return asyncio.run(namespace["_run_flow_async"](dict(inputs)))
+
+
+def run_mastra(code: str, inputs: dict, tmp_path: Path) -> dict:
+    """The final state, as the runner reports it."""
+    if not RUNNER_BUILT:
+        pytest.skip("mastra-runner is not built")
+    file = tmp_path / "workflow.js"
+    file.write_text(code)
+    command = ["node", "--experimental-vm-modules", str(TESTS / "exports" / "run_mastra.mjs"), str(file)]
+    done = subprocess.run(
+        [*command, json.dumps(inputs)],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env={"PATH": os.environ["PATH"], "MASTRA_EXEC_TIMEOUT_MS": "30000"},
+        check=False,
+    )
+    lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+    assert lines, done.stderr[-2000:]
+    result = json.loads(lines[-1][7:])
+    assert result["status"] == "done", result
+    return json.loads(result["output"])
+
+
+# ─── tool_invoke mappings ────────────────────────────────────────────────────
+
+TOOL_NODE = {
+    "id": "call",
+    "type": "tool_invoke",
+    "tool_id": "search",
+    "input_map": {"topic": "$.state.message", "max-hits": "$.state.options.limit", "class": "news"},
+    "output_map": {"result": "found"},
+}
+TOOLS = {
+    "search": {
+        "tool_ref": "search",
+        "source": "local",
+        "input_schema": {
+            "type": "object",
+            "properties": {"topic": {"type": "string"}, "max-hits": {"type": "integer"}, "class": {"type": "string"}},
+            "required": ["topic"],
+        },
+    }
+}
+INPUTS = {"message": "owls", "options": {"limit": 3}}
+
+
+@pytest.mark.parametrize("retried", [False, True], ids=["plain", "with-fail-branch"])
+def test_maf_tool_gets_its_mapped_arguments_and_writes_the_mapped_key(retried: bool) -> None:
+    node = {**TOOL_NODE, **({"fail_branch": {"target": "done"}} if retried else {})}
+    code, _ = compile_maf(flow([node], tools=TOOLS))
+    stub = 'return "Tool search is not yet configured in this runtime."'
+    assert "async def search(self, *, topic: str, max_hits: Optional[int] = None, class_: Optional[str] = None)" in code
+    state = run_maf(code.replace(stub, "return f'{topic}|{max_hits}|{class_}'"), INPUTS)
+    assert state["found"] == "owls|3|news"
+
+
+def test_maf_reads_a_field_of_the_tool_output() -> None:
+    node = {**TOOL_NODE, "output_map": {"count": "$.state.hits"}}
+    code, _ = compile_maf(flow([node], tools=TOOLS))
+    stub = 'return "Tool search is not yet configured in this runtime."'
+    assert run_maf(code.replace(stub, "return '{\"count\": 7}'"), INPUTS)["hits"] == 7
+
+
+def test_maf_tool_without_an_input_map_gets_its_parameters_from_state() -> None:
+    node = {"id": "call", "type": "tool_invoke", "tool_id": "search"}
+    code, _ = compile_maf(flow([node], tools=TOOLS))
+    stub = 'return "Tool search is not yet configured in this runtime."'
+    assert run_maf(code.replace(stub, "return topic"), {"topic": "owls"})["result"] == "owls"
+
+
+@pytest.mark.parametrize("retried", [False, True], ids=["plain", "with-fail-branch"])
+def test_mastra_tool_gets_its_mapped_arguments_and_writes_the_mapped_key(retried: bool, tmp_path: Path) -> None:
+    node = {**TOOL_NODE, **({"fail_branch": {"target": "done"}} if retried else {})}
+    code, _ = compile_mastra(flow([node], tools=TOOLS))
+    assert 'z.object({ "topic": z.string(), "max-hits": z.number().int().optional()' in code
+    stub = 'throw new Error("Implement search tool")'
+    body = "return { result: [context.topic, context['max-hits'], context['class']].join('|') }"
+    state = run_mastra(code.replace(stub, body), INPUTS, tmp_path)
+    assert state["found"] == "owls|3|news"
+    assert state["message"] == "owls"

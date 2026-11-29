@@ -11,7 +11,7 @@ Run:
 """
 
 from __future__ import annotations
-import asyncio, os, re, time
+import asyncio, json, os, re, time
 from typing import Any, Callable, Coroutine, Optional
 
 # ─── Runtime helpers (ADR-001) ────────────────────────────────────────────────
@@ -94,12 +94,25 @@ class _ToolStubs:
 
 _TOOL_STUBS = _ToolStubs()
 
+def _tool_field(result: Any, field: str) -> Any:
+    """A field of a tool's output (an object, or one written as JSON); 'result' also names the whole output."""
+    value = result
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    if isinstance(value, dict) and field in value:
+        return value[field]
+    return result if field == 'result' else None
+
+
 # ─── Node functions ──────────────────────────────────────────────────────────
 
 # call_tool
 async def node_call_tool(state: dict) -> dict:
-    result = await _TOOL_STUBS.echo(**{'query': '$.state.message'})
-    return {'result': 'tool_result'}
+    result = await _TOOL_STUBS.echo(**{'query': _resolve(state, '$.state.message')})
+    return {'tool_result': _tool_field(result, 'result')}
 
 # ─── Flow runner ─────────────────────────────────────────────────────────────
 

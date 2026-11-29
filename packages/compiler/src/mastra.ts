@@ -42,6 +42,41 @@ function tsResolveStateExpr(expr: string, stateVar: string, asString: boolean): 
   return asString ? `String(${accessor} ?? '')` : `(${accessor} ?? null)`
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/** A mapping's value as JavaScript: a `$.` path read from `root`, any other value as written. */
+function jsValue(value: unknown, root: string): string {
+  if (typeof value !== 'string' || !value.startsWith('$.')) return JSON.stringify(value) ?? 'null'
+  const path = value === '$.state' ? '' : value.replace(/^\$\.(state\.)?/, '')
+  const steps = path.match(/[^.[\]]+/g) ?? []
+  return `(${root}${steps.map((s) => `?.[${/^\d+$/.test(s) ? s : dumps(s)}]`).join('')} ?? null)`
+}
+
+const stateKey = (path: unknown) => str(path).replace(/^\$\.(state\.)?/, '')
+
+/**
+ * The parameters a tool takes: its input_schema's properties, then anything else a tool_invoke node passes it.
+ * Null for the default single `query`.
+ */
+function toolParams(spec: RawSpec, id: string, tool: any): { name: string; type: string; required: boolean }[] | null {
+  const schema: Record<string, unknown> = isObject(tool?.input_schema) ? tool.input_schema : {}
+  const properties = isObject(schema['properties']) ? schema['properties'] : {}
+  const required = new Set<unknown>(Array.isArray(schema['required']) ? schema['required'] : [])
+  const params = Object.entries(properties).map(([name, p]) => ({
+    name,
+    type: lookup(ZOD_TYPES, str(get(isObject(p) ? p : {}, 'type', 'string'))) ?? 'z.unknown()',
+    required: required.has(name),
+  }))
+  for (const node of get<Node[]>(spec, 'nodes', [])) {
+    if (node.type !== 'tool_invoke' || node.tool_id !== id || !isObject(node.input_map)) continue
+    for (const name of Object.keys(node.input_map)) {
+      if (!params.some((p) => p.name === name)) params.push({ name, type: 'z.unknown()', required: false })
+    }
+  }
+  const onlyQuery = params.length === 1 && params[0]!.name === 'query' && ['z.string()', 'z.unknown()'].includes(params[0]!.type)
+  return !params.length || onlyQuery ? null : params
+}
+
 const edgeFrom = (e: any): string => get(e, 'from', get(e, 'source', ''))
 const edgeTo = (e: any): string => get(e, 'to', get(e, 'target', ''))
 
@@ -223,12 +258,17 @@ function tools(spec: RawSpec): string {
   for (const [id, tool] of Object.entries<any>(defined)) {
     const vid = safeId(id)
     const body = lookup(BUILTIN_TOOLS, id)
+    // a built-in body reads context.query
+    const params = body ? null : toolParams(spec, id, tool)
+    const inputSchema = params
+      ? `z.object({ ${params.map((p) => `${dumps(p.name)}: ${p.type}${p.required ? '' : '.optional()'}`).join(', ')} })`
+      : 'z.object({ query: z.string() })'
     lines.push(
       `// tool_ref: ${str(get(tool, 'tool_ref', id))}`,
       `const ${vid}Tool = {`,
       `  id: ${dumps(id)},`,
       `  description: ${dumps(get(tool, 'description', id))},`,
-      '  inputSchema: z.object({ query: z.string() }),',
+      `  inputSchema: ${inputSchema},`,
       '  outputSchema: z.object({ result: z.string() }),',
       '  execute: async ({ context }) => {',
       body ? body.join('\n') : `    throw new Error(${dumps(`Implement ${id} tool`)})`,
@@ -340,13 +380,23 @@ ${indented}
   if (ntype === 'tool_invoke') {
     const tool_id = str(get(node, 'tool_id', ''))
     const tool_var = tool_id ? `${safeId(tool_id)}Tool` : 'undefined'
-    const out_key = 'result'
     const { target: fb_target, attempts: fb_retry } = failBranch(node)
+    // input_map: parameter → state path. Without one the tool gets the whole state.
+    const context = isObject(node.input_map) && truthy(node.input_map)
+      ? `{ ${Object.entries(node.input_map).map(([name, from]) => `${dumps(name)}: ${jsValue(from, '_state')}`).join(', ')} }`
+      : '_state'
+    // output_map: field of the tool's output → state key. `result` also names the whole output.
+    const field = (name: string) => `result?.[${dumps(name)}] ?? ${name === 'result' ? 'result' : 'null'}`
+    const returned = isObject(node.output_map) && truthy(node.output_map)
+      ? `{ ..._state, ${Object.entries(node.output_map).map(([name, to]) => `[${dumps(stateKey(to))}]: ${field(name)}`).join(', ')} }`
+      : '{ ..._state, result: result }'
+    const merge = '    const _state = { ...(triggerData ?? {}), ...inputData }'
     const body = truthy(fb_target) ? `    // Invoke tool '${tool_id}' with fail_branch → '${fb_target}' (max_attempts=${fb_retry})
+${merge}
     for (let _attempt = 0; _attempt < ${fb_retry}; _attempt++) {
       try {
-        const result = await ${tool_var}.execute({ context: inputData ?? {} })
-        return { ${out_key}: result }
+        const result = await ${tool_var}.execute({ context: ${context} })
+        return ${returned}
       } catch (err) {
         if (_attempt === ${fb_retry} - 1) {
           throw Object.assign(new Error(String(err)), { failTarget: ${dumps(fb_target)} })
@@ -354,9 +404,9 @@ ${indented}
       }
     }
     throw new Error('Unreachable')` : `    // Invoke tool '${tool_id}'
-    const _state = { ...(triggerData ?? {}), ...inputData }
-    const result = await ${tool_var}.execute({ context: _state })
-    return { ..._state, ${out_key}: result }`
+${merge}
+    const result = await ${tool_var}.execute({ context: ${context} })
+    return ${returned}`
     return wrap(PASSTHROUGH, RECORD, body)
   }
 

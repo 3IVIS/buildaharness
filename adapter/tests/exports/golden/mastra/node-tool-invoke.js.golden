@@ -41,8 +41,8 @@ const callToolStep = createStep({
   execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
     // Invoke tool 'echo'
     const _state = { ...(triggerData ?? {}), ...inputData }
-    const result = await echoTool.execute({ context: _state })
-    return { ..._state, result: result }
+    const result = await echoTool.execute({ context: { "query": (_state?.["message"] ?? null) } })
+    return { ..._state, ["tool_result"]: result?.["result"] ?? result }
   },
 })
 

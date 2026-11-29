@@ -390,7 +390,7 @@ function imports(spec: RawSpec): string {
   const needsSkBase = SK_NODE_TYPES.some((t) => types.has(t))
   const needsSkTools = anyAgentUsesTools(spec, tools)
 
-  const lines: string[] = ['from __future__ import annotations', 'import asyncio, os, re, time', 'from typing import Any, Callable, Coroutine, Optional']
+  const lines: string[] = ['from __future__ import annotations', hasOutputMap(spec) ? 'import asyncio, json, os, re, time' : 'import asyncio, os, re, time', 'from typing import Any, Callable, Coroutine, Optional']
   if (needsSkBase) lines.push('from semantic_kernel import Kernel', 'from semantic_kernel.connectors.ai.open_ai import OpenAIChatCompletion', 'from semantic_kernel.contents import ChatMessageContent, ChatHistory, AuthorRole')
   if (needsSkTools) lines.push('from semantic_kernel.functions import kernel_function, KernelPlugin')
   if (types.has('agent_role') || types.has('agent_debate')) lines.push('from semantic_kernel.agents import ChatCompletionAgent, AgentGroupChat')
@@ -581,6 +581,66 @@ const BUILTIN_TOOLS: Record<string, MafToolImpl> = {
   web_search: ['from langchain_community.tools import DuckDuckGoSearchRun as _DDGSearch', ['_ddg = _DDGSearch()', 'return _ddg.invoke(query)']],
 }
 
+const PY_KEYWORDS = new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' '))
+const PY_TYPES: Record<string, string> = { string: 'str', integer: 'int', number: 'float', boolean: 'bool', array: 'list', object: 'dict' }
+
+/** `base`, or `base` numbered until `taken` does not hold it; the result is added to `taken`. */
+function unique(base: string, taken: Set<string>): string {
+  let name = base
+  for (let n = 2; taken.has(name); n++) name = `${base}_${n}`
+  taken.add(name)
+  return name
+}
+
+interface ToolParam { name: string; py: string; type: string; required: boolean }
+
+/**
+ * The parameters a tool takes: its input_schema's properties, then anything else a tool_invoke node passes it.
+ * Null for the default single `query`.
+ */
+function toolParams(spec: RawSpec, tid: unknown, tool: unknown): ToolParam[] | null {
+  const schema = isDict(tool) && isDict(tool['input_schema']) ? tool['input_schema'] : {}
+  const properties = isDict(schema['properties']) ? schema['properties'] : {}
+  const required = new Set<unknown>(Array.isArray(schema['required']) ? schema['required'] : [])
+  const found = new Map<string, { type: string; required: boolean }>()
+  for (const [name, p] of Object.entries(properties)) {
+    const type = isDict(p) && hasOwn(PY_TYPES, p['type']) ? (PY_TYPES[p['type'] as string] as string) : 'Any'
+    found.set(name, { type, required: required.has(name) })
+  }
+  for (const node of get<Node[]>(spec, 'nodes', [])) {
+    if (node.type !== 'tool_invoke' || node.tool_id !== tid || !isDict(node.input_map)) continue
+    for (const name of Object.keys(node.input_map)) if (!found.has(name)) found.set(name, { type: 'Any', required: false })
+  }
+  const query = found.get('query')
+  if (!found.size || (found.size === 1 && query && (query.type === 'str' || query.type === 'Any'))) return null
+  const taken = new Set(['self'])
+  return [...found].map(([name, p]) => {
+    let py = name.replace(/\W/g, '_').replace(/^(?=\d|$)/, '_')
+    if (PY_KEYWORDS.has(py)) py += '_'
+    return { name, py: unique(py, taken), ...p }
+  })
+}
+
+const signature = (params: ToolParam[]) =>
+  `self, *, ${params.map((p) => (p.required ? `${p.py}: ${p.type}` : `${p.py}: Optional[${p.type}] = None`)).join(', ')}`
+
+/** The tool_invoke nodes that name state keys for the tool's output. */
+const hasOutputMap = (spec: RawSpec) => get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'tool_invoke' && isDict(n.output_map) && truthy(n.output_map))
+
+const toolFieldHelper = `def _tool_field(result: Any, field: str) -> Any:
+    """A field of a tool's output (an object, or one written as JSON); 'result' also names the whole output."""
+    value = result
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    if isinstance(value, dict) and field in value:
+        return value[field]
+    return result if field == 'result' else None
+
+`
+
 function toolStubs(spec: RawSpec, extra: Record<string, MafToolImpl>): string {
   const tools = dictOr(spec['tools'], 'tools')
   if (!truthy(tools)) return ''
@@ -600,15 +660,20 @@ function toolStubs(spec: RawSpec, extra: Record<string, MafToolImpl>): string {
 
     const builtin = hasOwn(extra, tid) ? extra[tid] : hasOwn(BUILTIN_TOOLS, tid) ? BUILTIN_TOOLS[tid] : undefined
     let methodLines: string[]
-    if (source === 'mcp' && truthy(mcp_url)) {
+    const mcp = source === 'mcp' && truthy(mcp_url)
+    // a built-in or plugin body is written against `query`
+    const params = builtin && !mcp ? null : toolParams(spec, tid, tdef)
+    if (mcp) {
+      const args = params ? signature(params) : 'self, query: str'
+      const sent = params ? `{${params.map((a) => `${repr(a.name)}: ${a.py}`).join(', ')}}` : "{'query': query}"
       const env_var = replaceAll(replaceAll(text(mcp_url, 'mcp_server_url'), '${', ''), '}', '')
-      methodLines = [`    async def ${vid}(self, query: str) -> str:`, `        # MCP tool — calls server at env var ${repr(env_var)}`, '        import httpx', `        url = os.environ.get(${repr(env_var)}, '')`, '        if not url:', `            raise RuntimeError(f"MCP server URL env var ${repr(env_var)} is not set")`, '        async with httpx.AsyncClient() as client:', "            r = await client.post(url, json={'query': query})", '            return r.text', '']
+      methodLines = [`    async def ${vid}(${args}) -> str:`, `        # MCP tool — calls server at env var ${repr(env_var)}`, '        import httpx', `        url = os.environ.get(${repr(env_var)}, '')`, '        if not url:', `            raise RuntimeError(f"MCP server URL env var ${repr(env_var)} is not set")`, '        async with httpx.AsyncClient() as client:', `            r = await client.post(url, json=${sent})`, '            return r.text', '']
     } else if (builtin) {
       const [importLine, body] = builtin
       if (importLine) importLines.push(importLine)
       methodLines = [`    async def ${vid}(self, query: str) -> str:`, ...body.map((stmt) => `        ${str(stmt)}`), '']
     } else {
-      methodLines = [`    async def ${vid}(self, query: str = '') -> str:`, `        ${pyStr(desc)}`, `        return "Tool ${str(tid)} is not yet configured in this runtime."`, '']
+      methodLines = [`    async def ${vid}(${params ? signature(params) : "self, query: str = ''"}) -> str:`, `        ${pyStr(desc)}`, `        return "Tool ${str(tid)} is not yet configured in this runtime."`, '']
     }
 
     if (agentsUseTools) lines.push(`    @kernel_function(name=${repr(vid)}, description=${repr(desc)})`)
@@ -643,7 +708,7 @@ function failBranch(node: Node) {
 const NO_FUNCTION = new Set(['input', 'output', 'annotation', 'condition', 'parallel_fork', 'parallel_join'])
 
 /** The async function for one node; null for the nodes the flow runner handles itself. */
-function nodeFunction(node: Node, spec: RawSpec, contextMap: Map<unknown, unknown[]>, warnings: string[]): string | null {
+function nodeFunction(node: Node, spec: RawSpec, contextMap: Map<unknown, unknown[]>, warnings: string[], extraToolImpls: Record<string, MafToolImpl>): string | null {
   const ntype: string = node.type
   const nid: string = node.id
   const vid = safeId(nid)
@@ -720,8 +785,30 @@ return {}
 
     const registered = hasOwn(tools, hashable(tool_id, 'tool_id'))
     const plugin_fn = registered ? `_TOOL_STUBS.${safeId(tool_id)}` : 'None'
-    const in_expr = truthy(input_map) ? repr(input_map) : "{'query': str(state)}"
-    const out_expr = truthy(output_map) ? repr(output_map) : "{'result': result}"
+    const implemented = registered && (hasOwn(BUILTIN_TOOLS, tool_id) || hasOwn(extraToolImpls, tool_id))
+    const params = registered && !implemented ? toolParams(spec, tool_id, tools[tool_id as string]) : null
+    const pyName = (name: string) => params?.find((a) => a.name === name)?.py ?? name
+
+    // input_map: parameter → state path (any other value is passed as it is)
+    let in_expr: string
+    if (isDict(input_map) && truthy(input_map)) {
+      const args = Object.entries(input_map).map(([name, from]) => {
+        if (typeof from !== 'string' || !from.startsWith('$.')) return `${repr(pyName(name))}: ${repr(from)}`
+        if (from.includes('[')) warnings.push(`tool_invoke '${str(nid)}': input_map '${name}' reads a list index, which the generated Python cannot; it will be None`)
+        return `${repr(pyName(name))}: _resolve(state, ${repr(from)})`
+      })
+      in_expr = `{${args.join(', ')}}`
+      if (implemented && Object.keys(input_map).some((name) => name !== 'query')) warnings.push(`tool_invoke '${str(nid)}': the implementation of '${str(tool_id)}' takes only 'query'`)
+    } else if (truthy(input_map)) in_expr = repr(input_map)
+    else if (params) in_expr = `{${params.map((a) => `${repr(a.py)}: state.get(${repr(a.name)})`).join(', ')}}`
+    else in_expr = "{'query': str(state)}"
+
+    // output_map: field of the tool's output → state key
+    let out_expr = "{'result': result}"
+    if (isDict(output_map) && truthy(output_map)) {
+      const fields = Object.entries(output_map).map(([field, to]) => `${repr(str(to).replace(/^\$\.(state\.)?/, ''))}: _tool_field(result, ${repr(field)})`)
+      out_expr = `{${fields.join(', ')}}`
+    } else if (truthy(output_map)) out_expr = repr(output_map)
 
     if (!registered) warnings.push(`tool_invoke '${str(nid)}': tool_id='${str(tool_id)}' not in tools registry — stub emitted`)
 
@@ -1284,6 +1371,7 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
     kernelFactory(spec),
     memoryStores(spec),
     toolStubs(spec, extraToolImpls),
+    hasOutputMap(spec) ? toolFieldHelper : '',
     harnessEnabled ? harnessPreamble() : '',
   ]
 
@@ -1297,7 +1385,7 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
 async def node_${vid}(state: dict) -> dict: return {}
 `)
     }
-    const fn = nodeFunction(node, spec, contextMap, warnings)
+    const fn = nodeFunction(node, spec, contextMap, warnings, extraToolImpls)
     if (fn) nodeFunctions.push(fn)
   }
   parts.push(nodeFunctions.join('\n'))
