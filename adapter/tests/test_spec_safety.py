@@ -210,3 +210,18 @@ def test_an_agent_id_cannot_hold_quotes(agent_id: str) -> None:
 def test_an_mcp_address_may_name_environment_variables() -> None:
     spec = {"nodes": [], "tools": {"t": {"tool_ref": "x", "source": "mcp", "mcp_server_url": "${MCP_URL}/sse?k=1"}}}
     assert prepare_for_codegen(spec) == spec
+
+
+@pytest.mark.parametrize("source", ["process.env.OPENAI_API_KEY", "$.state.a[process.env.KEY]", "globalThis.process"])
+def test_a_mapping_source_that_is_not_a_state_path_is_text(source: str) -> None:
+    nodes = [{"id": "in", "type": "input"}, {"id": "t", "type": "transform", "mapping": [{"from": source, "to": "x"}]}]
+    code, _ = compile_mastra({"id": "f", "nodes": nodes, "edges": [{"from": "in", "to": "t"}]})
+    assert f'out["x"] = {json.dumps(source)}' in code
+
+
+def test_a_mapping_source_that_is_a_state_path_is_read() -> None:
+    mapping = [{"from": "$.state.a.b", "to": "x"}, {"from": "$.output.x", "to": "$.output.y"}]
+    nodes = [{"id": "in", "type": "input"}, {"id": "t", "type": "transform", "mapping": mapping}]
+    code, _ = compile_mastra({"id": "f", "nodes": nodes, "edges": [{"from": "in", "to": "t"}]})
+    assert 'out["x"] = state.a.b' in code
+    assert 'out["y"] = out.x' in code

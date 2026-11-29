@@ -65,6 +65,9 @@ def _ts_escape(s: str) -> str:
 
 import re as _re  # noqa: E402
 
+# a mapping source that may be written as code: a path into the state or into what has been mapped
+_STATE_SOURCE = _re.compile(r"\$\.(?:state|output)(?:\.[A-Za-z_]\w*|\[\d+\])+", _re.ASCII)
+
 
 def ts_prompt(s: str, data_var: str = "triggerData") -> str:
     """Convert a Handlebars-style prompt template to a TypeScript template literal.
@@ -591,8 +594,12 @@ const {vid}Step = createStep({{
             for m in mapping:
                 frm = m.get("from", "")
                 to = m.get("to", "")
-                # Simplistic path resolution — $.state.foo → state.foo
-                frm_expr = frm.replace("$.state.", "state.").replace("$.output.", "out.")
+                # $.state.foo → state.foo. Anything that is not such a path is text: written as it stands it would be
+                # code, with the runner's environment (and its model keys) in reach.
+                if _STATE_SOURCE.fullmatch(frm):
+                    frm_expr = frm.replace("$.state.", "state.").replace("$.output.", "out.")
+                else:
+                    frm_expr = json.dumps(frm)
                 to_key = to.split(".")[-1] if "." in to else to
                 lines.append(f"    out[{json.dumps(to_key)}] = {frm_expr}")
             lines.append("    return out")
