@@ -231,3 +231,32 @@ async def test_langgraph_refuses_to_resume_a_run_it_no_longer_holds(client, auth
     # the worker that does hold it can still resume
     run_api._lg_runtime_state[job_id] = held
     assert _state(await _resumed(client, auth_headers, job_id, {"ok": True}))["after"] == "hello"
+
+
+@pytest.mark.parametrize("after_a_pause", [False, True])
+async def test_langgraph_shows_a_node_that_took_its_fail_branch_as_failed(
+    client, auth_headers, lg, after_a_pause
+) -> None:
+    pause = [_pause("review", output_key="answer")] if after_a_pause else []
+    chain = ["start", *[n["id"] for n in pause], "call", "done"]
+    spec = _flow(
+        *pause,
+        # the generated tool is a stub, which raises
+        {"id": "call", "type": "tool_invoke", "tool_id": "lookup", "fail_branch": {"target": "fallback"}},
+        _copy("fallback", "message", "after"),
+        edges=[*pairwise(chain), ("fallback", "done")],
+        tools={"lookup": {"tool_ref": "lookup", "description": "Look something up."}},
+        flow_config={"checkpoint": {"enabled": True}},
+        state_schema=_typed("message", "answer", "after"),
+    )
+    job_id = await _start(client, auth_headers, "langgraph", spec, {"message": "hello"})
+    if after_a_pause:
+        job = await _resumed(client, auth_headers, job_id, {"ok": True})
+    else:
+        job = await _status(client, auth_headers, job_id)
+
+    assert _state(job)["after"] == "hello"  # the flow went on
+    assert _events(job)["call"] == ["pending", "running", "error"]
+    assert _events(job)["fallback"] == ["pending", "running", "done"]
+    failed = next(e for e in job["node_events"] if e["status"] == "error")
+    assert "NotImplementedError" in failed["error_message"]

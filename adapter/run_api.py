@@ -443,7 +443,7 @@ async def _mark_stale_nodes_done(job_id: str, trackable: list[str], db: AsyncSes
     for e in job.node_events or []:
         latest_status[e["node_id"]] = e["status"]
     for nid in trackable:
-        if latest_status.get(nid) not in ("done", "paused"):
+        if latest_status.get(nid) not in ("done", "paused", "error"):
             await _emit(job_id, nid, "done", db)
 
 
@@ -485,6 +485,19 @@ async def _job_update(job_id: str, db: AsyncSession, **fields: Any) -> None:
 # ─── LangGraph streaming helper ───────────────────────────────────────────────
 
 
+def _lg_fail_keys(spec: dict) -> dict[str, str]:
+    """node id → the state field in which the node records that every attempt failed.
+
+    A node with a fail_branch does not raise: the generated code (packages/compiler/src/langgraph.ts, failRoutes)
+    puts the error in this field and the graph goes on to the branch's target.
+    """
+    return {
+        n["id"]: f"_fail_{safe_id(n['id'])}"
+        for n in spec.get("nodes", [])
+        if n.get("type") in ("llm_call", "tool_invoke") and (n.get("fail_branch") or {}).get("target")
+    }
+
+
 def _stream_graph(
     job_id: str,
     compiled_graph: Any,
@@ -492,6 +505,7 @@ def _stream_graph(
     config: dict,
     trackable: list[str],
     emit_cb: Any,
+    fail_keys: dict[str, str] | None = None,
 ) -> dict:
     """Stream a LangGraph graph synchronously (runs in an executor thread).
 
@@ -537,6 +551,7 @@ def _stream_graph(
                 if evt_type == "task":
                     # Node about to start — record wall-clock start time.
                     node_start_times[node_name] = datetime.now(UTC)
+                    done_nodes.discard(node_name)  # a loop runs a node again
                     emit_cb(node_name, "running", None, None)
                     _current_node = node_name
 
@@ -545,7 +560,12 @@ def _stream_graph(
                     if node_name not in done_nodes:
                         t0 = node_start_times.get(node_name, datetime.now(UTC))
                         ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-                        emit_cb(node_name, "done", ms, None)
+                        written = payload.get("result") or {}
+                        failure = dict(written).get((fail_keys or {}).get(node_name, ""))
+                        if failure is None:
+                            emit_cb(node_name, "done", ms, None)
+                        else:
+                            emit_cb(node_name, "error", ms, None, str(failure))
                         done_nodes.add(node_name)
                         if _current_node == node_name:
                             _current_node = None
@@ -1275,6 +1295,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
             "compiled_graph": compiled_graph,
             "lg_config": config,
             "trackable": trackable,
+            "fail_keys": _lg_fail_keys(spec),
         }
 
         async with _job_session() as db:
@@ -1297,6 +1318,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                 config,
                 trackable,
                 emit_cb,
+                _lg_runtime_state[job_id]["fail_keys"],
             )
         except Exception as exc:
             if _is_interrupt(exc):
@@ -1381,6 +1403,7 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, org_id: str | Non
                 config,
                 trackable,
                 emit_cb,
+                rt["fail_keys"],
             )
         except Exception as exc:
             if _is_interrupt(exc):
