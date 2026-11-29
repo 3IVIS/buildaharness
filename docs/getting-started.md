@@ -205,7 +205,7 @@ Confirm everything is working with the test suites. No running stack is required
 # Frontend
 npm test
 
-# Adapter (1764 tests)
+# Adapter (1812 tests)
 pytest adapter/tests/ -v
 
 # Harness unit tests
