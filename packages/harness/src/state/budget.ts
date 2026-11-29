@@ -111,3 +111,14 @@ export class Budget {
     return new Budget(json)
   }
 }
+
+/**
+ * The recovery budget (`HarnessRunOptions.recoveryBudget`): how much re-planning one run may spend getting unstuck. On a
+ * Budget, `calls` counts recovery plan revisions — the one thing the run itself consumes, as in the Python runtime. The
+ * limits are RecoveryBudget's defaults (adapter/harness/recovery.py): 3 plan revisions, 2.0 cost, 300 seconds. Cost and
+ * time are never consumed by the run; they only matter for a budget handed in already spent. (RecoveryBudget's
+ * max_tool_calls has no counterpart: nothing in either runtime consumes it.)
+ */
+export function makeRecoveryBudget(limits?: Partial<BudgetData>): Budget {
+  return new Budget({ maxCalls: 3, maxCost: 2, maxTime: 300, ...limits })
+}
