@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 // The strict, published schema (the canvas's own parseFlowSpec is the lenient editor one).
-import { FlowSpec } from '../../../spec/schema'
+import { FlowSpec } from '@buildaharness/flow-spec'
 
 const flow = (harness_config: Record<string, unknown>) => ({
   spec_version: '1.0.0',
