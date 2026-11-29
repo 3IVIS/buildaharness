@@ -22,8 +22,8 @@ Phase 3 — Postgres job store (migration 0004):
   - WEB_CONCURRENCY guard removed — multiple workers are now safe.
   - Background tasks use a dedicated _bg_SessionLocal to get DB sessions
     outside the request/response lifecycle.
-  - LangGraph resume re-compiles the graph from the flow spec if the
-    process-local _lg_runtime_state was lost after a restart.
+  - A paused LangGraph run is held in process memory (_lg_runtime_state); resume
+    is refused when this process does not hold it.
   - _evict_stale_jobs() issues a DELETE WHERE status IN ('done','error')
     AND ended_at < cutoff instead of iterating an in-memory dict.
   - a2a_api.py imports the public helpers (_jobs_get, _jobs_create,
@@ -363,13 +363,19 @@ async def _evict_stale_jobs(db: AsyncSession) -> None:
 # a live Python object.  We keep it in a process-local dict for the duration of
 # a paused HITL job so the resume path can reuse it without re-compiling.
 #
-# If the process restarts between pause and resume, _lg_runtime_state will not
-# contain the entry; _resume_langgraph detects this and recompiles from the spec
-# that the caller passes in the resume request body.
+# The paused run's checkpoint lives in that object too: the generated code only has
+# an in-memory checkpointer.  If the process restarts between pause and resume, or
+# the resume reaches another worker, there is nothing to continue from — compiling
+# the flow again would give an empty checkpoint — so the resume is refused.
 #
 # Non-HITL jobs are evicted from this dict as soon as they reach done/error.
 
 _lg_runtime_state: dict[str, dict[str, Any]] = {}
+
+_LG_STATE_LOST = (
+    "Cannot resume: the paused LangGraph run is held in the memory of the API process that started it, and this "
+    "process does not have it (it restarted, or another worker ran it). Start the run again."
+)
 
 
 # ─── Internal node-event / job-update helpers ─────────────────────────────────
@@ -1330,13 +1336,8 @@ async def _handle_pause(job_id: str, exc: Exception) -> None:
 
 
 @_lf_observe(name="langgraph-flow-resume", as_type="chain")
-async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_id: str | None = None) -> None:
-    """Resume a paused LangGraph job.
-
-    Re-uses the compiled graph from _lg_runtime_state when available.
-    Falls back to recompiling from spec if the process restarted since the job
-    was paused (spec must be passed in the ResumeRequest body in that case).
-    """
+async def _resume_langgraph(job_id: str, resume_payload: dict, org_id: str | None = None) -> None:
+    """Resume a paused LangGraph job from the compiled graph and checkpoint held in _lg_runtime_state."""
     async with _job_session() as db:
         await _job_update(job_id, db, status="running", hitl_state=None)
         trace_id, trace_url = _lf_trace_info()
@@ -1348,33 +1349,12 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
     try:
         from langgraph.types import Command
 
-        rt = _lg_runtime_state.get(job_id, {})
-        compiled_graph = rt.get("compiled_graph")
-        config = rt.get("lg_config")
-        trackable = rt.get("trackable")
-
-        if compiled_graph is None:
-            # Process restarted — recompile from the spec supplied by the caller.
-            if not spec:
-                raise RuntimeError(
-                    "Cannot resume: compiled graph was lost after a process restart. "
-                    "Re-submit the original flow spec in the 'spec' field of the resume request."
-                )
-            code, _ = await asyncio.to_thread(compile_langgraph, spec)
-            namespace: dict = {}
-            exec(compile(code, "<langgraph_generated>", "exec"), namespace)
-            compiled_graph = namespace.get("compiled")
-            if compiled_graph is None:
-                raise RuntimeError("Re-compile after restart: no 'compiled' variable")
-            _thread_id = f"{org_id}:{job_id}" if org_id else job_id
-            config = {"configurable": {"thread_id": _thread_id}}
-            skip = {"input", "output", "annotation"}
-            trackable = [n["id"] for n in spec.get("nodes", []) if n.get("type") not in skip]
-            _lg_runtime_state[job_id] = {
-                "compiled_graph": compiled_graph,
-                "lg_config": config,
-                "trackable": trackable,
-            }
+        rt = _lg_runtime_state.get(job_id)
+        if rt is None:
+            raise RuntimeError(_LG_STATE_LOST)
+        compiled_graph = rt["compiled_graph"]
+        config = rt["lg_config"]
+        trackable = rt["trackable"]
 
         loop = asyncio.get_running_loop()
         emit_cb = _EmitCallback(job_id, loop, _job_session)
@@ -1389,7 +1369,7 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
                 compiled_graph,
                 Command(resume=resume_payload),
                 config,
-                trackable or [],
+                trackable,
                 emit_cb,
             )
         except Exception as exc:
@@ -1402,7 +1382,7 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
             await emit_cb.written()
 
         async with _job_session() as db:
-            await _mark_stale_nodes_done(job_id, trackable or [], db)
+            await _mark_stale_nodes_done(job_id, trackable, db)
 
         _lf_update_trace_output(final_state)
         output = _json.dumps(final_state, default=str, indent=2)
@@ -1647,6 +1627,9 @@ async def resume_flow(
         _validate_spec(req.spec)
 
     # Refused here, before anything changes, so that the job stays paused and can be resumed correctly.
+    # (With several workers, the one that holds the paused run can still take a later request.)
+    if job.runtime == "langgraph" and job_id not in _lg_runtime_state:
+        raise HTTPException(status_code=409, detail=_LG_STATE_LOST)
     if job.runtime == "microsoft_agent_framework":
         refusal = _maf_resume_refusal(job_id, job.hitl_state or {}, req.spec)
         if refusal:
@@ -1657,7 +1640,7 @@ async def resume_flow(
     elif job.runtime == "microsoft_agent_framework":
         background.add_task(_resume_maf, job_id, req.payload, req.spec, str(job.org_id) if job.org_id else None)
     else:
-        background.add_task(_resume_langgraph, job_id, req.payload, req.spec, str(job.org_id) if job.org_id else None)
+        background.add_task(_resume_langgraph, job_id, req.payload, str(job.org_id) if job.org_id else None)
     return {"job_id": job_id, "status": "running"}
 
 

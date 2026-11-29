@@ -171,3 +171,19 @@ async def test_langgraph_records_every_event_and_names_the_paused_node(client, a
     job = await _resumed(client, auth_headers, job_id, {"ok": True})
     assert _state(job)["answer"] == {"ok": True}
     assert _events(job)["last"] == ["pending", "running", "done"]
+
+
+async def test_langgraph_refuses_to_resume_a_run_it_no_longer_holds(client, auth_headers, lg) -> None:
+    """The checkpoint is in memory, so compiling the flow again after a restart cannot continue the run."""
+    job_id = await _start(client, auth_headers, "langgraph", LG_PAUSE, {"message": "hello"})
+    held = run_api._lg_runtime_state.pop(job_id)  # as after a restart, or on another worker
+    before = await _status(client, auth_headers, job_id)
+
+    for spec in (LG_PAUSE, None):
+        r = await _resume(client, auth_headers, job_id, {"ok": True}, spec)
+        assert r.status_code == 409 and "Start the run again" in r.json()["detail"], r.text
+    assert await _status(client, auth_headers, job_id) == before
+
+    # the worker that does hold it can still resume
+    run_api._lg_runtime_state[job_id] = held
+    assert _state(await _resumed(client, auth_headers, job_id, {"ok": True}))["after"] == "hello"
