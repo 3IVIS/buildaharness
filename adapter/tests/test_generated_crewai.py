@@ -55,7 +55,9 @@ def _execute(spec: dict, model: tuple, tmp_path: Path, inputs: dict | None = Non
 
 
 def _task_list(code: str) -> list[str]:
-    return re.search(r"^    tasks=\[(.*)\],$", code, re.MULTILINE)[1].split(", ")
+    found = re.search(r"^    tasks=\[(.*)\],$", code, re.MULTILINE)
+    assert found, "no task list in the generated code"
+    return found[1].split(", ")
 
 
 def _flow(*nodes: dict, **extra: Any) -> dict:
@@ -121,7 +123,7 @@ _STEPS = "def count(state):\n    return {'runs': state.get('runs', 0) + 1, 'saw'
 
 @pytest.mark.parametrize("extra", [{"harness_meta": {"enabled": True}}, {"nodes": [_FN]}], ids=["harness", "fn_ref"])
 def test_with_only_one_of_harness_and_fn_ref_every_step_is_in_the_crew(extra: dict) -> None:
-    nodes = [
+    nodes: list[dict[str, Any]] = [
         {"id": "approve", "type": "hitl_breakpoint"},
         {"id": "save", "type": "memory_write", "store_id": "s", "key_expr": "k", "value_expr": "v"},
         {"id": "route", "type": "condition", "branches": [{"target": "ask"}]},
@@ -315,7 +317,8 @@ def test_a_task_takes_context_only_from_tasks_made_before_it(flow: Path) -> None
         if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call):
             for keyword in statement.value.keywords:
                 if keyword.arg == "context":
-                    assert {name.id for name in keyword.value.elts} <= made
+                    assert isinstance(keyword.value, ast.List)
+                    assert {name.id for name in keyword.value.elts if isinstance(name, ast.Name)} <= made
             made.update(t.id for t in statement.targets if isinstance(t, ast.Name))
 
 

@@ -151,7 +151,7 @@ LOAD = {
 
 @pytest.mark.parametrize("backend", ["in_memory", None], ids=["in-memory", "undeclared-store"])
 def test_mastra_memory_read_returns_what_was_written(backend: str | None, tmp_path: Path) -> None:
-    stores = {"memory_stores": {"notes": {"type": "key_value", "backend": backend}}} if backend else {}
+    stores: dict[str, Any] = {"memory_stores": {"notes": {"type": "key_value", "backend": backend}}} if backend else {}
     nodes = [write("save", "$.state.fact"), write("update", "$.state.newer.fact"), LOAD]
     code, _ = compile_mastra(flow(nodes, **stores))
     state = run_mastra(code, {"who": "ada", "fact": "old", "newer": {"fact": "S3CRET"}}, tmp_path)
@@ -229,7 +229,9 @@ CLASHING = ["a-b", "a_b", "1st", "2st", "class", "x.y"]
 
 def clashing_flow() -> dict:
     tools = {tool: {"tool_ref": "t", "source": "local"} for tool in CLASHING}
-    nodes = [{"id": f"n.{i}" if i == "x.y" else i, "type": "tool_invoke", "tool_id": i} for i in CLASHING]
+    nodes: list[dict[str, Any]] = [
+        {"id": f"n.{i}" if i == "x.y" else i, "type": "tool_invoke", "tool_id": i} for i in CLASHING
+    ]
     for node in nodes:
         node["output_map"] = {"result": "from_" + node["tool_id"]}
     return flow(nodes, tools=tools)
