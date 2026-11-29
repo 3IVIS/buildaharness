@@ -205,32 +205,12 @@ const finaliseFlowspecStep = createStep({
   },
 })
 
-// ─── Routing ──────────────────────────────────────────────────────────────────
-// Steps are chained in dependency order; one that the taken path does not reach only passes the state on.
+// ─── Loops ────────────────────────────────────────────────────────────────────
+// This flow goes back to earlier steps, so the workflow is one step repeated by .dowhile(): each pass runs one step.
+
 const _holds = (test) => {
   try { return Boolean(test()) } catch { return false }
 }
-const _ran = (getStepResult, id) => Boolean(getStepResult({ id }))
-// a condition's step returns the state it saw, which its choice is made from
-const _took = (getStepResult, id, pick, target) => {
-  const seen = getStepResult({ id })
-  return Boolean(seen) && pick(seen) === target
-}
-const _passOn = (id) => createStep({
-  id,
-  description: "Not on the taken path",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => inputData ?? {},
-})
-// .branch() and .parallel() deliver { [step id]: output }
-const _merge = (id) => createStep({
-  id,
-  description: "Merge the state",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
-})
 
 const routeScrutinyStep = createStep({
   id: "route_scrutiny",
@@ -245,11 +225,6 @@ const _pick_routeScrutiny = (inputData) => {
   return "validate_schema"
 }
 
-const _runs_validateSchema = ({ getStepResult }) => _took(getStepResult, "route_scrutiny", _pick_routeScrutiny, "validate_schema")
-const _skip_validateSchemaStep = _passOn("_skip_validateSchema")
-
-const _bf_validateSchemaStep = _merge("_bf_validateSchema")
-
 const routeValidationStep = createStep({
   id: "route_validation",
   description: "Schema valid?",
@@ -263,20 +238,76 @@ const _pick_routeValidation = (inputData) => {
   return "finalise_flowspec"
 }
 
-const _runs_routeValidation = ({ getStepResult }) => _ran(getStepResult, "validate_schema")
-const _skip_routeValidationStep = _passOn("_skip_routeValidation")
+const _MAX_RUNS_OF_A_STEP = 25
+// the steps in dependency order; next() names the ones a step makes due
+const _flow = [
+  { id: "clarify_goal", step: clarifyGoalStep, next: () => ["generate_flowspec"] },
+  { id: "generate_flowspec", step: generateFlowspecStep, next: () => ["scrutinise_plan"] },
+  { id: "scrutinise_plan", step: scrutinisePlanStep, next: () => ["route_scrutiny"] },
+  { id: "route_scrutiny", step: routeScrutinyStep, next: (state) => new Map([["refine_flowspec", ["refine_flowspec"]], ["validate_schema", ["validate_schema"]]]).get(_pick_routeScrutiny(state)) ?? [] },
+  { id: "validate_schema", step: validateSchemaStep, next: () => ["route_validation"] },
+  { id: "route_validation", step: routeValidationStep, next: (state) => new Map([["refine_flowspec", ["refine_flowspec"]], ["finalise_flowspec", ["finalise_flowspec"]]]).get(_pick_routeValidation(state)) ?? [] },
+  { id: "refine_flowspec", step: refineFlowspecStep, next: () => ["scrutinise_plan"] },
+  { id: "finalise_flowspec", step: finaliseFlowspecStep, next: () => [] },
+]
+const _entry = ["clarify_goal"]
 
-const _bf_routeValidationStep = _merge("_bf_routeValidation")
-
-const _runs_refineFlowspec = ({ getStepResult }) => _took(getStepResult, "route_scrutiny", _pick_routeScrutiny, "refine_flowspec") || _took(getStepResult, "route_validation", _pick_routeValidation, "refine_flowspec")
-const _skip_refineFlowspecStep = _passOn("_skip_refineFlowspec")
-
-const _bf_refineFlowspecStep = _merge("_bf_refineFlowspec")
-
-const _runs_finaliseFlowspec = ({ getStepResult }) => _took(getStepResult, "route_validation", _pick_routeValidation, "finalise_flowspec")
-const _skip_finaliseFlowspecStep = _passOn("_skip_finaliseFlowspec")
-
-const _bf_finaliseFlowspecStep = _merge("_bf_finaliseFlowspec")
+// What a run has come to is kept here by run id, not handed from pass to pass: Mastra gives a step that resumes the
+// input the loop began with, and gives the answer to the later passes too.
+const _runs = new Map()
+const _flowStep = createStep({
+  id: "_flow",
+  description: "Run the next step of the flow",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async (ctx) => {
+    const run = _runs.get(ctx.runId) ??
+      { state: ctx.inputData ?? {}, due: new Set(_entry), counts: new Map(), results: new Map(), paused: null }
+    _runs.set(ctx.runId, run)
+    const resumed = run.paused !== null
+    const current = resumed ? run.paused : _flow.find((entry) => run.due.has(entry.id))
+    run.paused = null
+    // the first steps of a fork's branches run side by side
+    const batch = current.fork ? _flow.filter((entry) => entry.fork === current.fork && run.due.has(entry.id)) : [current]
+    for (const entry of resumed ? [] : batch) {
+      const count = (run.counts.get(entry.id) ?? 0) + 1
+      if (count > _MAX_RUNS_OF_A_STEP) {
+        _runs.delete(ctx.runId)
+        throw new Error(`step ${entry.id} ran ${_MAX_RUNS_OF_A_STEP} times: the flow loops without end`)
+      }
+      run.counts.set(entry.id, count)
+    }
+    let paused = false
+    const before = run.state
+    const outputs = await Promise.all(batch.map((entry) => entry.step.execute({
+      ...ctx,
+      // a join takes the results of branches, keyed by name
+      inputData: entry.join ? { state: before } : before,
+      resumeData: resumed ? ctx.resumeData : undefined,
+      getStepResult: (step) => run.results.get(step.id) ?? null,
+      suspend: async (payload) => {
+        paused = true
+        await ctx.suspend({ ...payload, node_id: entry.id })
+      },
+    })))
+    if (paused) {
+      run.paused = current
+      return run.state
+    }
+    // every step returns the whole state: of steps run side by side, what each of them changed is kept
+    run.state = batch.length === 1 ? outputs[0] ?? {} : outputs.reduce((state, output) => ({
+      ...state,
+      ...Object.fromEntries(Object.entries(output ?? {}).filter(([name, value]) => before[name] !== value)),
+    }), before)
+    batch.forEach((entry, i) => {
+      run.due.delete(entry.id)
+      run.results.set(entry.id, outputs[i] ?? {})
+    })
+    for (const entry of batch) for (const id of entry.next(run.state)) run.due.add(id)
+    if (run.due.size === 0) _runs.delete(ctx.runId)
+    return run.state
+  },
+})
 
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
@@ -296,28 +327,5 @@ export const toddlyLlmPlannerMetaWorkflow = createWorkflow({
 })
 
 toddlyLlmPlannerMetaWorkflow
-  .then(clarifyGoalStep)
-  .then(generateFlowspecStep)
-  .then(scrutinisePlanStep)
-  .then(routeScrutinyStep)
-  .branch([
-    [async (ctx) => _runs_validateSchema(ctx), validateSchemaStep],
-    [async (ctx) => !_runs_validateSchema(ctx), _skip_validateSchemaStep],
-  ])
-  .then(_bf_validateSchemaStep)
-  .branch([
-    [async (ctx) => _runs_routeValidation(ctx), routeValidationStep],
-    [async (ctx) => !_runs_routeValidation(ctx), _skip_routeValidationStep],
-  ])
-  .then(_bf_routeValidationStep)
-  .branch([
-    [async (ctx) => _runs_refineFlowspec(ctx), refineFlowspecStep],
-    [async (ctx) => !_runs_refineFlowspec(ctx), _skip_refineFlowspecStep],
-  ])
-  .then(_bf_refineFlowspecStep)
-  .branch([
-    [async (ctx) => _runs_finaliseFlowspec(ctx), finaliseFlowspecStep],
-    [async (ctx) => !_runs_finaliseFlowspec(ctx), _skip_finaliseFlowspecStep],
-  ])
-  .then(_bf_finaliseFlowspecStep)
+  .dowhile(_flowStep, async ({ runId }) => _runs.has(runId))
   .commit()

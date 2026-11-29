@@ -260,14 +260,6 @@ def test_a_pause_inside_a_long_branch_resumes_where_it_was(n: int, tmp_path: Pat
     assert {k for k in state if k.startswith("took_")} == {f"took_{i}" for i in [*arm, "end"]}
 
 
-@pytest.mark.parametrize("again", [True, False])
-def test_a_branch_back_runs_its_step_once_more_and_says_loops_are_not_carried_out(again: bool, tmp_path: Path) -> None:
-    nodes = [step("draft"), step("end"), route("check", when("$.state.again == true", "draft"), default="end")]
-    result = run(graph(nodes, "start draft check end done", "check draft"), {"again": again}, tmp_path)
-    assert picked(result, ["draft", "end"]) == (["draft", "draft"] if again else ["draft", "end"])
-    assert any("loops are not carried out" in w for w in result["warnings"])
-
-
 def test_a_long_parallel_branch_is_reported_with_everything_behind_it(tmp_path: Path) -> None:
     nodes = [
         {"id": "fork", "type": "parallel_fork"},
@@ -302,10 +294,3 @@ def test_a_nullable_query_parameter_stays_the_default_query() -> None:
     tool = {"tool_ref": "s", "source": "local", "input_schema": {"properties": {"query": {"type": ["string", "null"]}}}}
     code, _ = compile_mastra(flow([{"id": "t", "type": "tool_invoke", "tool_id": "s"}], tools={"s": tool}))
     assert "inputSchema: z.object({ query: z.string() })," in code
-
-
-def test_an_edge_back_is_reported(tmp_path: Path) -> None:
-    nodes = [step("draft"), step("fix"), route("check", when("$.state.n > 1", "fix"))]
-    result = run(graph(nodes, "start draft check fix draft"), {"n": 2}, tmp_path)
-    assert picked(result, ["draft", "fix"]) == ["draft", "fix"]
-    assert any("'fix' -> 'draft'" in w for w in result["warnings"])
