@@ -116,7 +116,7 @@ export function safeId(id: unknown): string {
 
 /** Names the generated module uses itself; a variable of the same name would replace them. */
 const TAKEN = new Set(
-  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm bool dict float int list str type'.split(' '),
+  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks _debate _ends bool dict float int list str type'.split(' '),
 )
 
 /** The variable an agent or tool is held in: its id, with `_` added when Python or the module already uses the word. */
@@ -234,10 +234,10 @@ function inferContext(node: Node, outputs: Map<unknown, string>): string[] {
 }
 
 // ─── Flows with steps CrewAI has no counterpart for ───────────────────────────
-// A condition, transform, memory_read or memory_write is carried out by Python, in its place among the tasks, and the
-// state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
+// A condition, transform, memory_read, memory_write, subgraph or agent_debate is carried out by Python, in its place
+// among the tasks, and the state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
 
-const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write'])
+const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write', 'subgraph', 'agent_debate'])
 
 const STEP_HEADER = `# ─── Flow state and routing ──────────────────────────────────────────────────
 # CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
@@ -253,6 +253,7 @@ from crewai.tasks.task_output import TaskOutput
 
 _flow_state: dict = dict(_inputs)
 _routes: dict = {}    # condition → the step it chose
+_fixed: dict = {}     # step of a loop that has run on → whether it ran
 _stored: set = set()  # tasks whose answer is already in the state
 
 
@@ -265,8 +266,8 @@ def _parsed(text: str):
         return None
 
 
-def _resolve(path: str):
-    value = _flow_state
+def _resolve(path: str, state: dict | None = None):
+    value = _flow_state if state is None else state
     for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
         if isinstance(value, str):
             value = _parsed(value)
@@ -316,24 +317,21 @@ def _eval_cond(expr: str) -> bool:
 
 
 def _choose(condition: str, target: str | None) -> str:
-    if target in _LOOPS.get(condition, ()):
-        raise RuntimeError(
-            f'condition {condition!r} chose {target!r}, which loops back. '
-            'The CrewAI export runs each step at most once.'
-        )
     _routes[condition] = target
     return ''
 
 
+def _took(source: str, node: str) -> bool:
+    """A condition goes on only to the step it chose, any other step to all that follow it."""
+    return node not in _CHOICES.get(source, ()) or _routes.get(source) == node
+
+
 def _runs(node: str, seen: dict | None = None) -> bool:
-    """A step runs when a step before it ran and, if that step is a condition, chose it."""
-    seen = {} if seen is None else seen
+    """A step runs when a step before it ran and went on to it."""
+    seen = dict(_fixed) if seen is None else seen
     if node not in seen:
         sources = _BEFORE.get(node, ())
-        seen[node] = not sources or any(
-            (node not in _CHOICES.get(source, ()) or _routes.get(source) == node) and _runs(source, seen)
-            for source in sources
-        )
+        seen[node] = not sources or any(_took(source, node) and _runs(source, seen) for source in sources)
     return seen[node]
 
 
@@ -398,6 +396,7 @@ def _before_kickoff(inputs: dict | None) -> dict:
     _flow_state.update(_inputs)
     _flow_state.update(inputs or {})
     _routes.clear()
+    _fixed.clear()
     _stored.clear()
     for task in crew.tasks:
         task.output = None
@@ -407,6 +406,118 @@ def _before_kickoff(inputs: dict | None) -> dict:
 def _after_kickoff(result):
     _sync_state()
     return result
+`
+
+/** As the Microsoft export: a loop that never leaves is stopped. */
+const MAX_RUNS_OF_A_STEP = 25
+
+const LOOP_HELPERS = `
+_MAX_RUNS = ${MAX_RUNS_OF_A_STEP}  # of one step of a loop
+
+
+def _again(task: Task) -> str:
+    """Run a task once more, with the agent, tools and context the crew would give it."""
+    agent = crew._get_agent_to_use(task)
+    tools = crew._prepare_tools(agent, task, task.tools or agent.tools or [])
+    context = crew._get_context(task, [t.output for t in crew.tasks if t.output and t.output.raw])
+    output = task.execute_sync(agent=agent, context=context, tools=tools)
+    _stored.discard(task.id)
+    _sync_state()
+    return output.raw
+
+
+def _loop(steps: list) -> str:
+    """The crew has gone through the steps of a loop once. As long as one of them goes back, run on from there.
+
+    steps holds (node id, its task or None) in order. Returns the last answer of the steps run here.
+    """
+    members = [node for node, _ in steps]
+    ran = {node for node in members if _runs(node)}
+    ever, runs, last = set(ran), dict.fromkeys(ran, 1), ''
+    while again := {to for source, to in _BACK if source in ran and to in members and _took(source, to)}:
+        ran = set()
+        for node, task in steps:
+            if node not in again and not any(s in ran and _took(s, node) for s in _BEFORE.get(node, ())):
+                continue
+            runs[node] = runs.get(node, 0) + 1
+            if runs[node] > _MAX_RUNS:
+                raise RuntimeError(f'step {node!r} ran {_MAX_RUNS} times: the flow loops without end')
+            ran.add(node)
+            ever.add(node)
+            _fixed[node] = True
+            _routes.pop(node, None)
+            if task is not None:
+                last = _again(task) or last
+    # what follows the loop sees which of its steps ran at all
+    _fixed.update({node: node in ever for node in members})
+    return last
+`
+
+/** How deep subgraphs may go: a flow that reaches itself would otherwise never end. */
+const MAX_SUBFLOW_DEPTH = 10
+
+const SUBFLOW_HELPERS = `
+# A subgraph runs the CrewAI export of the flow it names. Whoever runs this module provides those, by flow id:
+#     _subflows = {'the-flow-id': pathlib.Path('the_flow.py').read_text()}
+# The API server fills it in from the saved flows of the caller.
+try:
+    _subflows
+except NameError:
+    _subflows = {}
+try:
+    _subflow_depth
+except NameError:
+    _subflow_depth = 0
+
+
+def _subflow(ref: str, inputs: dict, outputs: dict) -> str:
+    """Run the flow ref as a crew of its own on inputs. outputs maps a key of this state to a field of its
+    state; without any, its whole state is merged into this one."""
+    code = _subflows.get(ref)
+    if code is None:
+        raise RuntimeError(f'subgraph {ref!r}: the CrewAI export of that flow is not in _subflows')
+    if _subflow_depth >= ${MAX_SUBFLOW_DEPTH}:
+        raise RuntimeError(f'subgraph {ref!r}: more than ${MAX_SUBFLOW_DEPTH} subgraphs inside one another')
+    inputs = {name: value for name, value in inputs.items() if value is not None}
+    child = {'_inputs': inputs, '_subflows': _subflows, '_subflow_depth': _subflow_depth + 1}
+    exec(compile(code, f'<subgraph {ref}>', 'exec'), child)
+    result = child['crew'].kickoff(inputs=dict(child.get('_flow_state') or inputs) or None)
+    if after := child.get('_post_crew'):
+        after(str(result))
+    state = {**inputs, **(child.get('_flow_state') or {})}
+    if '_stored' not in child:  # an export without Python steps keeps its answers on the tasks only
+        state.update({name: task.output.raw for name, task in child.get('_output_tasks', {}).items() if task.output})
+    return _set({name: _resolve(field, state) for name, field in outputs.items()} if outputs else state)
+`
+
+const DEBATE_HELPERS = `
+def _ends(expr: str, last: str) -> bool:
+    """A debate's termination condition, which sees the state and what was just said as last_message."""
+    scope = {**_flow_state, 'last_message': last}
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": lambda path: _resolve(path, scope)}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _debate(speakers: list, turns: int, opening: str, until: str | None, into: str) -> str:
+    """The agents speak in turn, each in a task of its own that is given what was said before."""
+    topic = _render(opening) or _text({k: v for k, v in _flow_state.items() if not k.startswith('_')})
+    said: list = []
+    for turn in range(turns):
+        agent = speakers[turn % len(speakers)]
+        task = Task(
+            description=f'Take your turn in a discussion with the other participants. It is about:\\n{topic}',
+            expected_output='What you say in this turn, answering what has been said so far.',
+            agent=agent,
+        )
+        answer = task.execute_sync(agent=agent, context='\\n'.join(said)).raw
+        said.append(f'[{agent.role}]: {answer}')
+        if until and _ends(until, answer):
+            break
+    _flow_state[into] = '\\n'.join(said)
+    return _flow_state[into]
 `
 
 const MEMORY_HELPERS = `
@@ -467,8 +578,10 @@ interface Routing {
   before: Map<string, string[]>
   /** condition id → the targets among which it chooses. */
   choices: Map<string, string[]>
-  /** condition id → the targets that need a loop to carry on. */
-  loops: Map<string, string[]>
+  /** The edges that close a loop. */
+  back: [string, string][]
+  /** The steps of each loop, in order; they are next to each other in `order`. */
+  loops: string[][]
 }
 
 const branchTargets = (node: Node): string[] =>
@@ -513,42 +626,107 @@ function routing(spec: RawSpec, warnings: string[]): Routing {
   const before = new Map<string, string[]>()
   for (const { from, to } of forward) before.set(to, [...(before.get(to) ?? []), from])
 
-  // a node from which every way on is a loop back
-  const known = new Map<string, boolean>()
-  const loopOnly = (id: string): boolean => {
-    if (!known.has(id)) {
-      const on = forward.filter((e) => e.from === id)
-      known.set(id, on.length ? on.every((e) => loopOnly(e.to)) : back.some(([from]) => from === id))
-    }
-    return known.get(id) as boolean
-  }
+  const choices = new Map<string, string[]>(conditions.map((n) => [n.id, [...new Set(branchTargets(n).filter((t) => next.has(t)))]]))
+  if (!back.length) return { order: topoSort(nodes, forward), before, choices, back, loops: [] }
 
-  const choices = new Map<string, string[]>()
-  const loops = new Map<string, string[]>()
-  for (const node of conditions) {
-    const targets = [...new Set(branchTargets(node).filter((t) => next.has(t)))]
-    choices.set(node.id, targets.filter((t) => !closes(node.id, t)))
-    const looping = targets.filter((t) => closes(node.id, t) || loopOnly(t))
-    if (looping.length) loops.set(node.id, looping)
+  // a loop is a set of steps that all lead to each other; its steps are kept together, the loops in the flow's order
+  const reach = new Map<string, Set<string>>()
+  for (const id of next.keys()) {
+    const seen = new Set<string>()
+    const queue = [...(next.get(id) as string[])]
+    while (queue.length) {
+      const to = queue.pop() as string
+      if (seen.has(to)) continue
+      seen.add(to)
+      queue.push(...(next.get(to) as string[]))
+    }
+    reach.set(id, seen)
+  }
+  const together = (a: string, b: string) => a === b || (reach.get(a)!.has(b) && reach.get(b)!.has(a))
+  const groups: { id: string; members: Node[] }[] = []
+  for (const node of nodes) {
+    const group = groups.find((g) => together(g.id, node.id))
+    if (group) group.members.push(node)
+    else groups.push({ id: node.id, members: [node] })
+  }
+  const groupOf = (id: string) => groups.find((g) => together(g.id, id))!.id
+  const between = [...next].flatMap(([from, out]) => out.map((to) => ({ from: groupOf(from), to: groupOf(to) }))).filter((e) => e.from !== e.to)
+
+  const order: Node[] = []
+  const loops: string[][] = []
+  for (const group of topoSort(groups, between)) {
+    const members = topoSort(group.members, forward)
+    order.push(...members)
+    const ids = members.map((n) => n.id as string)
+    if (!back.some(([from]) => ids.includes(from))) continue
+    loops.push(ids)
+    if (!members.some((n) => n.type === 'condition')) {
+      warnings.push(`the loop through '${ids.join("', '")}' has no condition that could leave it: the run stops with an error`)
+    }
+    for (const { from, to } of forward) {
+      if (ids.includes(from) && !ids.includes(to) && !choices.has(from)) warnings.push(`'${from}' → '${to}' leaves a loop: '${to}' runs once, after the loop has ended`)
+    }
   }
   for (const [from, to] of back) {
-    warnings.push(`loop '${from}' → '${to}': the CrewAI export runs each step at most once; a condition that chooses to go round stops the run with an error`)
+    warnings.push(`loop '${from}' → '${to}': CrewAI has no loops of its own; the generated code runs the steps again after the first time through, and stops with an error when one has run ${MAX_RUNS_OF_A_STEP} times`)
   }
-  return { order: topoSort(nodes, forward), before, choices, loops }
+  return { order, before, choices, back, loops }
 }
 
 /** What the steps need before the tasks: the runtime, the graph, and the memory functions the flow uses. */
 function stepHeader(spec: RawSpec, graph: Routing): string {
   const memory = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'memory_read' || n.type === 'memory_write')
+  const subgraphs = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'subgraph')
+  const debates = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'agent_debate')
   const table = (map: Map<string, string[]>) => repr(Object.fromEntries(map))
   return [
     STEP_HEADER,
-    `_BEFORE: dict = ${table(graph.before)}\n_CHOICES: dict = ${table(graph.choices)}\n_LOOPS: dict = ${table(graph.loops)}\n`,
+    `_BEFORE: dict = ${table(graph.before)}\n_CHOICES: dict = ${table(graph.choices)}\n`,
+    graph.loops.length ? `_BACK: list = [${graph.back.map(([from, to]) => `(${repr(from)}, ${repr(to)})`).join(', ')}]\n${LOOP_HELPERS}` : '',
     memory ? MEMORY_HELPERS : '',
     memory && qdrantStores(spec).length ? QDRANT_SEARCH : '',
+    subgraphs ? SUBFLOW_HELPERS : '',
+    debates ? DEBATE_HELPERS : '',
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+const withoutPrefix = (path: string, prefixes: string[]) => {
+  const found = prefixes.find((prefix) => path.startsWith(prefix))
+  return found ? path.slice(found.length) : path
+}
+
+const DEFAULT_TURNS = 10
+
+/** The step of an agent_debate. max_rounds counts turns, as the FlowSpec reference says. */
+function debateBody(spec: RawSpec, node: Node, warnings: string[]): string[] | null {
+  const nid: string = node.id
+  const cfg = dict(get(node, 'config', {}), 'node.config')
+  const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
+  const speakers: string[] = []
+  for (const ref of items(get(cfg, 'agents', []), 'config.agents')) {
+    if (agentIds.has(key(ref, 'config.agents'))) speakers.push(varName(ref))
+    else warnings.push(`agent_debate '${nid}': agent '${str(ref)}' is not in agents[] and takes no turn`)
+  }
+  if (!speakers.length) {
+    warnings.push(`agent_debate '${nid}': none of its agents is in agents[]; this step does nothing`)
+    return null
+  }
+  const rounds = Number(get<unknown>(cfg, 'max_rounds', DEFAULT_TURNS) ?? DEFAULT_TURNS)
+  const turns = Number.isFinite(rounds) ? Math.trunc(rounds) : DEFAULT_TURNS
+
+  const condition = dictOrEmpty(get(cfg, 'termination_condition', null), 'config.termination_condition')
+  const until = truthy(get<unknown>(condition, 'expr', '')) ? repr(pythonCondition(condition)) : 'None'
+  if (truthy(condition) && until === 'None') warnings.push(`agent_debate '${nid}': only a termination_condition with an expr is carried out; the debate takes all ${turns} turns`)
+  const selection = get<unknown>(cfg, 'speaker_selection', 'round_robin')
+  if (selection !== 'round_robin') warnings.push(`agent_debate '${nid}': speaker_selection '${str(selection)}' is not carried out; the agents speak in the order listed`)
+
+  warnings.push(`agent_debate '${nid}': CrewAI has no group chat; the generated code gives the agents their turns itself, at most ${turns} turns in all`)
+  const opening = text(get(cfg, 'initial_message', '{{$.state.input}}'), 'config.initial_message')
+  const named = get<unknown>(cfg, 'output_field', '')
+  const into = truthy(named) ? text(named, 'config.output_field') : 'debate_transcript'
+  return [`return _debate([${speakers.join(', ')}], ${turns}, ${repr(opening)}, ${until}, ${repr(into)})`]
 }
 
 /** The body of the function that carries out a code node, or null when there is nothing it can carry out. */
@@ -601,6 +779,19 @@ function stepBody(spec: RawSpec, node: Node, graph: Routing, warnings: string[])
     }
     warnings.push(`transform '${nid}': only mode=fn_ref and a mapping[] list are carried out in the CrewAI export; this step does nothing`)
     return null
+  }
+
+  if (node.type === 'agent_debate') return debateBody(spec, node, warnings)
+
+  if (node.type === 'subgraph') {
+    const ref = text(get(node, 'flow_ref', ''), 'node.flow_ref')
+    const inputs = Object.entries(dictOrEmpty(get(node, 'input_map', null), 'node.input_map'))
+      .map(([name, from]) => `${repr(name)}: _value(${repr(text(from, 'an input_map value'))})`)
+    // output_map is {field of the subgraph's state: key of this one}
+    const outputs = Object.entries(dictOrEmpty(get(node, 'output_map', null), 'node.output_map'))
+      .map(([field, to]) => `${repr(withoutPrefix(text(to, 'an output_map value'), ['$.state.', '$.']))}: ${repr(withoutPrefix(field, ['$.state.', '$.subgraph.', '$.']))}`)
+    warnings.push(`subgraph '${nid}': runs the CrewAI export of flow '${ref}', which has to be in _subflows when this code runs`)
+    return [`return _subflow(${repr(ref)}, {${inputs.join(', ')}}, {${outputs.join(', ')}})`]
   }
 
   const storeId = get<unknown>(node, 'store_id', '')
@@ -1046,6 +1237,8 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
   const contexts = contextMap(get<any[]>(spec, 'edges', []))
   const outputs = outputKeyToNode(get<Node[]>(spec, 'nodes', []))
   const stores = () => dictOrEmpty(get(spec, 'memory_stores', null), 'spec.memory_stores')
+  /** state key → the task whose answer it is, in a flow without Python steps. */
+  const answers = new Map<string, string>()
   /** Ids of the nodes that have a task so far: only these can be another task's context. */
   const emitted = new Set<unknown>()
   const taskClass = graph ? '_StateTask' : 'Task'
@@ -1069,7 +1262,20 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
   const firstAgent = sortedNodes.findIndex((n) => n.type === 'agent_role')
   let deferring = false
 
+  /** After the last step of a loop, a task that runs the loop on. */
+  const closeLoop = (last: Node | undefined) => {
+    const at = graph && last ? graph.loops.findIndex((ids) => ids[ids.length - 1] === last.id) : -1
+    if (!graph || at === -1) return
+    const ids = graph.loops[at] as string[]
+    const steps = ids.map((id) => `(${repr(id)}, ${emitted.has(id) ? `task_${safeId(id)}` : 'None'})`)
+    const n = at + 1
+    lines.push(`def _step_loop_${n}() -> str:`, `    return _loop([${steps.join(', ')}])`, '')
+    lines.push(`_loop_task_${n} = _CodeTask(`, `    description=${repr(`loop through ${ids.map((id) => `'${id}'`).join(', ')} (Python)`)},`, "    expected_output='Python step.',", '    agent=_executor,', `    step=_step_loop_${n},`, ')', '')
+    crewTasks.push(`_loop_task_${n}`)
+  }
+
   for (const [index, node] of sortedNodes.entries()) {
+    closeLoop(sortedNodes[index - 1])
     if (hybrid && firstAgent !== -1 && index > firstAgent && isFnRefTransform(node)) deferring = true
     /** Where this node's hybrid Python goes. */
     const python = (type: string): string[] => {
@@ -1158,6 +1364,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     /** `template` and `stateKey`: the text to fill in from the state and where the answer goes (Python-step flows). */
     const emitTask = (description: unknown, expected_output: unknown, agentVar: string, extra: string[] = [], template: unknown = '', stateKey: unknown = '') => {
       const agent = isParallel && !hybrid ? asyncAgent(agentVar, vid) : agentVar
+      if (!graph && typeof stateKey === 'string' && stateKey) answers.set(stateKey, `task_${vid}`)
       open(taskClass)
       if (graph && typeof template === 'string' && template.includes('{')) lines.push(`    template=${repr(template)},`)
       if (graph && truthy(stateKey)) lines.push(`    state_key=${repr(text(stateKey, 'an output key'))},`)
@@ -1215,7 +1422,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         ')',
       )
       emitTask(`Orchestrate a ${str(max_rounds)}-round debate between agents ${str(a_refs)}.`, 'Debate transcript and verdict.' + storedIn(out_field, 'config.output_field'), '_executor', [`# invoke _debate_crew_${vid}.kickoff() inside the agent callback`], '', out_field)
-      warnings.push(`agent_debate '${nid}': synthesised as sequential inner Crew — implement round loop or use MS Agent Framework for native GroupChat`)
+      warnings.push(`agent_debate '${nid}': not carried out in a harness flow with fn_ref transforms, whose Python steps run when the module is loaded and after the Crew; a model is asked to stand in for the debate`)
       continue
     }
 
@@ -1270,7 +1477,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       continue
     }
 
-    // memory, transform and condition nodes reach this point in hybrid mode only
+    // memory, transform and condition nodes reach this point in hybrid mode only, as do agent_debate and subgraph
     if (ntype === 'memory_read') {
       const store_id = get<unknown>(node, 'store_id', '')
       const retrieval_mode = get<unknown>(node, 'retrieval_mode', 'key_value')
@@ -1372,12 +1579,16 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     if (ntype === 'subgraph') {
       const flow_ref = get<unknown>(node, 'flow_ref', '')
       emitTask(`Execute subgraph '${str(flow_ref)}' with the current state inputs.`, 'Subgraph execution result.', '_executor', [`# Load and kickoff a nested Crew for flow_ref='${str(flow_ref)}'`])
-      warnings.push(`subgraph '${nid}': flow_ref='${str(flow_ref)}' — compile and invoke as a nested Crew.kickoff() call`)
+      warnings.push(`subgraph '${nid}': not carried out in a harness flow with fn_ref transforms, whose Python steps run when the module is loaded and after the Crew; a model is asked to stand in for flow_ref='${str(flow_ref)}'`)
       continue
     }
 
     warnings.push(`Unknown node type '${ntype}' for '${nid}' — stub task emitted`)
     emitTask(`Execute ${ntype} node '${nid}'.`, 'Result.', '_executor')
+  }
+  closeLoop(sortedNodes[sortedNodes.length - 1])
+  if (answers.size) {
+    lines.push('', '# state key → its task: read by a flow that runs this one as a subgraph', `_output_tasks = {${[...answers].map(([name, task]) => `${repr(name)}: ${task}`).join(', ')}}`, '')
   }
 
   return lines.join('\n')

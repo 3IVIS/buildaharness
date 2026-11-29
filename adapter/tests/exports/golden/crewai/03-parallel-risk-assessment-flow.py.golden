@@ -136,6 +136,10 @@ task_synthesise = Task(
 
 # 'done' (output) — no Task needed
 
+# state key → its task: read by a flow that runs this one as a subgraph
+_output_tasks = {'legal_risk': task_assess_legal, 'financial_risk': task_assess_financial, 'technical_risk': task_assess_technical, 'risk_report': task_synthesise}
+
+
 
 # ─── Crew ───────────────────────────────────────────────────────────────────
 

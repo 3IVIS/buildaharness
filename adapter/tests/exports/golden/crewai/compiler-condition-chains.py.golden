@@ -55,6 +55,7 @@ from crewai.tasks.task_output import TaskOutput
 
 _flow_state: dict = dict(_inputs)
 _routes: dict = {}    # condition → the step it chose
+_fixed: dict = {}     # step of a loop that has run on → whether it ran
 _stored: set = set()  # tasks whose answer is already in the state
 
 
@@ -67,8 +68,8 @@ def _parsed(text: str):
         return None
 
 
-def _resolve(path: str):
-    value = _flow_state
+def _resolve(path: str, state: dict | None = None):
+    value = _flow_state if state is None else state
     for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
         if isinstance(value, str):
             value = _parsed(value)
@@ -118,24 +119,21 @@ def _eval_cond(expr: str) -> bool:
 
 
 def _choose(condition: str, target: str | None) -> str:
-    if target in _LOOPS.get(condition, ()):
-        raise RuntimeError(
-            f'condition {condition!r} chose {target!r}, which loops back. '
-            'The CrewAI export runs each step at most once.'
-        )
     _routes[condition] = target
     return ''
 
 
+def _took(source: str, node: str) -> bool:
+    """A condition goes on only to the step it chose, any other step to all that follow it."""
+    return node not in _CHOICES.get(source, ()) or _routes.get(source) == node
+
+
 def _runs(node: str, seen: dict | None = None) -> bool:
-    """A step runs when a step before it ran and, if that step is a condition, chose it."""
-    seen = {} if seen is None else seen
+    """A step runs when a step before it ran and went on to it."""
+    seen = dict(_fixed) if seen is None else seen
     if node not in seen:
         sources = _BEFORE.get(node, ())
-        seen[node] = not sources or any(
-            (node not in _CHOICES.get(source, ()) or _routes.get(source) == node) and _runs(source, seen)
-            for source in sources
-        )
+        seen[node] = not sources or any(_took(source, node) and _runs(source, seen) for source in sources)
     return seen[node]
 
 
@@ -200,6 +198,7 @@ def _before_kickoff(inputs: dict | None) -> dict:
     _flow_state.update(_inputs)
     _flow_state.update(inputs or {})
     _routes.clear()
+    _fixed.clear()
     _stored.clear()
     for task in crew.tasks:
         task.output = None
@@ -212,7 +211,6 @@ def _after_kickoff(result):
 
 _BEFORE: dict = {'first': ['start'], 'a': ['first'], 'second': ['first'], 'b': ['second'], 'c': ['second'], 'd': ['second'], 'tail': ['a', 'b', 'c', 'd'], 'done': ['tail']}
 _CHOICES: dict = {'first': ['a', 'second'], 'second': ['b', 'c', 'd']}
-_LOOPS: dict = {}
 
 
 # (no tools defined)

@@ -98,6 +98,10 @@ task_call_tool = Task(
 
 # 'done' (output) — no Task needed
 
+# state key → its task: read by a flow that runs this one as a subgraph
+_output_tasks = {'other': task_fallback, 'answer': task_classify}
+
+
 
 # ─── Crew ───────────────────────────────────────────────────────────────────
 

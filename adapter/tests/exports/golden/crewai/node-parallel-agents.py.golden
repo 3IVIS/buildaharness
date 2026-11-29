@@ -111,6 +111,10 @@ task_join = Task(
 
 # 'done' (output) — no Task needed
 
+# state key → its task: read by a flow that runs this one as a subgraph
+_output_tasks = {'left': task_a, 'right': task_b}
+
+
 
 # ─── Crew ───────────────────────────────────────────────────────────────────
 

@@ -86,6 +86,10 @@ task_after = Task(
 
 # 'done' (output) — no Task needed
 
+# state key → its task: read by a flow that runs this one as a subgraph
+_output_tasks = {'draft': task_before, 'answer': task_after}
+
+
 
 # ─── Crew ───────────────────────────────────────────────────────────────────
 

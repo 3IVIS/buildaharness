@@ -73,7 +73,15 @@ def run_crewai(spec: dict) -> dict:
     from compiler import compile_crewai
 
     code, _ = compile_crewai(spec)
-    namespace: dict = {"_inputs": dict(INPUTS)}
+    subflows: dict = {}
+    pending = [spec]
+    while pending:
+        for node in pending.pop()["nodes"]:
+            ref = node.get("flow_ref")
+            if node["type"] == "subgraph" and ref not in subflows and (sub := find_flow(ref)):
+                subflows[ref] = fill_stubs("crewai", compile_crewai(sub)[0])
+                pending.append(sub)
+    namespace: dict = {"_inputs": dict(INPUTS), "_subflows": subflows}
     exec(compile(fill_stubs("crewai", code), "<crewai_generated>", "exec"), namespace)
     crew = namespace["crew"]
     flow_state = namespace.get("_flow_state") or {}
