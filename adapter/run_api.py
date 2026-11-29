@@ -837,6 +837,11 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
             async with _job_session() as db:
                 await _emit(job_id, node_id, "done", db, elapsed_ms, tokens)
 
+        # a node that took its fail_branch: the flow goes on
+        async def on_node_error(node_id: str, error: str) -> None:
+            async with _job_session() as db:
+                await _emit(job_id, node_id, "error", db, error_message=error)
+
         initial_state = _build_initial_state(spec, inputs)
 
         try:
@@ -844,6 +849,7 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
                 initial_state,
                 on_node_start=on_node_start,
                 on_node_done=on_node_done,
+                on_node_error=on_node_error,
             )
         except Exception as exc:
             # Check for _HitlPause raised by hitl_breakpoint nodes
@@ -966,6 +972,10 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             async with _job_session() as db:
                 await _emit(job_id, node_id, "done", db, elapsed_ms, tokens)
 
+        async def on_node_error(node_id: str, error: str) -> None:
+            async with _job_session() as db:
+                await _emit(job_id, node_id, "error", db, error_message=error)
+
         initial_state = _build_initial_state(run_spec, inputs)
 
         try:
@@ -973,6 +983,7 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
                 initial_state,
                 on_node_start=on_node_start,
                 on_node_done=on_node_done,
+                on_node_error=on_node_error,
                 _hitl_resume=answers,
             )
         except Exception as exc:

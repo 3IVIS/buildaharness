@@ -41,7 +41,7 @@ const CASES: Case[] = [
       "Unknown node type 'mystery' for 'a' \u2014 stub node emitted",
       "No input node found \u2014 flow runner may be empty"
     ],
-    "sha256": "95f47902ed355d54d6fa2c469411da4cc85ae56980844800d5c27bf809fba755"
+    "sha256": "61a4b87f82278e38e082571fe0e59bac600963ccf2b3a811b379cdeba15c67af"
   },
   {
     "name": "an unknown node type, and an annotation on the way",
@@ -80,7 +80,7 @@ const CASES: Case[] = [
     "warnings": [
       "Unknown node type 'mystery' for 'a-b' \u2014 stub node emitted"
     ],
-    "sha256": "c88cb9e3f0ccf0ff452a314cec40d97a3ba359e98aac8eb10502d3799677710b"
+    "sha256": "cb2fd00ff45db702c7996ee224df7eea3c0055198b07da00dbdf34791c44fcfa"
   },
   {
     "name": "llm_call without output_key",
@@ -122,7 +122,7 @@ const CASES: Case[] = [
       "llm_call 'a' has no output_key \u2014 result will be discarded (ADR-001)",
       "llm_call 'b' has no output_key \u2014 result will be discarded (ADR-001)"
     ],
-    "sha256": "92ce2268e5c301cd0aeedb1d90d3b225959a5efd6e049ee3fff40c5de92b127c"
+    "sha256": "8a40f5bd608e496fe716dd068387e15e6bc669ecd0b52cd13783fd5f3a8be82a"
   },
   {
     "name": "tool_invoke of an unregistered tool",
@@ -152,7 +152,7 @@ const CASES: Case[] = [
     "warnings": [
       "tool_invoke 't': tool_id='nope' not in tools registry \u2014 stub emitted"
     ],
-    "sha256": "c61377ac5b97c26f01ce6c8c2a9fbe25f34b27ad6e47a8601d725f28532ce9cb"
+    "sha256": "09c829c999f1b31ac2e36cd6de3045d0e8ca261d5964e1065ba2ce1452dfb9aa"
   },
   {
     "name": "input_map and output_map that are not objects",
@@ -199,7 +199,7 @@ const CASES: Case[] = [
       "tool_invoke 't': tool_id='' not in tools registry \u2014 stub emitted",
       "subgraph 's': compile flow_ref='other-flow' separately and call its run_flow() function"
     ],
-    "sha256": "19efa99cf4a8fc65b3be1255cef5e9f8c6a92334c68bd27a4066cac9af264c8b"
+    "sha256": "26559543c9143ec6135aef1a0f641d5a038746b25fe2593db3c4f5e056a8aa13"
   },
   {
     "name": "an MCP tool used by an agent, and one nobody implements",
@@ -256,7 +256,7 @@ const CASES: Case[] = [
       "    # tool_approval=human \u2014 pause for approval before tool calls (ADR-001 Q29)\n    _approval = _ask_human(\n        node_id='a',\n        prompt=\"\"\"Approve tool calls for agent Senior Writer?\"\"\",\n        fields=['approved'],\n    )"
     ],
     "warnings": [],
-    "sha256": "9aef47fbcca36b35286b470e3999677ba29c05c0a7d57dbd51efe727495daa7a"
+    "sha256": "9b4713e8e3669a5d960f6390e7effda5075da3d7b9ed6f4294f785020b4ae205"
   },
   {
     "name": "a fixed OTLP endpoint",
@@ -292,7 +292,7 @@ const CASES: Case[] = [
       "    # project: team/a b"
     ],
     "warnings": [],
-    "sha256": "255874e9ea3004a584c8d170b188abb60dbe8e7336b372d18e684cb035d38c96"
+    "sha256": "d5b40a66e6b54fd7845a8ba94c75cb38edc7accb40dbb5deb2c9a45482e79b17"
   },
   {
     "name": "every condition operator, no default",
@@ -416,7 +416,7 @@ const CASES: Case[] = [
       "def route_c(state: dict) -> str:\n    if _resolve(state, '$.state.v') == 'a':\n        return 'x'\n    if _resolve(state, '$.state.v') != 'a':\n        return 'x'\n    if (lambda _v: _v is not None and _v > 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if (lambda _v: _v is not None and _v >= 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if (lambda _v: _v is not None and _v < 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if (lambda _v: _v is not None and _v <= 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if 'a' in (_resolve(state, '$.state.v') or ''):\n        return 'x'\n    if _resolve(state, '$.state.v') is not None:\n        return 'x'\n    if _resolve(state, '$.state.v') == 'a':\n        return 'x'\n    if True:\n        return 'x'\n    if _resolve(state, '$.state.v') == False:\n        return '_node'\n    if _resolve(state, '$.state.v') >= 2:\n        return 'x'\n    return '__end__'\n"
     ],
     "warnings": [],
-    "sha256": "1c69d87886ae55221f0536831ae865c1cdad1b37aa98d69112bab01ad68b1d05"
+    "sha256": "d2ea7793bb5c58a666a3eb15a3d50f6425f5eb743a9a4ab9e0558dd7d590bdd2"
   },
   {
     "name": "compound expressions",
@@ -460,7 +460,7 @@ const CASES: Case[] = [
       "def route_c(state: dict) -> str:\n    if _resolve(state, '$.state.a') != None and _resolve(state, '$.items[0]') > 1 or _resolve(state, '$.state.b') == 'null':\n        return 'x'\n    return 'x'  # default_target"
     ],
     "warnings": [],
-    "sha256": "185328ddf52104f77b01737aae97c7cd772720bd1fb86c39d0f12fcd01ccb56f"
+    "sha256": "351c7b56e8c0583461dca44c230be381b56b401c8151ab949154fa17184a97cc"
   },
   {
     "name": "a default target and no branches",
@@ -496,7 +496,7 @@ const CASES: Case[] = [
       "    _order = ['c', 'x']\n    _due = {'c'}\n    _runs: dict = {}\n    while _due:\n        _node = min(_due, key=_order.index)\n        _due.remove(_node)\n        _runs[_node] = _runs.get(_node, 0) + 1\n        if _runs[_node] > 25:\n            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')\n        if _node == 'c':\n            _route_c = route_c(state)\n            if _route_c == 'x':\n                _due |= {'x'}\n        elif _node == 'x':\n            state = {**state, **(await _exec_node('x', node_x, state, on_node_start, on_node_done))}\n\n\n"
     ],
     "warnings": [],
-    "sha256": "93033117843212733903340df9f0919b60148ec02cc6d5a178b1491e7b02a61d"
+    "sha256": "e9d08af0d40996541ebc6db40dc6971d1a859dc0b242ac6cfd47b807cda6eec9"
   },
   {
     "name": "condition branches that meet again",
@@ -556,7 +556,7 @@ const CASES: Case[] = [
       "    _order = ['c', 'x', 'y', 'z']\n    _due = {'c'}\n    _runs: dict = {}\n    while _due:\n        _node = min(_due, key=_order.index)\n        _due.remove(_node)\n        _runs[_node] = _runs.get(_node, 0) + 1\n        if _runs[_node] > 25:\n            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')\n        if _node == 'c':\n            _route_c = route_c(state)\n            if _route_c == 'x':\n                _due |= {'x'}\n            elif _route_c == 'y':\n                _due |= {'y'}\n        elif _node == 'x':\n            state = {**state, **(await _exec_node('x', node_x, state, on_node_start, on_node_done))}\n            _due |= {'z'}\n        elif _node == 'y':\n            state = {**state, **(await _exec_node('y', node_y, state, on_node_start, on_node_done))}\n            _due |= {'z'}\n        elif _node == 'z':\n            state = {**state, **(await _exec_node('z', node_z, state, on_node_start, on_node_done))}\n            _due |= {'c'}\n\n\n"
     ],
     "warnings": [],
-    "sha256": "ae8d8c55d133fea177a75b03a71aeb036060b1b1cfe79d9e30c8bb0a369e5bf4"
+    "sha256": "d8f207ad8d6d426fa401e05b9f44f012b05f3abe2d27227ef1ee4c8e515d807a"
   },
   {
     "name": "transforms",
@@ -614,7 +614,7 @@ const CASES: Case[] = [
       "    out: dict = {}\n    out['b'] = _resolve(state, '$.state.a')\n    out['c'] = _resolve(state, '')\n    return out"
     ],
     "warnings": [],
-    "sha256": "1285fe053bbe5b2efd9ec4c189b5b66a7f9b7ea91b296433e0f36c4dcd1c6857"
+    "sha256": "66e5978f607fe6393b0662f461b003f614d5750c487ca2fec44daf0fb6cd9a6a"
   },
   {
     "name": "parallel_join with append",
@@ -673,7 +673,7 @@ const CASES: Case[] = [
       "    # parallel_join: reducer='append'\n    state = {**state, 'all': [v for v in state.values() if v is not None]}\n\n"
     ],
     "warnings": [],
-    "sha256": "6a949a3245a997fd6c254d073d902e45a551ee26874cd577537602957e8577ab"
+    "sha256": "3cbb9690889c0947c2b65ca4333b0a61ef81ec0b0fe7d285b2933872f07c6770"
   },
   {
     "name": "parallel_join with fn_ref m.join",
@@ -732,7 +732,7 @@ const CASES: Case[] = [
       "    # parallel_join: reducer='fn_ref'\n    import importlib as _ilib\n    _join_fn = _ilib.import_module('m.join').__dict__['join']\n    state = {**state, 'all': _join_fn(list(state.values()))}"
     ],
     "warnings": [],
-    "sha256": "1b6d88674c3ed8d07a9674d6cde61223762fbeb2665f04cbf7550bf6484fcc3c"
+    "sha256": "d0c629080d5cb0b4cefa7776b902fd6f8f07995cc676b439bc2a302edb90bf38"
   },
   {
     "name": "parallel_join with fn_ref pkg.m:f",
@@ -791,7 +791,7 @@ const CASES: Case[] = [
       "    # parallel_join: reducer='fn_ref'\n    import importlib as _ilib\n    _join_fn = _ilib.import_module('pkg.m').__dict__['f']\n    state = {**state, 'all': _join_fn(list(state.values()))}"
     ],
     "warnings": [],
-    "sha256": "1dc1e20c9199c6b04d21a2c1ded3af1aadc8b9485344b4e52503d2c6887ecef0"
+    "sha256": "8d6202c2e4a8f825ed82e9e723157ada5dcf6298f49d4a8253ae7e337fd4ff2d"
   },
   {
     "name": "parallel_join with merge",
@@ -850,7 +850,7 @@ const CASES: Case[] = [
       "    # parallel_join: reducer='merge'\n    state = {**state, 'all': dict(state)}\n\n"
     ],
     "warnings": [],
-    "sha256": "3266b67c60e9359e0a975def1e45243d9cb37e8a8bbc19225a52bcf813064281"
+    "sha256": "b062bf3ab7d14926406510b6724c4f70a746aa37bdef9fb252800d109d343f28"
   },
   {
     "name": "retries around structured output",
@@ -887,9 +887,10 @@ const CASES: Case[] = [
       "    for _attempt in range(2):\n        try:\n            kernel = _make_kernel('gpt-4o-mini')\n            prompt = _render(\"\"\"{{$.state.input}}\"\"\", state)\n            history = ChatHistory()\n            history.add_message(ChatMessageContent(\n                role=AuthorRole.SYSTEM, content=\"\"\"You are a helpful assistant.\"\"\"))\n            history.add_message(ChatMessageContent(\n                role=AuthorRole.USER, content=prompt))\n            svc = kernel.get_service()\n            settings = svc.get_prompt_execution_settings_class()()\n            "
     ],
     "warnings": [
-      "llm_call 'a': fail_branch.target='in' \u2192 retry wrapper emitted"
+      "llm_call 'a': fail_branch.target='in' \u2192 retry wrapper emitted",
+      "llm_call 'a': fail_branch.target='in' is not part of the graph \u2014 the error is raised"
     ],
-    "sha256": "d5509797e4db4f87eb21e25e4ed24e8e7e3352733bd8a89d20343e913d566aa7"
+    "sha256": "d262e9f9d1bf0e4a2c6ad612a6ff272be80e3c86298367537ee454aacac44a54"
   },
   {
     "name": "line breaks Python knows inside a prompt",
@@ -917,7 +918,7 @@ const CASES: Case[] = [
       "prompt=_render('one\\r\\ntwo\\rthree\\x0bfour\\x0cfive\\x1csix\\x85seven\\u2028eight\\u2029nine\\n \\t\\n\\\\ ten\"', state),"
     ],
     "warnings": [],
-    "sha256": "cfbf8575297874089f518d0d723a01880de8d32b7ff22e5a3d7a3b85adcdc16c"
+    "sha256": "b64af3e9ea0806b5821f0a8b3dfe0e57d17385680792570e1640c752ca551965"
   },
   {
     "name": "text repr() escapes",
@@ -979,7 +980,7 @@ const CASES: Case[] = [
       "    _inputs = {'q\\u3000': '<str>', \"it's\": '<str>', '2': '<integer>', '1': '<str>'}"
     ],
     "warnings": [],
-    "sha256": "03fb1a3da101558334ee1d50e9f2d622402c58cc2dad9e527a57304d2651200c"
+    "sha256": "4a248f4a36e0cd467660ee6e10de07d5ea52f299857ab356bf958dd246735621"
   },
   {
     "name": "numbers",
@@ -1054,7 +1055,7 @@ const CASES: Case[] = [
       "    settings.max_tokens  = None"
     ],
     "warnings": [],
-    "sha256": "79e226602615e31b469a7b08489a0092db4f078834e91379262a661110765507"
+    "sha256": "d6c2648c14023f6b29968d7bb341fa36d3bed3f53d06281f69ee724635024688"
   },
   {
     "name": "harness settings",
@@ -1146,7 +1147,7 @@ const CASES: Case[] = [
       "# \u2500\u2500\u2500 Harness state \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
     ],
     "warnings": [],
-    "sha256": "f7758d6d6fad12dfdb76d414373ed9ae1f13cfb0459641e98c15ae746725a6be"
+    "sha256": "1221cab0cb54d091764242d4109b7f63580f979071dc27bd7addc47c8893c271"
   },
   {
     "name": "names that exist on every JavaScript object",
@@ -1206,7 +1207,7 @@ const CASES: Case[] = [
       "Unknown node type 'toString' for 'constructor' \u2014 stub node emitted",
       "tool_invoke 't': tool_id='constructor' not in tools registry \u2014 stub emitted"
     ],
-    "sha256": "8e8780ec05db5579151f132d72c96a9ea13f6764654d5a5debd6cd6f29113f03"
+    "sha256": "a3b5bad11f3036f52193a0b2023c6b1aa22f7c3a2e4f8f8c692a72425a5b640d"
   },
   {
     "name": "extra tool implementations",
@@ -1249,7 +1250,7 @@ const CASES: Case[] = [
       "    async def mine(self, query: str) -> str:\n        q = query\n        return q"
     ],
     "warnings": [],
-    "sha256": "7e7026dc8461f037b11a941940400a79db95498e876c991e9d263ea4837c2ce1",
+    "sha256": "e08bbb4e424610896f5ff4bf583b7b86f76c7860943dae23dbd59f66735e596a",
     "extra": {
       "web_search": [
         "from my_search import search",
@@ -1493,17 +1494,16 @@ describe('values the Python compiler raises on', () => {
 })
 
 describe('a fork that leads to two joins', () => {
-  // Python picks one from a set, so its output differs between runs; here it is the first in node order.
   const node = (id: string, type: string) => ({ id, type })
   const edge = (from: string, to: string) => ({ from, to })
-  const spec = (first: string, second: string): RawSpec => ({
+  const spec: RawSpec = {
     id: 'f',
-    nodes: [node('in', 'input'), node('fork', 'parallel_fork'), node('a', 'transform'), node('b', 'transform'), { ...node(first, 'parallel_join'), output_key: first }, { ...node(second, 'parallel_join'), output_key: second }],
+    nodes: [node('in', 'input'), node('fork', 'parallel_fork'), node('a', 'transform'), node('b', 'transform'), { ...node('x', 'parallel_join'), output_key: 'x' }, { ...node('y', 'parallel_join'), output_key: 'y' }],
     edges: [edge('in', 'fork'), edge('fork', 'a'), edge('fork', 'b'), edge('a', 'x'), edge('b', 'y')],
-  })
+  }
 
-  it.each([['x', 'y'], ['y', 'x']])('continues at %s when it is written before %s', (first, second) => {
-    const { code } = compileMaf(spec(first, second))
-    expect(code.match(/state = \{\*\*state, '\w'/g)).toEqual([`state = {**state, '${first}'`])
+  it('runs both, so neither branch loses its later step', () => {
+    const { code } = compileMaf(spec)
+    expect(code.match(/state = \{\*\*state, '\w'/g)).toEqual(["state = {**state, 'x'", "state = {**state, 'y'"])
   })
 })

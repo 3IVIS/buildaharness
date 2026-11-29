@@ -87,12 +87,26 @@ async def _exec_node(
     state:   dict,
     on_node_start: Optional[Callable] = None,
     on_node_done:  Optional[Callable] = None,
+    failed:        Optional[set]      = None,
+    on_node_error: Optional[Callable] = None,
 ) -> dict:
-    """Call a node function, emit timing callbacks, and merge the result."""
+    """Call a node function, emit timing callbacks, and merge the result.
+
+    For a node with a fail_branch the runner passes `failed`: when its last attempt failed, the node is added to it
+    instead of the error being raised.
+    """
     if on_node_start:
         await on_node_start(node_id)
     t0 = time.monotonic()
-    result = await node_fn(state)
+    try:
+        result = await node_fn(state)
+    except Exception as exc:
+        if failed is None or getattr(exc, 'fail_target', None) is None:
+            raise
+        failed.add(node_id)
+        if on_node_error:
+            await on_node_error(node_id, str(exc))
+        return {}
     elapsed_ms = int((time.monotonic() - t0) * 1000)
     if on_node_done:
         await on_node_done(node_id, elapsed_ms, None)
@@ -171,6 +185,7 @@ async def _run_flow_async(
     on_node_start: Optional[Callable] = None,
     on_node_done:  Optional[Callable] = None,
     _hitl_resume:  Optional[dict]     = None,
+    on_node_error: Optional[Callable] = None,
 ) -> dict:
     """Execute all flow nodes in topological order, emitting timing callbacks."""
     state = dict(inputs)
@@ -179,8 +194,8 @@ async def _run_flow_async(
         raise TypeError("_hitl_resume maps a pause node's id to the list of its answers")
     _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})
 
-    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
-    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    # The runner follows the edges as it runs: of the steps that are due, the one earliest in the flow goes next.
+    # An edge back to an earlier step runs it, and what follows, again.
     _order = ['route', 'a', 'b']
     _due = {'route'}
     _runs: dict = {}

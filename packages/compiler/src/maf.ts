@@ -5,8 +5,7 @@
 // raise on a value of the wrong kind, this one raises SpecError.
 //
 // Intended differences from Python:
-// * the join a parallel fork leads to, when several qualify, is the first in node order (Python takes it from a set, so
-//   its choice varies between runs);
+// * every pause takes its own answer, and a fail_branch and every step of a parallel branch are run;
 // * extra tool implementations are an argument; Python loads them from plugin modules.
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
@@ -524,12 +523,26 @@ async def _exec_node(
     state:   dict,
     on_node_start: Optional[Callable] = None,
     on_node_done:  Optional[Callable] = None,
+    failed:        Optional[set]      = None,
+    on_node_error: Optional[Callable] = None,
 ) -> dict:
-    """Call a node function, emit timing callbacks, and merge the result."""
+    """Call a node function, emit timing callbacks, and merge the result.
+
+    For a node with a fail_branch the runner passes \`failed\`: when its last attempt failed, the node is added to it
+    instead of the error being raised.
+    """
     if on_node_start:
         await on_node_start(node_id)
     t0 = time.monotonic()
-    result = await node_fn(state)
+    try:
+        result = await node_fn(state)
+    except Exception as exc:
+        if failed is None or getattr(exc, 'fail_target', None) is None:
+            raise
+        failed.add(node_id)
+        if on_node_error:
+            await on_node_error(node_id, str(exc))
+        return {}
     elapsed_ms = int((time.monotonic() - t0) * 1000)
     if on_node_done:
         await on_node_done(node_id, elapsed_ms, None)
@@ -1261,7 +1274,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     if (join !== undefined) forkToJoin.set(fork, join)
   }
 
-  const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', "    # _hitl_resume: a pause node's id to the list of a person's answers, one for each time it asked.", '    if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):', '        raise TypeError("_hitl_resume maps a pause node\'s id to the list of its answers")', "    _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})", '']
+  const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', '    on_node_error: Optional[Callable] = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', "    # _hitl_resume: a pause node's id to the list of a person's answers, one for each time it asked.", '    if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):', '        raise TypeError("_hitl_resume maps a pause node\'s id to the list of its answers")', "    _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})", '']
   const nodeName = nodeNames(spec)
   const visited = new Set<unknown>()
 
@@ -1291,6 +1304,34 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     return next(id).flatMap((t) => stepsAt(t, passed))
   }
 
+  // node id → its fail_branch target, for the nodes whose target is part of the graph
+  const failTargets = new Map<string, string>()
+  for (const n of nodes) {
+    if (n.type !== 'llm_call' && n.type !== 'tool_invoke') continue
+    const { fb_target } = failBranch(n)
+    if (!truthy(fb_target)) continue
+    const type = byId.get(hashable(fb_target, 'a fail_branch target') as string)?.type
+    if (type !== undefined && type !== 'input') failTargets.set(n.id, fb_target as string)
+    else warnings.push(`${n.type} '${str(n.id)}': fail_branch.target='${str(fb_target)}' is not part of the graph — the error is raised`)
+  }
+  /** The steps a failed node goes to, instead of those after it. */
+  const onFailure = (id: string): string[] => (failTargets.has(id) ? stepsAt(failTargets.get(id)) : [])
+
+  /**
+   * Whether the plain walk, which writes the steps once in a fixed order, runs everything: each fork's branches are
+   * single steps that lead to its join, or end there.
+   */
+  function forksAreFlat(): boolean {
+    return [...parallel].every(([fork, branches]) => {
+      const join = forkToJoin.get(fork)
+      if (join !== undefined && !(bwd.get(join) ?? []).every((p) => branches.includes(p))) return false
+      return branches.every((b) => {
+        const type = byId.get(b)?.type
+        return type !== undefined && !NO_FUNCTION.has(type) && next(b).flatMap((t) => stepsAt(t)).every((t) => t === join)
+      })
+    })
+  }
+
   /** What may run after a step. A condition's own edges do not count: its branches say where it leads. */
   function after(id: string): string[] {
     const node = byId.get(id) as Node
@@ -1302,8 +1343,9 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
   }
 
   /**
-   * A flow with conditions: which steps run is only known as it runs, so the runner follows the edges. Each step is
-   * placed before every step it leads to (loops aside), so a step where paths meet runs after all of them.
+   * For a flow with conditions or a fail_branch, where which steps run is only known as it runs, and for forks whose
+   * branches have more than one step: the runner follows the edges. Each step is placed before every step it leads to
+   * (loops aside), so a step where paths meet runs after all of them.
    */
   function followEdges(inputId: string): void {
     const entry = next(inputId).flatMap((t) => stepsAt(t))
@@ -1312,7 +1354,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     const place = (id: string): void => {
       if (seen.has(id)) return
       seen.add(id)
-      for (const t of [...after(id)].reverse()) place(t)
+      for (const t of [...after(id), ...onFailure(id)].reverse()) place(t)
       order.unshift(id)
     }
     for (const id of [...entry].reverse()) place(id)
@@ -1321,14 +1363,23 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
 
     const set = (ids: string[]) => (ids.length ? `{${[...new Set(ids)].map(repr).join(', ')}}` : '')
     const makeDue = (ids: string[], indent: string) => (ids.length ? [`${indent}_due |= ${set(ids)}`] : [])
-    const run = (id: string) => `_exec_node(${repr(id)}, node_${nodeName(id)}, state, on_node_start, on_node_done)`
+    const run = (id: string) =>
+      `_exec_node(${repr(id)}, node_${nodeName(id)}, state, on_node_start, on_node_done${failTargets.has(id) ? ', _failed, on_node_error' : ''})`
+    /** Once a node with a fail_branch has run: what is due depends on whether it failed. */
+    const followFailable = (id: string): string[] => [
+      `            if ${repr(id)} in _failed:  # fail_branch`,
+      `                _failed.remove(${repr(id)})`,
+      ...makeDue(onFailure(id), '                '),
+      ...(after(id).length ? ['            else:', ...makeDue(after(id), '                ')] : []),
+    ]
 
     lines.push(
-      '    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are',
-      '    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.',
+      '    # The runner follows the edges as it runs: of the steps that are due, the one earliest in the flow goes next.',
+      '    # An edge back to an earlier step runs it, and what follows, again.',
       `    _order = [${order.map(repr).join(', ')}]`,
       `    _due = ${set(entry)}`,
       '    _runs: dict = {}',
+      ...(failTargets.size ? ['    _failed: set = set()  # the nodes whose fail_branch is to be taken'] : []),
       '    while _due:',
       '        _node = min(_due, key=_order.index)',
       '        _due.remove(_node)',
@@ -1364,11 +1415,12 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
             '                state = {**state, **_r}',
           )
         } else if (!others.length) lines.push('            pass')
-        lines.push(...makeDue([...plain.flatMap(after), ...others], '            '))
+        lines.push(...makeDue([...plain.filter((b) => !failTargets.has(b)).flatMap(after), ...others], '            '))
+        for (const b of plain.filter((p) => failTargets.has(p))) lines.push(...followFailable(b))
       } else if (node.type === 'parallel_join') {
         lines.push(...joinLines(node).map((line) => `        ${line}`), ...makeDue(after(id), '            '))
       } else {
-        lines.push(`            state = {**state, **(await ${run(id)})}`, ...makeDue(after(id), '            '))
+        lines.push(`            state = {**state, **(await ${run(id)})}`, ...(failTargets.has(id) ? followFailable(id) : makeDue(after(id), '            ')))
       }
     })
     lines.push('')
@@ -1413,7 +1465,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
 
   const input = nodes.find((n) => n.type === 'input')
   if (!input) warnings.push('No input node found — flow runner may be empty')
-  else if (nodes.some((n) => n.type === 'condition')) followEdges(input.id)
+  else if (nodes.some((n) => n.type === 'condition') || failTargets.size || !forksAreFlat()) followEdges(input.id)
   else for (const s of next(input.id)) walk(s)
   warnUnwiredRoutes(routes, visited as Set<unknown>, warnings)
 
