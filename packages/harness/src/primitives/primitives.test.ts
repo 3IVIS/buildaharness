@@ -622,6 +622,11 @@ describe('makeMultiSourceReducer', () => {
     const result = reducer([{ source_1: [{ text: 'internal item' }] }])
     const items = result['items'] as Item[]
     expect(items[0]['internal_only']).toBe(true)
+
+    const open = makeMultiSourceReducer(
+      [{ stateKey: 'source_1', sourceLabel: 'src_1', reliability: 'HIGH' }], textFn, { minDiversityCount: 1 },
+    )([{ source_1: [{ text: 'public item' }] }])
+    expect((open['items'] as Item[])[0]).not.toHaveProperty('internal_only')
   })
 
   it('reliabilityFn overrides static reliability per item', () => {
