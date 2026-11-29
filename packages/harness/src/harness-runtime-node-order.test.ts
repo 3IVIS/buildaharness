@@ -50,7 +50,7 @@ describe('initial run state', () => {
 
   it('seeds the curated failure-mode library and the journal retention policy', () => {
     const init = initializeHarness('obj')
-    expect(init.failureDiagnostics.failure_mode_library.entries.length).toBeGreaterThan(0)
+    expect(init.failureDiagnostics.failure_mode_library.getEntries().length).toBeGreaterThan(0)
     expect(init.memoryState.journal_retention_policy.max_passing_verbatim).toBe(20)
   })
 })

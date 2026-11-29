@@ -116,6 +116,7 @@ describe('ASK_USER at a stall edge', () => {
   })
 
   it.each([
+    { already: undefined, reason: 'supervisor_question', hostCalls: 1 }, // a checkpoint written before the count existed
     { already: 1, reason: 'supervisor_question', hostCalls: 1 },
     { already: 2, reason: 'cannot_make_progress', hostCalls: 0 },
   ])('the per-run cap carries over a resume: $already already asked ends in $reason', async ({ already, reason, hostCalls }) => {
