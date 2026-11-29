@@ -14,6 +14,7 @@ on:
       - 'packages/chat-ui/**'
       - 'packages/aielia/**'
       - 'packages/runtime/**'
+      - 'spec/**'
       - 'packages/harness/**'
       - '.github/workflows/deploy-write.yml'
   workflow_dispatch:

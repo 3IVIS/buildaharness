@@ -27,6 +27,7 @@ on:
       - 'packages/aielia/**'
       - 'packages/harness/**'
       - 'packages/runtime/**'
+      - 'spec/**'
       - '.github/workflows/browser-e2e.yml'
   workflow_dispatch:
 
