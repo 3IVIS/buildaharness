@@ -3,6 +3,10 @@
 Compiles a FlowSpec to framework code, in TypeScript. It replaces `adapter/*_adapter.py` one framework at a time;
 until a framework's Python compiler is deleted, the API still uses the Python one.
 
+Entry points: `compileSpec(spec, runtime)` (validate, check capabilities, compile) and the command
+`buildaharness-compile`, which reads `{"spec", "runtime"}` on stdin and writes one JSON reply. `validateSpec` is the
+port of `adapter/validate.py`.
+
 | Framework | TypeScript | Used by the API |
 |---|---|---|
 | Mastra | `src/mastra.ts` (`compileMastra`) | not yet |

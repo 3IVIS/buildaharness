@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const TABLE = 'spec/support-matrix.ts'
 const PYTHON = 'adapter/_support_generated.py'
+const COMPILER = 'packages/compiler/src/support-generated.ts'
 
 export function nodeLevel(claim, result) {
   if (result === 'pass') return claim
@@ -54,11 +55,28 @@ export function pythonModule(support) {
   ].join('\n')
 }
 
+export function compilerModule(support) {
+  const rows = Object.entries(support.capabilities).map(([runtime, caps]) => {
+    const cells = Object.entries(caps).map(([name, level]) => `    ${name}: '${level}',`)
+    return [`  ${runtime}: {`, ...cells, '  },'].join('\n')
+  })
+  return [
+    '// Generated from spec/support.json by spec/gen-support.mjs: do not edit by hand.',
+    "export type CapabilityLevel = 'full' | 'partial' | 'missing'",
+    '',
+    'export const RUNTIME_CAPABILITIES: Record<string, Record<string, CapabilityLevel>> = {',
+    ...rows,
+    '}',
+    '',
+  ].join('\n')
+}
+
 export function outputs(root = ROOT) {
   const support = JSON.parse(readFileSync(join(root, 'spec/support.json'), 'utf8'))
   return [
     [TABLE, matrixModule(support)],
     [PYTHON, pythonModule(support)],
+    [COMPILER, compilerModule(support)],
   ]
 }
 

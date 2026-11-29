@@ -20,6 +20,6 @@ describe('support tables', () => {
   })
 
   it('names every file it generates', () => {
-    expect(outputs().map(([path]) => path)).toEqual(['spec/support-matrix.ts', 'adapter/_support_generated.py'])
+    expect(outputs().map(([path]) => path)).toEqual(['spec/support-matrix.ts', 'adapter/_support_generated.py', 'packages/compiler/src/support-generated.ts'])
   })
 })

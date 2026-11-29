@@ -8,6 +8,7 @@
 // * single-line text (names, labels, descriptions, roles): kept to one line and unable to close a comment or docstring.
 //
 // Free text (prompts, goals) may hold anything; the compilers escape it where they write it.
+import { repr } from './python.js'
 import type { RawSpec } from './types.js'
 
 export class UnsafeSpecError extends Error {
@@ -49,14 +50,14 @@ const LITERALS = new Set(['true', 'false', 'null', 'True', 'False', 'None'])
 export function checkExpression(expression: string): void {
   const fail = () =>
     new UnsafeSpecError(
-      `unsupported condition expression: ${JSON.stringify(expression)}. Use $.state paths, numbers, quoted text, true/false/null, ==, !=, <, <=, >, >=, contains, in, &&, ||, !, and parentheses.`,
+      `unsupported condition expression: ${repr(expression)}. Use $.state paths, numbers, quoted text, true/false/null, ==, !=, <, <=, >, >=, contains, in, &&, ||, !, and parentheses.`,
     )
   const tokens: { kind: string; text: string }[] = []
   let position = 0
   while (/[^ \t\n\r\f\v]/.test(expression.slice(position))) {
     TOKEN.lastIndex = position
     const match = TOKEN.exec(expression)
-    if (!match?.groups) throw fail()
+    if (!match?.groups) throw new UnsafeSpecError(`unsupported condition expression: ${repr(expression)}`)
     const [kind, text] = Object.entries(match.groups).find(([, v]) => v !== undefined) as [string, string]
     tokens.push({ kind, text })
     position = TOKEN.lastIndex
@@ -119,7 +120,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typ
 
 function match(value: unknown, pattern: RegExp, where: string): void {
   const check = (text: string) => {
-    if (!pattern.test(text)) throw new UnsafeSpecError(`${where} has characters that are not allowed: ${JSON.stringify(text.slice(0, 80))}`)
+    if (!pattern.test(text)) throw new UnsafeSpecError(`${where} has characters that are not allowed: ${repr([...text].slice(0, 80).join(''))}`)
   }
   if (typeof value === 'string') check(value)
   else if (Array.isArray(value)) for (const item of value) if (typeof item === 'string') check(item)
@@ -138,7 +139,7 @@ function walk(value: unknown, where: string, inSchema: boolean, depth: number): 
   if (!isObject(value)) return value
   const result: [string, unknown][] = []
   for (const [key, item] of Object.entries(value)) {
-    if (!KEY.test(key)) throw new UnsafeSpecError(`key has characters that are not allowed in ${where || 'spec'}: ${JSON.stringify(key.slice(0, 80))}`)
+    if (!KEY.test(key)) throw new UnsafeSpecError(`key has characters that are not allowed in ${where || 'spec'}: ${repr([...key].slice(0, 80).join(''))}`)
     const here = where ? `${where}.${key}` : key
     const schemaHere = inSchema || SCHEMA_FIELDS.has(key)
     if (key === 'expr' && typeof item === 'string') checkExpression(item)

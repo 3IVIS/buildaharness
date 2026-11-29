@@ -5,3 +5,5 @@ export { prepareForCodegen, checkExpression, UnsafeSpecError } from './codegen-g
 export { compileMaf, type MafToolImpl } from './maf.js'
 export { compileCrewAI } from './crewai.js'
 export { compileLangGraph } from './langgraph.js'
+export { validateSpec, checkFnRef, SpecValidationError } from './validate.js'
+export { compileSpec, requiredCapabilities, CompileError, RUNTIMES } from './compile.js'
