@@ -1,0 +1,69 @@
+{
+  "spec_version": "0.2.0",
+  "id": "ticket-triage",
+  "name": "Ticket triage",
+  "description": "Rates a support ticket and then writes either an escalation note or a reply. A small flow that uses nothing from Aielia.",
+  "runtime_hints": {
+    "preferred_adapter": "langgraph",
+    "compatible": ["langgraph", "mastra", "crewai", "microsoft_agent_framework"]
+  },
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "ticket": { "type": "string", "description": "The customer's message" },
+      "triage": { "type": "object", "description": "Urgency rating" },
+      "answer": { "type": "string", "description": "Escalation note or reply" }
+    },
+    "required": ["ticket"]
+  },
+  "nodes": [
+    { "id": "input", "type": "input", "label": "Ticket", "output_schema": { "type": "object", "properties": { "ticket": { "type": "string" } } }, "position": { "x": 0, "y": 120 } },
+    {
+      "id": "rate",
+      "type": "llm_call",
+      "label": "Rate urgency",
+      "system_prompt": "Rate the urgency of a support ticket. Answer as JSON: {\"urgency\": \"high\" or \"normal\"}.",
+      "prompt_template": "{{ticket}}",
+      "structured_output": {
+        "schema": { "type": "object", "properties": { "urgency": { "type": "string" } }, "required": ["urgency"] }
+      },
+      "output_key": "triage",
+      "position": { "x": 240, "y": 120 }
+    },
+    {
+      "id": "route",
+      "type": "condition",
+      "label": "Urgent?",
+      "branches": [{ "condition": { "type": "expr", "expr": "$.state.triage.urgency == 'high'" }, "target": "escalate" }],
+      "default_target": "reply",
+      "position": { "x": 480, "y": 120 }
+    },
+    {
+      "id": "escalate",
+      "type": "llm_call",
+      "label": "Escalation note",
+      "system_prompt": "Write a one-line escalation note for the on-call engineer.",
+      "prompt_template": "{{ticket}}",
+      "output_key": "answer",
+      "position": { "x": 720, "y": 40 }
+    },
+    {
+      "id": "reply",
+      "type": "llm_call",
+      "label": "Reply",
+      "system_prompt": "Write a two-sentence reply to the customer.",
+      "prompt_template": "{{ticket}}",
+      "output_key": "answer",
+      "position": { "x": 720, "y": 200 }
+    },
+    { "id": "output", "type": "output", "label": "Output", "position": { "x": 960, "y": 120 } }
+  ],
+  "edges": [
+    { "type": "direct", "from": "input", "to": "rate" },
+    { "type": "direct", "from": "rate", "to": "route" },
+    { "type": "direct", "from": "route", "to": "escalate" },
+    { "type": "direct", "from": "route", "to": "reply" },
+    { "type": "direct", "from": "escalate", "to": "output" },
+    { "type": "direct", "from": "reply", "to": "output" }
+  ]
+}
