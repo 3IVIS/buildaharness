@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from compiler import compile_mastra
+from compiler import compile_crewai, compile_mastra
 from tests.exports.scripted_model import scripted_model
 from tests.test_generated_mastra_maf import RUNNER, RUNNER_BUILT, TESTS, flow
 
@@ -280,6 +280,28 @@ def test_a_long_parallel_branch_is_reported_with_everything_behind_it(tmp_path: 
     assert picked(result, ["p", "p2", "q", "x", "end"]) == ["p", "q", "end"]
     unwired = [w.split("'")[1] for w in result["warnings"] if w.startswith("step ")]
     assert unwired == ["p2", "r", "x"]
+
+
+@pytest.mark.parametrize(
+    ("types", "zod", "example"),
+    [
+        (["string", "null"], "z.string().nullable()", "<string>"),
+        (["null", "integer"], "z.number().int().nullable()", "<integer>"),
+        (["string", "number"], "z.union([z.string(), z.number()])", "<string>"),
+        (["null"], "z.null()", "<null>"),
+    ],
+)
+def test_a_list_of_types_in_the_state_schema(types: list[str], zod: str, example: str) -> None:
+    schema = {"type": "object", "properties": {"x": {"type": types}}, "required": ["x"]}
+    spec = flow([{"id": "a", "type": "llm_call", "output_key": "y"}], state_schema=schema)
+    assert f"x: {zod}," in compile_mastra(spec)[0]
+    assert f"inputs={{'x': '{example}'}}" in compile_crewai(spec)[0]
+
+
+def test_a_nullable_query_parameter_stays_the_default_query() -> None:
+    tool = {"tool_ref": "s", "source": "local", "input_schema": {"properties": {"query": {"type": ["string", "null"]}}}}
+    code, _ = compile_mastra(flow([{"id": "t", "type": "tool_invoke", "tool_id": "s"}], tools={"s": tool}))
+    assert "inputSchema: z.object({ query: z.string() })," in code
 
 
 def test_an_edge_back_is_reported(tmp_path: Path) -> None:

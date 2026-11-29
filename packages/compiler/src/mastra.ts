@@ -93,7 +93,7 @@ function toolParams(spec: RawSpec, id: string, tool: any): { name: string; type:
   const required = new Set<unknown>(Array.isArray(schema['required']) ? schema['required'] : [])
   const params = Object.entries(properties).map(([name, p]) => ({
     name,
-    type: lookup(ZOD_TYPES, str(get(isObject(p) ? p : {}, 'type', 'string'))) ?? 'z.unknown()',
+    type: zodType(get(isObject(p) ? p : {}, 'type', 'string')),
     required: required.has(name),
   }))
   for (const node of get<Node[]>(spec, 'nodes', [])) {
@@ -102,7 +102,7 @@ function toolParams(spec: RawSpec, id: string, tool: any): { name: string; type:
       if (!params.some((p) => p.name === name)) params.push({ name, type: 'z.unknown()', required: false })
     }
   }
-  const onlyQuery = params.length === 1 && params[0]!.name === 'query' && ['z.string()', 'z.unknown()'].includes(params[0]!.type)
+  const onlyQuery = params.length === 1 && params[0]!.name === 'query' && ['z.string()', 'z.string().nullable()', 'z.unknown()'].includes(params[0]!.type)
   return !params.length || onlyQuery ? null : params
 }
 
@@ -196,6 +196,18 @@ const ZOD_TYPES: Record<string, string> = {
   boolean: 'z.boolean()',
   object: 'z.record(z.unknown())',
   array: 'z.array(z.unknown())',
+  null: 'z.null()',
+}
+
+/** A JSON Schema `type`, one name or a list of them, as a zod type. */
+function zodType(type: unknown): string {
+  const one = (name: unknown) => lookup(ZOD_TYPES, str(name)) ?? 'z.unknown()'
+  if (!Array.isArray(type)) return one(type)
+  const kinds = [...new Set(type.filter((t) => t !== 'null').map(one))]
+  const nullable = type.includes('null')
+  if (!kinds.length) return nullable ? 'z.null()' : 'z.unknown()'
+  const base = kinds.length === 1 ? kinds[0]! : `z.union([${kinds.join(', ')}])`
+  return nullable ? `${base}.nullable()` : base
 }
 
 function stateSchemaToZod(schema: any): string {
@@ -203,7 +215,7 @@ function stateSchemaToZod(schema: any): string {
   const required = new Set<string>(get(schema, 'required', []))
   const lines = ['z.object({']
   for (const [key, definition] of Object.entries<any>(schema.properties)) {
-    const type = lookup(ZOD_TYPES, str(get(definition, 'type', 'string'))) ?? 'z.unknown()'
+    const type = zodType(get(definition, 'type', 'string'))
     const description = get(definition, 'description', '')
     const optional = required.has(key) ? '' : '.optional()'
     const comment = truthy(description) ? `  // ${str(description)}` : ''
