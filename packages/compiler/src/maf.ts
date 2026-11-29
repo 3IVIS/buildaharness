@@ -572,6 +572,22 @@ def _make_kernel(model: str = ${repr(model_default)}) -> Kernel:
 `
 }
 
+const debateHelper = `# ─── Debate termination ─────────────────────────────────────────────────────
+
+class _LatestMessageTermination(KernelFunctionTerminationStrategy):
+    """Asks the function about the latest message.
+
+    The stock strategy passes the whole history as a list, which a prompt template refuses to render.
+    """
+
+    async def should_agent_terminate(self, agent: Any, history: list) -> bool:
+        if not history:
+            return False
+        result = await self.function.invoke(kernel=self.kernel, message=str(history[-1].content))
+        return result is not None and self.result_parser(result)
+
+`
+
 function memoryStores(spec: RawSpec): string {
   const stores = dictOr(spec.memory_stores, 'memory_stores')
   if (!truthy(stores)) return ''
@@ -1133,12 +1149,11 @@ ${vid_ref}_agent  = ChatCompletionAgent(
     function_name='check_termination',
     prompt=(
         'Reply YES if this message signals the debate is concluded '
-        f'(look for the word "${term_keyword}"), otherwise NO.'
-        f' Message: {{$message}}'
+        '(look for the word "' + ${repr(term_keyword)} + '"), otherwise NO.'
+        ' Message: {{$message}}'
     ),
-    kernel=${term_kernel_var},
 )
-termination = KernelFunctionTerminationStrategy(
+termination = _LatestMessageTermination(
     agents=[${term_agent_var}],
     function=termination_fn,
     kernel=${term_kernel_var},
@@ -1149,7 +1164,8 @@ group_chat = AgentGroupChat(
     agents=[${agents_list}],
     termination_strategy=termination,
 )
-opening = _render(${pyStr(init_msg)}, state)
+# the group chat drops an empty message, and an agent cannot speak to an empty history
+opening = _render(${pyStr(init_msg)}, state).strip() or 'Begin the discussion.'
 await group_chat.add_chat_message(
     ChatMessageContent(role=AuthorRole.USER, content=opening)
 )
@@ -1386,6 +1402,7 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
     otelSetup(spec),
     helpers(spec),
     kernelFactory(spec),
+    nodeTypes(spec).has('agent_debate') ? debateHelper : '',
     memoryStores(spec),
     toolStubs(graphSpec, extraToolImpls),
     hasOutputMap(spec) ? toolFieldHelper : '',

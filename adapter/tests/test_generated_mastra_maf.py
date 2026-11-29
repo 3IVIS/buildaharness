@@ -7,10 +7,12 @@ The flows here call no model. The Mastra ones go through the real runner and are
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import os
 import re
 import subprocess
+import sys
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,8 @@ from typing import Any
 import pytest
 
 from compiler import compile_maf, compile_mastra
+from tests.exports.baseline import _environment
+from tests.exports.scripted_model import scripted_model
 
 TESTS = Path(__file__).resolve().parent
 RUNNER = TESTS.parents[1] / "mastra-runner"
@@ -260,3 +264,50 @@ def test_debate_agents_that_clash_stay_apart(runtime: str) -> None:
         checked = subprocess.run(["node", "--input-type=module", "--check"], input=code, text=True, capture_output=True)
         assert checked.returncode == 0, checked.stderr[:600]
     assert len(declared) == len(set(declared)) == 2
+
+
+# ─── agent_debate (Microsoft) ────────────────────────────────────────────────
+
+
+def run_debate(config: dict, tmp_path: Path, judge_says: str = "yes") -> tuple[dict, list[str]]:
+    """Final state and model requests, scripted. A judge reply holding `judge_says` ends the debate."""
+    if not importlib.util.find_spec("semantic_kernel"):
+        pytest.skip("semantic-kernel is not installed")
+    node = {"id": "d", "type": "agent_debate", "config": {"agents": ["x", "y"], "output_field": "answer", **config}}
+    agents = [{"id": "x", "role": "ROLE-X"}, {"id": "y", "role": "ROLE-Y"}]
+    code, _ = compile_maf(flow([node], agents=agents))
+    script = tmp_path / "debate.py"
+    script.write_text(
+        code.replace("'yes' in str(r).lower()", f"{judge_says!r} in str(r).lower()")
+        .replace(
+            'if __name__ == "__main__":',
+            'if __name__ == "__main__":\n    print("STATE", json.dumps(run_flow({})))\nif 0:',
+        )
+        .replace("import asyncio,", "import json, asyncio,")
+    )
+    with scripted_model() as (url, requests):
+        env = _environment(str(tmp_path), url)
+        command = [sys.executable, str(script)]
+        done = subprocess.run(command, capture_output=True, text=True, env=env, cwd=tmp_path, timeout=90, check=False)
+    lines = [line for line in done.stdout.splitlines() if line.startswith("STATE ")]
+    assert lines, done.stderr[-2000:]
+    return json.loads(lines[-1][6:]), [json.dumps(r["body"]["messages"]) for r in requests]
+
+
+def test_maf_debate_takes_turns_until_max_rounds(tmp_path: Path) -> None:
+    state, requests = run_debate({"max_rounds": 3}, tmp_path)
+    assert state["answer"].splitlines() == ["[x]: SCRIPTED-REPLY", "[y]: SCRIPTED-REPLY", "[x]: SCRIPTED-REPLY"]
+    judged = [r for r in requests if "Reply YES" in r]
+    # only the last agent is judged, on what it just said and nothing earlier
+    assert len(judged) == 1
+    assert "VERDICT" in judged[0]
+    assert "SCRIPTED-REPLY" in judged[0]
+    assert "Begin the discussion" not in judged[0]
+
+
+def test_maf_debate_ends_when_the_judge_says_so(tmp_path: Path) -> None:
+    condition = {"type": "expr", "expr": "$.last_message contains 'AGREED'"}
+    config = {"max_rounds": 6, "termination_condition": condition}
+    state, requests = run_debate(config, tmp_path, judge_says="scripted")
+    assert state["answer"].splitlines() == ["[x]: SCRIPTED-REPLY", "[y]: SCRIPTED-REPLY"]
+    assert any("AGREED" in r for r in requests)
