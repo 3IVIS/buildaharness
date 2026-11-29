@@ -5,7 +5,10 @@ No model is called; the flows move values with tool_invoke, transform, subgraph 
 
 from __future__ import annotations
 
+import json
+import re
 from itertools import pairwise
+from pathlib import Path
 
 import pytest
 
@@ -221,3 +224,27 @@ def test_conditional_edge_that_cannot_be_routed_is_left_with_a_warning() -> None
     code, warnings = compile_langgraph(_flow(_say("a"), edges=edges))
     assert "add_conditional_edges" not in code
     assert any("ConditionalEdge from 'a'" in w for w in warnings)
+
+
+# ─── imports ─────────────────────────────────────────────────────────────────
+
+
+def test_agent_with_human_tool_approval_pauses_for_a_person() -> None:
+    node = {"id": "writer", "type": "agent_role", "config": {"agent_ref": "w", "tool_approval": "human"}}
+    spec = _flow(node, agents=[{"id": "w", "role": "Writer"}], flow_config={"checkpoint": {"enabled": True}})
+    graph = _load(spec)["compiled"]
+    state = graph.invoke({}, config={"configurable": {"thread_id": "t"}})
+    assert state["__interrupt__"][0].value["agent"] == "w"
+
+
+_EXAMPLES = sorted((Path(__file__).resolve().parents[2] / "flows").glob("*.json"))
+
+
+@pytest.mark.parametrize("flow", _EXAMPLES, ids=lambda p: p.stem)
+def test_example_flows_import_what_they_use(flow: Path) -> None:
+    code, _ = compile_langgraph(json.loads(flow.read_text()))
+    imported = {
+        name.strip() for line in re.findall(r"^from [\w.]+ import (.+)$", code, re.M) for name in line.split(",")
+    }
+    used = {name for name in ("interrupt", "Annotated") if re.search(rf"\b{name}[(\[]", code)}
+    assert used <= imported

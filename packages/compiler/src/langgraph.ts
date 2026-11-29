@@ -565,7 +565,8 @@ from langchain_community.utilities import SQLDatabase`, "QuerySQLDatabaseTool(db
 ])
 
 function imports(spec: RawSpec): string {
-  const types = new Set(get<Node[]>(spec, 'nodes', []).map((n) => n.type))
+  const nodes = get<Node[]>(spec, 'nodes', [])
+  const types = new Set(nodes.map((n) => n.type))
   const tools = toolsOf(spec)
   const lines = [
     'import json, operator, os, re',
@@ -575,7 +576,9 @@ function imports(spec: RawSpec): string {
     'from langchain_core.tools import tool',
     'from langgraph.graph import StateGraph, START, END',
   ]
-  if (types.has('hitl_breakpoint')) lines.push('from langgraph.types import interrupt')
+  // an agent whose tool calls a person approves pauses too
+  const approves = nodes.some((n) => n.type === 'agent_role' && dictOrEmpty(get(n, 'config', null), 'config')['tool_approval'] === 'human')
+  if (types.has('hitl_breakpoint') || approves) lines.push('from langgraph.types import interrupt')
   if (types.has('agent_role')) lines.push('from langgraph.prebuilt import create_react_agent')
   if (truthy(get(checkpointOf(spec), 'enabled', null))) lines.push('from langgraph.checkpoint.memory import MemorySaver')
   if (hasQdrantStore(spec)) {
