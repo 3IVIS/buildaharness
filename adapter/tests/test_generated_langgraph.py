@@ -372,3 +372,49 @@ def test_output_map_reads_a_list_item_of_the_result() -> None:
         tools={"echo": {"tool_ref": "echo"}},
     )
     assert _load(spec, echo="return {'hits': ['a', 'b']}")["compiled"].invoke({}) == {"second": "b"}
+
+
+# ─── ordering against a missing value ────────────────────────────────────────
+
+
+def _routed(condition: dict, kind: str) -> dict:
+    """start -> a when the condition holds, else b; through a condition node or a conditional edge."""
+    ends = [{"type": "direct", "from": "a", "to": "done"}, {"type": "direct", "from": "b", "to": "done"}]
+    state = ("score", "a", "b", "said")
+    if kind == "edge":
+        branch = {"condition": {"type": "expr", **condition}, "to": "a"}
+        edge = {"type": "conditional", "from": "start", "branches": [branch], "default_target": "b"}
+        spec = _flow(_say("a"), _say("b"), edges=[edge, *ends], state=state)
+    else:
+        route = {
+            "id": "route",
+            "type": "condition",
+            "branches": [{"condition": {"type": "expr", **condition}, "target": "a"}],
+            "default_target": "b",
+        }
+        edges = [{"type": "direct", "from": "start", "to": "route"}, *ends]
+        spec = _flow(route, _say("a"), _say("b"), edges=edges, state=state)
+    spec["state_schema"]["properties"]["score"] = {"type": "number"}
+    return spec
+
+
+@pytest.mark.parametrize("kind", ["node", "edge"])
+@pytest.mark.parametrize(
+    ("condition", "missing", "five"),
+    [
+        ({"expr": "$.state.score > 3 && $.state.score < 10"}, "B", "A"),
+        ({"expr": "$.state.score >= 5 || $.state.score <= -1"}, "B", "A"),
+        ({"expr": "3 < $.state.score"}, "B", "A"),
+        ({"expr": "!($.state.score > 3)"}, "A", "B"),
+        ({"expr": "($.state.score > 3) == true"}, "B", "A"),
+        ({"expr": "$.state.score > 3"}, "B", "A"),
+        ({"expr": "$.state.score", "op": "gt", "value": 3}, "B", "A"),
+        ({"expr": "$.state.score", "op": "lte", "value": 5}, "B", "A"),
+        ({"expr": "(($.state.score)) > 3"}, "B", "A"),
+        ({"expr": "$.state.score > null"}, "B", "B"),
+    ],
+)
+def test_ordering_is_false_for_a_missing_value(kind: str, condition: dict, missing: str, five: str) -> None:
+    graph = _load(_routed(condition, kind))["compiled"]
+    assert graph.invoke({"a": "A", "b": "B"})["said"] == missing
+    assert graph.invoke({"a": "A", "b": "B", "score": 5})["said"] == five

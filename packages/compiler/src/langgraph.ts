@@ -6,7 +6,7 @@
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
-import { parseExpression, toPython } from './expression.js'
+import { parseExpression, toPython, type Expression } from './expression.js'
 import { dumps, get, isName, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -1458,6 +1458,30 @@ const OPERATORS = new Map<unknown, string>([
   ['exists', 'is not None'],
 ])
 
+const ORDERING = new Set(['<', '<=', '>', '>='])
+
+const ungrouped = (e: Expression): Expression => (e.kind === 'group' ? ungrouped(e.item) : e)
+
+/**
+ * The expression with a `is not None` guard before every ordering comparison of a $. path (or null), so a missing value
+ * makes it false instead of raising. The guarded comparison goes in as a 'string' node, which toPython copies as it is;
+ * its parts come from toPython, so nothing is unescaped. Only paths are written twice, so the code cannot blow up.
+ */
+function orderedSafe(e: Expression, lookup: (path: string) => string): Expression {
+  const safe = (x: Expression) => orderedSafe(x, lookup)
+  if (e.kind === 'or' || e.kind === 'and') return { ...e, items: e.items.map(safe) }
+  if (e.kind === 'not' || e.kind === 'group') return { ...e, item: safe(e.item) }
+  if (e.kind !== 'compare') return e
+  const compare = { ...e, left: safe(e.left), right: safe(e.right) }
+  if (!ORDERING.has(e.op)) return compare
+  const guards = [e.left, e.right]
+    .map(ungrouped)
+    .filter((x) => x.kind === 'path' || (x.kind === 'literal' && x.value === 'null'))
+    .map((x) => `${toPython(x, lookup)} is not None`)
+  if (!guards.length) return compare
+  return { kind: 'string', text: `(${[...guards, toPython(compare, lookup)].join(' and ')})` }
+}
+
 /** A branch condition as a Python test of `state`; 'True' when it has no expression. */
 function branchTest(cond: Record<string, any>): string {
   const expr = get<unknown>(cond, 'expr', '')
@@ -1468,13 +1492,14 @@ function branchTest(cond: Record<string, any>): string {
 
   const parsed = parseExpression(text(expr, 'condition.expr'))
   const lookup = (path: string) => `_resolve(state, ${repr(path)})`
-  if (parsed?.kind !== 'path') return parsed ? toPython(parsed, lookup) : 'True'
+  if (parsed?.kind !== 'path') return parsed ? toPython(orderedSafe(parsed, lookup), lookup) : 'True'
   // a path alone is compared with op and value; with neither, it is true when the value is
   const lhs = lookup(parsed.text)
   if (!Object.prototype.hasOwnProperty.call(cond, 'op') && !Object.prototype.hasOwnProperty.call(cond, 'value')) return lhs
   if (op === 'exists') return `${lhs} is not None`
   if (op === 'contains') return `${repr(value)} in (${lhs} or '')`
-  return `${lhs} ${pyOp} ${repr(value)}`
+  if (!ORDERING.has(pyOp)) return `${lhs} ${pyOp} ${repr(value)}`
+  return value === null ? 'False' : `${lhs} is not None and ${lhs} ${pyOp} ${repr(value)}`
 }
 
 /**
