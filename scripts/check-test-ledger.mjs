@@ -11,9 +11,10 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url))
+// Not new URL('..', import.meta.url): the root vitest run uses jsdom, whose URL global node:fs rejects.
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DISPOSITIONS = new Set(['keep', 'port', 'covered-by', 'retire'])
 
 export function checkLedger(rows, exists) {
