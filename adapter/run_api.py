@@ -1577,6 +1577,10 @@ async def resume_flow(
     if job.runtime not in ("langgraph", "microsoft_agent_framework", "mastra"):
         raise HTTPException(status_code=400, detail=f"Runtime '{job.runtime}' does not support HITL resume")
 
+    # A resume may carry the flow again to be recompiled and executed: it is checked like a new run.
+    if req.spec:
+        _validate_spec(req.spec)
+
     if job.runtime == "mastra":
         background.add_task(_resume_mastra, job_id, req.payload, str(job.org_id) if job.org_id else None)
     elif job.runtime == "microsoft_agent_framework":

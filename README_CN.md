@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/许可证-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/版本-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
 [![Status](https://img.shields.io/badge/状态-公开测试版-orange.svg)](https://github.com/3IVIS/buildaharness)
-[![Tests](https://img.shields.io/badge/测试-8%2C399%20通过-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/测试-8%2C471%20通过-brightgreen.svg)](#)
 [![GitHub Stars](https://img.shields.io/github/stars/3IVIS/buildaharness?style=social)](https://github.com/3IVIS/buildaharness/stargazers)
 [![PRs Welcome](https://img.shields.io/badge/欢迎-PR贡献-brightgreen.svg)](CONTRIBUTING.md)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -189,7 +189,7 @@ cd adapter && python main.py      # 适配器 → localhost:8000
 ```bash
 npm test                                         # Vitest — schema、画布 store 及各个包
 pytest adapter/tests/ -v                         # 适配器单元 + 集成测试
-pytest adapter/tests/test_maf_adapter.py -v     # MAF 套件（42 个测试）
+pytest adapter/tests/test_maf_adapter.py -v     # MAF 套件（43 个测试）
 ```
 
 </details>

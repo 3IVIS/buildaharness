@@ -4,6 +4,7 @@
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did.
 import { checkShape } from './check-shape.js'
+import { prepareForCodegen } from './codegen-guard.js'
 import { dumps, get, replaceAll, repr, splitOnce, str, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -18,11 +19,13 @@ export function safeId(id: string): string {
   return first + rest.map((p) => p.slice(0, 1).toUpperCase() + p.slice(1).toLowerCase()).join('')
 }
 
-const tsStr = (s: string) => `\`${replaceAll(replaceAll(s, '`', '\\`'), '${', '\\${')}\``
+// Backslashes first, or they would undo the escapes that follow.
+const tsEscape = (s: string) => replaceAll(replaceAll(replaceAll(s, '\\', '\\\\'), '`', '\\`'), '${', '\\${')
+const tsStr = (s: string) => `\`${tsEscape(s)}\``
 
 /** A `{{key}}` / `{{$.state.key}}` prompt template as a TypeScript template literal. */
 export function tsPrompt(s: string, dataVar = 'triggerData'): string {
-  const escaped = replaceAll(replaceAll(s, '`', '\\`'), '${', '\\${')
+  const escaped = tsEscape(s)
   const result = escaped.replace(/\{\{([^}]+)\}\}/g, (_match, inner: string) => {
     const key = inner.trim().replace(/^\$\.state\./, '').replace(/^\$\./, '')
     const accessor = dataVar + key.split('.').map((segment) => `?.[${dumps(segment)}]`).join('')
@@ -553,7 +556,7 @@ ${indented}
         context.push(`    if (${v}) _ctxParts.push(Object.entries(${v}).map(([k, v]) => \`\${k}: \${String(v)}\`).join('\\n'))`)
       }
       context.push("    const _ctxStr = _ctxParts.length > 0 ? `\\n\\nContext from prior steps:\\n${_ctxParts.join('\\n\\n')}` : ''")
-      system_expr = `\`${replaceAll(role, '`', '\\`')}\${_ctxStr}\``
+      system_expr = `\`${tsEscape(role)}\${_ctxStr}\``
     }
     const ctx_block = context.length ? `\n${context.join('\n')}` : ''
     return wrap(PASSTHROUGH, RECORD, `${hitl_comment}    // agent_role → agent_ref='${agent_ref}', memory_access='${mem_acc}'${ctx_block}
@@ -799,8 +802,9 @@ function workflowChain(spec: RawSpec): [string, string] {
 
 const NO_STEP = new Set(['input', 'output', 'annotation', 'parallel_fork', 'condition'])
 
-export function compileMastra(spec: RawSpec): CompileResult {
-  checkShape(spec)
+export function compileMastra(input: RawSpec): CompileResult {
+  checkShape(input)
+  const spec = prepareForCodegen(input)
   const warnings: string[] = []
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<any[]>(spec, 'edges', [])

@@ -112,7 +112,7 @@ def _make_kernel(model: str = 'gpt-4o-mini') -> Kernel:
 # Ünïcode "quoted" label with ${braces} and `ticks`
 async def node_ask(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o-mini')
-    prompt = _render("""{{$.state.message.inner}} {{ $.message }} {{message}} $& $1 ' """", state)
+    prompt = _render("""{{$.state.message.inner}} {{ $.message }} {{message}} $& $1 ' \"""", state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""Back\\slash, `tick`, ${dollar}, é 🎉

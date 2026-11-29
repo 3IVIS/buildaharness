@@ -38,6 +38,7 @@ from adapter_logger import (
     log_section,
     log_topo_sort,
 )
+from codegen_guard import prepare_for_codegen
 
 _log = get_adapter_logger("crewai")
 
@@ -125,7 +126,7 @@ def gen_state_header() -> str:
                     .replace('&&', ' and ')
                     .replace('||', ' or '))
             try:
-                return bool(eval(py))
+                return bool(eval(py, {"__builtins__": {}}))
             except Exception:
                 return False
     """)
@@ -205,7 +206,10 @@ _TIER_COMMENT: dict[str, str] = {
 
 def py_str(s: str) -> str:
     """Single-line Python string literal with minimal escaping."""
-    return '"""' + s.replace("\\", "\\\\").replace('"""', '\\"\\"\\"') + '"""'
+    tail = ""
+    if s.endswith('"'):  # it would merge with the closing quotes and end the literal early
+        s, tail = s[:-1], '\\"'
+    return '"""' + s.replace("\\", "\\\\").replace('"""', '\\"\\"\\"') + tail + '"""'
 
 
 def safe_id(s: str) -> str:
@@ -1252,6 +1256,7 @@ def compile_crewai(spec: dict) -> tuple[str, list[str]]:
     Compile a FlowSpec dict to CrewAI Python source code.
     Returns (code: str, warnings: list[str]).
     """
+    spec = prepare_for_codegen(spec)
     warnings: list[str] = []
     nodes = spec.get("nodes", [])
     edges = spec.get("edges", [])

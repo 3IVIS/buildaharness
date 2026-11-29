@@ -238,7 +238,7 @@ def node_ask(state: FlowState) -> dict:
     messages = [
         SystemMessage(content="""Back\\slash, `tick`, ${dollar}, é 🎉
     second line"""),
-        HumanMessage(content=_render("""{{$.state.message.inner}} {{ $.message }} {{message}} $& $1 ' """", state)),
+        HumanMessage(content=_render("""{{$.state.message.inner}} {{ $.message }} {{message}} $& $1 ' \"""", state)),
     ]
     response = _invoke_with_trace('ask', 'gpt-4o-mini', llm, messages)
     return {'answer': response.content}

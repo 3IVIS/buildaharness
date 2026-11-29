@@ -16,6 +16,7 @@ Covers:
 """
 
 import copy
+from types import SimpleNamespace
 
 import pytest
 
@@ -722,6 +723,24 @@ async def test_resume_rejects_crewai(client, auth_headers):
     assert r2.status_code in (400, 409)
 
 
+@pytest.mark.asyncio
+async def test_resume_refuses_a_spec_a_run_would_refuse(client, auth_headers, monkeypatch):
+    """A resume may carry the flow again to be compiled and executed, so it is checked like a new run."""
+    import run_api
+
+    async def paused(*_args):
+        return SimpleNamespace(status="paused", runtime="microsoft_agent_framework", org_id=None)
+
+    resumed = []
+    monkeypatch.setattr(run_api, "_jobs_get_owned", paused)
+    monkeypatch.setattr(run_api, "_resume_maf", lambda *args: resumed.append(args))
+    spec = copy.deepcopy(HITL_SPEC)
+    spec["nodes"][0]["id"] = "not an id"
+    r = await client.post("/run/some-job/resume", json={"payload": {}, "spec": spec}, headers=auth_headers)
+    assert r.status_code == 400, r.text
+    assert resumed == []
+
+
 # ─── NODE_SUPPORT_MATRIX correctness ─────────────────────────────────────────
 
 
@@ -786,8 +805,8 @@ def test_tool_invoke_only_code_executes():
 
 def test_agent_role_tool_approval_human_no_syntax_error():
     """P7-2: agent_role with tool_approval='human' must not produce a SyntaxError
-    regardless of what characters appear in the agent_ref string."""
-    for agent_ref in ("writer", "my-agent", "it's complex"):
+    for any agent_ref the guard accepts (one with a quote in it is refused: see test_spec_safety.py)."""
+    for agent_ref in ("writer", "my-agent", "a senior writer"):
         spec = {
             "spec_version": "0.2.0",
             "id": "ha",

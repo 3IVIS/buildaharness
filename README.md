@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/version-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
 [![Status](https://img.shields.io/badge/status-public%20alpha-orange.svg)](https://github.com/3IVIS/buildaharness)
-[![Tests](https://img.shields.io/badge/tests-8%2C399%20passing-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/tests-8%2C471%20passing-brightgreen.svg)](#)
 [![GitHub Stars](https://img.shields.io/github/stars/3IVIS/buildaharness?style=social)](https://github.com/3IVIS/buildaharness/stargazers)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -247,7 +247,7 @@ cd adapter && python main.py      # adapter → localhost:8000
 ```bash
 npm test                                         # Vitest — schema, canvas store and every package
 pytest adapter/tests/ -v                         # adapter unit + integration
-pytest adapter/tests/test_maf_adapter.py -v     # MAF suite (42 tests)
+pytest adapter/tests/test_maf_adapter.py -v     # MAF suite (43 tests)
 ```
 
 </details>
