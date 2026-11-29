@@ -626,6 +626,11 @@ interface LoopContext {
   /** Per-run count of supervisor ASK_USER escalations (S3) — persisted across resume via
    *  HarnessRunProgressData.supervisorAskUserCount. */
   supervisorAskUserCount: number
+  /**
+   * A private copy of the last checkpoint a run could be resumed from mid-iteration (a pendingProposal one), taken only when
+   * the supervisor can ask the user: the ASK_USER halt re-issues it with the new count (see issueAskHaltCheckpoint).
+   */
+  resumePoint?: HarnessCheckpoint
   /** How many worldModel.observations existed at the last semanticFailureMatcher call — re-checked only once this count changes (see the escalation block after update_diagnostics_post_exec). */
   lastFailureMatchSymptomCount: number
   /** Tasks the semantic failure matcher already produced a match for — not asked again about the same task (a retry that recovers has nothing left to classify). Not persisted. */
@@ -741,6 +746,10 @@ function buildResumedContext(rawCheckpoint: HarnessCheckpoint, options: HarnessR
   // identifiable failure to catch, same as EscalationHalt is "rejected rather than
   // swallowed" elsewhere in this loop.
   const checkpoint = assertCheckpointSchemaCurrent(rawCheckpoint)
+  // Copied before hydrating: the live state structures below may share arrays with `checkpoint`.
+  const resumePoint = options.supervisorDecider && options.askUser && checkpoint.progress.pendingProposal
+    ? copyCheckpoint(checkpoint)
+    : undefined
   const hydrated = HarnessRunState.fromJSON(checkpoint.runState)
 
   return {
@@ -822,6 +831,7 @@ function buildResumedContext(rawCheckpoint: HarnessCheckpoint, options: HarnessR
     askUser: options.askUser,
     askMode: options.askMode,
     supervisorAskUserCount: checkpoint.progress.supervisorAskUserCount ?? 0,
+    resumePoint,
     lastFailureMatchSymptomCount: 0,
     failureMatchedTaskIds: new Set<string>(),
     pendingProposal: checkpoint.progress.pendingProposal ?? undefined,
@@ -2195,14 +2205,51 @@ function takeBudgetAnswers(ctx: LoopContext, update: CallerUpdate): CallerUpdate
   return { ...update, pending_update: { ...update.pending_update, clarification_answers: rest } }
 }
 
+/** A detached copy, as a persisting host would hold it. Undefined when the state cannot be serialised. */
+function copyCheckpoint(checkpoint: HarnessCheckpoint): HarnessCheckpoint | undefined {
+  try {
+    return JSON.parse(JSON.stringify(checkpoint)) as HarnessCheckpoint
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A supervisor ASK_USER halt throws mid-iteration, after the last checkpoint was written, so the count it had just
+ * incremented was lost and a resumed run started from the old one — the per-run cap never added up. Re-issue that last
+ * resumable checkpoint with the new count (and the trigger the halt recorded). Everything else is unchanged, so resuming
+ * replays the same step as before.
+ */
+async function issueAskHaltCheckpoint(ctx: LoopContext, options: HarnessRunOptions): Promise<void> {
+  const point = ctx.resumePoint
+  if (!point || !options.onCheckpoint) return
+  await options.onCheckpoint({
+    ...point,
+    runState: {
+      ...point.runState,
+      strategyState: { ...point.runState.strategyState, switch_triggers: [...ctx.strategyState.switch_triggers] },
+    },
+    progress: { ...point.progress, supervisorAskUserCount: ctx.supervisorAskUserCount },
+  })
+}
+
 async function runMainLoopWithCheckpoints(
   ctx: LoopContext,
   options: HarnessRunOptions,
 ): Promise<{ status: 'completed' } | { status: 'paused'; checkpoint: HarnessCheckpoint }> {
   const gen = driveMainLoop(ctx)
   while (true) {
-    const { value: checkpoint, done } = await gen.next()
+    let step: IteratorResult<HarnessCheckpoint, void>
+    try {
+      step = await gen.next()
+    } catch (err) {
+      // Only the within-cap ASK_USER branch throws this reason.
+      if (err instanceof EscalationHalt && err.blocker.reason === 'supervisor_question') await issueAskHaltCheckpoint(ctx, options)
+      throw err
+    }
+    const { value: checkpoint, done } = step
     if (done) return { status: 'completed' }
+    if (ctx.supervisorDecider && ctx.askUser && checkpoint.progress.pendingProposal) ctx.resumePoint = copyCheckpoint(checkpoint)
 
     if (options.onCheckpoint) await options.onCheckpoint(checkpoint)
     if (options.shouldPause?.(checkpoint)) return { status: 'paused', checkpoint }

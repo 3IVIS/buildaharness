@@ -138,13 +138,32 @@ describe('ASK_USER at a stall edge', () => {
     expect(calls).toBe(hostCalls)
   })
 
-  // KNOWN BUG (found while porting test_harness_supervisor_s3.py): the count is incremented and the run then halts
-  // without writing another checkpoint, so the checkpoint a host resumes from still says 0 and the cap never trips
-  // across the asks it is meant to limit. Python's loop.py persisted the count on the run state at escalation time.
-  it.fails('the checkpoint a host resumes from after an ASK_USER halt records that one question was asked', async () => {
+  // The count is incremented and the run then halts mid-iteration, so the halt itself has to write it (Python's loop.py
+  // persisted the count on the run state at escalation time).
+  it('the checkpoint a host resumes from after an ASK_USER halt records that one question was asked', async () => {
     const { halt, checkpoints } = await stall({ supervisorDecider: async () => ask(), askUser: () => {} })
     expect(halt?.blocker.reason).toBe('supervisor_question')
     expect(checkpoints.at(-1)!.progress.supervisorAskUserCount).toBe(1)
+  })
+
+  it('the cap adds up across resumes from stored checkpoints: two questions, then a plain escalation', async () => {
+    let stored: string | undefined
+    let calls = 0
+    const options: HarnessRunOptions = {
+      initialTasks: [task('respond')],
+      max_steps: 12,
+      toolExecutors: { default: stallingTool },
+      supervisorDecider: async () => ask(),
+      askUser: () => { calls++ },
+      // Serialised at once, as a persisting host would: nothing shared with the live run.
+      onCheckpoint: (c) => { stored = JSON.stringify(c) },
+    }
+    const reasons: string[] = []
+    const record = (err: unknown) => { reasons.push((err as EscalationHalt).blocker.reason) }
+    await new HarnessRuntime().run('objective', ['produce the answer'], options).catch(record)
+    for (let i = 0; i < 2; i++) await new HarnessRuntime().resume(JSON.parse(stored!) as HarnessCheckpoint, options).catch(record)
+    expect(reasons).toEqual(['supervisor_question', 'supervisor_question', 'cannot_make_progress'])
+    expect(calls).toBe(2)
   })
 })
 
