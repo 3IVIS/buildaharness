@@ -652,6 +652,40 @@ class _EmitCallback:
 # ─── CrewAI runner ────────────────────────────────────────────────────────────
 
 
+def _subgraph_refs(spec: dict) -> list[str]:
+    return [n["flow_ref"] for n in spec.get("nodes", []) if n.get("type") == "subgraph" and n.get("flow_ref")]
+
+
+async def _crewai_subflows(job_id: str, spec: dict, org_id: str | None) -> dict[str, str]:
+    """The CrewAI export of every flow that spec's subgraphs name, and theirs, from the saved flows of the job's owner.
+
+    Each is checked like the flow of the run: a module that is not listed fails the run. A flow that is not found is
+    left out, and the run fails where it reaches that subgraph.
+    """
+    exports: dict[str, str] = {}
+    pending = _subgraph_refs(spec)
+    if not pending:
+        return exports
+    async with _job_session() as db:
+        job = await _jobs_get(job_id, db)
+        while pending:
+            ref = pending.pop()
+            if ref in exports:
+                continue
+            flow = await db.get(Flow, ref)
+            # the rule of the flows API: the owner's flows, within the organisation of the request
+            if not (flow and flow.current_spec and job and str(flow.user_id) == str(job.user_id)):
+                continue
+            if org_id and flow.org_id and str(flow.org_id) != org_id:
+                continue
+            child = flow.current_spec
+            _validate_spec(child)
+            require_listed_modules(child)
+            exports[ref], _ = await asyncio.to_thread(compile_crewai, child)
+            pending.extend(_subgraph_refs(child))
+    return exports
+
+
 @_lf_observe(name="crewai-flow-run", as_type="chain")
 async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None) -> None:
     async with _job_session() as db:
@@ -664,7 +698,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
     try:
         require_listed_modules(spec)
         code, warnings = await asyncio.to_thread(compile_crewai, spec)
-        namespace: dict = {"_inputs": inputs or {}}
+        namespace: dict = {"_inputs": inputs or {}, "_subflows": await _crewai_subflows(job_id, spec, org_id)}
         exec(compile(code, "<crewai_generated>", "exec"), namespace)
 
         crew = namespace.get("crew")

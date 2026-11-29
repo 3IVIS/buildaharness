@@ -116,7 +116,7 @@ export function safeId(id: unknown): string {
 
 /** Names the generated module uses itself; a variable of the same name would replace them. */
 const TAKEN = new Set(
-  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop bool dict float int list str type'.split(' '),
+  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks bool dict float int list str type'.split(' '),
 )
 
 /** The variable an agent or tool is held in: its id, with `_` added when Python or the module already uses the word. */
@@ -234,10 +234,10 @@ function inferContext(node: Node, outputs: Map<unknown, string>): string[] {
 }
 
 // ─── Flows with steps CrewAI has no counterpart for ───────────────────────────
-// A condition, transform, memory_read or memory_write is carried out by Python, in its place among the tasks, and the
-// state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
+// A condition, transform, memory_read, memory_write or subgraph is carried out by Python, in its place among the tasks,
+// and the state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
 
-const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write'])
+const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write', 'subgraph'])
 
 const STEP_HEADER = `# ─── Flow state and routing ──────────────────────────────────────────────────
 # CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
@@ -266,8 +266,8 @@ def _parsed(text: str):
         return None
 
 
-def _resolve(path: str):
-    value = _flow_state
+def _resolve(path: str, state: dict | None = None):
+    value = _flow_state if state is None else state
     for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
         if isinstance(value, str):
             value = _parsed(value)
@@ -453,6 +453,43 @@ def _loop(steps: list) -> str:
     return last
 `
 
+/** How deep subgraphs may go: a flow that reaches itself would otherwise never end. */
+const MAX_SUBFLOW_DEPTH = 10
+
+const SUBFLOW_HELPERS = `
+# A subgraph runs the CrewAI export of the flow it names. Whoever runs this module provides those, by flow id:
+#     _subflows = {'the-flow-id': pathlib.Path('the_flow.py').read_text()}
+# The API server fills it in from the saved flows of the caller.
+try:
+    _subflows
+except NameError:
+    _subflows = {}
+try:
+    _subflow_depth
+except NameError:
+    _subflow_depth = 0
+
+
+def _subflow(ref: str, inputs: dict, outputs: dict) -> str:
+    """Run the flow ref as a crew of its own on inputs. outputs maps a key of this state to a field of its
+    state; without any, its whole state is merged into this one."""
+    code = _subflows.get(ref)
+    if code is None:
+        raise RuntimeError(f'subgraph {ref!r}: the CrewAI export of that flow is not in _subflows')
+    if _subflow_depth >= ${MAX_SUBFLOW_DEPTH}:
+        raise RuntimeError(f'subgraph {ref!r}: more than ${MAX_SUBFLOW_DEPTH} subgraphs inside one another')
+    inputs = {name: value for name, value in inputs.items() if value is not None}
+    child = {'_inputs': inputs, '_subflows': _subflows, '_subflow_depth': _subflow_depth + 1}
+    exec(compile(code, f'<subgraph {ref}>', 'exec'), child)
+    result = child['crew'].kickoff(inputs=dict(child.get('_flow_state') or inputs) or None)
+    if after := child.get('_post_crew'):
+        after(str(result))
+    state = {**inputs, **(child.get('_flow_state') or {})}
+    if '_stored' not in child:  # an export without Python steps keeps its answers on the tasks only
+        state.update({name: task.output.raw for name, task in child.get('_output_tasks', {}).items() if task.output})
+    return _set({name: _resolve(field, state) for name, field in outputs.items()} if outputs else state)
+`
+
 const MEMORY_HELPERS = `
 _memory: dict = {}  # in-process stores: they last as long as this module
 
@@ -609,6 +646,7 @@ function routing(spec: RawSpec, warnings: string[]): Routing {
 /** What the steps need before the tasks: the runtime, the graph, and the memory functions the flow uses. */
 function stepHeader(spec: RawSpec, graph: Routing): string {
   const memory = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'memory_read' || n.type === 'memory_write')
+  const subgraphs = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'subgraph')
   const table = (map: Map<string, string[]>) => repr(Object.fromEntries(map))
   return [
     STEP_HEADER,
@@ -616,9 +654,15 @@ function stepHeader(spec: RawSpec, graph: Routing): string {
     graph.loops.length ? `_BACK: list = [${graph.back.map(([from, to]) => `(${repr(from)}, ${repr(to)})`).join(', ')}]\n${LOOP_HELPERS}` : '',
     memory ? MEMORY_HELPERS : '',
     memory && qdrantStores(spec).length ? QDRANT_SEARCH : '',
+    subgraphs ? SUBFLOW_HELPERS : '',
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+const withoutPrefix = (path: string, prefixes: string[]) => {
+  const found = prefixes.find((prefix) => path.startsWith(prefix))
+  return found ? path.slice(found.length) : path
 }
 
 /** The body of the function that carries out a code node, or null when there is nothing it can carry out. */
@@ -671,6 +715,17 @@ function stepBody(spec: RawSpec, node: Node, graph: Routing, warnings: string[])
     }
     warnings.push(`transform '${nid}': only mode=fn_ref and a mapping[] list are carried out in the CrewAI export; this step does nothing`)
     return null
+  }
+
+  if (node.type === 'subgraph') {
+    const ref = text(get(node, 'flow_ref', ''), 'node.flow_ref')
+    const inputs = Object.entries(dictOrEmpty(get(node, 'input_map', null), 'node.input_map'))
+      .map(([name, from]) => `${repr(name)}: _value(${repr(text(from, 'an input_map value'))})`)
+    // output_map is {field of the subgraph's state: key of this one}
+    const outputs = Object.entries(dictOrEmpty(get(node, 'output_map', null), 'node.output_map'))
+      .map(([field, to]) => `${repr(withoutPrefix(text(to, 'an output_map value'), ['$.state.', '$.']))}: ${repr(withoutPrefix(field, ['$.state.', '$.subgraph.', '$.']))}`)
+    warnings.push(`subgraph '${nid}': runs the CrewAI export of flow '${ref}', which has to be in _subflows when this code runs`)
+    return [`return _subflow(${repr(ref)}, {${inputs.join(', ')}}, {${outputs.join(', ')}})`]
   }
 
   const storeId = get<unknown>(node, 'store_id', '')
@@ -1116,6 +1171,8 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
   const contexts = contextMap(get<any[]>(spec, 'edges', []))
   const outputs = outputKeyToNode(get<Node[]>(spec, 'nodes', []))
   const stores = () => dictOrEmpty(get(spec, 'memory_stores', null), 'spec.memory_stores')
+  /** state key → the task whose answer it is, in a flow without Python steps. */
+  const answers = new Map<string, string>()
   /** Ids of the nodes that have a task so far: only these can be another task's context. */
   const emitted = new Set<unknown>()
   const taskClass = graph ? '_StateTask' : 'Task'
@@ -1241,6 +1298,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     /** `template` and `stateKey`: the text to fill in from the state and where the answer goes (Python-step flows). */
     const emitTask = (description: unknown, expected_output: unknown, agentVar: string, extra: string[] = [], template: unknown = '', stateKey: unknown = '') => {
       const agent = isParallel && !hybrid ? asyncAgent(agentVar, vid) : agentVar
+      if (!graph && typeof stateKey === 'string' && stateKey) answers.set(stateKey, `task_${vid}`)
       open(taskClass)
       if (graph && typeof template === 'string' && template.includes('{')) lines.push(`    template=${repr(template)},`)
       if (graph && truthy(stateKey)) lines.push(`    state_key=${repr(text(stateKey, 'an output key'))},`)
@@ -1455,7 +1513,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     if (ntype === 'subgraph') {
       const flow_ref = get<unknown>(node, 'flow_ref', '')
       emitTask(`Execute subgraph '${str(flow_ref)}' with the current state inputs.`, 'Subgraph execution result.', '_executor', [`# Load and kickoff a nested Crew for flow_ref='${str(flow_ref)}'`])
-      warnings.push(`subgraph '${nid}': flow_ref='${str(flow_ref)}' — compile and invoke as a nested Crew.kickoff() call`)
+      warnings.push(`subgraph '${nid}': not carried out in a harness flow with fn_ref transforms, whose Python steps run when the module is loaded and after the Crew; a model is asked to stand in for flow_ref='${str(flow_ref)}'`)
       continue
     }
 
@@ -1463,6 +1521,9 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     emitTask(`Execute ${ntype} node '${nid}'.`, 'Result.', '_executor')
   }
   closeLoop(sortedNodes[sortedNodes.length - 1])
+  if (answers.size) {
+    lines.push('', '# state key → its task: read by a flow that runs this one as a subgraph', `_output_tasks = {${[...answers].map(([name, task]) => `${repr(name)}: ${task}`).join(', ')}}`, '')
+  }
 
   return lines.join('\n')
 }

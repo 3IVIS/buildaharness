@@ -134,6 +134,10 @@ task_write_report = Task(
 
 # 'done' (output) — no Task needed
 
+# state key → its task: read by a flow that runs this one as a subgraph
+_output_tasks = {'research_findings': task_research, 'analysis': task_analyse, 'report': task_write_report}
+
+
 
 # ─── Crew ───────────────────────────────────────────────────────────────────
 

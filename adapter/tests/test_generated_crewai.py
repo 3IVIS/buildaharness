@@ -24,16 +24,29 @@ def model():
         yield endpoint
 
 
-def _execute(spec: dict, model: tuple, tmp_path: Path, inputs: dict | None = None, **modules: str) -> dict:
-    """Run the export of `spec` as run_api does, against the scripted model. `modules` are importable by fn_ref."""
+def _execute(
+    spec: dict,
+    model: tuple,
+    tmp_path: Path,
+    inputs: dict | None = None,
+    children: tuple[dict, ...] = (),
+    **modules: str,
+) -> dict:
+    """Run the export of `spec` as run_api does, against the scripted model. `modules` are importable by fn_ref,
+    `children` are the flows a subgraph can name."""
     pytest.importorskip("crewai")
+    for child in children:
+        (tmp_path / f"{child['id']}.json").write_text(json.dumps(child))
     for name, source in modules.items():
         (tmp_path / f"{name}.py").write_text(source)
     flow = tmp_path / "flow.json"
     flow.write_text(json.dumps(spec))
     base_url, requests = model
     before = len(requests)
-    runner = f"import sys; sys.path[:0] = [{str(tmp_path)!r}, {str(HERE)!r}]; import run_export; run_export.main()"
+    runner = (
+        f"import sys, pathlib; sys.path[:0] = [{str(tmp_path)!r}, {str(HERE)!r}]; import run_export; "
+        f"run_export.FLOW_DIRS.insert(0, pathlib.Path({str(tmp_path)!r})); run_export.main()"
+    )
     done = subprocess.run(
         [sys.executable, "-c", runner, "crewai", str(flow), json.dumps(inputs or {})],
         capture_output=True,

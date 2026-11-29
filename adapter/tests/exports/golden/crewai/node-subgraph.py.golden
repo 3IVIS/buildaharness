@@ -41,6 +41,211 @@ def _sub(s: str) -> str:
     return s
 
 
+# ─── Flow state and routing ──────────────────────────────────────────────────
+# CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
+# description from the state when its turn comes, _CodeTask runs Python instead of a model. Both are skipped when the
+# conditions before them chose another branch.
+import importlib as _imp
+import json as _js
+import re as _re_s
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from crewai.tasks.task_output import TaskOutput
+
+_flow_state: dict = dict(_inputs)
+_routes: dict = {}    # condition → the step it chose
+_fixed: dict = {}     # step of a loop that has run on → whether it ran
+_stored: set = set()  # tasks whose answer is already in the state
+
+
+def _parsed(text: str):
+    """A model's JSON answer, with or without a code fence; None when it is not JSON."""
+    text = _re_s.sub(r'^\x60{3}\w*\s*|\s*\x60{3}$', '', text.strip())
+    try:
+        return _js.loads(text)
+    except ValueError:
+        return None
+
+
+def _resolve(path: str, state: dict | None = None):
+    value = _flow_state if state is None else state
+    for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
+        if isinstance(value, str):
+            value = _parsed(value)
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _value(expr: str):
+    """A $. path is looked up in the state; any other text stands for itself."""
+    return _resolve(expr) if expr.startswith('$') else expr
+
+
+def _text(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else _js.dumps(value, default=str, ensure_ascii=False)
+
+
+def _render(template: str) -> str:
+    def _one(match):
+        return _text(_resolve(match[1]) if match[1] else _flow_state.get(match[2]))
+    return _re_s.sub(r'\{\{\s*\$\.state\.([^}]+?)\s*\}\}|\{([A-Za-z_]\w*)\}', _one, template)
+
+
+def _set(updates: dict) -> str:
+    """Write into the state. Returns what was written, which is what later tasks get as context."""
+    _flow_state.update(updates)
+    written = {k: v for k, v in updates.items() if v is not None}
+    return _text(written) if written else ''
+
+
+def _call(module: str, fn: str) -> str:
+    result = _imp.import_module(module).__dict__[fn](dict(_flow_state))
+    if not isinstance(result, dict):
+        return ''
+    # a function may hand back the whole state; only what it changed is worth passing on
+    return _set({k: v for k, v in result.items() if k not in _flow_state or _flow_state[k] != v})
+
+
+def _eval_cond(expr: str) -> bool:
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _choose(condition: str, target: str | None) -> str:
+    _routes[condition] = target
+    return ''
+
+
+def _took(source: str, node: str) -> bool:
+    """A condition goes on only to the step it chose, any other step to all that follow it."""
+    return node not in _CHOICES.get(source, ()) or _routes.get(source) == node
+
+
+def _runs(node: str, seen: dict | None = None) -> bool:
+    """A step runs when a step before it ran and went on to it."""
+    seen = dict(_fixed) if seen is None else seen
+    if node not in seen:
+        sources = _BEFORE.get(node, ())
+        seen[node] = not sources or any(_took(source, node) and _runs(source, seen) for source in sources)
+    return seen[node]
+
+
+def _sync_state() -> None:
+    """Put the answers of finished tasks into the state, in task order."""
+    for task in crew.tasks:
+        answered = task.output is not None and task.output.raw and task.output.agent != 'skipped'
+        if task.state_key and task.id not in _stored and answered:
+            _flow_state[task.state_key] = task.output.raw
+            _stored.add(task.id)
+
+
+def _or_done(task: Task, raw: str) -> str:
+    """CrewAI fails a run in which no task answered; when that would happen, the last one says it is done."""
+    if raw or task is not crew.tasks[-1] or any(t.output and t.output.raw for t in crew.tasks[:-1]):
+        return raw
+    return 'Done.'
+
+
+class _StateTask(Task):
+    node_id: str = ''
+    template: str = ''
+    state_key: str = ''
+
+    def _prepare(self) -> bool:
+        _sync_state()
+        if not _runs(self.node_id):
+            return False
+        if self.template:
+            self.description = _render(self.template)
+        return True
+
+    def _skipped(self) -> TaskOutput:
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, ''), agent='skipped')
+        return self.output
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        return super().execute_sync(agent, context, tools) if self._prepare() else self._skipped()
+
+    def execute_async(self, agent=None, context=None, tools=None) -> Future:
+        if self._prepare():
+            return super().execute_async(agent, context, tools)
+        done: Future = Future()
+        done.set_result(self._skipped())
+        return done
+
+
+class _CodeTask(_StateTask):
+    step: Callable[[], str]
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        if not self._prepare():
+            return self._skipped()
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, self.step()), agent='python')
+        if self.callback:
+            self.callback(self.output)
+        return self.output
+
+
+def _before_kickoff(inputs: dict | None) -> dict:
+    _flow_state.clear()
+    _flow_state.update(_inputs)
+    _flow_state.update(inputs or {})
+    _routes.clear()
+    _fixed.clear()
+    _stored.clear()
+    for task in crew.tasks:
+        task.output = None
+    return inputs or {}
+
+
+def _after_kickoff(result):
+    _sync_state()
+    return result
+
+_BEFORE: dict = {'child': ['start'], 'after': ['child'], 'done': ['after']}
+_CHOICES: dict = {}
+
+
+# A subgraph runs the CrewAI export of the flow it names. Whoever runs this module provides those, by flow id:
+#     _subflows = {'the-flow-id': pathlib.Path('the_flow.py').read_text()}
+# The API server fills it in from the saved flows of the caller.
+try:
+    _subflows
+except NameError:
+    _subflows = {}
+try:
+    _subflow_depth
+except NameError:
+    _subflow_depth = 0
+
+
+def _subflow(ref: str, inputs: dict, outputs: dict) -> str:
+    """Run the flow ref as a crew of its own on inputs. outputs maps a key of this state to a field of its
+    state; without any, its whole state is merged into this one."""
+    code = _subflows.get(ref)
+    if code is None:
+        raise RuntimeError(f'subgraph {ref!r}: the CrewAI export of that flow is not in _subflows')
+    if _subflow_depth >= 10:
+        raise RuntimeError(f'subgraph {ref!r}: more than 10 subgraphs inside one another')
+    inputs = {name: value for name, value in inputs.items() if value is not None}
+    child = {'_inputs': inputs, '_subflows': _subflows, '_subflow_depth': _subflow_depth + 1}
+    exec(compile(code, f'<subgraph {ref}>', 'exec'), child)
+    result = child['crew'].kickoff(inputs=dict(child.get('_flow_state') or inputs) or None)
+    if after := child.get('_post_crew'):
+        after(str(result))
+    state = {**inputs, **(child.get('_flow_state') or {})}
+    if '_stored' not in child:  # an export without Python steps keeps its answers on the tasks only
+        state.update({name: task.output.raw for name, task in child.get('_output_tasks', {}).items() if task.output})
+    return _set({name: _resolve(field, state) for name, field in outputs.items()} if outputs else state)
+
+
 # (no tools defined)
 
 
@@ -64,14 +269,21 @@ _executor = Agent(
 # Ordered by execution sequence (topological sort of spec edges).
 
 # 'start' (input) — no Task needed
-task_child = Task(
-    description="Execute subgraph 'node-llm-call' with the current state inputs.",
-    expected_output='Subgraph execution result.',
+def _step_child() -> str:
+    return _subflow('node-llm-call', {'message': _value('$.state.message')}, {'child_answer': 'answer'})
+
+task_child = _CodeTask(
+    node_id='child',
+    description="subgraph 'child' (Python)",
+    expected_output='Python step.',
     agent=_executor,
-    # Load and kickoff a nested Crew for flow_ref='node-llm-call'
+    step=_step_child,
 )
 
-task_after = Task(
+task_after = _StateTask(
+    node_id='after',
+    template='Answer briefly.\n\nCHILD={{$.state.child_answer}}',
+    state_key='answer',
     description=_sub('Answer briefly.\n\nCHILD={child_answer}'),
     expected_output='LLM-generated text. Stored in state.answer',
     agent=_executor,
@@ -86,6 +298,8 @@ crew = Crew(
     agents=[_executor],
     tasks=[task_child, task_after],
     process=Process.sequential,
+    before_kickoff_callbacks=[_before_kickoff],
+    after_kickoff_callbacks=[_after_kickoff],
     verbose=True,
 )
 

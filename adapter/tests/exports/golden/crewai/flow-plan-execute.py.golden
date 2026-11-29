@@ -68,8 +68,8 @@ def _parsed(text: str):
         return None
 
 
-def _resolve(path: str):
-    value = _flow_state
+def _resolve(path: str, state: dict | None = None):
+    value = _flow_state if state is None else state
     for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
         if isinstance(value, str):
             value = _parsed(value)
