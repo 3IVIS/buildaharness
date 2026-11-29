@@ -105,7 +105,7 @@ def run_maf(spec: dict) -> dict:
         if not RESUME:
             return {"status": "paused"}
         # MAF resumes by running the flow again with the person's answer.
-        state = asyncio.run(go(_hitl_resume={"decision": {"approved": True}}))
+        state = asyncio.run(go(_hitl_resume={exc.node_id: [{"approved": True}]}))
     return {"status": "done", "output": json.dumps(state, default=str)}
 
 

@@ -313,3 +313,128 @@ def test_maf_debate_ends_when_the_judge_says_so(tmp_path: Path) -> None:
     state, requests = run_debate(config, tmp_path, judge_says="scripted")
     assert state["answer"].splitlines() == ["[x]: SCRIPTED-REPLY", "[y]: SCRIPTED-REPLY"]
     assert any("AGREED" in r for r in requests)
+
+
+# ─── pauses (Microsoft) ──────────────────────────────────────────────────────
+
+
+def ask(node_id: str, **extra: Any) -> dict:
+    return {"id": node_id, "type": "hitl_breakpoint", "prompt": "?", **extra}
+
+
+def load_maf(code: str) -> dict:
+    namespace: dict = {}
+    exec(compile(code, "<maf_generated>", "exec"), namespace)
+    return namespace
+
+
+def test_maf_pauses_with_one_output_key_in_parallel_branches_each_need_an_answer() -> None:
+    nodes = [{"id": "fork", "type": "parallel_fork"}, ask("a", output_key="ok"), ask("b", output_key="ok")]
+    edges = [("start", "fork"), ("fork", "a"), ("fork", "b"), ("a", "done"), ("b", "done")]
+    namespace = load_maf(compile_maf(flow(nodes, edges))[0])
+    paused: list[str] = []
+    answers: dict[str, list] = {}
+    for _ in range(3):
+        try:
+            asyncio.run(namespace["_run_flow_async"]({}, _hitl_resume=answers))
+            break
+        except namespace["_HitlPause"] as pause:
+            paused.append(pause.node_id)
+            answers[pause.node_id] = [True]
+    assert paused == ["a", "b"]
+
+
+def test_maf_refuses_answers_that_are_not_listed_per_node() -> None:
+    namespace = load_maf(compile_maf(flow([ask("a")]))[0])
+    with pytest.raises(TypeError, match="pause node"):
+        asyncio.run(namespace["_run_flow_async"]({}, _hitl_resume={"a": {"approved": True}}))
+
+
+# ─── fail_branch (Microsoft) ─────────────────────────────────────────────────
+
+# the tool raises when the query is "bad"
+MAY_FAIL = {
+    "id": "call",
+    "type": "tool_invoke",
+    "tool_id": "echo",
+    "input_map": {"query": "$.state.message"},
+    "fail_branch": {"target": "rescue", "retry": {"max_attempts": 2}},
+}
+ECHO = {"echo": {"tool_ref": "echo"}}
+
+
+def run_failing(nodes: list[dict], edges: list[Any], message: str, node: dict = MAY_FAIL) -> dict:
+    code, _ = compile_maf(flow([node, *nodes], edges, tools=ECHO))
+    stub = 'return "Tool echo is not yet configured in this runtime."'
+    body = "if query == 'bad':\n            raise ValueError(query)\n        return query"
+    assert stub in code
+    return run_maf(code.replace(stub, body), {"message": message})
+
+
+@pytest.mark.parametrize(("message", "ran"), [("good", {"next", "last"}), ("bad", {"rescue", "last"})])
+def test_maf_fail_branch_runs_its_target_instead_of_what_follows(message: str, ran: set[str]) -> None:
+    edges = [("start", "call"), ("call", "next"), ("next", "last"), ("rescue", "last"), ("last", "done")]
+    state = run_failing([mark("next"), mark("rescue"), mark("last")], edges, message)
+    assert took(state) == ran
+
+
+@pytest.mark.parametrize(("message", "ran"), [("good", {"next"}), ("bad", set())])
+def test_maf_fail_branch_to_the_output_ends_the_path(message: str, ran: set[str]) -> None:
+    node = {**MAY_FAIL, "fail_branch": {"target": "done"}}
+    state = run_failing([mark("next")], [("start", "call"), ("call", "next"), ("next", "done")], message, node)
+    assert took(state) == ran
+
+
+def test_maf_fail_branch_also_holds_back_a_conditional_edge_of_the_node() -> None:
+    edges = [("start", "call"), when_yes("call", "next", "next"), ("next", "done"), ("rescue", "done")]
+    assert took(run_failing([mark("next"), mark("rescue")], edges, "bad")) == {"rescue"}
+
+
+def test_maf_fail_branch_of_a_parallel_branch() -> None:
+    nodes = [{"id": "fork", "type": "parallel_fork"}, mark("other"), mark("next"), mark("rescue")]
+    edges = [("start", "fork"), ("fork", "call"), ("fork", "other"), ("call", "next"), ("next", "done")]
+    edges += [("other", "done"), ("rescue", "done")]
+    assert took(run_failing(nodes, edges, "bad")) == {"other", "rescue"}
+    assert took(run_failing(nodes, edges, "good")) == {"other", "next"}
+
+
+def test_maf_fail_branch_to_a_node_outside_the_graph_still_raises() -> None:
+    node = {**MAY_FAIL, "fail_branch": {"target": "nowhere"}}
+    _, warnings = compile_maf(flow([node], tools=ECHO))
+    assert any("not part of the graph" in w for w in warnings)
+    with pytest.raises(RuntimeError, match="bad"):
+        run_failing([], [("start", "call"), ("call", "done")], "bad", node)
+
+
+# ─── parallel branches (Microsoft) ───────────────────────────────────────────
+
+FORK = {"id": "fork", "type": "parallel_fork"}
+
+
+@pytest.mark.parametrize("joined", [True, False], ids=["with-join", "without-join"])
+def test_maf_a_parallel_branch_keeps_its_later_steps(joined: bool) -> None:
+    end = "join" if joined else "done"
+    nodes = [FORK, mark("a"), mark("a2"), mark("a3"), mark("b")]
+    edges = [("start", "fork"), ("fork", "a"), ("fork", "b"), ("a", "a2"), ("a2", "a3"), ("a3", end), ("b", end)]
+    if joined:
+        nodes += [{"id": "join", "type": "parallel_join"}, mark("last")]
+        edges += [("join", "last"), ("last", "done")]
+    namespace = load_maf(compile_maf(flow(nodes, edges))[0])
+    ran: list[str] = []
+
+    async def started(node_id: str) -> None:
+        ran.append(node_id)
+
+    state = asyncio.run(namespace["_run_flow_async"]({}, on_node_start=started))
+    assert took(state) == {"a", "a2", "a3", "b"} | ({"last"} if joined else set())
+    assert ran.index("a") < ran.index("a2") < ran.index("a3")
+    if joined:
+        assert ran[-1] == "last"
+
+
+def test_maf_a_parallel_branch_may_start_with_a_fork() -> None:
+    inner = {"id": "inner", "type": "parallel_fork"}
+    nodes = [FORK, inner, mark("a"), mark("b"), mark("c")]
+    edges = [("start", "fork"), ("fork", "inner"), ("fork", "c"), ("inner", "a"), ("inner", "b")]
+    edges += [("a", "done"), ("b", "done"), ("c", "done")]
+    assert took(run_maf(compile_maf(flow(nodes, edges))[0], {})) == {"a", "b", "c"}

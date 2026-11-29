@@ -798,7 +798,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 # in the event loop, with per-node callbacks that emit node events.
 #
 # HITL: hitl_breakpoint nodes raise _HitlPause which we catch here.
-#       Resume re-runs the whole flow from the original inputs, with every answer given so far merged in
+#       Resume re-runs the whole flow from the original inputs, handing it every answer given so far, per pause node
 #       (there is no checkpoint, so the steps before a pause run again).
 
 
@@ -838,6 +838,11 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
             async with _job_session() as db:
                 await _emit(job_id, node_id, "done", db, elapsed_ms, tokens)
 
+        # a node that took its fail_branch: the flow goes on
+        async def on_node_error(node_id: str, error: str) -> None:
+            async with _job_session() as db:
+                await _emit(job_id, node_id, "error", db, error_message=error)
+
         initial_state = _build_initial_state(spec, inputs)
 
         try:
@@ -845,6 +850,7 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
                 initial_state,
                 on_node_start=on_node_start,
                 on_node_done=on_node_done,
+                on_node_error=on_node_error,
             )
         except Exception as exc:
             # Check for _HitlPause raised by hitl_breakpoint nodes
@@ -884,11 +890,12 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
 _maf_runtime_state: dict[str, dict] = {}
 
 
-async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict) -> None:
+async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict[str, list]) -> None:
     """Mark a MAF job paused.
 
     A resume runs the flow again from the start, so the run's inputs and the answers given at earlier pauses are
     stored with the pause. They sit under "_resume", which the status response (HitlState) leaves out.
+    `answers` is node id → the answers to that node's pauses so far, in order.
     """
     async with _job_session() as db:
         await _emit(job_id, pause.node_id, "paused", db)
@@ -900,37 +907,10 @@ async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict) -> No
                 "node_id": pause.node_id,
                 "prompt": pause.prompt,
                 "resume_schema_fields": pause.fields,
-                "_resume": {"inputs": inputs, "answers": answers},
+                "_resume": {"inputs": inputs, "pause_answers": answers},
             },
             ended_at=None,
         )
-
-
-def _maf_node_names(spec: dict) -> dict[str, str]:
-    """node id → the name the Microsoft export gives it: safe_id, numbered where two ids would collide.
-
-    The same rule as `uniqueNames` in packages/compiler/src/mastra.ts, which the compiler applies in node order.
-    """
-    names: dict[str, str] = {}
-    taken: set[str] = set()
-    for node in spec.get("nodes", []):
-        node_id = node["id"]
-        if node_id in names:
-            continue
-        name = wanted = safe_id(node_id)
-        n = 2
-        while name in taken:
-            name = f"{wanted}_{n}"
-            n += 1
-        taken.add(name)
-        names[node_id] = name
-    return names
-
-
-def _maf_resume_key(spec: dict, node_id: str) -> str:
-    """The state key the generated code reads the answer to the pause at `node_id` from."""
-    node: dict = next((n for n in spec.get("nodes", []) if n.get("id") == node_id), {})
-    return node.get("output_key") or f"{_maf_node_names(spec).get(node_id, safe_id(node_id))}_resume"
 
 
 def _maf_resume_refusal(job_id: str, hitl_state: dict, spec: dict) -> str | None:
@@ -974,10 +954,10 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             exec(compile(code, "<maf_generated_resume>", "exec"), namespace)
         run_flow_async = namespace.get("_run_flow_async")
 
-        # Wrap the resume payload under the node's output_key so the hitl_breakpoint
-        # node can find it in state and skip re-raising _HitlPause.
-        out_key = _maf_resume_key(run_spec, hitl_state_snap.get("node_id", ""))
-        answers = {**(stored.get("answers") or {}), out_key: resume_payload}
+        # The payload answers the pause the job is at: the next answer of that node.
+        node_id = hitl_state_snap.get("node_id", "")
+        answers: dict[str, list] = dict(stored.get("pause_answers") or {})
+        answers[node_id] = [*answers.get(node_id, []), resume_payload]
 
         if run_flow_async is None:
             raise RuntimeError("Could not find _run_flow_async for MAF resume")
@@ -993,6 +973,10 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             async with _job_session() as db:
                 await _emit(job_id, node_id, "done", db, elapsed_ms, tokens)
 
+        async def on_node_error(node_id: str, error: str) -> None:
+            async with _job_session() as db:
+                await _emit(job_id, node_id, "error", db, error_message=error)
+
         initial_state = _build_initial_state(run_spec, inputs)
 
         try:
@@ -1000,6 +984,7 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
                 initial_state,
                 on_node_start=on_node_start,
                 on_node_done=on_node_done,
+                on_node_error=on_node_error,
                 _hitl_resume=answers,
             )
         except Exception as exc:

@@ -12,6 +12,7 @@ Run:
 
 from __future__ import annotations
 import asyncio, os, re, time
+from contextvars import ContextVar
 from typing import Any, Callable, Coroutine, Optional
 from semantic_kernel import Kernel
 from semantic_kernel.connectors.ai.open_ai import OpenAIChatCompletion
@@ -94,6 +95,20 @@ class _HitlPause(Exception):
         self.fields  = fields
 
 
+# The answers a person gave, per pause node in the order it asked, and how often each node has asked in this run.
+_HITL: ContextVar[Optional[dict]] = ContextVar('_hitl', default=None)
+
+def _ask_human(node_id: str, prompt: str, fields: list[str]) -> Any:
+    """The person's answer to this visit of a pause; raises _HitlPause while there is none."""
+    run = _HITL.get() or {'answers': {}, 'asked': {}}
+    visit = run['asked'].get(node_id, 0)
+    run['asked'][node_id] = visit + 1
+    given = run['answers'].get(node_id, [])
+    if visit < len(given):
+        return given[visit]
+    raise _HitlPause(node_id=node_id, prompt=prompt, fields=fields)
+
+
 # ─── Node execution wrapper (timing + callbacks) ──────────────────────────────
 
 async def _exec_node(
@@ -102,12 +117,26 @@ async def _exec_node(
     state:   dict,
     on_node_start: Optional[Callable] = None,
     on_node_done:  Optional[Callable] = None,
+    failed:        Optional[set]      = None,
+    on_node_error: Optional[Callable] = None,
 ) -> dict:
-    """Call a node function, emit timing callbacks, and merge the result."""
+    """Call a node function, emit timing callbacks, and merge the result.
+
+    For a node with a fail_branch the runner passes `failed`: when its last attempt failed, the node is added to it
+    instead of the error being raised.
+    """
     if on_node_start:
         await on_node_start(node_id)
     t0 = time.monotonic()
-    result = await node_fn(state)
+    try:
+        result = await node_fn(state)
+    except Exception as exc:
+        if failed is None or getattr(exc, 'fail_target', None) is None:
+            raise
+        failed.add(node_id)
+        if on_node_error:
+            await on_node_error(node_id, str(exc))
+        return {}
     elapsed_ms = int((time.monotonic() - t0) * 1000)
     if on_node_done:
         await on_node_done(node_id, elapsed_ms, None)
@@ -164,18 +193,16 @@ _PLUGINS = KernelPlugin.from_object('tools', _TOOL_STUBS)
 
 # Clarify goal
 async def node_clarify(state: dict) -> dict:
-    # HITL pause — raises _HitlPause; runner marks job as 'paused'.
-    # On resume, the runner wraps the payload as {out_key: data} and merges
-    # it into state before re-running, so we check state first.
+    # HITL pause — raises _HitlPause; the runner marks the job as 'paused'.
+    # A resume runs the flow again with the answers given so far (_hitl_resume). Each pause, and each
+    # time round a loop, needs its own answer: a value already in state does not count.
     # Full checkpoint-based resume (Dapr/SQLite) is a follow-up item.
-    if state.get('clarifications') is not None:
-        return {}
-    raise _HitlPause(
+    answer = _ask_human(
         node_id='clarify',
         prompt=_render('Before planning, I need a few details to scope the research correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. Target audience (e.g. executive summary, technical deep-dive, blog post)\n2. Desired output format (e.g. markdown report, bullet summary, long-form article)\n3. Any sources to prefer or exclude\n4. Approximate length (e.g. 500 words, 2000 words)', state),
         fields=['audience', 'output_format', 'source_prefs', 'length'],
     )
-    return {}
+    return {'clarifications': answer}
 
 # Plan research sub-topics
 async def node_plan_queries(state: dict) -> dict:
@@ -517,18 +544,16 @@ async def node_draft_document(state: dict) -> dict:
 
 # Quality review
 async def node_quality_review(state: dict) -> dict:
-    # HITL pause — raises _HitlPause; runner marks job as 'paused'.
-    # On resume, the runner wraps the payload as {out_key: data} and merges
-    # it into state before re-running, so we check state first.
+    # HITL pause — raises _HitlPause; the runner marks the job as 'paused'.
+    # A resume runs the flow again with the answers given so far (_hitl_resume). Each pause, and each
+    # time round a loop, needs its own answer: a value already in state does not count.
     # Full checkpoint-based resume (Dapr/SQLite) is a follow-up item.
-    if state.get('reviewer_feedback') is not None:
-        return {}
-    raise _HitlPause(
+    answer = _ask_human(
         node_id='quality_review',
         prompt=_render('Please review the draft document below.\n\nOriginal goal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\n\n---\n{{$.state.draft}}\n---\n\nProvide your decision and any specific revision notes.', state),
         fields=['decision', 'revision_notes'],
     )
-    return {}
+    return {'reviewer_feedback': answer}
 
 # Route on review outcome — condition router
 def route_route_review(state: dict) -> str:
@@ -611,15 +636,17 @@ async def _run_flow_async(
     on_node_start: Optional[Callable] = None,
     on_node_done:  Optional[Callable] = None,
     _hitl_resume:  Optional[dict]     = None,
+    on_node_error: Optional[Callable] = None,
 ) -> dict:
     """Execute all flow nodes in topological order, emitting timing callbacks."""
     state = dict(inputs)
-    # Merge HITL resume payload into state so downstream nodes see it.
-    if _hitl_resume:
-        state.update(_hitl_resume)
+    # _hitl_resume: a pause node's id to the list of a person's answers, one for each time it asked.
+    if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):
+        raise TypeError("_hitl_resume maps a pause node's id to the list of its answers")
+    _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})
 
-    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
-    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    # The runner follows the edges as it runs: of the steps that are due, the one earliest in the flow goes next.
+    # An edge back to an earlier step runs it, and what follows, again.
     _order = ['clarify', 'plan_queries', 'fork_research', 'research_a', 'research_b', 'research_c', 'join_research', 'synthesise', 'draft_document', 'quality_review', 'route_review', 'revise_document', 'finalise']
     _due = {'clarify'}
     _runs: dict = {}

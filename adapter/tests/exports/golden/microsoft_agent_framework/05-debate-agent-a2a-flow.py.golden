@@ -12,6 +12,7 @@ Run:
 
 from __future__ import annotations
 import asyncio, os, re, time
+from contextvars import ContextVar
 from typing import Any, Callable, Coroutine, Optional
 from semantic_kernel import Kernel
 from semantic_kernel.connectors.ai.open_ai import OpenAIChatCompletion
@@ -97,6 +98,20 @@ class _HitlPause(Exception):
         self.fields  = fields
 
 
+# The answers a person gave, per pause node in the order it asked, and how often each node has asked in this run.
+_HITL: ContextVar[Optional[dict]] = ContextVar('_hitl', default=None)
+
+def _ask_human(node_id: str, prompt: str, fields: list[str]) -> Any:
+    """The person's answer to this visit of a pause; raises _HitlPause while there is none."""
+    run = _HITL.get() or {'answers': {}, 'asked': {}}
+    visit = run['asked'].get(node_id, 0)
+    run['asked'][node_id] = visit + 1
+    given = run['answers'].get(node_id, [])
+    if visit < len(given):
+        return given[visit]
+    raise _HitlPause(node_id=node_id, prompt=prompt, fields=fields)
+
+
 # ─── Node execution wrapper (timing + callbacks) ──────────────────────────────
 
 async def _exec_node(
@@ -105,12 +120,26 @@ async def _exec_node(
     state:   dict,
     on_node_start: Optional[Callable] = None,
     on_node_done:  Optional[Callable] = None,
+    failed:        Optional[set]      = None,
+    on_node_error: Optional[Callable] = None,
 ) -> dict:
-    """Call a node function, emit timing callbacks, and merge the result."""
+    """Call a node function, emit timing callbacks, and merge the result.
+
+    For a node with a fail_branch the runner passes `failed`: when its last attempt failed, the node is added to it
+    instead of the error being raised.
+    """
     if on_node_start:
         await on_node_start(node_id)
     t0 = time.monotonic()
-    result = await node_fn(state)
+    try:
+        result = await node_fn(state)
+    except Exception as exc:
+        if failed is None or getattr(exc, 'fail_target', None) is None:
+            raise
+        failed.add(node_id)
+        if on_node_error:
+            await on_node_error(node_id, str(exc))
+        return {}
     elapsed_ms = int((time.monotonic() - t0) * 1000)
     if on_node_done:
         await on_node_done(node_id, elapsed_ms, None)
@@ -288,12 +317,14 @@ async def _run_flow_async(
     on_node_start: Optional[Callable] = None,
     on_node_done:  Optional[Callable] = None,
     _hitl_resume:  Optional[dict]     = None,
+    on_node_error: Optional[Callable] = None,
 ) -> dict:
     """Execute all flow nodes in topological order, emitting timing callbacks."""
     state = dict(inputs)
-    # Merge HITL resume payload into state so downstream nodes see it.
-    if _hitl_resume:
-        state.update(_hitl_resume)
+    # _hitl_resume: a pause node's id to the list of a person's answers, one for each time it asked.
+    if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):
+        raise TypeError("_hitl_resume maps a pause node's id to the list of its answers")
+    _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})
 
     state = {**state, **(await _exec_node('prepare_position', node_prepare_position, state, on_node_start, on_node_done))}
     state = {**state, **(await _exec_node('debate', node_debate, state, on_node_start, on_node_done))}
