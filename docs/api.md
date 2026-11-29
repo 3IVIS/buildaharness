@@ -328,7 +328,7 @@ Common status codes:
 
 | Code | Meaning |
 |---|---|
-| `400` | Invalid request body or `fn_ref` rejected by allowlist |
+| `400` | Invalid request body, or a `fn_ref` or local `tool_ref` that is malformed or names a module not listed in `EXTRA_CALLABLE_MODULES` |
 | `401` | Missing or expired JWT |
 | `403` | Insufficient team/org role |
 | `404` | Flow, job, or resource not found |
