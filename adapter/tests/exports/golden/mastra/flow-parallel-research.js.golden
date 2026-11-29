@@ -295,7 +295,7 @@ toddlyParallelResearchWorkflow
   .then(writeReportStep)
   .then(qualityCheckStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.verification_result.passed == false), writeReportStep],
+    [async ({ inputData }) => Boolean(inputData?.verification_result?.passed == false), writeReportStep],
   ])
   .then(_bf_routeQualityStep)
   .commit()

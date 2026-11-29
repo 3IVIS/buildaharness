@@ -457,12 +457,10 @@ const CASES: Case[] = [
       ]
     },
     "contains": [
-      "def route_c(state: dict) -> str:\n    if _resolve(state, '$.state.a') != None  and  _resolve(state, '$.items[0]') > 1  or  _resolve(state, '$.state.b') == 'None':\n        return 'x'\n    return 'x'  # default_target",
-      "    # condition: route via route_c()\n    _route_c = route_c(state)\n    if _route_c == 'x':",
-      "        else:\n            return None"
+      "def route_c(state: dict) -> str:\n    if _resolve(state, '$.state.a') != None and _resolve(state, '$.items[0]') > 1 or _resolve(state, '$.state.b') == 'null':\n        return 'x'\n    return 'x'  # default_target"
     ],
     "warnings": [],
-    "sha256": "4297f5e8bc2b26508818a11ab6b8b22719dcd1235c3f3fc82882d72ea2dd0382"
+    "sha256": "0774de327cef96f07374c20a8dfdb62aff39848ad7b77a30cb06bd90a95c18f0"
   },
   {
     "name": "a default target and no branches",

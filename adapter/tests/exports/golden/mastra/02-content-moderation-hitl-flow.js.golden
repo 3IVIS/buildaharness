@@ -137,8 +137,8 @@ export const contentModerationHitlFlowWorkflow = createWorkflow({
 contentModerationHitlFlowWorkflow
   .then(classifyStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.classification.severity == 'high'), humanReviewStep],
-    [async ({ inputData }) => Boolean(!(inputData?.classification.severity == 'high')), autoRespondStep],  // default
+    [async ({ inputData }) => Boolean(inputData?.classification?.severity == 'high'), humanReviewStep],
+    [async ({ inputData }) => Boolean(!(inputData?.classification?.severity == 'high')), autoRespondStep],  // default
   ])
   .then(_bf_routeStep)
   // output node — workflow ends here

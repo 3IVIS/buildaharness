@@ -275,13 +275,13 @@ toddlyLlmPlannerMetaWorkflow
   .then(generateFlowspecStep)
   .then(scrutinisePlanStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.scrutiny_result.overall == 'fail'), refineFlowspecStep],
-    [async ({ inputData }) => Boolean(!(inputData?.scrutiny_result.overall == 'fail')), validateSchemaStep],  // default
+    [async ({ inputData }) => Boolean(inputData?.scrutiny_result?.overall == 'fail'), refineFlowspecStep],
+    [async ({ inputData }) => Boolean(!(inputData?.scrutiny_result?.overall == 'fail')), validateSchemaStep],  // default
   ])
   .then(_bf_routeScrutinyStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.validation_result.valid == false), refineFlowspecStep],
-    [async ({ inputData }) => Boolean(!(inputData?.validation_result.valid == false)), finaliseFlowspecStep],  // default
+    [async ({ inputData }) => Boolean(inputData?.validation_result?.valid == false), refineFlowspecStep],
+    [async ({ inputData }) => Boolean(!(inputData?.validation_result?.valid == false)), finaliseFlowspecStep],  // default
   ])
   .then(_bf_routeValidationStep)
   // output node — workflow ends here

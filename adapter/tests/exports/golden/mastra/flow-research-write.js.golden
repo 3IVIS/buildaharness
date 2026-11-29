@@ -364,8 +364,8 @@ toddlyResearchWriteWorkflow
   .then(draftDocumentStep)
   .then(qualityReviewStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.reviewer_feedback.decision == 'revise'), reviseDocumentStep],
-    [async ({ inputData }) => Boolean(!(inputData?.reviewer_feedback.decision == 'revise')), finaliseStep],  // default
+    [async ({ inputData }) => Boolean(inputData?.reviewer_feedback?.decision == 'revise'), reviseDocumentStep],
+    [async ({ inputData }) => Boolean(!(inputData?.reviewer_feedback?.decision == 'revise')), finaliseStep],  // default
   ])
   .then(_bf_routeReviewStep)
   // output node — workflow ends here

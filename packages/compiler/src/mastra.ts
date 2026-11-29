@@ -5,6 +5,7 @@
 // different things to the generated code, so the compiler reads it the way the Python did.
 import { checkShape } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
+import { parseExpression, toJavaScript } from './expression.js'
 import { dumps, get, lookup, replaceAll, repr, splitOnce, str, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -241,6 +242,25 @@ function tools(spec: RawSpec): string {
 
 const PASSTHROUGH = 'z.object({}).passthrough()'
 const RECORD = 'z.record(z.unknown())'
+
+/** A branch condition as JavaScript over a step's input. */
+function jsCondition(cond: Record<string, any>): string {
+  const parsed = parseExpression(String(get(cond, 'expr', 'true')))
+  const read = (path: string) =>
+    `inputData?.${path.replace(/^\$\.(state\.)?/, '').replace(/\./g, '?.').replace(/\[/g, '?.[')}`
+  if (!parsed) return 'true'
+  if (parsed.kind !== 'path') return toJavaScript(parsed, read)
+  const lhs = read(parsed.text)
+  const own = (name: string) => Object.prototype.hasOwnProperty.call(cond, name)
+  // a path alone is compared with op and value; with neither, it is true when the value is
+  if (!own('op') && !own('value')) return lhs
+  const op = String(get(cond, 'op', 'eq'))
+  const value = JSON.stringify(get<unknown>(cond, 'value', '')) ?? 'null'
+  if (op === 'exists') return `${lhs} != null`
+  if (op === 'contains') return `(${lhs} ?? '').includes(${value})`
+  const sign = ({ neq: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' } as Record<string, string>)[op] ?? '=='
+  return `${lhs} ${sign} ${value}`
+}
 
 /** fail_branch of a node: where a failure goes and how often to try first. */
 function failBranch(node: Node): { target: string; attempts: unknown } {
@@ -756,11 +776,11 @@ function workflowChain(spec: RawSpec): [string, string] {
       // Mastra 0.10 runs every branch whose condition holds, so the default negates all the others.
       const prior: string[] = []
       for (const b of branches) {
-        const expr = get<string>(truthy(b.condition) ? b.condition : {}, 'expr', 'true')
+        const cond = truthy(b.condition) ? b.condition : {}
         const target = get<string>(b, 'target', '')
         if (target && graph.byId.has(target)) {
           if (NO_STEP_IN_BRANCH.has(graph.byId.get(target).type)) continue
-          const safe = replaceAll(expr, '$.state.', 'inputData?.') || 'true'
+          const safe = jsCondition(cond)
           branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${safeId(target)}Step],`)
           prior.push(safe)
         }

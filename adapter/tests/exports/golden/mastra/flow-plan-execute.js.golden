@@ -417,19 +417,19 @@ toddlyPlanExecuteWorkflow
   .then(planGoalStep)
   .then(verifyPlanStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.verification_result.valid == false), planGoalStep],
-    [async ({ inputData }) => Boolean(!(inputData?.verification_result.valid == false)), executeTasksStep],  // default
+    [async ({ inputData }) => Boolean(inputData?.verification_result?.valid == false), planGoalStep],
+    [async ({ inputData }) => Boolean(!(inputData?.verification_result?.valid == false)), executeTasksStep],  // default
   ])
   .then(_bf_routePlanStep)
   .then(detectHumanStepsStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.pending_human_steps.has_human_steps == true), humanActionStep],
-    [async ({ inputData }) => Boolean(!(inputData?.pending_human_steps.has_human_steps == true)), synthesiseOutputStep],  // default
+    [async ({ inputData }) => Boolean(inputData?.pending_human_steps?.has_human_steps == true), humanActionStep],
+    [async ({ inputData }) => Boolean(!(inputData?.pending_human_steps?.has_human_steps == true)), synthesiseOutputStep],  // default
   ])
   .then(_bf_routeHumanStepsStep)
   .then(finalQualityGateStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.verification_result.passed == false), synthesiseOutputStep],
+    [async ({ inputData }) => Boolean(inputData?.verification_result?.passed == false), synthesiseOutputStep],
   ])
   .then(_bf_routeFinalStep)
   .commit()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-import json
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,7 @@ COMPILERS = {"langgraph": compile_langgraph, "crewai": compile_crewai, "microsof
 
 def _flow(*nodes: dict, **extra: Any) -> dict:
     everything = [{"id": "in", "type": "input"}, *nodes, {"id": "out", "type": "output"}]
-    edges = [{"from": a["id"], "to": b["id"]} for a, b in zip(everything, everything[1:], strict=False)]
+    edges = [{"from": a["id"], "to": b["id"]} for a, b in pairwise(everything)]
     return {"spec_version": "0.2.0", "id": "f", "nodes": everything, "edges": edges, **extra}
 
 
@@ -43,7 +43,7 @@ def test_a_retried_model_call_parses(runtime: str) -> None:
 @pytest.mark.parametrize("runtime", COMPILERS)
 @pytest.mark.parametrize("break_", ["\n", "\r\n", " ", "\x0c"], ids=["lf", "crlf", "u2028", "ff"])
 def test_a_text_over_several_lines_reaches_the_model_as_written(runtime: str, break_: str) -> None:
-    prompt = f"first line{break_}  indented{break_}{break_}last \"line\"{break_}"
+    prompt = f'first line{break_}  indented{break_}{break_}last "line"{break_}'
     code, _ = COMPILERS[runtime](_flow(_llm(prompt_template=prompt, system_prompt=prompt)))
     texts = [n.value for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
     assert sum(text.count(prompt) for text in texts) >= 2
@@ -58,6 +58,6 @@ def test_a_state_field_may_have_any_name_the_validator_allows(name: str) -> None
     start = next(i for i, line in enumerate(code.splitlines()) if line.startswith(("class FlowState", "FlowState = ")))
     block = code.splitlines()[start:]
     end = next(i for i, line in enumerate(block) if line.startswith("# ─── "))
-    exec("from typing import Annotated, Any, TypedDict\nimport operator\n" + "\n".join(block[:end]), namespace)  # noqa: S102
+    exec("from typing import Annotated, Any, TypedDict\nimport operator\n" + "\n".join(block[:end]), namespace)
     assert {name, f"{name}-out"} <= set(namespace["FlowState"].__annotations__)
     ast.parse(code)

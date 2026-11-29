@@ -6,6 +6,7 @@
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
+import { parseExpression, toPython } from './expression.js'
 import { dumps, get, isName, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -1312,12 +1313,6 @@ const OPERATORS = new Map<unknown, string>([
   ['contains', 'in'],
   ['exists', 'is not None'],
 ])
-const WORD = '[\\p{L}\\p{N}_]'
-const PATH_CHARS = '[\\p{L}\\p{N}_.\\[\\]]'
-const NULL_WORD = new RegExp(`(?<!${WORD})null(?!${WORD})`, 'gu')
-const STATE_PATH = new RegExp(`\\$${PATH_CHARS}+`, 'gu')
-const INLINE_COMPARISON = new RegExp(`^(\\$${PATH_CHARS}*)${SPACE}*(==|!=|>=|<=|>|<)${SPACE}*([^\\n]+)$`, 'u')
-const PYTHON_LITERALS = new Map<string, string>([['false', 'False'], ['true', 'True'], ['null', 'None']])
 
 /** The router function of a condition node, used by add_conditional_edges. */
 function conditionRouter(node: Node): string {
@@ -1341,25 +1336,16 @@ function conditionRouter(node: Node): string {
     let pyCond = 'True'
     if (truthy(expr)) {
       const source = text(expr, 'condition.expr')
-      let inline: RegExpMatchArray | null
-      if (source.includes('&&') || source.includes('||')) {
-        // a compound JavaScript expression: translate the operators, null and the paths
-        pyCond = replaceAll(replaceAll(source, '&&', ' and '), '||', ' or ')
-          .replace(NULL_WORD, 'None')
-          .replace(STATE_PATH, (path) => `_resolve(state, ${repr(path)})`)
-      } else if ((inline = strip(source).match(INLINE_COMPARISON)) && !truthy(value)) {
-        // an inline comparison such as $.state.x == 'value', without a separate op and value
-        const [, path, iop, right] = inline as unknown as [string, string, string, string]
-        const stripped = strip(right)
-        const rhs = PYTHON_LITERALS.get(stripped) ?? stripped
-        const lhs = `_resolve(state, ${repr(path)})`
-        pyCond = `${lhs} ${iop} ${str(rhs)}`
-      } else {
-        const lhs = `_resolve(state, ${repr(expr)})`
-        if (op === 'exists') pyCond = `${lhs} is not None`
+      const parsed = parseExpression(source)
+      const lookup = (path: string) => `_resolve(state, ${repr(path)})`
+      if (parsed?.kind === 'path') {
+        // a path alone is compared with op and value; with neither, it is true when the value is
+        const lhs = lookup(parsed.text)
+        if (!Object.prototype.hasOwnProperty.call(cond, 'op') && !Object.prototype.hasOwnProperty.call(cond, 'value')) pyCond = lhs
+        else if (op === 'exists') pyCond = `${lhs} is not None`
         else if (op === 'contains') pyCond = `${repr(value)} in (${lhs} or '')`
         else pyCond = `${lhs} ${pyOp} ${repr(value)}`
-      }
+      } else if (parsed) pyCond = toPython(parsed, lookup)
     }
 
     lines.push(`    if ${pyCond}:`)

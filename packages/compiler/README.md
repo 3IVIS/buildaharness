@@ -40,5 +40,12 @@ Each changes generated code, and the golden files with it.
   Microsoft Agent Framework). Such a text is now written on one line, escaped.
 - A state field or output key that is not a Python name (`my-field`, `class`) produced a class that did not parse
   (LangGraph). Such a state type is now declared with `TypedDict(...)`.
+- Conditions were translated by search and replace, so `!`, `not`, `contains`, `true` and `false` came out wrong or
+  not at all, and text inside quotes was rewritten (all four). They are now parsed once (`expression.ts`) and written
+  per language. A path on its own with neither `op` nor `value` is true when the value is.
 
-Open: nothing reads `fail_target`, so after the last attempt the error is raised and the target node does not run.
+Open:
+
+- Nothing reads `fail_target`, so after the last attempt the error is raised and the target node does not run.
+- The generated Python cannot look up a list index (`$.state.items[0]` reads as missing).
+- `<`, `>` and the like inside a compound LangGraph or Microsoft expression raise when the value is missing.

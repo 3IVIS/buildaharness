@@ -8,6 +8,7 @@
 // * single-line text (names, labels, descriptions, roles): kept to one line and unable to close a comment or docstring.
 //
 // Free text (prompts, goals) may hold anything; the compilers escape it where they write it.
+import { ExpressionError, parseExpression } from './expression.js'
 import { repr } from './python.js'
 import type { RawSpec } from './types.js'
 
@@ -38,75 +39,16 @@ const LINE_FIELDS = words('name label description role')
 // JSON Schemas written by the flow's author: their keys are property names, their values are not settings of ours
 const SCHEMA_FIELDS = words('output_schema input_schema resume_schema schema state_schema')
 
-// ASCII spaces only, as Python's re.ASCII
-const TOKEN = /[ \t\n\r\f\v]*(?:(?<path>\$(?:\.[A-Za-z_]\w*|\[\d+\])+)|(?<number>-?\d+(?:\.\d+)?)|(?<string>'[^'"\\\n\r{}`$]*'|"[^'"\\\n\r{}`$]*")|(?<word>[A-Za-z_]\w*)|(?<op>==|!=|>=|<=|&&|\|\||>|<|!|\(|\)))/y
-const COMPARISONS = new Set(['==', '!=', '>', '>=', '<', '<=', 'contains', 'in'])
-const LITERALS = new Set(['true', 'false', 'null', 'True', 'False', 'None'])
-
-/**
- * or := and (('||'|'or') and)*; and := unary (('&&'|'and') unary)*; unary := ('!'|'not') unary | comparison;
- * comparison := operand (operator operand)?; operand := $.path | number | string | true/false/null | '(' or ')'.
- */
+/** Refuses a condition expression outside the grammar of expression.ts. */
 export function checkExpression(expression: string): void {
-  const fail = () =>
-    new UnsafeSpecError(
-      `unsupported condition expression: ${repr(expression)}. Use $.state paths, numbers, quoted text, true/false/null, ==, !=, <, <=, >, >=, contains, in, &&, ||, !, and parentheses.`,
-    )
-  const tokens: { kind: string; text: string }[] = []
-  let position = 0
-  while (/[^ \t\n\r\f\v]/.test(expression.slice(position))) {
-    TOKEN.lastIndex = position
-    const match = TOKEN.exec(expression)
-    if (!match?.groups) throw new UnsafeSpecError(`unsupported condition expression: ${repr(expression)}`)
-    const [kind, text] = Object.entries(match.groups).find(([, v]) => v !== undefined) as [string, string]
-    tokens.push({ kind, text })
-    position = TOKEN.lastIndex
+  try {
+    parseExpression(expression)
+  } catch (error) {
+    if (!(error instanceof ExpressionError)) throw error
+    const refused = `unsupported condition expression: ${repr(expression)}`
+    if (error.at === 'token') throw new UnsafeSpecError(refused)
+    throw new UnsafeSpecError(`${refused}. Use $.state paths, numbers, quoted text, true/false/null, ==, !=, <, <=, >, >=, contains, in, &&, ||, !, and parentheses.`)
   }
-  let index = 0
-  const peek = () => tokens[index]?.text ?? ''
-  const take = () => {
-    const token = tokens[index]
-    if (!token) throw fail()
-    index += 1
-    return token
-  }
-  const operand = (depth: number): void => {
-    const { kind, text } = take()
-    if (text === '(') {
-      disjunction(depth + 1)
-      if (take().text !== ')') throw fail()
-    } else if (!(kind === 'path' || kind === 'number' || kind === 'string' || LITERALS.has(text))) throw fail()
-  }
-  const unary = (depth: number): void => {
-    if (depth > 20) throw fail()
-    if (peek() === '!' || peek() === 'not') {
-      take()
-      unary(depth + 1)
-      return
-    }
-    operand(depth)
-    if (COMPARISONS.has(peek())) {
-      take()
-      operand(depth)
-    }
-  }
-  const conjunction = (depth: number): void => {
-    unary(depth)
-    while (peek() === '&&' || peek() === 'and') {
-      take()
-      unary(depth)
-    }
-  }
-  const disjunction = (depth: number): void => {
-    conjunction(depth)
-    while (peek() === '||' || peek() === 'or') {
-      take()
-      conjunction(depth)
-    }
-  }
-  if (!tokens.length) return
-  disjunction(0)
-  if (index !== tokens.length) throw fail()
 }
 
 function singleLine(text: string): string {

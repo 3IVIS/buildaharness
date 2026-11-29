@@ -10,6 +10,7 @@
 // * extra tool implementations are an argument; Python loads them from plugin modules.
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
+import { parseExpression, toPython } from './expression.js'
 import * as harness from './harness-nodes.js'
 import { get, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
@@ -1093,12 +1094,6 @@ raise NotImplementedError(${pyStr(notWired)})
 const OPERATORS: Record<string, string> = { eq: '==', neq: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=', contains: 'in', exists: 'is not None' }
 const resolveCall = (path: string) => `_resolve(state, ${repr(path)})`
 
-// Python's \b and \w are Unicode-aware, and its `.` stops only at a newline.
-const NULL_WORD = /(?<![\p{L}\p{N}_])null(?![\p{L}\p{N}_])/gu
-const STATE_PATH = /\$[\p{L}\p{N}_.[\]]+/gu
-const INLINE = new RegExp(`^(\\$[\\p{L}\\p{N}_.\\[\\]]*)${SPACE}*(==|!=|>=|<=|>|<)${SPACE}*([^\\n]+)$`, 'u')
-const PY_LITERALS: Record<string, string> = { false: 'False', true: 'True', null: 'None' }
-
 function branchCondition(branch: Dict): string {
   const cond = dictOr(branch['condition'], 'a branch condition')
   const expr = get<unknown>(cond, 'expr', '')
@@ -1108,20 +1103,12 @@ function branchCondition(branch: Dict): string {
   if (!truthy(expr)) return 'True'
   const source = text(expr, 'a condition expression')
 
-  // a compound JavaScript expression is translated as a whole
-  if (source.includes('&&') || source.includes('||')) {
-    return replaceAll(replaceAll(source, '&&', ' and '), '||', ' or ').replace(NULL_WORD, 'None').replace(STATE_PATH, (path) => resolveCall(path))
-  }
-  // "$.state.x == 'value'" with no separate op and value
-  const inline = INLINE.exec(strip(source))
-  if (inline && !truthy(value)) {
-    const [, path, _iop, right] = inline as unknown as [string, string, string, string]
-    const stripped = strip(right)
-    const _rhs = hasOwn(PY_LITERALS, stripped) ? (PY_LITERALS[stripped] as string) : stripped
-    const lhs = resolveCall(path)
-    return `${lhs} ${_iop} ${_rhs}`
-  }
-  const lhs = resolveCall(source)
+  const parsed = parseExpression(source)
+  if (!parsed) return 'True'
+  if (parsed.kind !== 'path') return toPython(parsed, resolveCall)
+  // a path alone is compared with op and value; with neither, it is true when the value is
+  const lhs = resolveCall(parsed.text)
+  if (!hasOwn(cond, 'op') && !hasOwn(cond, 'value')) return lhs
   if (op === 'exists') return `${lhs} is not None`
   if (op === 'contains') return `${repr(value)} in (${lhs} or '')`
   if (op === 'gt' || op === 'gte' || op === 'lt' || op === 'lte') return `(lambda _v: _v is not None and _v ${py_op} ${repr(value)})(${lhs})`

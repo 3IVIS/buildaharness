@@ -9,6 +9,7 @@
 // crewAndKickoff() and compileCrewAI().
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
+import { parseExpression, toPython } from './expression.js'
 import { get, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -272,24 +273,15 @@ def _fn_ref(module: str, fn: str) -> None:
         )
 
 def _eval_cond(expr: str) -> bool:
-    """Evaluate a FlowSpec condition expression against _flow_state."""
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
     def _resolve(path: str):
+        path = path.removeprefix('$.state.').removeprefix('$.')
         val = _flow_state
         for p in path.split('.'):
             val = val.get(p) if isinstance(val, dict) else None
         return val
-    py = _re_s.sub(
-        r'\\$\\.state\\.([\\w.]+)',
-        lambda m: repr(_resolve(m.group(1))),
-        expr,
-    )
-    py = (py.replace('null', 'None')
-            .replace('true', 'True')
-            .replace('false', 'False')
-            .replace('&&', ' and ')
-            .replace('||', ' or '))
     try:
-        return bool(eval(py, {"__builtins__": {}}))
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
     except Exception:
         return False
 `
@@ -605,6 +597,24 @@ const HARNESS_DESCRIPTIONS = new Map<string, (nid: string) => string>([
   ['process_concept', (nid) => `Execute process_concept harness node '${nid}': seed task graph from process concept.`],
 ])
 
+/** A branch condition as the Python that _eval_cond runs. */
+function pythonCondition(cond: Record<string, unknown>): string {
+  const parsed = parseExpression(text(get(cond, 'expr', ''), 'condition.expr'))
+  const lookup = (path: string) => `_resolve(${repr(path)})`
+  if (!parsed) return 'True'
+  if (parsed.kind !== 'path') return toPython(parsed, lookup)
+  const lhs = lookup(parsed.text)
+  const own = (name: string) => Object.prototype.hasOwnProperty.call(cond, name)
+  // a path alone is compared with op and value; with neither, it is true when the value is
+  if (!own('op') && !own('value')) return lhs
+  const op = String(get(cond, 'op', 'eq'))
+  const value = repr(get<unknown>(cond, 'value', ''))
+  if (op === 'exists') return `${lhs} is not None`
+  if (op === 'contains') return `${value} in (${lhs} or '')`
+  const sign = ({ neq: '!=', gt: '>', gte: '>=', lt: '<', lte: '<=' } as Record<string, string>)[op] ?? '=='
+  return `${lhs} ${sign} ${value}`
+}
+
 /** The field name at the end of a `$.state.<key>` expression. */
 function lastSegment(expression: unknown, where: string): unknown {
   if (contains(expression, '.', where)) return text(expression, where).split('.').pop()
@@ -878,9 +888,10 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
         lines.push(`# condition: ${nid} (Python evaluation, hybrid mode)`)
         for (const branch of branches) {
           const b = dict(branch, 'a branch')
-          const expr = get<unknown>(dict(get(b, 'condition', {}), 'branch.condition'), 'expr', '')
+          const cond = dict(get(b, 'condition', {}), 'branch.condition')
+          const expr = get<unknown>(cond, 'expr', '')
           const target = get<unknown>(b, 'target', '')
-          if (truthy(expr)) lines.push(`if _eval_cond(${repr(expr)}):`, `    _flow_state['_route_${vid}'] = ${repr(target)}`)
+          if (truthy(expr)) lines.push(`if _eval_cond(${repr(pythonCondition(cond))}):`, `    _flow_state['_route_${vid}'] = ${repr(target)}`)
         }
         if (truthy(def_target)) lines.push(`if '_route_${vid}' not in _flow_state:`, `    _flow_state['_route_${vid}'] = ${repr(def_target)}`)
         lines.push('')
