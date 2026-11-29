@@ -114,3 +114,19 @@ async def test_maf_resume_without_the_flow_after_a_restart_leaves_the_job_paused
     r = await _resume(client, auth_headers, job_id, {"n": 1}, _flow(_pause("other")))
     assert r.status_code == 409 and "no node 'one'" in r.json()["detail"], r.text
     assert _paused_at(await _status(client, auth_headers, job_id)) == "one"
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [["re.view"], ["re-view", "re_view"], ["re.view", "re-view", "re_view_2"]],
+    ids=["dot", "colliding", "colliding-with-a-numbered-name"],
+)
+async def test_maf_resumes_a_pause_without_an_output_key(client, auth_headers, maf, ids) -> None:
+    """The default key is the one the compiler writes, whatever the node is called."""
+    spec = _flow(*[_pause(node_id) for node_id in ids], _copy("last", "message", "after"))
+    job_id = await _start(client, auth_headers, MAF, spec, {"message": "hello"})
+    job = await _status(client, auth_headers, job_id)
+    for node_id in ids:
+        assert _paused_at(job) == node_id
+        job = await _resumed(client, auth_headers, job_id, {"approved": node_id})
+    assert _state(job)["after"] == "hello"

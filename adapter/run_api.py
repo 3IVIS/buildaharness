@@ -849,6 +849,33 @@ async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict) -> No
         )
 
 
+def _maf_node_names(spec: dict) -> dict[str, str]:
+    """node id → the name the Microsoft export gives it: safe_id, numbered where two ids would collide.
+
+    The same rule as `uniqueNames` in packages/compiler/src/mastra.ts, which the compiler applies in node order.
+    """
+    names: dict[str, str] = {}
+    taken: set[str] = set()
+    for node in spec.get("nodes", []):
+        node_id = node["id"]
+        if node_id in names:
+            continue
+        name = wanted = safe_id(node_id)
+        n = 2
+        while name in taken:
+            name = f"{wanted}_{n}"
+            n += 1
+        taken.add(name)
+        names[node_id] = name
+    return names
+
+
+def _maf_resume_key(spec: dict, node_id: str) -> str:
+    """The state key the generated code reads the answer to the pause at `node_id` from."""
+    node = next((n for n in spec.get("nodes", []) if n.get("id") == node_id), {})
+    return node.get("output_key") or f"{_maf_node_names(spec).get(node_id, safe_id(node_id))}_resume"
+
+
 def _maf_resume_refusal(job_id: str, hitl_state: dict, spec: dict) -> str | None:
     """Why this paused MAF job cannot be resumed with what the request carries, or None."""
     if "_resume" not in hitl_state:
@@ -891,10 +918,7 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
 
         # Wrap the resume payload under the node's output_key so the hitl_breakpoint
         # node can find it in state and skip re-raising _HitlPause.
-        node_id_snap = hitl_state_snap.get("node_id", "")
-        spec_nodes = {n["id"]: n for n in run_spec.get("nodes", [])}
-        hitl_node = spec_nodes.get(node_id_snap, {})
-        out_key = hitl_node.get("output_key") or (node_id_snap.replace("-", "_") + "_resume")
+        out_key = _maf_resume_key(run_spec, hitl_state_snap.get("node_id", ""))
         answers = {**(stored.get("answers") or {}), out_key: resume_payload}
 
         if run_flow_async is None:
