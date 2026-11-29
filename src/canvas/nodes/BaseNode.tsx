@@ -3,7 +3,7 @@ import {
   LogIn, LogOut, Sparkles, Wrench, GitBranch, GitFork, GitMerge,
   UserCheck, BookOpen, BookMarked, Layers, Shuffle, Bot, Users,
   AlertTriangle, Brain, Lightbulb, Shield, Network, CheckCircle2,
-  RefreshCw, Database, BarChart3, Eye, Compass,
+  RefreshCw, Database, BarChart3, Eye, Compass, Package,
   type LucideIcon,
 } from 'lucide-react'
 import { useCanvasStore, type NodeExecStat } from '../../store'
@@ -83,6 +83,7 @@ export const NODE_HEX: Record<AnyNodeType, string> = {
   transform:              '#facc15',
   agent_role:             '#ec4899',
   agent_debate:           '#ec4899',
+  registered_node:        '#64748b',
   // Harness nodes — colored by HARNESS_NODE_CATEGORY, not individually.
   world_model:            HARNESS_CATEGORY_HEX[HARNESS_NODE_CATEGORY.world_model],
   hypothesis_set:         HARNESS_CATEGORY_HEX[HARNESS_NODE_CATEGORY.hypothesis_set],
@@ -104,6 +105,7 @@ export const NODE_ICONS: Record<AnyNodeType, LucideIcon> = {
   condition: GitBranch, parallel_fork: GitFork, parallel_join: GitMerge,
   hitl_breakpoint: UserCheck, memory_read: BookOpen, memory_write: BookMarked,
   subgraph: Layers, transform: Shuffle, agent_role: Bot, agent_debate: Users,
+  registered_node: Package,
   // Harness nodes
   world_model: Brain, hypothesis_set: Lightbulb,
   gather_evidence: Database, apply_tool_reliability: Wrench,
@@ -128,6 +130,7 @@ export const NODE_TYPE_LABELS: Record<AnyNodeType, string> = {
   condition: 'condition', parallel_fork: 'parallel_fork', parallel_join: 'parallel_join',
   hitl_breakpoint: 'hitl', memory_read: 'memory_read', memory_write: 'memory_write',
   subgraph: 'subgraph', transform: 'transform', agent_role: 'agent_role', agent_debate: 'agent_debate',
+  registered_node: 'node',
   // Harness nodes
   world_model: 'world_model', hypothesis_set: 'hypothesis_set',
   gather_evidence: 'gather_evidence', apply_tool_reliability: 'apply_tool_rel',

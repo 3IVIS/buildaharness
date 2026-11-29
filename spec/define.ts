@@ -295,6 +295,19 @@ export function defineSchemas({ strict }: { strict: boolean }) {
       [(n) => n.mode !== 'fn_ref' || !!n.fn_ref, { message: 'fn_ref is required when mode is "fn_ref"', path: ['fn_ref'] }],
     )
 
+  // A node from the node registry (@buildaharness/nodes). The flow only names it and wires it: what it takes, returns
+  // and may do is declared by the registered node, so a new node needs no change here.
+  const RegisteredNode = NodeBase.extend({
+    type:         z.literal('registered_node'),
+    node_id:      z.string().min(1),
+    node_version: z.number().int().positive(),
+    config:       z.record(z.unknown()).optional(),
+    input_map:    InputMapping.optional()
+      .describe('Maps node input fields to state references ($.state.<key>).'),
+    output_map:   OutputMapping.optional()
+      .describe('Maps node output fields to state keys. Without it the whole output is stored under the flow node id.'),
+  })
+
   // ---------------------------------------------------------------------------
   // AgentDef — top-level agents[] registry entry
   // ---------------------------------------------------------------------------
@@ -526,7 +539,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
   })
 
   // ---------------------------------------------------------------------------
-  // v0.2 Node discriminated union (14 types — unchanged)
+  // Execution node union (the 14 v0.2 types and registered_node)
   // Note: z.union is used here (not z.discriminatedUnion) because some node
   // types (ParallelJoinNode, MemoryReadNode, TransformNode) use .refine() which
   // wraps them in ZodEffects. ZodEffects is incompatible with discriminatedUnion
@@ -548,6 +561,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     TransformNode,
     AgentRoleNode,
     AgentDebateNode,
+    RegisteredNode,
   ] as const
   // A discriminated union gives better errors; the strict members carry rules, which it cannot hold.
   const Node = (strict
@@ -816,6 +830,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     MemoryWriteNode,
     SubgraphNode,
     TransformNode,
+    RegisteredNode,
     MemoryConfig,
     AgentDef,
     AgentRoleNodeConfig,

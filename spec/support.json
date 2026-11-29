@@ -10,6 +10,9 @@
     "mastra",
     "microsoft_agent_framework"
   ],
+  "not_exported": {
+    "registered_node": "Every compiler refuses it; the browser runtime runs it."
+  },
   "nodes": {
     "input": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
