@@ -102,7 +102,8 @@ const FLOWS: Record<string, Record<string, Expected>> = {
         'asyncio.gather', 'async def node_assess_legal', 'async def node_assess_financial', 'async def node_assess_technical', 'ChatCompletionAgent',
         q('legal_risk'), q('financial_risk'), q('technical_risk'), 'async def node_synthesise', q('risk_report'), 'parallel_join',
         // telemetry reads the Langfuse keys and endpoint from the environment and sends them as Basic auth
-        '_setup_telemetry', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_HOST', '/api/public/otel/v1/traces', 'Authorization', 'Basic',
+        '_setup_telemetry', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_HOST', '/api/public/otel/v1/traces', 'Authorization',
+        '_b64.b64encode(f"{_lf_pk}:{_lf_sk}".encode()).decode()', 'f"Basic {_auth}"',
       ],
       absent: ['async def node_join'],
     },
@@ -110,7 +111,7 @@ const FLOWS: Record<string, Record<string, Expected>> = {
   '05-debate-agent-a2a-flow': {
     langgraph: {
       contains: [
-        'node_prepare_position', 'node_debate', 'for _round in range', 'for _ref in', "'VERDICT'", 'advocate', 'devil_advocate', 'judge',
+        'node_prepare_position', 'node_debate', 'for _round in range', 'for _ref in', 'VERDICT','advocate', 'devil_advocate', 'judge',
         q('debate_transcript'), 'node_format_output', '_resolve', 'proposition', 'advocate_position', 'verdict', 'MemorySaver', 'checkpointer', 'gpt-4o',
         ...edges(['START', q('prepare_position')], [q('prepare_position'), q('debate')], [q('debate'), q('format_output')], [q('format_output'), 'END']),
       ],
@@ -144,5 +145,29 @@ describe.each(Object.entries(FLOWS))('%s', (flow, runtimes) => {
     expect(absent.filter((piece) => result.code.includes(piece)), 'must not be generated').toEqual([])
     expect(result.warnings, result.warnings.join('\n')).toHaveLength(warnings.length)
     warnings.forEach((piece, i) => expect(result.warnings[i]).toContain(piece))
+  })
+})
+
+// Bug, in the LangGraph and Mastra outputs: the quotes of "$.last_message contains 'VERDICT'" stay part of the text
+// searched for, so a debate only ends early if a speaker writes VERDICT with the quotes around it. The CrewAI and
+// Microsoft Agent Framework outputs strip them. The Python test only checked that VERDICT reached the transcript,
+// which it does with or without the early exit.
+describe('debate termination keyword (reference flow 05)', () => {
+  const spec = JSON.parse(readFileSync(join(ROOT, 'flows/05-debate-agent-a2a-flow.json'), 'utf8')) as RawSpec
+
+  it('CrewAI searches for the bare word', () => {
+    expect(compileCrewAI(spec).code).toContain("'VERDICT' in (_resolve('$.last_message') or '')")
+  })
+
+  it('Microsoft Agent Framework asks about the bare word', () => {
+    expect(compileMaf(spec).code).toContain("termination_keyword='VERDICT'")
+  })
+
+  it.fails('LangGraph searches for the bare word', () => {
+    expect(compileLangGraph(spec).code).toContain("if 'VERDICT' in _last:")
+  })
+
+  it.fails('Mastra searches for the bare word', () => {
+    expect(compileMastra(spec).code).toContain('lastMessage.includes("VERDICT")')
   })
 })
