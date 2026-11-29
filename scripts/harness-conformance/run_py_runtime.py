@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adapter"))
 
 from harness.escalation import EscalationHalt  # noqa: E402
 from harness.output_contract import OutputContractError  # noqa: E402
+from harness.recovery import RecoveryBudget  # noqa: E402
 from harness.runtime import HarnessRunOptions, HarnessRuntime  # noqa: E402
 from harness.task_graph import Task  # noqa: E402
 
@@ -81,6 +82,8 @@ if sc.get("tasks"):
         )
         for t in sc["tasks"]
     ]
+if sc.get("recoveryBudget") is not None:
+    opts.recovery_budget = RecoveryBudget(max_plan_revisions=sc["recoveryBudget"])
 if sc.get("outputContract"):
     opts.output_contract = sc["outputContract"]
 if sc.get("facts"):

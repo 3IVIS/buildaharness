@@ -1,0 +1,8 @@
+{
+  "criteria": ["a", "b", "c", "d", "e", "f"],
+  "maxSteps": 20,
+  "recoveryBudget": 1,
+  "skipControlState": true,
+  "decider": { "action": "REFRAME_PLAN", "rationale": "try other", "plan_note": "smaller steps" },
+  "tools": { "default": { "kind": "seeded-fail", "seedFailures": 3, "failIterations": 99 } }
+}

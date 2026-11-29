@@ -27,11 +27,16 @@ describe('semantic failure match', () => {
     })
   })
 
-  // KNOWN GAP (found while porting): the Python check rejects a pattern id the library does not hold and takes the
-  // failure class from the library entry. This one passes both through as the model wrote them.
-  it.fails('rejects a pattern the library does not have', async () => {
+  it('rejects a pattern the library does not have', async () => {
     const llm = replying(JSON.stringify({ matched: true, failure_class: 'MADE_UP', matched_pattern: 'MADE_UP_PATTERN', confidence: 0.9 }))
     expect(await checkSemanticFailureMatch(['something went wrong'], library, llm)).toBeNull()
+  })
+
+  it('takes the failure class from the library entry, not from the model', async () => {
+    const llm = replying(JSON.stringify({ matched: true, failure_class: 'MADE_UP', matched_pattern: 'tool-unavailable-cascade', confidence: 0.9 }))
+    expect(await checkSemanticFailureMatch(['tools kept failing'], library, llm)).toEqual({
+      failure_class: 'TOOL_UNAVAILABLE_CASCADE', matched_pattern: 'tool-unavailable-cascade', confidence: 0.9,
+    })
   })
 })
 

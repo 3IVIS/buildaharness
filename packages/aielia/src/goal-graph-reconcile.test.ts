@@ -32,6 +32,18 @@ function makePlan(): Plan {
 }
 
 describe('createSteeringReconcileChannel', () => {
+  it('keeps the message for a follow-up turn when reconciling it fails', async () => {
+    const memory = new InMemoryAdapter()
+    memory.set = async () => { throw new Error('disk full') }
+    const steeringChannel = new LiveSteeringChannel()
+    steeringChannel.enqueue('actually, plan a birthday party')
+    const llm = new ScriptedLLMClient(['{"scopeRelation":"NEW_GOAL","urgency":"DEFERRED"}'])
+    const { channel, drainUnconsumed } = createSteeringReconcileChannel({ steeringChannel, sessionId: 's1', memory, llmClient: llm })
+
+    await expect(channel.poll()).rejects.toThrow('disk full')
+    expect(drainUnconsumed().map((e) => e.message)).toEqual(['actually, plan a birthday party'])
+  })
+
   it('channel.poll() returns null when nothing is queued, without calling the LLM', async () => {
     const memory = new InMemoryAdapter()
     const steeringChannel = new LiveSteeringChannel()
