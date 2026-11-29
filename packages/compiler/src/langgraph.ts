@@ -637,7 +637,7 @@ function stateTypedDict(spec: RawSpec): string {
     if (isNew(outKey)) extra.set(outKey, `  # intermediate output from '${str(node.id)}'`)
     const outField = get<unknown>(dictOrEmpty(get(node, 'config', null), 'config'), 'output_field', null)
     if (isNew(outField)) extra.set(outField, `  # agent_role output from '${str(node.id)}'`)
-    if (node.type === 'tool_invoke') {
+    if (node.type === 'tool_invoke' || node.type === 'subgraph') {
       for (const [key] of outputEntries(get(node, 'output_map', null))) {
         if (isNew(key)) extra.set(key, `  # output_map of '${str(node.id)}'`)
       }
@@ -1349,7 +1349,7 @@ return {${repr(outField)}: chr(10).join(_log)}
     const flowRef = get<unknown>(node, 'flow_ref', '')
     const givenInput = get<unknown>(node, 'input_map', null)
     const inputMap = truthy(givenInput) ? givenInput : {}
-    const outputMap = dictOrEmpty(get(node, 'output_map', null), 'output_map')
+    const outputs = outputEntries(get(node, 'output_map', null))
     const subVar = `${safeId(flowRef)}_compiled`
     warnings.push(
       `subgraph '${nid}': compile flow_ref=${repr(flowRef)} separately and inject as globals()[${repr(subVar)}] to wire this subgraph`,
@@ -1358,12 +1358,11 @@ return {${repr(outField)}: chr(10).join(_log)}
 
     const compiledLines: string[] = []
     const stubLines: string[] = []
-    for (const [ok, src] of Object.entries(outputMap)) {
-      const field = replaceAll(replaceAll(text(src, 'an output_map path'), '$.subgraph.', ''), '$.state.', '')
-      compiledLines.push(`    ${repr(ok)}: _sub_out.get(${repr(field)})`)
-      // the stub reads $.subgraph.X from state[X], then state[output key], then response_draft
+    for (const [key, field] of outputs) {
+      compiledLines.push(`    ${repr(key)}: ${field ? `_resolve(_sub_out, ${repr(field)})` : '_sub_out'}`)
+      // the stub reads the child's field from this state, then the key itself, then response_draft
       stubLines.push(
-        `    ${repr(ok)}: (state.get(${repr(field)}) or state.get(${repr(ok)}) or state.get('response_draft', ''))`,
+        `    ${repr(key)}: (state.get(${repr(field)}) or state.get(${repr(key)}) or state.get('response_draft', ''))`,
       )
     }
 

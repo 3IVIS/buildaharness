@@ -136,3 +136,28 @@ def test_unavailable_local_tool_reports_its_arguments() -> None:
         },
     )
     assert '"city": "Oslo"' in _load(spec)["compiled"].invoke({"city": "Oslo"})["out"]
+
+
+# ─── subgraph ────────────────────────────────────────────────────────────────
+
+_CHILD = {"id": "shout", "type": "transform", "mode": "mapping", "mapping": [{"from": "$.state.text", "to": "reply"}]}
+
+
+@pytest.mark.parametrize("output_map", [{"reply": "child_reply"}, {"child_reply": "$.subgraph.reply"}])
+def test_subgraph_output_map_writes_the_childs_field_to_the_parents_key(output_map: dict) -> None:
+    node = {
+        "id": "sub",
+        "type": "subgraph",
+        "flow_ref": "child-flow",
+        "input_map": {"text": "$.state.message"},
+        "output_map": output_map,
+    }
+    parent = _load(_flow(node, state=("message",)))
+    parent["child_flow_compiled"] = _load(_flow(_CHILD, state=("text", "reply")))["compiled"]
+    assert parent["compiled"].invoke({"message": "hello"}) == {"message": "hello", "child_reply": "hello"}
+
+
+def test_subgraph_that_is_not_wired_fills_the_parents_key_from_the_state() -> None:
+    node = {"id": "sub", "type": "subgraph", "flow_ref": "child-flow", "output_map": {"reply": "child_reply"}}
+    graph = _load(_flow(node, state=("reply",)))["compiled"]
+    assert graph.invoke({"reply": "from state"})["child_reply"] == "from state"

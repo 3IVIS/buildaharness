@@ -242,11 +242,11 @@ def node_child(state: FlowState) -> dict:
         _sub_inputs = {k: _resolve(state, v) for k, v in {'message': '$.state.message'}.items()}
         _sub_out = _sub.invoke(_sub_inputs)
         return {
-        'answer': _sub_out.get('child_answer')
+        'child_answer': _resolve(_sub_out, 'answer')
     }
     # Subgraph not compiled — best-effort from available state
     return {
-        'answer': (state.get('child_answer') or state.get('answer') or state.get('response_draft', ''))
+        'child_answer': (state.get('answer') or state.get('child_answer') or state.get('response_draft', ''))
     }
 
 # after
