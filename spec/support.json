@@ -25,7 +25,7 @@
     },
     "tool_invoke": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
-      "result": { "langgraph": "pass", "crewai": "pass", "mastra": "fail", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "pass", "crewai": "pass", "mastra": "pass", "microsoft_agent_framework": "pass" }
     },
     "condition": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
@@ -45,11 +45,11 @@
     },
     "memory_read": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
-      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "pass" }
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "pass" }
     },
     "memory_write": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
-      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "pass" }
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "pass" }
     },
     "subgraph": {
       "claim": { "langgraph": "full", "crewai": "partial", "mastra": "full", "microsoft_agent_framework": "full" },
@@ -65,7 +65,7 @@
     },
     "agent_debate": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "pass" }
     },
     "world_model": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
@@ -121,7 +121,7 @@
     }
   },
   "edges": {
-    "conditional": { "langgraph": "pass", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "fail" }
+    "conditional": { "langgraph": "pass", "crewai": "fail", "mastra": "pass", "microsoft_agent_framework": "pass" }
   },
   "resume": {
     "langgraph": "pass",
