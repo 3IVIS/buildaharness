@@ -381,7 +381,7 @@ function imports(spec: RawSpec): string {
   const needsSkBase = SK_NODE_TYPES.some((t) => types.has(t))
   const needsSkTools = anyAgentUsesTools(spec, tools)
 
-  const lines: string[] = ['from __future__ import annotations', hasOutputMap(spec) ? 'import asyncio, json, os, re, time' : 'import asyncio, os, re, time', 'from typing import Any, Callable, Coroutine, Optional']
+  const lines: string[] = ['from __future__ import annotations', hasOutputMap(spec) ? 'import asyncio, json, os, re, time' : 'import asyncio, os, re, time', 'from contextvars import ContextVar', 'from typing import Any, Callable, Coroutine, Optional']
   if (needsSkBase) lines.push('from semantic_kernel import Kernel', 'from semantic_kernel.connectors.ai.open_ai import OpenAIChatCompletion', 'from semantic_kernel.contents import ChatMessageContent, ChatHistory, AuthorRole')
   if (needsSkTools) lines.push('from semantic_kernel.functions import kernel_function, KernelPlugin')
   if (types.has('agent_role') || types.has('agent_debate')) lines.push('from semantic_kernel.agents import ChatCompletionAgent, AgentGroupChat')
@@ -500,6 +500,20 @@ class _HitlPause(Exception):
         self.node_id = node_id
         self.prompt  = prompt
         self.fields  = fields
+
+
+# The answers a person gave, per pause node in the order it asked, and how often each node has asked in this run.
+_HITL: ContextVar[Optional[dict]] = ContextVar('_hitl', default=None)
+
+def _ask_human(node_id: str, prompt: str, fields: list[str]) -> Any:
+    """The person's answer to this visit of a pause; raises _HitlPause while there is none."""
+    run = _HITL.get() or {'answers': {}, 'asked': {}}
+    visit = run['asked'].get(node_id, 0)
+    run['asked'][node_id] = visit + 1
+    given = run['answers'].get(node_id, [])
+    if visit < len(given):
+        return given[visit]
+    raise _HitlPause(node_id=node_id, prompt=prompt, fields=fields)
 
 
 # ─── Node execution wrapper (timing + callbacks) ──────────────────────────────
@@ -871,18 +885,16 @@ return _res if isinstance(_res, dict) else {}
     const out_key: unknown = truthy(node.output_key) ? node.output_key : `${vid}_resume`
     const resume = dictOr(node.resume_schema, 'resume_schema')
     const fields = Object.keys(dictOr(resume['properties'], 'resume_schema.properties'))
-    return asyncFn(label, vid, `${ctx}# HITL pause — raises _HitlPause; runner marks job as 'paused'.
-# On resume, the runner wraps the payload as {out_key: data} and merges
-# it into state before re-running, so we check state first.
+    return asyncFn(label, vid, `${ctx}# HITL pause — raises _HitlPause; the runner marks the job as 'paused'.
+# A resume runs the flow again with the answers given so far (_hitl_resume). Each pause, and each
+# time round a loop, needs its own answer: a value already in state does not count.
 # Full checkpoint-based resume (Dapr/SQLite) is a follow-up item.
-if state.get(${repr(out_key)}) is not None:
-    return {}
-raise _HitlPause(
+answer = _ask_human(
     node_id=${repr(nid)},
     prompt=_render(${pyStr(prompt)}, state),
     fields=${repr(fields)},
 )
-return {}
+return {${repr(out_key)}: answer}
 `)
   }
 
@@ -976,12 +988,16 @@ Goal: ${str(goal)}`
     let hitl_lines = ''
     if (tool_appr === 'human') {
       const approval = 'Approve tool calls for agent ' + text(agent_ref, 'agent_ref') + '?'
+      // only a clear yes lets the agent run; the canvas sends every field as text
       hitl_lines = `# tool_approval=human — pause for approval before tool calls (ADR-001 Q29)
-raise _HitlPause(
+_approval = _ask_human(
     node_id=${repr(nid)},
     prompt=${pyStr(approval)},
     fields=['approved'],
 )
+_approved = _approval.get('approved') if isinstance(_approval, dict) else None
+if str(_approved).strip().lower() not in ('true', 'yes'):
+    return {${repr(out_field)}: 'Tool call rejected by human reviewer.'}
 `
     }
 
@@ -1245,7 +1261,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     if (join !== undefined) forkToJoin.set(fork, join)
   }
 
-  const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', '    # Merge HITL resume payload into state so downstream nodes see it.', '    if _hitl_resume:', '        state.update(_hitl_resume)', '']
+  const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', "    # _hitl_resume: a pause node's id to the list of a person's answers, one for each time it asked.", '    if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):', '        raise TypeError("_hitl_resume maps a pause node\'s id to the list of its answers")', "    _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})", '']
   const nodeName = nodeNames(spec)
   const visited = new Set<unknown>()
 
