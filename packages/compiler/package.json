@@ -13,7 +13,9 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && npm run bundle",
+    "bundle": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/buildaharness-compile.mjs",
+    "prepare": "npm run bundle",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
@@ -23,7 +25,8 @@
   "devDependencies": {
     "@types/node": "^20.19.41",
     "typescript": "^5.4.5",
-    "vitest": "^1.6.0"
+    "vitest": "^1.6.0",
+    "esbuild": "^0.21.5"
   },
   "bin": {
     "buildaharness-compile": "./dist/cli.js"

@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from langgraph_adapter import compile_langgraph
+from compiler import compile_langgraph
 
 HARNESS_NODE_TYPES = [
     "gather_evidence",

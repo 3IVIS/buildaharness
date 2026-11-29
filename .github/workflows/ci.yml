@@ -502,6 +502,9 @@ jobs:
       # The framework versions the results in spec/support.json were recorded with.
       - name: Install the adapter and the pinned frameworks
         run: pip install -r adapter/requirements.txt -r adapter/requirements-dev.txt -r adapter/tests/exports/requirements.txt
+      # The adapter compiles flows with the TypeScript compiler; npm ci bundles it (its prepare script).
+      - name: Build the compiler
+        run: npm ci
       - name: Build the Mastra runner
         working-directory: mastra-runner
         run: npm ci && npm run build

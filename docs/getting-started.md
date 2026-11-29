@@ -202,10 +202,11 @@ curl -s http://localhost:8000/run/$JOB \
 Confirm everything is working with the test suites. No running stack is required — all tests use in-memory SQLite and mocked LLM calls.
 
 ```bash
-# Frontend
+# Frontend (npm ci also builds the compiler the adapter uses)
+npm ci
 npm test
 
-# Adapter (2094 tests)
+# Adapter (2100 tests)
 pytest adapter/tests/ -v
 
 # Harness unit tests

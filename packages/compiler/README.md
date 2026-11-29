@@ -1,18 +1,19 @@
 # @buildaharness/compiler (private)
 
-Compiles a FlowSpec to framework code, in TypeScript. It replaces `adapter/*_adapter.py` one framework at a time;
-until a framework's Python compiler is deleted, the API still uses the Python one.
+Compiles a FlowSpec to framework code, in TypeScript. The API uses it for all four frameworks:
+`adapter/compiler.py` runs the bundled command line (`dist/buildaharness-compile.mjs`, rebuilt with
+`npm run bundle`). Validation, the capability check and prompt resolution still happen in the API.
 
 Entry points: `compileSpec(spec, runtime)` (validate, check capabilities, compile) and the command
 `buildaharness-compile`, which reads `{"spec", "runtime"}` on stdin and writes one JSON reply. `validateSpec` is the
-port of `adapter/validate.py`.
+port of `adapter/validate.py`. The API asks for `codegen_only`, and `{"batch": [...]}` compiles many specs in one process.
 
 | Framework | TypeScript | Used by the API |
 |---|---|---|
-| Mastra | `src/mastra.ts` (`compileMastra`) | not yet |
-| LangGraph | `src/langgraph.ts` (`compileLangGraph`) | not yet |
-| CrewAI | `src/crewai.ts` (`compileCrewAI`) | not yet |
-| Microsoft Agent Framework | `src/maf.ts` (`compileMaf`; plugin tool bodies are an argument) | not yet |
+| Mastra | `src/mastra.ts` (`compileMastra`) | yes |
+| LangGraph | `src/langgraph.ts` (`compileLangGraph`) | yes |
+| CrewAI | `src/crewai.ts` (`compileCrewAI`) | yes |
+| Microsoft Agent Framework | `src/maf.ts` (`compileMaf`; plugin tool bodies are an argument) | yes |
 
 Every compiler first runs `checkShape` and `prepareForCodegen` (`codegen-guard.ts`, the twin of
 `adapter/codegen_guard.py`): flow values are written into code that gets executed.

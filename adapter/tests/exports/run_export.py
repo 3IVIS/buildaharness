@@ -47,7 +47,7 @@ def initial_state(spec: dict) -> dict:
 
 
 def run_langgraph(spec: dict) -> dict:
-    from langgraph_adapter import compile_langgraph, safe_id
+    from compiler import compile_langgraph, safe_id
 
     code, _ = compile_langgraph(spec)
     namespace: dict = {}
@@ -69,7 +69,7 @@ def run_langgraph(spec: dict) -> dict:
 
 
 def run_crewai(spec: dict) -> dict:
-    from crewai_adapter import compile_crewai
+    from compiler import compile_crewai
 
     code, _ = compile_crewai(spec)
     namespace: dict = {"_inputs": dict(INPUTS)}
@@ -85,7 +85,7 @@ def run_crewai(spec: dict) -> dict:
 
 
 def run_maf(spec: dict) -> dict:
-    from maf_adapter import compile_maf
+    from compiler import compile_maf
 
     code, _ = compile_maf(spec)
     namespace: dict = {}

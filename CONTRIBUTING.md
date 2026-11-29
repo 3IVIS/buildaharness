@@ -331,6 +331,7 @@ Example flows live in `flows/`. A valid flow must:
 ## Adapter test suite
 
 ```bash
+npm ci    # the adapter compiles with packages/compiler; this builds it
 # Main suite (SQLite in-memory, no stack required)
 pytest adapter/tests/ -v
 pytest adapter/tests/test_maf_adapter.py -v    # MAF suite

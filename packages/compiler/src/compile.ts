@@ -2,20 +2,22 @@
 // (cli.ts) and by anything that compiles in process.
 import { compileCrewAI } from './crewai.js'
 import { compileLangGraph } from './langgraph.js'
-import { compileMaf } from './maf.js'
+import { compileMaf, type MafToolImpl } from './maf.js'
 import { compileMastra } from './mastra.js'
 import { get, repr, str, truthy } from './python.js'
 import { RUNTIME_CAPABILITIES } from './support-generated.js'
 import type { CompileResult, RawSpec } from './types.js'
 import { validateSpec } from './validate.js'
 
-const COMPILERS: Record<string, { name: string; compile: (spec: RawSpec) => CompileResult }> = {
+const COMPILERS: Record<string, { name: string; compile: (spec: RawSpec, extraToolImpls?: ExtraToolImpls) => CompileResult }> = {
   langgraph: { name: 'LangGraph', compile: compileLangGraph },
   crewai: { name: 'CrewAI', compile: compileCrewAI },
   mastra: { name: 'Mastra', compile: compileMastra },
   microsoft_agent_framework: { name: 'MAF', compile: compileMaf },
 }
 export const RUNTIMES = ['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework']
+
+export type ExtraToolImpls = Record<string, MafToolImpl>
 
 export class CompileError extends Error {
   override name = 'CompileError'
@@ -45,6 +47,20 @@ export function requiredCapabilities(spec: RawSpec): Set<string> {
 
 const atLevel = (spec: RawSpec, runtime: string, level: 'partial' | 'missing') =>
   [...requiredCapabilities(spec)].filter((c) => (RUNTIME_CAPABILITIES[runtime]?.[c] ?? 'missing') === level).sort()
+
+/**
+ * Code generation alone, for a caller that has already validated the spec: the guards inside each compiler still run.
+ * `extraToolImpls` comes from the server's own plugins, never from a spec; only Microsoft Agent Framework uses it.
+ */
+export function generateCode(spec: unknown, runtime: string, extraToolImpls: ExtraToolImpls = {}): CompileResult {
+  const target = Object.prototype.hasOwnProperty.call(COMPILERS, runtime) ? COMPILERS[runtime] : undefined
+  if (!target) throw new CompileError(400, `Unknown runtime '${runtime}'. Supported: ${repr(RUNTIMES)}`)
+  try {
+    return target.compile(spec as RawSpec, extraToolImpls)
+  } catch (error) {
+    throw new CompileError(422, error instanceof Error ? error.message : String(error))
+  }
+}
 
 /** Validates, checks the runtime can do what the spec needs, and compiles. */
 export function compileSpec(spec: unknown, requested?: string | null): CompileResult & { runtime: string } {

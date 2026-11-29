@@ -189,13 +189,13 @@ CASES: tuple[Case, ...] = (
 def compile_flow(runtime: str, spec: dict) -> str:
     sys.path.insert(0, str(ADAPTER))
     if runtime == "langgraph":
-        from langgraph_adapter import compile_langgraph as compile_
+        from compiler import compile_langgraph as compile_
     elif runtime == "crewai":
-        from crewai_adapter import compile_crewai as compile_
+        from compiler import compile_crewai as compile_
     elif runtime == "mastra":
-        from mastra_adapter import compile_mastra as compile_
+        from compiler import compile_mastra as compile_
     else:
-        from maf_adapter import compile_maf as compile_
+        from compiler import compile_maf as compile_
     return compile_(spec)[0]
 
 

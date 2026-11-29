@@ -63,6 +63,7 @@ Endpoints
   POST /marketplace/{slug}/install          → install component, returns node_spec
 """
 
+import asyncio
 import os
 import sys
 from contextlib import asynccontextmanager
@@ -131,7 +132,13 @@ from a2a_api import router_well_known as a2a_wk_router  # noqa: E402
 from auth import current_user  # noqa: E402
 from auth import router as auth_router  # noqa: E402
 from capability_manifest import missing_capabilities, partial_capability_warnings  # noqa: E402
-from crewai_adapter import compile_crewai  # noqa: E402
+from compiler import (  # noqa: E402
+    CompilerUnavailableError,
+    compile_crewai,
+    compile_langgraph,
+    compile_maf,
+    compile_mastra,
+)
 from db import User, init_db  # noqa: E402
 from deploy_api import router_deploy as deploy_router  # noqa: E402
 from deploy_api import router_invoke as deploy_invoke_router  # noqa: E402
@@ -140,11 +147,8 @@ from deploy_api import router_well_known as deploy_wk_router  # noqa: E402
 from eval_api import router as eval_router  # noqa: E402
 from eval_api import seed_eval_templates  # noqa: E402
 from flows_api import router as flows_router  # noqa: E402
-from langgraph_adapter import compile_langgraph  # noqa: E402
-from maf_adapter import compile_maf  # noqa: E402
 from marketplace_api import router as marketplace_router  # noqa: E402
 from marketplace_api import seed_marketplace  # noqa: E402
-from mastra_adapter import compile_mastra  # noqa: E402
 from memory_api import router as memory_router  # noqa: E402
 from org_context import Org  # noqa: E402
 from org_context import current_org as _current_org_dep  # noqa: E402
@@ -335,28 +339,36 @@ async def compile_flow(
 
     if runtime == "crewai":
         try:
-            code, warnings = compile_crewai(spec)
+            code, warnings = await asyncio.to_thread(compile_crewai, spec)
+        except CompilerUnavailableError:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"CrewAI codegen failed: {exc}") from exc
         return CompileResponse(runtime="crewai", code=code, warnings=capability_warnings + warnings)
 
     if runtime == "mastra":
         try:
-            code, warnings = compile_mastra(spec)
+            code, warnings = await asyncio.to_thread(compile_mastra, spec)
+        except CompilerUnavailableError:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"Mastra codegen failed: {exc}") from exc
         return CompileResponse(runtime="mastra", code=code, warnings=capability_warnings + warnings)
 
     if runtime == "langgraph":
         try:
-            code, warnings = compile_langgraph(spec)
+            code, warnings = await asyncio.to_thread(compile_langgraph, spec)
+        except CompilerUnavailableError:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"LangGraph codegen failed: {exc}") from exc
         return CompileResponse(runtime="langgraph", code=code, warnings=capability_warnings + warnings)
 
     if runtime == "microsoft_agent_framework":
         try:
-            code, warnings = compile_maf(spec)
+            code, warnings = await asyncio.to_thread(compile_maf, spec)
+        except CompilerUnavailableError:
+            raise
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"MAF codegen failed: {exc}") from exc
         return CompileResponse(runtime="microsoft_agent_framework", code=code, warnings=capability_warnings + warnings)

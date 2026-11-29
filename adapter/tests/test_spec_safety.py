@@ -13,13 +13,18 @@ from typing import Any
 import pytest
 
 from codegen_guard import UnsafeSpecError, check_expression, prepare_for_codegen
-from crewai_adapter import compile_crewai
-from langgraph_adapter import compile_langgraph
-from maf_adapter import compile_maf
-from mastra_adapter import compile_mastra
+from compiler import (
+    CompilerError,
+    compile_crewai,
+    compile_langgraph,
+    compile_maf,
+    compile_many,
+    compile_mastra,
+)
 
 FLOWS = sorted((Path(__file__).resolve().parents[2] / "flows").glob("*.json"))
-PYTHON_COMPILERS = {"langgraph": compile_langgraph, "crewai": compile_crewai, "maf": compile_maf}
+# The runtimes that generate Python, so their output can be parsed here.
+PYTHON_RUNTIMES = ["langgraph", "crewai", "microsoft_agent_framework"]
 MARKER = "ZZMARKER"
 PAYLOADS = [
     f"{MARKER}()",
@@ -134,20 +139,20 @@ def _marker_is_code(code: str) -> bool:
     )
 
 
-@pytest.mark.parametrize("runtime", PYTHON_COMPILERS)
+@pytest.mark.parametrize("runtime", PYTHON_RUNTIMES)
 def test_no_string_in_a_flow_becomes_code(runtime: str) -> None:
     compiled = 0
     failures: list[str] = []
+    cases = list(_cases())
+    results = compile_many([spec for _, spec in cases], runtime)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        for name, spec in _cases():
-            try:
-                code, _ = PYTHON_COMPILERS[runtime](spec)
-            except Exception:  # noqa: S112 - refusing, or failing to compile, leaves no code to run
+        for (name, _), result in zip(cases, results, strict=True):
+            if isinstance(result, CompilerError):  # refusing, or failing to compile, leaves no code to run
                 continue
             compiled += 1
             try:
-                if _marker_is_code(code):
+                if _marker_is_code(result[0]):
                     failures.append(f"code: {name}")
             except (SyntaxError, ValueError):
                 failures.append(f"does not parse: {name}")
@@ -159,7 +164,7 @@ def test_no_string_in_a_flow_becomes_code(runtime: str) -> None:
 def test_every_compiler_refuses_an_unsafe_spec(compiler) -> None:
     spec = json.loads(FLOWS[1].read_text())
     spec["nodes"][0]["id"] = "a')\nraise SystemExit\n#"
-    with pytest.raises(UnsafeSpecError):
+    with pytest.raises(CompilerError, match=r"cannot be compiled safely|not allowed|must"):
         compiler(spec)
 
 

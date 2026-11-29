@@ -2,18 +2,44 @@
 // buildaharness-compile: reads {"spec": ..., "runtime": ...} as JSON on stdin and writes one JSON object on stdout:
 // {"ok": true, "runtime", "code", "warnings"} or {"ok": false, "status", "detail"} (the HTTP status the API answers).
 // The exit code is 0 for either; anything else means the compiler itself failed.
-import { compileSpec } from './compile.js'
+// With "codegen_only": true the spec is not validated again (the API has done it) and "detail" is the compiler's own
+// message; "extra_tool_impls" then carries the server's plugin tool bodies. {"batch": [request, ...]} answers
+// {"batch": [reply, ...]} from one process, for callers with many specs.
+import { compileSpec, generateCode, type ExtraToolImpls } from './compile.js'
+
+interface Request {
+  spec?: unknown
+  runtime?: string | null
+  codegen_only?: boolean
+  extra_tool_impls?: ExtraToolImpls
+}
+
+function failure(error: unknown) {
+  const status = (error as { status?: number }).status ?? (error instanceof SyntaxError ? 400 : 500)
+  return { ok: false, status, detail: error instanceof Error ? error.message : String(error) }
+}
+
+function answer(request: Request): unknown {
+  try {
+    if (request.codegen_only) {
+      const runtime = String(request.runtime)
+      return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls) }
+    }
+    return { ok: true, ...compileSpec(request.spec, request.runtime) }
+  } catch (error) {
+    return failure(error)
+  }
+}
 
 async function main(): Promise<void> {
   const chunks: Buffer[] = []
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
   let reply: unknown
   try {
-    const request = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { spec?: unknown; runtime?: string | null }
-    reply = { ok: true, ...compileSpec(request.spec, request.runtime) }
+    const input = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Request & { batch?: Request[] }
+    reply = input.batch ? { batch: input.batch.map(answer) } : answer(input)
   } catch (error) {
-    const status = (error as { status?: number }).status ?? (error instanceof SyntaxError ? 400 : 500)
-    reply = { ok: false, status, detail: error instanceof Error ? error.message : String(error) }
+    reply = failure(error)
   }
   process.stdout.write(`${JSON.stringify(reply)}\n`)
 }

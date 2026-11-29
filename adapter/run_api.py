@@ -46,10 +46,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from auth import current_user
-from crewai_adapter import compile_crewai, safe_id
+from compiler import compile_crewai, compile_langgraph, compile_maf, compile_mastra, safe_id
 from db import DATABASE_URL, Flow, Job, User, get_session
-from langgraph_adapter import compile_langgraph
-from maf_adapter import compile_maf
 from org_context import Org
 from org_context import current_org as _current_org
 from prompt_resolver import resolve_prompts
@@ -622,7 +620,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
             await _job_update(job_id, db, trace_id=trace_id, trace_url=trace_url)
 
     try:
-        code, warnings = compile_crewai(spec)
+        code, warnings = await asyncio.to_thread(compile_crewai, spec)
         namespace: dict = {"_inputs": inputs or {}}
         exec(compile(code, "<crewai_generated>", "exec"), namespace)
 
@@ -757,7 +755,7 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
             await _job_update(job_id, db, trace_id=trace_id, trace_url=trace_url)
 
     try:
-        code, warnings = compile_maf(spec)
+        code, warnings = await asyncio.to_thread(compile_maf, spec)
         namespace: dict = {}
         exec(compile(code, "<maf_generated>", "exec"), namespace)
 
@@ -868,7 +866,7 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             namespace = rt_state["namespace"]
             run_flow_async = namespace.get("_run_flow_async")
         else:
-            code, _ = compile_maf(spec or {})
+            code, _ = await asyncio.to_thread(compile_maf, spec or {})
             namespace = {}
             exec(compile(code, "<maf_generated_resume>", "exec"), namespace)
             run_flow_async = namespace.get("_run_flow_async")
@@ -973,8 +971,6 @@ async def _run_mastra(job_id: str, spec: dict, org_id: str | None = None, inputs
          into the Postgres job row as they arrive.
       4. When the sidecar reports done/error, finalise the Postgres row.
     """
-    from mastra_adapter import compile_mastra
-
     async with _job_session() as db:
         await _job_update(job_id, db, status="running", started_at=datetime.now(UTC))
         trace_id, trace_url = _lf_trace_info()
@@ -983,7 +979,7 @@ async def _run_mastra(job_id: str, spec: dict, org_id: str | None = None, inputs
 
     try:
         # ── 1. Codegen ────────────────────────────────────────────────────────
-        code, warnings = compile_mastra(spec)
+        code, warnings = await asyncio.to_thread(compile_mastra, spec)
 
         # ── 2. Submit to sidecar ──────────────────────────────────────────────
         payload = {
@@ -1160,7 +1156,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
             await _job_update(job_id, db, trace_id=trace_id, trace_url=trace_url)
 
     try:
-        code, warnings = compile_langgraph(spec)
+        code, warnings = await asyncio.to_thread(compile_langgraph, spec)
         namespace: dict = {}
         exec(compile(code, "<langgraph_generated>", "exec"), namespace)
 
@@ -1174,7 +1170,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                         _sub_flow = await db.get(Flow, _flow_ref)
                     if _sub_flow and _sub_flow.current_spec:
                         try:
-                            _sub_code, _ = compile_langgraph(_sub_flow.current_spec)
+                            _sub_code, _ = await asyncio.to_thread(compile_langgraph, _sub_flow.current_spec)
                             _sub_ns: dict = {}
                             exec(compile(_sub_code, f"<langgraph_{_flow_ref}>", "exec"), _sub_ns)
                             _sub_compiled = _sub_ns.get("compiled")
@@ -1298,7 +1294,7 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
                     "Cannot resume: compiled graph was lost after a process restart. "
                     "Re-submit the original flow spec in the 'spec' field of the resume request."
                 )
-            code, _ = compile_langgraph(spec)
+            code, _ = await asyncio.to_thread(compile_langgraph, spec)
             namespace: dict = {}
             exec(compile(code, "<langgraph_generated>", "exec"), namespace)
             compiled_graph = namespace.get("compiled")

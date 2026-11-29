@@ -37,10 +37,11 @@ Full mapping (every layer and persistent state object → primitive), the "who w
 ┌─────────────────────────────────────────────────────────────┐
 │  Adapter API  (FastAPI, Python)                             │
 │                                                              │
-│  /compile ──→ langgraph_adapter.py  → Python/LangGraph      │
-│           ──→ crewai_adapter.py     → Python/CrewAI         │
-│           ──→ mastra_adapter.py     → TypeScript/Mastra     │
-│           ──→ maf_adapter.py        → Python/MAF            │
+│  /compile ──→ packages/compiler (TypeScript, run by Node)   │
+│           ──→ langgraph.ts          → Python/LangGraph      │
+│           ──→ crewai.ts             → Python/CrewAI         │
+│           ──→ mastra.ts             → TypeScript/Mastra     │
+│           ──→ maf.ts                → Python/MAF            │
 │                                                              │
 │  /run ────→ async job queue  →  node_events (polled)      │
 │  /deploy ─→ REST + MCP + A2A endpoints                      │
