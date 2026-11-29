@@ -116,7 +116,7 @@ const cacheQaStep = createStep({
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(`${_adapterUrl}/run/memory_write`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
       body: JSON.stringify({ store_id: "qa_cache", key: _key, value: _value }),
     })
     if (!_resp.ok) {

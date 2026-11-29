@@ -31,7 +31,7 @@ const bridgedStep = createStep({
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(`${_adapterUrl}/run/fn_ref`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
       body: JSON.stringify({ module: "my_tools.text", function: "shout", state: _state }),
     })
     if (!_resp.ok) {
@@ -129,7 +129,7 @@ const joinStep = createStep({
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(`${_adapterUrl}/run/fn_ref`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
       body: JSON.stringify({ module: "my_tools.merge", function: "combine", state: _state }),
     })
     if (!_resp.ok) {

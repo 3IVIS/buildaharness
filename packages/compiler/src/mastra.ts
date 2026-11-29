@@ -572,7 +572,7 @@ ${merge}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/fn_ref\`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
       body: JSON.stringify({ module: ${dumps(mod_name)}, function: ${dumps(fn_name)}, state: _state }),
     })
     if (!_resp.ok) {
@@ -669,7 +669,7 @@ ${merge}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/memory_read\`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
       body: JSON.stringify({ store_id: ${dumps(store_id)}, key: _key }),
     })
     if (!_resp.ok) {
@@ -716,7 +716,7 @@ ${merge}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/memory_write\`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
       body: JSON.stringify({ store_id: ${dumps(store_id)}, key: _key, value: _value }),
     })
     if (!_resp.ok) {
@@ -853,7 +853,7 @@ ${speakers}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/fn_ref\`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': process.env.BRIDGE_API_KEY ?? '' },
       body: JSON.stringify({ module: ${dumps(_mod_name)}, function: ${dumps(_fn_name)}, state: _state }),
     })
     if (!_resp.ok) {

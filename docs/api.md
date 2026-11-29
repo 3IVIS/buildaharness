@@ -97,7 +97,7 @@ The `state` dict is shallow-merged over the stored state: top-level keys provide
 
 Posts the payload to the run's `pending_clarification`; the next harness iteration consumes it (constraint-change propagation). Returns `{ "job_id": "...", "clarification_posted": true }`. 404 if the run has no harness state, 409 if it is not currently escalated, 422 if a batched question set is pending and `answers` is missing or fails validation (every question needs an answer, answers must reference known question ids, and a multi-label answer to a single-select question is rejected).
 
-The Mastra runner sidecar also calls three unauthenticated bridge routes, reachable only inside the Docker network and not part of the public API: `POST /run/fn_ref`, `POST /run/memory_write` and `POST /run/memory_read`.
+The Mastra runner sidecar also calls three bridge routes that are not part of the public API: `POST /run/fn_ref`, `POST /run/memory_write` and `POST /run/memory_read`. They take no user token; the caller sends `BRIDGE_API_KEY` in the `X-Bridge-Key` header, and without that variable set on the adapter they answer 503.
 
 ### `POST /run` body
 
