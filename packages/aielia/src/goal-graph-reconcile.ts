@@ -70,11 +70,7 @@ export function createSteeringReconcileChannel(params: {
   let pendingNotes: SteeringEvent[] = []
   const deferred: SteeringEvent[] = []
 
-  const channel = new AsyncFnUpdateChannel(async () => {
-    buffer.push(...steeringChannel.poll())
-    const next = buffer.shift()
-    if (!next) return null
-
+  const reconcile = async (next: SteeringEvent) => {
     const goalGraph = (await loadGoalGraphRecord(memory, sessionId, fsPersistence)) ?? createEmptyGoalGraphRecord()
     const activeThread = getActiveThread(goalGraph)
 
@@ -125,6 +121,20 @@ export function createSteeringReconcileChannel(params: {
         deferred.push(next)
         return { pending_update: { cancel_current: true }, constraints_changed: true }
       }
+    }
+  }
+
+  const channel = new AsyncFnUpdateChannel(async () => {
+    buffer.push(...steeringChannel.poll())
+    const next = buffer.shift()
+    if (!next) return null
+    try {
+      return (await reconcile(next)) ?? null
+    } catch (error) {
+      // The harness carries on past a failed poll, so a message already taken off the queue must not vanish with it:
+      // it runs as a follow-up turn.
+      deferred.push(next)
+      throw error
     }
   })
 

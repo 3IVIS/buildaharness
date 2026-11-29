@@ -177,6 +177,11 @@ export interface HarnessRunOptions extends HarnessInitOptions {
   experienceStore?: ExperienceStore
   updateChannel?: UpdateChannel
   /**
+   * `updateChannel.poll()` threw or rejected. The run carries on as if nothing was pending (as the Python harness does) and
+   * the next iteration polls again; this is how the host learns of the failure. Absent ⇒ it is logged with console.warn.
+   */
+  onUpdateChannelError?: (error: unknown) => void
+  /**
    * Phase D2: a toolFn may return a Promise — driveMainLoop always awaits the result (see
    * execute.ts), so a real async proposer (e.g. one LLM round trip + tool dispatch) can sit
    * behind this exactly like today's synchronous ones. A plain synchronous toolFn (every one
@@ -534,6 +539,7 @@ interface LoopContext {
 
   experienceStore: ExperienceStore
   updateChannel: UpdateChannel
+  onUpdateChannelError?: (error: unknown) => void
   toolExecutors: Record<string, (toolCtx: ToolExecutorContext) => unknown | Promise<unknown>>
   factExtractor?: (objective: string) => Array<{ statement: string; isNew?: boolean }>
   complexitySignal?: TurnSignals
@@ -683,6 +689,7 @@ function buildInitialContext(
 
     experienceStore,
     updateChannel: options.updateChannel ?? new NoOpUpdateChannel(),
+    onUpdateChannelError: options.onUpdateChannelError,
     toolExecutors: options.toolExecutors ?? {},
     factExtractor: options.factExtractor,
     complexitySignal: options.complexitySignal,
@@ -783,6 +790,7 @@ function buildResumedContext(rawCheckpoint: HarnessCheckpoint, options: HarnessR
     // same as Python's state_store expecting a fresh db_session_factory after load.
     experienceStore: options.experienceStore ?? new UnavailableExperienceStore(),
     updateChannel: options.updateChannel ?? new NoOpUpdateChannel(),
+    onUpdateChannelError: options.onUpdateChannelError,
     toolExecutors: options.toolExecutors ?? {},
     factExtractor: options.factExtractor,
     complexitySignal: options.complexitySignal,
@@ -2156,6 +2164,11 @@ function nothingLeftToRun(ctx: LoopContext): boolean {
   return tasks.length > 0 && tasks.every(t => t.status === 'COMPLETE' || (t.status === 'BLOCKED' && t.block_reason === 'goal_cancelled'))
 }
 
+function reportUpdateChannelError(ctx: LoopContext, error: unknown): void {
+  if (ctx.onUpdateChannelError) notifyHost(() => ctx.onUpdateChannelError?.(error))
+  else console.warn(`HarnessRuntime: updateChannel.poll() failed; continuing without an update: ${error instanceof Error ? error.message : String(error)}`)
+}
+
 /**
  * Polls the caller's update channel once (constraint changes, steering, a clarification answer). An answer to the budget
  * question is a CONTROL action, not a scope constraint: it is taken off the update here and acted on directly, so it
@@ -2165,7 +2178,14 @@ function nothingLeftToRun(ctx: LoopContext): boolean {
 async function pollCallerUpdates(ctx: LoopContext): Promise<Awaited<ReturnType<typeof checkCallerUpdates>>> {
   const channel: UpdateChannel = {
     poll: async () => {
-      const update = await ctx.updateChannel.poll()
+      let update: CallerUpdate | null
+      try {
+        update = await ctx.updateChannel.poll()
+      } catch (error) {
+        // Only the host's transport is forgiven (as Python's check_external_updates); a fault applying an update still throws.
+        reportUpdateChannelError(ctx, error)
+        return null
+      }
       return update ? takeBudgetAnswers(ctx, update) : update
     },
   }

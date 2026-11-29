@@ -708,6 +708,10 @@ export class HarnessBridge {
         // Q2 — see HarnessRunParams.askModeEnabled/updateChannel's doc comments.
         askMode: askModeEnabled ? ('enabled' as const) : ('disabled' as const),
         updateChannel,
+        // The harness carries on when the steering channel fails; leave a trace of it.
+        onUpdateChannelError: (error: unknown) => {
+          this.onTrace?.({ kind: 'error', message: `mid-turn update check failed: ${error instanceof Error ? error.message : String(error)}` })
+        },
         onCheckpoint: (checkpoint: Parameters<typeof saveHarnessCheckpoint>[1]) => {
           // Live, mid-run plan position — computed from the same live task-graph snapshot
           // updatePlanFromRun uses post-turn, just run once per checkpoint instead of once at

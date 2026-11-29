@@ -1,5 +1,5 @@
 // Caller updates arriving mid-run, constraint propagation and what an escalation hands to a human.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { WorldModel } from '../state/world-model.js'
 import { CallerState } from '../state/caller-state.js'
 import { TaskGraph, type Task } from '../state/task-graph.js'
@@ -82,15 +82,37 @@ describe('caller updates', () => {
     expect(polled.ctx.outputContract?.caller_specific_constraints).toEqual(direct.ctx.outputContract?.caller_specific_constraints)
   })
 
-  // Differs from the Python harness: check_external_updates() catches a channel error and carries on with the run;
-  // checkCallerUpdates() lets it through, so one transport error ends the run. Remove `.fails` when TypeScript catches it.
-  it.fails('a channel that throws does not abort the run', async () => {
-    const outcome = await new HarnessRuntime().run('answer', ['answered'], {
+  // As Python's check_external_updates(): the run carries on. Unlike it, the host is told.
+  const runWithBrokenChannel = (updateChannel: UpdateChannel, onUpdateChannelError?: (error: unknown) => void) =>
+    new HarnessRuntime().run('answer', ['answered'], {
       initialTasks: [task('t1', 'Answer the question')],
       max_steps: 4,
       toolExecutors: { default: () => 'ok' },
-      updateChannel: { poll: () => { throw new Error('simulated connectivity failure') } },
+      updateChannel,
+      onUpdateChannelError,
     })
+
+  it('a channel that throws does not abort the run', async () => {
+    const seen: unknown[] = []
+    const failure = new Error('simulated connectivity failure')
+    const outcome = await runWithBrokenChannel({ poll: () => { throw failure } }, (error) => { seen.push(error) })
+    expect(outcome.status).toBe('complete')
+    expect(seen[0]).toBe(failure)
+  })
+
+  it('a rejected poll with no error handler is logged, not swallowed silently', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const outcome = await runWithBrokenChannel({ poll: async () => { throw new Error('simulated rejection') } })
+      expect(outcome.status).toBe('complete')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('simulated rejection'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a throwing error handler does not abort the run either', async () => {
+    const outcome = await runWithBrokenChannel({ poll: () => { throw new Error('down') } }, () => { throw new Error('handler') })
     expect(outcome.status).toBe('complete')
   })
 })
