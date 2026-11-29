@@ -25,7 +25,7 @@
     },
     "tool_invoke": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
-      "result": { "langgraph": "fail", "crewai": "pass", "mastra": "fail", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "pass", "crewai": "pass", "mastra": "fail", "microsoft_agent_framework": "fail" }
     },
     "condition": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
@@ -53,7 +53,7 @@
     },
     "subgraph": {
       "claim": { "langgraph": "full", "crewai": "partial", "mastra": "full", "microsoft_agent_framework": "full" },
-      "result": { "langgraph": "fail", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "pass", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "fail" }
     },
     "transform": {
       "claim": { "langgraph": "full", "crewai": "full", "mastra": "full", "microsoft_agent_framework": "full" },
@@ -121,7 +121,7 @@
     }
   },
   "edges": {
-    "conditional": { "langgraph": "fail", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "fail" }
+    "conditional": { "langgraph": "pass", "crewai": "fail", "mastra": "fail", "microsoft_agent_framework": "fail" }
   },
   "resume": {
     "langgraph": "pass",
