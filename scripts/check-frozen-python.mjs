@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The Python server is frozen: fixes that keep the API working are allowed, new features are not (docs/adr/009).
+ * The Python server is frozen: fixes that keep the API working are allowed, new features are not.
  * This check fails when a Python file is added under adapter/ that is not in scripts/frozen-python.json. Tests are not
  * frozen. A file that has been removed is taken off the list, so it cannot come back unnoticed.
  *
