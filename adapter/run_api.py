@@ -22,8 +22,8 @@ Phase 3 — Postgres job store (migration 0004):
   - WEB_CONCURRENCY guard removed — multiple workers are now safe.
   - Background tasks use a dedicated _bg_SessionLocal to get DB sessions
     outside the request/response lifecycle.
-  - LangGraph resume re-compiles the graph from the flow spec if the
-    process-local _lg_runtime_state was lost after a restart.
+  - A paused LangGraph run is held in process memory (_lg_runtime_state); resume
+    is refused when this process does not hold it.
   - _evict_stale_jobs() issues a DELETE WHERE status IN ('done','error')
     AND ended_at < cutoff instead of iterating an in-memory dict.
   - a2a_api.py imports the public helpers (_jobs_get, _jobs_create,
@@ -31,10 +31,12 @@ Phase 3 — Postgres job store (migration 0004):
 """
 
 import asyncio
+import contextlib
 import contextvars
 import json as _json
 import os
 import uuid
+import weakref
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
@@ -361,16 +363,32 @@ async def _evict_stale_jobs(db: AsyncSession) -> None:
 # a live Python object.  We keep it in a process-local dict for the duration of
 # a paused HITL job so the resume path can reuse it without re-compiling.
 #
-# If the process restarts between pause and resume, _lg_runtime_state will not
-# contain the entry; _resume_langgraph detects this and recompiles from the spec
-# that the caller passes in the resume request body.
+# The paused run's checkpoint lives in that object too: the generated code only has
+# an in-memory checkpointer.  If the process restarts between pause and resume, or
+# the resume reaches another worker, there is nothing to continue from — compiling
+# the flow again would give an empty checkpoint — so the resume is refused.
 #
 # Non-HITL jobs are evicted from this dict as soon as they reach done/error.
 
 _lg_runtime_state: dict[str, dict[str, Any]] = {}
 
+_LG_STATE_LOST = (
+    "Cannot resume: the paused LangGraph run is held in the memory of the API process that started it, and this "
+    "process does not have it (it restarted, or another worker ran it). Start the run again."
+)
+
 
 # ─── Internal node-event / job-update helpers ─────────────────────────────────
+
+# A job's events are one JSON column, rewritten for each event: two writes at once would drop one of them.
+_event_locks: "weakref.WeakValueDictionary[str, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+async def _written(futures: list) -> None:
+    """Wait for the event writes that worker threads scheduled on this loop. A failed write does not fail the run."""
+    while futures:
+        with contextlib.suppress(Exception):
+            await asyncio.wrap_future(futures.pop(0))
 
 
 async def _emit(
@@ -388,16 +406,21 @@ async def _emit(
     the canvas can display it inline on the failing node without a separate
     API call.
     """
-    job = await _jobs_get(job_id, db)
-    if job is None:
-        return
-    events: list = list(job.node_events or [])
-    event: dict = {"node_id": node_id, "status": status, "ts": _now_iso(), "ms": ms, "tokens": tokens}
-    if error_message is not None:
-        event["error_message"] = error_message[:2000]  # guard against huge tracebacks
-    events.append(event)
-    job.node_events = events
-    await db.commit()
+    lock = _event_locks.get(job_id)
+    if lock is None:
+        lock = _event_locks[job_id] = asyncio.Lock()
+    async with lock:  # waiters are served in the order they arrived
+        job = await _jobs_get(job_id, db)
+        if job is None:
+            return
+        await db.refresh(job, ["node_events"])  # this session may hold an older copy
+        events: list = list(job.node_events or [])
+        event: dict = {"node_id": node_id, "status": status, "ts": _now_iso(), "ms": ms, "tokens": tokens}
+        if error_message is not None:
+            event["error_message"] = error_message[:2000]  # guard against huge tracebacks
+        events.append(event)
+        job.node_events = events
+        await db.commit()
 
 
 async def _last_running_node(job_id: str, db: AsyncSession) -> str | None:
@@ -420,7 +443,7 @@ async def _mark_stale_nodes_done(job_id: str, trackable: list[str], db: AsyncSes
     for e in job.node_events or []:
         latest_status[e["node_id"]] = e["status"]
     for nid in trackable:
-        if latest_status.get(nid) not in ("done", "paused"):
+        if latest_status.get(nid) not in ("done", "paused", "error"):
             await _emit(job_id, nid, "done", db)
 
 
@@ -462,6 +485,19 @@ async def _job_update(job_id: str, db: AsyncSession, **fields: Any) -> None:
 # ─── LangGraph streaming helper ───────────────────────────────────────────────
 
 
+def _lg_fail_keys(spec: dict) -> dict[str, str]:
+    """node id → the state field in which the node records that every attempt failed.
+
+    A node with a fail_branch does not raise: the generated code (packages/compiler/src/langgraph.ts, failRoutes)
+    puts the error in this field and the graph goes on to the branch's target.
+    """
+    return {
+        n["id"]: f"_fail_{safe_id(n['id'])}"
+        for n in spec.get("nodes", [])
+        if n.get("type") in ("llm_call", "tool_invoke") and (n.get("fail_branch") or {}).get("target")
+    }
+
+
 def _stream_graph(
     job_id: str,
     compiled_graph: Any,
@@ -469,6 +505,7 @@ def _stream_graph(
     config: dict,
     trackable: list[str],
     emit_cb: Any,
+    fail_keys: dict[str, str] | None = None,
 ) -> dict:
     """Stream a LangGraph graph synchronously (runs in an executor thread).
 
@@ -514,6 +551,7 @@ def _stream_graph(
                 if evt_type == "task":
                     # Node about to start — record wall-clock start time.
                     node_start_times[node_name] = datetime.now(UTC)
+                    done_nodes.discard(node_name)  # a loop runs a node again
                     emit_cb(node_name, "running", None, None)
                     _current_node = node_name
 
@@ -522,7 +560,12 @@ def _stream_graph(
                     if node_name not in done_nodes:
                         t0 = node_start_times.get(node_name, datetime.now(UTC))
                         ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-                        emit_cb(node_name, "done", ms, None)
+                        written = payload.get("result") or {}
+                        failure = dict(written).get((fail_keys or {}).get(node_name, ""))
+                        if failure is None:
+                            emit_cb(node_name, "done", ms, None)
+                        else:
+                            emit_cb(node_name, "error", ms, None, str(failure))
                         done_nodes.add(node_name)
                         if _current_node == node_name:
                             _current_node = None
@@ -580,19 +623,22 @@ def _stream_graph(
     return final_state
 
 
-def _make_emit_cb(
-    job_id: str,
-    loop: asyncio.AbstractEventLoop,
-    db_factory: Any,
-) -> Any:
-    """Return a thread-safe synchronous emit callback for _stream_graph.
+class _EmitCallback:
+    """A thread-safe synchronous emit callback for _stream_graph.
 
     Signature: cb(node_id, status, ms, tokens, error_message=None)
     error_message is forwarded to _emit so it lands in the node_events row
     and the canvas can display it inline.
+
+    Await written() once the stream has ended, before reading or finishing the job.
     """
 
-    def _cb(
+    def __init__(self, job_id: str, loop: asyncio.AbstractEventLoop, db_factory: Any) -> None:
+        self._job_id, self._loop, self._db_factory = job_id, loop, db_factory
+        self._pending: list = []
+
+    def __call__(
+        self,
         node_id: str,
         status: str,
         ms: int | None,
@@ -600,12 +646,13 @@ def _make_emit_cb(
         error_message: str | None = None,
     ) -> None:
         async def _do():
-            async with db_factory() as db:
-                await _emit(job_id, node_id, status, db, ms, tokens, error_message)
+            async with self._db_factory() as db:
+                await _emit(self._job_id, node_id, status, db, ms, tokens, error_message)
 
-        asyncio.run_coroutine_threadsafe(_do(), loop)
+        self._pending.append(asyncio.run_coroutine_threadsafe(_do(), self._loop))
 
-    return _cb
+    async def written(self) -> None:
+        await _written(self._pending)
 
 
 # ─── CrewAI runner ────────────────────────────────────────────────────────────
@@ -619,6 +666,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
         if trace_id:
             await _job_update(job_id, db, trace_id=trace_id, trace_url=trace_url)
 
+    writes: list = []  # node events scheduled by task callbacks
     try:
         code, warnings = await asyncio.to_thread(compile_crewai, spec)
         namespace: dict = {"_inputs": inputs or {}}
@@ -647,14 +695,21 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 
         loop = asyncio.get_running_loop()
 
-        for i, task in enumerate(crew.tasks):
-            nid = obj_id_to_node.get(id(task))
-            if nid is None:
-                continue
-            next_nid = task_sequence[i + 1] if i + 1 < len(task_sequence) else None
+        # With a condition in the flow, CrewAI still goes through every task: the generated code answers for those on
+        # branches not taken, and _runs() says which they are, as far as the conditions have been decided.
+        runs, step_class = namespace.get("_runs"), namespace.get("_StateTask")
 
-            def make_cb(node_id: str, next_node_id: str | None, _loop: asyncio.AbstractEventLoop = loop):
+        def skipped(task: Any) -> bool:
+            return bool(runs and step_class and isinstance(task, step_class) and not runs(task.node_id))
+
+        tasks = [t for t in crew.tasks if id(t) in obj_id_to_node]
+
+        for i, task in enumerate(tasks):
+            nid = obj_id_to_node[id(task)]
+
+            def make_cb(node_id: str, later: list, _loop: asyncio.AbstractEventLoop = loop):
                 def cb(task_output):
+                    next_node_id = next((obj_id_to_node[id(t)] for t in later if not skipped(t)), None)
                     elapsed: int | None = None
                     if node_id in task_start:
                         elapsed = int((datetime.now(UTC) - task_start[node_id]).total_seconds() * 1000)
@@ -683,11 +738,11 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
                     # CrewAI 1.14+ runs kickoff() via asyncio.to_thread(), so callbacks
                     # fire from a worker thread with no running event loop.
                     # run_coroutine_threadsafe is thread-safe; create_task is not.
-                    asyncio.run_coroutine_threadsafe(_do(), _loop)
+                    writes.append(asyncio.run_coroutine_threadsafe(_do(), _loop))
 
                 return cb
 
-            task.callback = make_cb(nid, next_nid)
+            task.callback = make_cb(nid, tasks[i + 1 :])
 
         # Hybrid mode: pre-crew fn_ref transforms have already run during exec()
         # and enriched _flow_state.  Use it as kickoff inputs so CrewAI task
@@ -706,13 +761,17 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
             # Refresh _flow_state reference after post_crew updated the module global
             _flow_state = namespace.get("_flow_state") or _flow_state
 
+        await _written(writes)
+        not_taken = {obj_id_to_node[id(t)] for t in tasks if skipped(t)}
         async with _job_session() as db:
             job = await _jobs_get(job_id, db)
             if job:
-                seen_done = {e["node_id"] for e in (job.node_events or []) if e["status"] == "done"}
+                latest = {e["node_id"]: e["status"] for e in (job.node_events or [])}
                 for nid in task_sequence:
-                    if nid not in seen_done:
-                        await _emit(job_id, nid, "done", db)
+                    # a step that did not run stays "pending"
+                    status = "pending" if nid in not_taken else "done"
+                    if latest.get(nid) != status:
+                        await _emit(job_id, nid, status, db)
 
         # Prefer _flow_state JSON (hybrid mode — contains response_draft + full state)
         # over the crew's plain-text last-task output.
@@ -730,6 +789,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
             await _job_update(job_id, db, status="done", result=output, ended_at=datetime.now(UTC))
 
     except Exception as exc:
+        await _written(writes)
         async with _job_session() as db:
             await _mark_error_nodes(job_id, db, error_message=str(exc))
             await _job_update(job_id, db, status="error", error=str(exc), ended_at=datetime.now(UTC))
@@ -742,8 +802,8 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 # in the event loop, with per-node callbacks that emit node events.
 #
 # HITL: hitl_breakpoint nodes raise _HitlPause which we catch here.
-#       Resume re-runs the whole flow with the HITL payload merged into inputs
-#       (correct for single-HITL flows; multi-HITL requires Dapr checkpointing).
+#       Resume re-runs the whole flow from the original inputs, with every answer given so far merged in
+#       (there is no checkpoint, so the steps before a pause run again).
 
 
 @_lf_observe(name="maf-flow-run", as_type="chain")
@@ -793,24 +853,9 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
             # Check for _HitlPause raised by hitl_breakpoint nodes
             pause_cls = namespace.get("_HitlPause")
             if pause_cls and isinstance(exc, pause_cls):
-                async with _job_session() as db:
-                    await _emit(job_id, exc.node_id, "paused", db)
-                    await _job_update(
-                        job_id,
-                        db,
-                        status="paused",
-                        hitl_state={
-                            "node_id": exc.node_id,
-                            "prompt": exc.prompt,
-                            "resume_schema_fields": exc.fields,
-                        },
-                        ended_at=None,
-                    )
-                # Store the compiled namespace and spec so resume can re-run
-                _maf_runtime_state[job_id] = {
-                    "namespace": namespace,
-                    "spec": spec,
-                }
+                # Kept before the job shows as paused, so a resume cannot arrive ahead of it.
+                _maf_runtime_state[job_id] = {"namespace": namespace, "spec": spec}
+                await _pause_maf(job_id, exc, inputs or {}, {})
                 return
             raise
 
@@ -842,40 +887,105 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
 _maf_runtime_state: dict[str, dict] = {}
 
 
+async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict) -> None:
+    """Mark a MAF job paused.
+
+    A resume runs the flow again from the start, so the run's inputs and the answers given at earlier pauses are
+    stored with the pause. They sit under "_resume", which the status response (HitlState) leaves out.
+    """
+    async with _job_session() as db:
+        await _emit(job_id, pause.node_id, "paused", db)
+        await _job_update(
+            job_id,
+            db,
+            status="paused",
+            hitl_state={
+                "node_id": pause.node_id,
+                "prompt": pause.prompt,
+                "resume_schema_fields": pause.fields,
+                "_resume": {"inputs": inputs, "answers": answers},
+            },
+            ended_at=None,
+        )
+
+
+def _maf_node_names(spec: dict) -> dict[str, str]:
+    """node id → the name the Microsoft export gives it: safe_id, numbered where two ids would collide.
+
+    The same rule as `uniqueNames` in packages/compiler/src/mastra.ts, which the compiler applies in node order.
+    """
+    names: dict[str, str] = {}
+    taken: set[str] = set()
+    for node in spec.get("nodes", []):
+        node_id = node["id"]
+        if node_id in names:
+            continue
+        name = wanted = safe_id(node_id)
+        n = 2
+        while name in taken:
+            name = f"{wanted}_{n}"
+            n += 1
+        taken.add(name)
+        names[node_id] = name
+    return names
+
+
+def _maf_resume_key(spec: dict, node_id: str) -> str:
+    """The state key the generated code reads the answer to the pause at `node_id` from."""
+    node: dict = next((n for n in spec.get("nodes", []) if n.get("id") == node_id), {})
+    return node.get("output_key") or f"{_maf_node_names(spec).get(node_id, safe_id(node_id))}_resume"
+
+
+def _maf_resume_refusal(job_id: str, hitl_state: dict, spec: dict) -> str | None:
+    """Why this paused MAF job cannot be resumed with what the request carries, or None."""
+    if "_resume" not in hitl_state:
+        return "Cannot resume: the inputs of this run were not stored when it paused. Start the run again."
+    if job_id in _maf_runtime_state:
+        return None
+    if not spec:
+        return (
+            "Cannot resume: this API process does not hold the paused flow (it restarted, or another worker ran it). "
+            "Send the flow of the run in the 'spec' field of the resume request."
+        )
+    if hitl_state.get("node_id") not in {n.get("id") for n in spec.get("nodes", [])}:
+        return f"Cannot resume: the flow in 'spec' has no node '{hitl_state.get('node_id')}', where the run paused."
+    return None
+
+
 @_lf_observe(name="maf-flow-resume", as_type="chain")
 async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str | None = None) -> None:
-    """Resume a paused MAF job by re-running the flow with the HITL payload merged in."""
-    # Read the paused job's hitl_state to find out which node paused and its out_key.
+    """Resume a paused MAF job by re-running the flow with the original inputs and every HITL answer so far."""
     async with _job_session() as db:
         paused_job = await _jobs_get(job_id, db)
         hitl_state_snap = (paused_job.hitl_state or {}) if paused_job else {}
         await _job_update(job_id, db, status="running", ended_at=None)
 
-    # Wrap the resume payload under the node's output_key so the hitl_breakpoint
-    # node can find it in state and skip re-raising _HitlPause.
-    node_id_snap = hitl_state_snap.get("node_id", "")
-    spec_nodes = {n["id"]: n for n in (spec or {}).get("nodes", [])}
-    hitl_node = spec_nodes.get(node_id_snap, {})
-    out_key = hitl_node.get("output_key") or (node_id_snap.replace("-", "_") + "_resume")
-    wrapped_resume = {out_key: resume_payload}
-
     try:
-        # Re-compile from the original spec (or use cached namespace if available)
+        stored = hitl_state_snap.get("_resume") or {}
+        inputs: dict = stored.get("inputs") or {}
+
+        # The flow the run was started with, when this process still holds it; the caller's copy otherwise.
         rt_state = _maf_runtime_state.get(job_id)
         if rt_state:
             namespace = rt_state["namespace"]
-            run_flow_async = namespace.get("_run_flow_async")
+            run_spec = rt_state["spec"]
         else:
-            code, _ = await asyncio.to_thread(compile_maf, spec or {})
+            run_spec = spec
+            code, _ = await asyncio.to_thread(compile_maf, run_spec)
             namespace = {}
             exec(compile(code, "<maf_generated_resume>", "exec"), namespace)
-            run_flow_async = namespace.get("_run_flow_async")
+        run_flow_async = namespace.get("_run_flow_async")
+
+        # Wrap the resume payload under the node's output_key so the hitl_breakpoint
+        # node can find it in state and skip re-raising _HitlPause.
+        out_key = _maf_resume_key(run_spec, hitl_state_snap.get("node_id", ""))
+        answers = {**(stored.get("answers") or {}), out_key: resume_payload}
 
         if run_flow_async is None:
             raise RuntimeError("Could not find _run_flow_async for MAF resume")
 
         skip = {"input", "output", "annotation"}
-        trackable = [n["id"] for n in (spec or {}).get("nodes", []) if n.get("type") not in skip]
+        trackable = [n["id"] for n in run_spec.get("nodes", []) if n.get("type") not in skip]
 
         async def on_node_start(node_id: str) -> None:
             async with _job_session() as db:
@@ -885,32 +995,21 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             async with _job_session() as db:
                 await _emit(job_id, node_id, "done", db, elapsed_ms, tokens)
 
-        initial_state = _build_initial_state(spec or {})
+        initial_state = _build_initial_state(run_spec, inputs)
 
         try:
             final_state = await run_flow_async(
                 initial_state,
                 on_node_start=on_node_start,
                 on_node_done=on_node_done,
-                _hitl_resume=wrapped_resume,
+                _hitl_resume=answers,
             )
         except Exception as exc:
             pause_cls = namespace.get("_HitlPause")
             if pause_cls and isinstance(exc, pause_cls):
                 # Chained HITL — pause again
-                async with _job_session() as db:
-                    await _emit(job_id, exc.node_id, "paused", db)
-                    await _job_update(
-                        job_id,
-                        db,
-                        status="paused",
-                        hitl_state={
-                            "node_id": exc.node_id,
-                            "prompt": exc.prompt,
-                            "resume_schema_fields": exc.fields,
-                        },
-                        ended_at=None,
-                    )
+                _maf_runtime_state[job_id] = {"namespace": namespace, "spec": run_spec}
+                await _pause_maf(job_id, exc, inputs, answers)
                 return
             raise
 
@@ -1196,6 +1295,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
             "compiled_graph": compiled_graph,
             "lg_config": config,
             "trackable": trackable,
+            "fail_keys": _lg_fail_keys(spec),
         }
 
         async with _job_session() as db:
@@ -1204,7 +1304,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
 
         initial_state = _build_initial_state(spec, inputs)
         loop = asyncio.get_running_loop()
-        emit_cb = _make_emit_cb(job_id, loop, _job_session)
+        emit_cb = _EmitCallback(job_id, loop, _job_session)
         ctx = contextvars.copy_context()
 
         try:
@@ -1218,12 +1318,16 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                 config,
                 trackable,
                 emit_cb,
+                _lg_runtime_state[job_id]["fail_keys"],
             )
         except Exception as exc:
             if _is_interrupt(exc):
+                await emit_cb.written()
                 await _handle_pause(job_id, exc)
                 return
             raise
+        finally:
+            await emit_cb.written()
 
         async with _job_session() as db:
             await _mark_stale_nodes_done(job_id, trackable, db)
@@ -1264,13 +1368,8 @@ async def _handle_pause(job_id: str, exc: Exception) -> None:
 
 
 @_lf_observe(name="langgraph-flow-resume", as_type="chain")
-async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_id: str | None = None) -> None:
-    """Resume a paused LangGraph job.
-
-    Re-uses the compiled graph from _lg_runtime_state when available.
-    Falls back to recompiling from spec if the process restarted since the job
-    was paused (spec must be passed in the ResumeRequest body in that case).
-    """
+async def _resume_langgraph(job_id: str, resume_payload: dict, org_id: str | None = None) -> None:
+    """Resume a paused LangGraph job from the compiled graph and checkpoint held in _lg_runtime_state."""
     async with _job_session() as db:
         await _job_update(job_id, db, status="running", hitl_state=None)
         trace_id, trace_url = _lf_trace_info()
@@ -1282,36 +1381,15 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
     try:
         from langgraph.types import Command
 
-        rt = _lg_runtime_state.get(job_id, {})
-        compiled_graph = rt.get("compiled_graph")
-        config = rt.get("lg_config")
-        trackable = rt.get("trackable")
-
-        if compiled_graph is None:
-            # Process restarted — recompile from the spec supplied by the caller.
-            if not spec:
-                raise RuntimeError(
-                    "Cannot resume: compiled graph was lost after a process restart. "
-                    "Re-submit the original flow spec in the 'spec' field of the resume request."
-                )
-            code, _ = await asyncio.to_thread(compile_langgraph, spec)
-            namespace: dict = {}
-            exec(compile(code, "<langgraph_generated>", "exec"), namespace)
-            compiled_graph = namespace.get("compiled")
-            if compiled_graph is None:
-                raise RuntimeError("Re-compile after restart: no 'compiled' variable")
-            _thread_id = f"{org_id}:{job_id}" if org_id else job_id
-            config = {"configurable": {"thread_id": _thread_id}}
-            skip = {"input", "output", "annotation"}
-            trackable = [n["id"] for n in spec.get("nodes", []) if n.get("type") not in skip]
-            _lg_runtime_state[job_id] = {
-                "compiled_graph": compiled_graph,
-                "lg_config": config,
-                "trackable": trackable,
-            }
+        rt = _lg_runtime_state.get(job_id)
+        if rt is None:
+            raise RuntimeError(_LG_STATE_LOST)
+        compiled_graph = rt["compiled_graph"]
+        config = rt["lg_config"]
+        trackable = rt["trackable"]
 
         loop = asyncio.get_running_loop()
-        emit_cb = _make_emit_cb(job_id, loop, _job_session)
+        emit_cb = _EmitCallback(job_id, loop, _job_session)
         ctx = contextvars.copy_context()
 
         try:
@@ -1323,17 +1401,21 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
                 compiled_graph,
                 Command(resume=resume_payload),
                 config,
-                trackable or [],
+                trackable,
                 emit_cb,
+                rt["fail_keys"],
             )
         except Exception as exc:
             if _is_interrupt(exc):
+                await emit_cb.written()
                 await _handle_pause(job_id, exc)
                 return
             raise
+        finally:
+            await emit_cb.written()
 
         async with _job_session() as db:
-            await _mark_stale_nodes_done(job_id, trackable or [], db)
+            await _mark_stale_nodes_done(job_id, trackable, db)
 
         _lf_update_trace_output(final_state)
         output = _json.dumps(final_state, default=str, indent=2)
@@ -1577,12 +1659,21 @@ async def resume_flow(
     if req.spec:
         _validate_spec(req.spec)
 
+    # Refused here, before anything changes, so that the job stays paused and can be resumed correctly.
+    # (With several workers, the one that holds the paused run can still take a later request.)
+    if job.runtime == "langgraph" and job_id not in _lg_runtime_state:
+        raise HTTPException(status_code=409, detail=_LG_STATE_LOST)
+    if job.runtime == "microsoft_agent_framework":
+        refusal = _maf_resume_refusal(job_id, job.hitl_state or {}, req.spec)
+        if refusal:
+            raise HTTPException(status_code=409, detail=refusal)
+
     if job.runtime == "mastra":
         background.add_task(_resume_mastra, job_id, req.payload, str(job.org_id) if job.org_id else None)
     elif job.runtime == "microsoft_agent_framework":
         background.add_task(_resume_maf, job_id, req.payload, req.spec, str(job.org_id) if job.org_id else None)
     else:
-        background.add_task(_resume_langgraph, job_id, req.payload, req.spec, str(job.org_id) if job.org_id else None)
+        background.add_task(_resume_langgraph, job_id, req.payload, str(job.org_id) if job.org_id else None)
     return {"job_id": job_id, "status": "running"}
 
 
