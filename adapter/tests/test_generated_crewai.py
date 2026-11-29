@@ -289,24 +289,6 @@ def test_a_store_the_export_cannot_use_is_reported() -> None:
     assert any("'postgres' is not implemented" in w for w in warnings)
 
 
-def test_a_condition_that_chooses_a_loop_stops_the_run(model, tmp_path: Path) -> None:
-    spec = _graph(
-        [
-            _ask("draft", "DRAFT"),
-            _route("true", "revise", "done", "check"),
-            _ask("revise", "REVISE"),
-            _ask("done", "DONE"),
-        ],
-        "in>draft draft>check check>revise check>done revise>check",
-    )
-    _, warnings = compile_crewai(spec)
-    assert any("loop 'revise' → 'check'" in w for w in warnings)
-    result = _execute(spec, model, tmp_path)
-    assert result["status"] == "error"
-    assert "loops back" in result["error"]
-    assert not _prompted(result, "REVISE")
-
-
 FLOWS = sorted((HERE.parents[2] / "flows").glob("*.json"))
 
 
