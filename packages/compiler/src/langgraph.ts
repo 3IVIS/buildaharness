@@ -575,16 +575,12 @@ function inputExpression(value: unknown): string {
   return repr(value)
 }
 
-/**
- * An output_map as [state key, field of the result]. It is written {field: state key}. An entry whose value is a path
- * ($.…) or empty reads the other way round: {state key: path into the result}.
- */
+/** An output_map, written {field of the result: state key}, as [state key, field] pairs. */
 function outputEntries(outputMap: unknown): [stateKey: string, field: string][] {
-  return Object.entries(dictOrEmpty(outputMap, 'output_map')).map(([key, value]) => {
-    const target = text(value, 'an output_map value')
-    if (target === '' || target.startsWith('$.')) return [key, target.replace(/^\$\.(?:(?:state|result|output|subgraph)\.)?/, '')]
-    return [target, key]
-  })
+  return Object.entries(dictOrEmpty(outputMap, 'output_map')).map(([field, to]) => [
+    text(to, 'an output_map value').replace(/^\$\.(state\.)?/, ''),
+    field.replace(/^\$\.(state\.|subgraph\.)?/, ''),
+  ])
 }
 
 const storesOf = (spec: RawSpec) => dictOrEmpty(get(spec, 'memory_stores', null), 'spec.memory_stores')

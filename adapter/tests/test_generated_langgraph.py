@@ -76,9 +76,9 @@ def test_output_map_takes_fields_of_the_result_into_state_keys_not_declared_in_t
     assert (state["whole"], state["part"], state["gone"]) == ('{"a": {"b": 2}}', 2, None)
 
 
-def test_output_map_written_with_paths_reads_state_key_from_path() -> None:
+def test_output_map_values_may_be_written_as_state_paths() -> None:
     spec = _flow(
-        _tool_node(input_map={"query": "x"}, output_map={"status": "$.result.code", "all": ""}),
+        _tool_node(input_map={"query": "x"}, output_map={"code": "$.state.status", "result": "all"}),
         tools={"echo": {"tool_ref": "echo"}},
     )
     graph = _load(spec, echo="return {'code': 200}")["compiled"]
@@ -146,7 +146,7 @@ def test_unavailable_local_tool_reports_its_arguments() -> None:
 _CHILD = {"id": "shout", "type": "transform", "mode": "mapping", "mapping": [{"from": "$.state.text", "to": "reply"}]}
 
 
-@pytest.mark.parametrize("output_map", [{"reply": "child_reply"}, {"child_reply": "$.subgraph.reply"}])
+@pytest.mark.parametrize("output_map", [{"reply": "child_reply"}, {"$.subgraph.reply": "$.state.child_reply"}])
 def test_subgraph_output_map_writes_the_childs_field_to_the_parents_key(output_map: dict) -> None:
     node = {
         "id": "sub",

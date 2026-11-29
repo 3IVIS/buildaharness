@@ -59,4 +59,7 @@ Open:
 - A `state_schema` property whose `type` is a list is refused.
 - Mastra: a mapping `transform` or `hitl_breakpoint` step passes on only its own output, and every matching condition
   branch runs. Mastra and Microsoft: condition branches longer than one step are not followed properly.
-- The browser runtime reads `output_map` as state key to result field; the compilers follow the schema, the other way.
+
+`output_map` of a `tool_invoke` or `subgraph` node is {field of the result: state key}, in the compilers and in
+`@buildaharness/runtime` (which read it the other way round until 2026-11-29: a flow written for it needs its entries
+swapped). `transform` is different: {state key: source path}.

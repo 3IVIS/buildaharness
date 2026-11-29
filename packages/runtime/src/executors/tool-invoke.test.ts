@@ -45,7 +45,7 @@ describe('ToolInvokeExecutor', () => {
     expect(out.stateUpdate['my-tool']).toBe('tool-result')
   })
 
-  it('uses output_map to write specific fields to state keys', async () => {
+  it('uses output_map to write fields of the result to state keys', async () => {
     const registry = new ToolRegistry()
     registry.register('my-tool', {
       name: 'my-tool',
@@ -55,7 +55,7 @@ describe('ToolInvokeExecutor', () => {
     const state = new FlowState()
 
     const out = await toolInvokeExecutor(
-      { ...baseNode, output_map: { statusCode: 'status', responseText: 'body.text' } },
+      { ...baseNode, output_map: { status: 'statusCode', 'body.text': '$.state.responseText' } },
       state,
       ctx,
     )
@@ -63,14 +63,14 @@ describe('ToolInvokeExecutor', () => {
     expect(out.stateUpdate['responseText']).toBe('hello')
   })
 
-  it('output_map with empty string path maps entire result to the state key', async () => {
+  it('the field "result" names the whole result', async () => {
     const registry = new ToolRegistry()
     registry.register('my-tool', { name: 'my-tool', execute: vi.fn().mockResolvedValue({ foo: 'bar' }) })
     const ctx = makeContext(registry)
     const state = new FlowState()
 
     const out = await toolInvokeExecutor(
-      { ...baseNode, output_map: { allData: '' } },
+      { ...baseNode, output_map: { result: 'allData' } },
       state,
       ctx,
     )
@@ -109,7 +109,7 @@ describe('ToolInvokeExecutor', () => {
     const state = new FlowState()
 
     const out = await toolInvokeExecutor(
-      { ...baseNode, tool_id: 'search', output_map: { results: '' } },
+      { ...baseNode, tool_id: 'search', output_map: { result: 'results' } },
       state,
       ctx,
     )

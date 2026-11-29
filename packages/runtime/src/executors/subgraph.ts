@@ -5,6 +5,7 @@ import type { ExecutorOutput } from './index'
 import { FlowExecutionError } from '../errors'
 import { FlowRuntime } from '../runtime'
 import { resolveValue } from '../template'
+import { mapOutput } from '../output-map'
 
 const MAX_SUBGRAPH_DEPTH = 16
 
@@ -46,19 +47,7 @@ export async function subgraphExecutor(node: Node, state: FlowState, context: Ex
   const nestedState = await nestedRuntime.execute(nestedSpec, triggerData, childContext)
 
   // Map nested output back to parent state using output_map
-  const stateUpdate: Record<string, unknown> = {}
-  if (node.output_map) {
-    const nestedData = nestedState.toJSON()
-    for (const [parentKey, childPath] of Object.entries(node.output_map)) {
-      const parts = childPath.split('.')
-      let value: unknown = nestedData
-      for (const part of parts) {
-        if (value === null || value === undefined) break
-        value = (value as Record<string, unknown>)[part]
-      }
-      stateUpdate[parentKey] = value
-    }
-  }
+  const stateUpdate = node.output_map ? mapOutput(nestedState.toJSON(), node.output_map) : {}
 
   context.eventBus.emit({ type: 'node:complete', nodeId: node.id, nodeType: node.type, durationMs: Date.now() - start })
 
