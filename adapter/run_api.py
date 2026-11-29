@@ -657,6 +657,18 @@ def _subgraph_refs(spec: dict) -> list[str]:
     return [n["flow_ref"] for n in spec.get("nodes", []) if n.get("type") == "subgraph" and n.get("flow_ref")]
 
 
+async def _subflow(job_id: str, flow_ref: str, org_id: str | None, db: AsyncSession) -> Flow | None:
+    """The saved flow a subgraph names, by the rule of the flows API: only the job owner's flows, within the
+    organisation of the request."""
+    job = await _jobs_get(job_id, db)
+    flow = await db.get(Flow, flow_ref)
+    if not (flow and flow.current_spec and job and str(flow.user_id) == str(job.user_id)):
+        return None
+    if org_id and flow.org_id and str(flow.org_id) != org_id:
+        return None
+    return flow
+
+
 async def _crewai_subflows(job_id: str, spec: dict, org_id: str | None) -> dict[str, str]:
     """The CrewAI export of every flow that spec's subgraphs name, and theirs, from the saved flows of the job's owner.
 
@@ -668,16 +680,12 @@ async def _crewai_subflows(job_id: str, spec: dict, org_id: str | None) -> dict[
     if not pending:
         return exports
     async with _job_session() as db:
-        job = await _jobs_get(job_id, db)
         while pending:
             ref = pending.pop()
             if ref in exports:
                 continue
-            flow = await db.get(Flow, ref)
-            # the rule of the flows API: the owner's flows, within the organisation of the request
-            if not (flow and flow.current_spec and job and str(flow.user_id) == str(job.user_id)):
-                continue
-            if org_id and flow.org_id and str(flow.org_id) != org_id:
+            flow = await _subflow(job_id, ref, org_id, db)
+            if flow is None:
                 continue
             child = flow.current_spec
             _validate_spec(child)
@@ -1285,7 +1293,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                 _flow_ref = _sub_node.get("flow_ref", "")
                 if _flow_ref:
                     async with _job_session() as db:
-                        _sub_flow = await db.get(Flow, _flow_ref)
+                        _sub_flow = await _subflow(job_id, _flow_ref, org_id, db)
                     if _sub_flow and _sub_flow.current_spec:
                         # outside the try: a refused module fails the run rather than leaving a stub in its place
                         require_listed_modules(_sub_flow.current_spec)

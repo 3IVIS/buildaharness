@@ -56,16 +56,26 @@ Each changes generated code, and the golden files with it.
   refused (LangGraph). Microsoft did not follow condition branches longer than one step.
 - Mastra lost the state after a mapping transform or a human step, ran every matching condition branch, and did not
   follow longer branches; a mapping's `from` was written into the code as it stood.
+- Mastra: loops were not carried out, a failed workflow was reported as done, a resumed run answered in another shape,
+  and an output key that is not a name did not parse. Microsoft: pauses shared answers or repeated for ever,
+  `fail_branch` did not run its target, and parallel branches lost steps. CrewAI: loops, `subgraph` and `agent_debate`
+  were not carried out. LangGraph: a pause needed a checkpoint setting, runs shared harness state, and a BLOCKED control
+  state did not stop the flow.
 
 Open:
 
-- `subgraph` is a stub in Mastra and Microsoft, and not carried out in CrewAI, as is `agent_debate` there.
-- Loops are not carried out in Mastra or CrewAI (both warn).
-- Microsoft: two pause nodes with one `output_key` share an answer; `tool_approval: human` pauses again after every
-  resume; `fail_branch` does not run its target; without conditions, a parallel branch loses its later steps.
-- LangGraph: a pause needs `flow_config.checkpoint.enabled` to be resumable.
-- The Mastra runner reports a failed workflow as done.
-- Harness state is shared between runs of a loaded module.
+- `subgraph` is a stub in Mastra and Microsoft. CrewAI needs the child's export in `_subflows` (the API fills it).
+- CrewAI harness flows with `fn_ref` transforms carry out neither `subgraph`, `agent_debate` nor loops. A loop closed
+  only by plain edges, with no condition or code step, runs once without a warning.
+- CrewAI loops use private `Crew` methods, tested on crewai 1.15.8 only.
+- Microsoft: resume runs the flow again from the start, so steps before a pause repeat; approval is asked once per agent
+  run, not before each tool call.
+- Microsoft and CrewAI: harness state is shared between runs of a loaded module.
+- Microsoft, CrewAI and Mastra: a BLOCKED control state does not stop the flow.
+- LangGraph: in an exported module, a flow whose only pause is inside a subflow needs `checkpoint.enabled` to resume.
+  An `agent_role` without `config.output_field` loses its result.
+- A paused run does not survive a restart of the process that holds it.
+- `max_rounds` of `agent_debate` counts turns in CrewAI and Microsoft, full rounds in LangGraph and Mastra.
 
 `output_map` of a `tool_invoke` or `subgraph` node is {field of the result: state key}, in the compilers and in
 `@buildaharness/runtime` (which read it the other way round until 2026-11-29: a flow written for it needs its entries
