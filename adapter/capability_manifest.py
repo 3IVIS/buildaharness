@@ -11,12 +11,12 @@ check ever enforced it — this module is the first thing that does.
 The levels live in spec/support.json (generated into _support_generated.py), checked by running the exported code
 (tests/test_export_support.py). The reading of each adapter's codegen that they started from:
 
-  - durable_checkpoint: langgraph_adapter.py always emits `MemorySaver` regardless of the
+  - durable_checkpoint: the LangGraph compiler always emits `MemorySaver` regardless of the
     `checkpoint.backend` the spec declares (sqlite/postgres/redis/dapr/orleans all silently
-    become in-memory) — "partial", not "full". crewai_adapter.py maps checkpoint.enabled to
+    become in-memory) — "partial", not "full". The CrewAI compiler maps checkpoint.enabled to
     `Crew(memory=True)`, which is agent conversational memory, not resumable run state —
-    "partial". maf_adapter.py's own comment (maf_adapter.py:29-31) documents full
-    checkpoint-based resume as "a follow-up item" — "partial". mastra_adapter.py has no
+    "partial". The Microsoft Agent Framework compiler leaves full
+    checkpoint-based resume undone — "partial". The Mastra compiler has no
     `checkpoint` handling at all — "missing".
   - human_interrupt: "full" except crewai, whose human input is a console prompt a server cannot
     answer — "partial".

@@ -1,6 +1,6 @@
 // @vitest-environment node
-// The branches of the Python compiler that the golden flows do not reach. `contains`, `warnings` and `sha256` (of the
-// whole generated code) are what adapter/maf_adapter.py produced for the same spec.
+// The branches that the golden flows do not reach. `contains`, `warnings` and `sha256` (of the whole generated code)
+// were recorded from the Python compiler this one replaced; an intended change updates them.
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'node:crypto'
 import { SpecError } from './check-shape'

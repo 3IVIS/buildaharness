@@ -6,22 +6,23 @@ Compiles a FlowSpec to framework code, in TypeScript. The API uses it for all fo
 
 Entry points: `compileSpec(spec, runtime)` (validate, check capabilities, compile) and the command
 `buildaharness-compile`, which reads `{"spec", "runtime"}` on stdin and writes one JSON reply. `validateSpec` is the
-port of `adapter/validate.py`. The API asks for `codegen_only`, and `{"batch": [...]}` compiles many specs in one process.
+port of `adapter/validate.py`, which the API still uses. The API asks for `codegen_only`, and `{"batch": [...]}`
+compiles many specs in one process.
 
-| Framework | TypeScript | Used by the API |
-|---|---|---|
-| Mastra | `src/mastra.ts` (`compileMastra`) | yes |
-| LangGraph | `src/langgraph.ts` (`compileLangGraph`) | yes |
-| CrewAI | `src/crewai.ts` (`compileCrewAI`) | yes |
-| Microsoft Agent Framework | `src/maf.ts` (`compileMaf`; plugin tool bodies are an argument) | yes |
+| Framework | TypeScript |
+|---|---|
+| Mastra | `src/mastra.ts` (`compileMastra`) |
+| LangGraph | `src/langgraph.ts` (`compileLangGraph`) |
+| CrewAI | `src/crewai.ts` (`compileCrewAI`) |
+| Microsoft Agent Framework | `src/maf.ts` (`compileMaf`; plugin tool bodies are an argument) |
 
 Every compiler first runs `checkShape` and `prepareForCodegen` (`codegen-guard.ts`, the twin of
-`adapter/codegen_guard.py`): flow values are written into code that gets executed.
+`adapter/codegen_guard.py`, which the API's validator uses): flow values are written into code that gets executed.
 
-`*.golden.test.ts` requires the output to equal what the Python compiler generated for every flow in `flows/` and
-`adapter/tests/exports/flows/`.
+`*.golden.test.ts` requires the output to equal the golden files for every flow in `flows/` and
+`adapter/tests/exports/flows/`. `UPDATE_GOLDENS=1 pytest adapter/tests/test_export_golden.py` rewrites them.
 
-Intended differences from Python:
+Differences from the Python compilers this replaced (deleted 2026-11-29), kept on purpose:
 
 - Input the compiler cannot read (a node without a string `id` and `type`, a non-object where one belongs) raises
   `SpecError`. Python raised an arbitrary error for most of these and accepted a few, such as a numeric node id.

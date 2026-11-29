@@ -1,6 +1,6 @@
-"""What each export generates today, saved as golden files: the output the TypeScript compilers have to reproduce.
+"""What each export generates today, saved as golden files, so any change to generated code is a reviewed change.
 
-UPDATE_GOLDENS=1 pytest tests/test_export_golden.py     # after an intended change to an adapter
+UPDATE_GOLDENS=1 pytest tests/test_export_golden.py     # after an intended change to a compiler
 """
 
 from __future__ import annotations

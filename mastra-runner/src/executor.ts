@@ -97,7 +97,7 @@ function nowIso(): string {
  *
  * The Mastra adapter wraps each createStep with a thin proxy that calls
  * __emitNodeEvent__(nodeId, status, ms?, tokens?) before and after execution.
- * Since we control the code generator (mastra_adapter.py) we can add this
+ * Since we control the code generator (packages/compiler/src/mastra.ts) we can add this
  * instrumentation there — but we also inject it here as a no-arg global
  * so un-instrumented code doesn't crash.
  */

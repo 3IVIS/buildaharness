@@ -119,17 +119,20 @@ Spec version follows semver. Minor versions are additive only (new optional fiel
 
 ## Writing an adapter
 
-An adapter is a Python module with one public function:
+A compiler turns a FlowSpec into code for one runtime. They live in `packages/compiler/src`, one file per runtime,
+and export one function:
 
-```python
-def compile_<runtime>(spec: dict) -> tuple[str, list[str]]:
-    """
-    Returns (code: str, warnings: list[str]).
-    Warnings are returned in `CompileResponse.warnings` by `POST /compile`.
-    """
+```ts
+(spec: RawSpec) => { code: string; warnings: string[] }   // warnings reach CompileResponse.warnings
 ```
 
-Register it in `adapter/main.py` (`SUPPORTED_RUNTIMES` + compile dispatch) and in `adapter/run_api.py` if execution is also supported, and declare what it really supports in `adapter/capability_manifest.py` (`/compile` returns 422 for a missing capability and a warning for a partial one).
+The input is the spec as written, not as a schema would normalise it. Every flow value ends up in code that gets
+executed, so a compiler calls `checkShape` and `prepareForCodegen` (`codegen-guard.ts`) before anything else.
+
+Register it in `compile.ts` (`COMPILERS`, `RUNTIMES`), in `adapter/compiler.py`, in `adapter/main.py`
+(`SUPPORTED_RUNTIMES` and the compile dispatch) and in `adapter/run_api.py` if execution is also supported, and declare
+what it really supports in `adapter/capability_manifest.py` (`/compile` returns 422 for a missing capability and a
+warning for a partial one).
 
 If execution requires a sidecar (like Mastra's Node.js runner), add it to `docker-compose.yml` and document the protocol.
 
@@ -138,7 +141,7 @@ If execution requires a sidecar (like Mastra's Node.js runner), add it to `docke
 | Field | Contract |
 |---|---|
 | `output_key` | Node returns `{output_key: result}`. If absent on `llm_call`, return `{}` and log a warning. |
-| `query_expr` / `key_expr` / `value_expr` | Bare JSONPath (`$.state.field`). Implement `_resolve(expr, state)` — see `langgraph_adapter.py`. |
+| `query_expr` / `key_expr` / `value_expr` | Bare JSONPath (`$.state.field`). Implement `_resolve(expr, state)` — see `packages/compiler/src/langgraph.ts`. |
 | `context_from` on edges | Map to the runtime's native context mechanism. Generate a descriptive comment block if no native equivalent exists. |
 | `memory_write.tier` | Map to the runtime's memory tier API. Generate a comment if no native tier system exists. |
 
@@ -151,24 +154,13 @@ level is claimed only as far as `adapter/tests/test_export_support.py` shows it:
 
 ### Testing your adapter
 
-All 5 reference flows must produce syntactically valid output:
+Golden files in `adapter/tests/exports/golden/<runtime>/` hold the output for every flow in `flows/` and
+`adapter/tests/exports/flows/`; a `*.golden.test.ts` beside each compiler requires it to stay byte-identical.
 
-```python
-import json, pytest
-from <runtime>_adapter import compile_<runtime>
-
-@pytest.mark.parametrize("flow_path", [
-    "flows/01-rag-agent-flow.json",
-    "flows/02-content-moderation-hitl-flow.json",
-    "flows/03-parallel-risk-assessment-flow.json",
-    "flows/04-research-crew-flow.json",
-    "flows/05-debate-agent-a2a-flow.json",
-])
-def test_all_flows_compile(flow_path):
-    spec = json.loads(open(flow_path).read())
-    code, warnings = compile_<runtime>(spec)
-    assert code
-    compile(code, "<test>", "exec")  # Python; use tsc for TypeScript adapters
+```bash
+npm run bundle -w packages/compiler            # the API and the Python tests run this bundle
+npx vitest run packages/compiler
+UPDATE_GOLDENS=1 pytest adapter/tests/test_export_golden.py   # after an intended change, then review the diff
 ```
 
 ---
@@ -194,7 +186,8 @@ Harness nodes (those inside `src/canvas/nodes/harness/`) need two additional ste
 9. **`adapter/harness/node_compilers.py`** — add a `compile_<type>_node(node)` function and register it in `HARNESS_NODE_COMPILERS`
 10. **`adapter/harness/__init__.py`** — export the new compile function and update `HARNESS_NODE_COMPILERS`
 
-The harness node is then available to all four adapters automatically via `gen_harness_preamble()`.
+The Python targets share the code in `packages/compiler/src/harness-nodes.ts`; add the new type there too, kept equal
+to `node_compilers.py` by `adapter/tests/test_harness_node_golden.py`.
 
 ---
 

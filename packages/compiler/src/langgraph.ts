@@ -1,6 +1,5 @@
-// Compiles a FlowSpec to LangGraph Python code. Ported from adapter/langgraph_adapter.py and checked byte for byte
-// against the golden files it produced (adapter/tests/exports/golden/langgraph/). The code templates were generated
-// from the Python source, not retyped.
+// Compiles a FlowSpec to LangGraph Python code.
+// The golden files in adapter/tests/exports/golden/langgraph/ hold its output for every test flow.
 //
 // The input is the spec as written, not as a schema would normalise it. Where the Python raised on a value of the wrong
 // kind (a number where it iterates, a string where it calls .get), this raises SpecError rather than write other code.

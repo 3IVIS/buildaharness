@@ -1,6 +1,5 @@
-// Compiles a FlowSpec to Microsoft Agent Framework (semantic-kernel) Python. Ported from adapter/maf_adapter.py and
-// checked byte for byte against the golden files it produced (adapter/tests/exports/golden/microsoft_agent_framework/).
-// The code templates were generated from the Python source, not retyped.
+// Compiles a FlowSpec to Microsoft Agent Framework (semantic-kernel) Python.
+// The golden files in adapter/tests/exports/golden/microsoft_agent_framework/ hold its output for every test flow.
 //
 // Like mastra.ts, the input is the spec as written, not as a schema would normalise it. Where the Python compiler would
 // raise on a value of the wrong kind, this one raises SpecError.

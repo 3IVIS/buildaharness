@@ -1,6 +1,5 @@
-// Compiles a FlowSpec to CrewAI Python code. Ported from adapter/crewai_adapter.py and checked byte for byte against
-// the golden files it produced (adapter/tests/exports/golden/crewai/). The code templates were generated from the
-// Python source, not retyped.
+// Compiles a FlowSpec to CrewAI Python code.
+// The golden files in adapter/tests/exports/golden/crewai/ hold its output for every test flow.
 //
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did. Where the Python raised on
