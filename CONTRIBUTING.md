@@ -117,6 +117,13 @@ Spec version follows semver. Minor versions are additive only (new optional fiel
 
 ---
 
+## The Python server is frozen
+
+The server is moving to TypeScript ([ADR-009](docs/adr/009-aielia-is-the-base.md)). Under `adapter/`, fix what keeps
+the API working, but do not add harness, memory or API features, and do not add Python files:
+`node scripts/check-frozen-python.mjs` (in CI) fails on one that is not in `scripts/frozen-python.json`. Tests are not
+frozen. When you delete a file, take it off that list.
+
 ## Writing an adapter
 
 A compiler turns a FlowSpec into code for one runtime. They live in `packages/compiler/src`, one file per runtime,

@@ -81,6 +81,8 @@ jobs:
         run: node scripts/check-comparison-claims.mjs
       - name: Check test ledger
         run: node scripts/check-test-ledger.mjs
+      - name: Check no new Python in the frozen server
+        run: node scripts/check-frozen-python.mjs
 
   canvas-package:
     name: '@buildaharness/canvas — typecheck, test, build'
