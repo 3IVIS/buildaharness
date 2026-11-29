@@ -327,3 +327,48 @@ def test_fail_branch_to_a_node_outside_the_graph_still_raises() -> None:
     graph = _load(spec, echo=_ECHO)["compiled"]
     with pytest.raises(RuntimeError, match="no bad"):
         graph.invoke({"message": "bad"})
+
+
+# ─── $. paths ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("path", "found"),
+    [
+        ("$.state.items[0]", "a"),
+        ("$.state.items[1].name", "b"),
+        ("$.items[0]", "a"),
+        ("$.state.items.0", "a"),
+        ("$.state.grid[1][0]", 3),
+        ("$.state.items[2]", None),
+        ("$.state.items[0].name", None),
+        ("$.state.items.name", None),
+        ("$.state.missing[0]", None),
+        ("", None),
+    ],
+)
+def test_path_lookup_reads_list_items(path: str, found: object) -> None:
+    resolve = _load(_flow(_say("a")))["_resolve"]
+    assert resolve({"items": ["a", {"name": "b"}], "grid": [[1, 2], [3]]}, path) == found
+
+
+def test_condition_on_a_list_item() -> None:
+    route = {
+        "id": "route",
+        "type": "condition",
+        "branches": [{"condition": {"type": "expr", "expr": "$.state.items[0] == 'go'"}, "target": "a"}],
+        "default_target": "b",
+    }
+    edges = [{"type": "direct", "from": x, "to": y} for x, y in [("start", "route"), ("a", "done"), ("b", "done")]]
+    spec = _flow(route, _say("a"), _say("b"), edges=edges, state=("a", "b", "said"))
+    spec["state_schema"]["properties"]["items"] = {"type": "array"}
+    graph = _load(spec)["compiled"]
+    assert graph.invoke({"items": ["go"], "a": "A", "b": "B"})["said"] == "A"
+
+
+def test_output_map_reads_a_list_item_of_the_result() -> None:
+    spec = _flow(
+        _tool_node(input_map={"query": "x"}, output_map={"hits[1]": "second"}),
+        tools={"echo": {"tool_ref": "echo"}},
+    )
+    assert _load(spec, echo="return {'hits': ['a', 'b']}")["compiled"].invoke({}) == {"second": "b"}

@@ -22,12 +22,16 @@ from langgraph.checkpoint.memory import MemorySaver
 # ─── Runtime helpers (ADR-001) ────────────────────────────────────────────────
 
 def _resolve(state: dict, expr: str) -> Any:
-    """Resolve a $.state.key JSONPath expression against current state."""
+    """Resolve a $.state.key JSONPath expression, with [n] or .n for list items, against current state."""
     path = re.sub(r'^\$\.state\.', '', expr.strip())
     path = re.sub(r'^\$\.', '', path)
-    val: Any = state
-    for segment in path.split('.'):
-        if isinstance(val, dict):
+    segments = re.findall(r'\[\d+\]|[^.\[]+', path)
+    val: Any = state if segments else None
+    for segment in segments:
+        index = segment[1:-1] if segment.startswith('[') else segment
+        if isinstance(val, list) and index.isdecimal() and int(index) < len(val):
+            val = val[int(index)]
+        elif isinstance(val, dict) and not segment.startswith('['):
             val = val.get(segment)
         else:
             return None
