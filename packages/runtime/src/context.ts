@@ -1,4 +1,5 @@
 import type { ILLMClient } from './llm-client'
+import type { NodeHost } from './node-host'
 import type { FlowState } from './state'  // used in branchResults map type
 import { EventBus } from './events'
 import { type ToolDef, ToolRegistry } from './tools/registry'
@@ -46,6 +47,8 @@ export interface ExecutionContext {
   readonly harnessMeta: HarnessMeta
   /** Nesting level of the subgraph currently executing (0/absent at the top level); guards flow_ref cycles. */
   readonly subgraphDepth?: number
+  /** Runs `registered_node` flow nodes; a flow that has one is refused without it. */
+  readonly nodes?: NodeHost
 }
 
 export function createExecutionContext(opts: {
@@ -60,6 +63,7 @@ export function createExecutionContext(opts: {
   subgraphRegistry?: Map<string, unknown>
   hitlPersistStore?: MemoryAdapter
   harnessMeta?: Partial<HarnessMeta>
+  nodes?: NodeHost
 }): ExecutionContext & { abortController: AbortController } {
   const abortController = opts.abortController ?? new AbortController()
   const retryConfig: RetryConfig = {
@@ -88,5 +92,6 @@ export function createExecutionContext(opts: {
     subgraphRegistry: opts.subgraphRegistry ?? new Map(),
     hitlPersistStore: opts.hitlPersistStore ?? new InMemoryAdapter({ scope: 'global', namespace: '__hitl__' }),
     harnessMeta: { process_concept_id: null, ...opts.harnessMeta },
+    nodes: opts.nodes,
   }
 }

@@ -38,6 +38,16 @@ export class FlowRuntime {
     }
   }
 
+  /** Refuses a mis-wired flow before any of its nodes runs. */
+  private _checkRegisteredNodes(spec: RuntimeFlowSpec, context: ExecutionContext): void {
+    const first = spec.nodes.find((n) => n.type === 'registered_node')
+    if (!first) return
+    const problems = context.nodes ? context.nodes.check(spec) : ['it uses registered nodes, but no node registry was supplied to this run']
+    if (problems.length) {
+      throw new FlowExecutionError({ nodeId: first.id, message: `Flow "${spec.id}" is mis-wired:\n- ${problems.join('\n- ')}` })
+    }
+  }
+
   resume(nodeId: string, payload: unknown): void {
     const resolver = this._activeContext?.hitlResolvers.get(nodeId)
     if (!resolver) {
@@ -58,6 +68,8 @@ export class FlowRuntime {
     this._activeContext = context
 
     try {
+
+    this._checkRegisteredNodes(spec, context)
 
     // Initialize memory stores from spec (caller-registered adapters take precedence)
     this._initMemoryStores(spec, context)
@@ -151,7 +163,9 @@ export class FlowRuntime {
       throw new UnknownNodeTypeError({ nodeId: node.id, nodeType: node.type })
     }
 
-    const { maxRetries, retryOn, delayBaseMs } = context.retryConfig
+    const { retryOn, delayBaseMs } = context.retryConfig
+    // A registered node may have effects: running it again is not the runtime's call.
+    const maxRetries = node.type === 'registered_node' ? 0 : context.retryConfig.maxRetries
     let attempt = 0
 
     while (true) {
