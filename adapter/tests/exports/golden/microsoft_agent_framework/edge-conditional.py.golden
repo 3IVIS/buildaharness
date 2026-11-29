@@ -143,6 +143,15 @@ async def node_b(state: dict) -> dict:
     response = str(result[0]) if result else ''
     return {'answer': response}
 
+# after_start — condition router
+def route_after_start(state: dict) -> str:
+    if _resolve(state, '$.state.message') == 'yes':
+        return 'a'
+    return 'b'  # default_target
+
+# stub for condition node used as branch target
+async def node_after_start(state: dict) -> dict: return {}
+
 # ─── Flow runner ─────────────────────────────────────────────────────────────
 
 async def _run_flow_async(
@@ -156,6 +165,13 @@ async def _run_flow_async(
     # Merge HITL resume payload into state so downstream nodes see it.
     if _hitl_resume:
         state.update(_hitl_resume)
+
+    # condition: route via route_after_start()
+    _route_after_start = route_after_start(state)
+    if _route_after_start == 'a':
+        state = {**state, **(await _exec_node('a', node_a, state, on_node_start, on_node_done))}
+    else:
+        state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
 
 
     return state

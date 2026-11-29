@@ -128,13 +128,8 @@ const r3Step = createStep({
     const memory = mastra?.memory
     let other = null
     if (memory) {
-      if ("semantic" === 'semantic') {
-        const query = `literal question` // resolves query_expr
-        const results = await memory.query({ query, topK: 5 })
-        other = results
-      } else {
-        other = await memory.get({ key: "vec" })
-      }
+      const query = `literal question` // resolves query_expr
+      other = await memory.query({ query, topK: 5 })
     }
     return { ..._state, other }
   },

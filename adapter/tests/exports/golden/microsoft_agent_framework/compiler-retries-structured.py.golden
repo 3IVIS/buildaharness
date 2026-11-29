@@ -11,7 +11,7 @@ Run:
 """
 
 from __future__ import annotations
-import asyncio, os, re, time
+import asyncio, json, os, re, time
 from typing import Any, Callable, Coroutine, Optional
 from semantic_kernel import Kernel
 from semantic_kernel.connectors.ai.open_ai import OpenAIChatCompletion
@@ -120,6 +120,19 @@ class _ToolStubs:
 
 _TOOL_STUBS = _ToolStubs()
 
+def _tool_field(result: Any, field: str) -> Any:
+    """A field of a tool's output (an object, or one written as JSON); 'result' also names the whole output."""
+    value = result
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    if isinstance(value, dict) and field in value:
+        return value[field]
+    return result if field == 'result' else None
+
+
 # ─── Node functions ──────────────────────────────────────────────────────────
 
 # fallback
@@ -175,8 +188,8 @@ async def node_classify(state: dict) -> dict:
 async def node_call_tool(state: dict) -> dict:
     for _attempt in range(3):
         try:
-            result = await _TOOL_STUBS.echo(**{'query': '$.state.message'})
-            return {'result': 'other'}
+            result = await _TOOL_STUBS.echo(**{'query': _resolve(state, '$.state.message')})
+            return {'other': _tool_field(result, 'result')}
         except Exception as _e:
             if _attempt == 3 - 1:
                 err = RuntimeError(str(_e))

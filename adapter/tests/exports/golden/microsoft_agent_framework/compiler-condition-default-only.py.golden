@@ -152,7 +152,7 @@ async def _run_flow_async(
     # condition: route via route_only()
     _route_only = route_only(state)
     if _route_only == 'done':
-        state = {**state, **(await _exec_node('done', node_done, state, on_node_start, on_node_done))}
+        pass
     else:
         state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
 

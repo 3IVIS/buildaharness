@@ -12,6 +12,7 @@ import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
 import * as harness from './harness-nodes.js'
+import { conditionalEdgesAsNodes, uniqueNames, warnUnwiredRoutes } from './mastra.js'
 import { get, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -133,6 +134,16 @@ export function safeId(id: unknown): string {
   })
   return chars.join('').replace(/^[0-9]+/, '') || '_node'
 }
+
+const nodeNames = (spec: RawSpec) => uniqueNames(get<Node[]>(spec, 'nodes', []).map((n) => n.id), safeId)
+
+/** Tools are methods of one class, named by their id: not a keyword, and not one of Python's own __names__. */
+const toolNames = (spec: RawSpec) =>
+  uniqueNames(Object.keys(dictOr(spec['tools'], 'tools')), (id) => {
+    const name = safeId(id)
+    if (PY_KEYWORDS.has(name)) return `${name}_`
+    return name.startsWith('__') ? `tool${name}` : name
+  })
 
 /** A triple-quoted Python string literal. */
 function pyStr(value: unknown): string {
@@ -390,7 +401,7 @@ function imports(spec: RawSpec): string {
   const needsSkBase = SK_NODE_TYPES.some((t) => types.has(t))
   const needsSkTools = anyAgentUsesTools(spec, tools)
 
-  const lines: string[] = ['from __future__ import annotations', 'import asyncio, os, re, time', 'from typing import Any, Callable, Coroutine, Optional']
+  const lines: string[] = ['from __future__ import annotations', hasOutputMap(spec) ? 'import asyncio, json, os, re, time' : 'import asyncio, os, re, time', 'from typing import Any, Callable, Coroutine, Optional']
   if (needsSkBase) lines.push('from semantic_kernel import Kernel', 'from semantic_kernel.connectors.ai.open_ai import OpenAIChatCompletion', 'from semantic_kernel.contents import ChatMessageContent, ChatHistory, AuthorRole')
   if (needsSkTools) lines.push('from semantic_kernel.functions import kernel_function, KernelPlugin')
   if (types.has('agent_role') || types.has('agent_debate')) lines.push('from semantic_kernel.agents import ChatCompletionAgent, AgentGroupChat')
@@ -561,6 +572,22 @@ def _make_kernel(model: str = ${repr(model_default)}) -> Kernel:
 `
 }
 
+const debateHelper = `# ─── Debate termination ─────────────────────────────────────────────────────
+
+class _LatestMessageTermination(KernelFunctionTerminationStrategy):
+    """Asks the function about the latest message.
+
+    The stock strategy passes the whole history as a list, which a prompt template refuses to render.
+    """
+
+    async def should_agent_terminate(self, agent: Any, history: list) -> bool:
+        if not history:
+            return False
+        result = await self.function.invoke(kernel=self.kernel, message=str(history[-1].content))
+        return result is not None and self.result_parser(result)
+
+`
+
 function memoryStores(spec: RawSpec): string {
   const stores = dictOr(spec.memory_stores, 'memory_stores')
   if (!truthy(stores)) return ''
@@ -581,6 +608,61 @@ const BUILTIN_TOOLS: Record<string, MafToolImpl> = {
   web_search: ['from langchain_community.tools import DuckDuckGoSearchRun as _DDGSearch', ['_ddg = _DDGSearch()', 'return _ddg.invoke(query)']],
 }
 
+const PY_KEYWORDS = new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' '))
+const PY_TYPES: Record<string, string> = { string: 'str', integer: 'int', number: 'float', boolean: 'bool', array: 'list', object: 'dict' }
+
+interface ToolParam { name: string; py: string; type: string; required: boolean }
+
+/**
+ * The parameters a tool takes: its input_schema's properties, then anything else a tool_invoke node passes it.
+ * Null for the default single `query`.
+ */
+function toolParams(spec: RawSpec, tid: unknown, tool: unknown): ToolParam[] | null {
+  const schema = isDict(tool) && isDict(tool['input_schema']) ? tool['input_schema'] : {}
+  const properties = isDict(schema['properties']) ? schema['properties'] : {}
+  const required = new Set<unknown>(Array.isArray(schema['required']) ? schema['required'] : [])
+  const found = new Map<string, { type: string; required: boolean }>()
+  for (const [name, p] of Object.entries(properties)) {
+    const type = isDict(p) && hasOwn(PY_TYPES, p['type']) ? (PY_TYPES[p['type'] as string] as string) : 'Any'
+    found.set(name, { type, required: required.has(name) })
+  }
+  for (const node of get<Node[]>(spec, 'nodes', [])) {
+    if (node.type !== 'tool_invoke' || node.tool_id !== tid || !isDict(node.input_map)) continue
+    for (const name of Object.keys(node.input_map)) if (!found.has(name)) found.set(name, { type: 'Any', required: false })
+  }
+  const query = found.get('query')
+  if (!found.size || (found.size === 1 && query && (query.type === 'str' || query.type === 'Any'))) return null
+  const taken = new Set(['self'])
+  return [...found].map(([name, p]) => {
+    let py = name.replace(/\W/g, '_').replace(/^(?=\d|$)/, '_')
+    if (PY_KEYWORDS.has(py)) py += '_'
+    const wanted = py
+    for (let n = 2; taken.has(py); n++) py = `${wanted}_${n}`
+    taken.add(py)
+    return { name, py, ...p }
+  })
+}
+
+const signature = (params: ToolParam[]) =>
+  `self, *, ${params.map((p) => (p.required ? `${p.py}: ${p.type}` : `${p.py}: Optional[${p.type}] = None`)).join(', ')}`
+
+/** The tool_invoke nodes that name state keys for the tool's output. */
+const hasOutputMap = (spec: RawSpec) => get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'tool_invoke' && isDict(n.output_map) && truthy(n.output_map))
+
+const toolFieldHelper = `def _tool_field(result: Any, field: str) -> Any:
+    """A field of a tool's output (an object, or one written as JSON); 'result' also names the whole output."""
+    value = result
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    if isinstance(value, dict) and field in value:
+        return value[field]
+    return result if field == 'result' else None
+
+`
+
 function toolStubs(spec: RawSpec, extra: Record<string, MafToolImpl>): string {
   const tools = dictOr(spec['tools'], 'tools')
   if (!truthy(tools)) return ''
@@ -588,9 +670,10 @@ function toolStubs(spec: RawSpec, extra: Record<string, MafToolImpl>): string {
 
   const importLines: string[] = []
   const lines: string[] = ['# ─── Tools (KernelFunctions) ─────────────────────────────────────────────────', '# MCP-source tools: replace the stub body with an async HTTP call to', '# mcp_server_url (set via env var per ADR-001 Q12).', '', 'class _ToolStubs:']
+  const toolName = toolNames(spec)
   for (const [tid, value] of Object.entries(tools)) {
     const tdef = dict(value, 'a tool')
-    const vid = safeId(tid)
+    const vid = toolName(tid)
     const desc = get<unknown>(tdef, 'description', tid)
     const source = get<unknown>(tdef, 'source', 'npm')
     const ref = get<unknown>(tdef, 'tool_ref', tid)
@@ -600,15 +683,20 @@ function toolStubs(spec: RawSpec, extra: Record<string, MafToolImpl>): string {
 
     const builtin = hasOwn(extra, tid) ? extra[tid] : hasOwn(BUILTIN_TOOLS, tid) ? BUILTIN_TOOLS[tid] : undefined
     let methodLines: string[]
-    if (source === 'mcp' && truthy(mcp_url)) {
+    const mcp = source === 'mcp' && truthy(mcp_url)
+    // a built-in or plugin body is written against `query`
+    const params = builtin && !mcp ? null : toolParams(spec, tid, tdef)
+    if (mcp) {
+      const args = params ? signature(params) : 'self, query: str'
+      const sent = params ? `{${params.map((a) => `${repr(a.name)}: ${a.py}`).join(', ')}}` : "{'query': query}"
       const env_var = replaceAll(replaceAll(text(mcp_url, 'mcp_server_url'), '${', ''), '}', '')
-      methodLines = [`    async def ${vid}(self, query: str) -> str:`, `        # MCP tool — calls server at env var ${repr(env_var)}`, '        import httpx', `        url = os.environ.get(${repr(env_var)}, '')`, '        if not url:', `            raise RuntimeError(f"MCP server URL env var ${repr(env_var)} is not set")`, '        async with httpx.AsyncClient() as client:', "            r = await client.post(url, json={'query': query})", '            return r.text', '']
+      methodLines = [`    async def ${vid}(${args}) -> str:`, `        # MCP tool — calls server at env var ${repr(env_var)}`, '        import httpx', `        url = os.environ.get(${repr(env_var)}, '')`, '        if not url:', `            raise RuntimeError(f"MCP server URL env var ${repr(env_var)} is not set")`, '        async with httpx.AsyncClient() as client:', `            r = await client.post(url, json=${sent})`, '            return r.text', '']
     } else if (builtin) {
       const [importLine, body] = builtin
       if (importLine) importLines.push(importLine)
       methodLines = [`    async def ${vid}(self, query: str) -> str:`, ...body.map((stmt) => `        ${str(stmt)}`), '']
     } else {
-      methodLines = [`    async def ${vid}(self, query: str = '') -> str:`, `        ${pyStr(desc)}`, `        return "Tool ${str(tid)} is not yet configured in this runtime."`, '']
+      methodLines = [`    async def ${vid}(${params ? signature(params) : "self, query: str = ''"}) -> str:`, `        ${pyStr(desc)}`, `        return "Tool ${str(tid)} is not yet configured in this runtime."`, '']
     }
 
     if (agentsUseTools) lines.push(`    @kernel_function(name=${repr(vid)}, description=${repr(desc)})`)
@@ -643,10 +731,10 @@ function failBranch(node: Node) {
 const NO_FUNCTION = new Set(['input', 'output', 'annotation', 'condition', 'parallel_fork', 'parallel_join'])
 
 /** The async function for one node; null for the nodes the flow runner handles itself. */
-function nodeFunction(node: Node, spec: RawSpec, contextMap: Map<unknown, unknown[]>, warnings: string[]): string | null {
+function nodeFunction(node: Node, spec: RawSpec, contextMap: Map<unknown, unknown[]>, warnings: string[], extraToolImpls: Record<string, MafToolImpl>): string | null {
   const ntype: string = node.type
   const nid: string = node.id
-  const vid = safeId(nid)
+  const vid = nodeNames(spec)(nid)
   const label = str(get(node, 'label', nid))
 
   const modelDefault = get<unknown>(dictOr(spec['model_defaults'], 'model_defaults'), 'model', 'gpt-4o-mini')
@@ -719,9 +807,31 @@ return {}
     const { fb_target, fb_retry } = failBranch(node)
 
     const registered = hasOwn(tools, hashable(tool_id, 'tool_id'))
-    const plugin_fn = registered ? `_TOOL_STUBS.${safeId(tool_id)}` : 'None'
-    const in_expr = truthy(input_map) ? repr(input_map) : "{'query': str(state)}"
-    const out_expr = truthy(output_map) ? repr(output_map) : "{'result': result}"
+    const plugin_fn = registered ? `_TOOL_STUBS.${toolNames(spec)(tool_id)}` : 'None'
+    const implemented = registered && (hasOwn(BUILTIN_TOOLS, tool_id) || hasOwn(extraToolImpls, tool_id))
+    const params = registered && !implemented ? toolParams(spec, tool_id, tools[tool_id as string]) : null
+    const pyName = (name: string) => params?.find((a) => a.name === name)?.py ?? name
+
+    // input_map: parameter → state path (any other value is passed as it is)
+    let in_expr: string
+    if (isDict(input_map) && truthy(input_map)) {
+      const args = Object.entries(input_map).map(([name, from]) => {
+        if (typeof from !== 'string' || !from.startsWith('$.')) return `${repr(pyName(name))}: ${repr(from)}`
+        if (from.includes('[')) warnings.push(`tool_invoke '${str(nid)}': input_map '${name}' reads a list index, which the generated Python cannot; it will be None`)
+        return `${repr(pyName(name))}: _resolve(state, ${repr(from)})`
+      })
+      in_expr = `{${args.join(', ')}}`
+      if (implemented && Object.keys(input_map).some((name) => name !== 'query')) warnings.push(`tool_invoke '${str(nid)}': the implementation of '${str(tool_id)}' takes only 'query'`)
+    } else if (truthy(input_map)) in_expr = repr(input_map)
+    else if (params) in_expr = `{${params.map((a) => `${repr(a.py)}: state.get(${repr(a.name)})`).join(', ')}}`
+    else in_expr = "{'query': str(state)}"
+
+    // output_map: field of the tool's output → state key
+    let out_expr = "{'result': result}"
+    if (isDict(output_map) && truthy(output_map)) {
+      const fields = Object.entries(output_map).map(([field, to]) => `${repr(str(to).replace(/^\$\.(state\.)?/, ''))}: _tool_field(result, ${repr(field)})`)
+      out_expr = `{${fields.join(', ')}}`
+    } else if (truthy(output_map)) out_expr = repr(output_map)
 
     if (!registered) warnings.push(`tool_invoke '${str(nid)}': tool_id='${str(tool_id)}' not in tools registry — stub emitted`)
 
@@ -998,8 +1108,11 @@ return {${repr(out_field)}: final}
       term_keyword = strip(parts[parts.length - 1] as string).replace(/^['"]+/, '').replace(/['"]+$/, '')
     }
 
+    // an agent listed twice is declared once
+    const members = [...new Set(a_refs)]
+    const agentName = uniqueNames(members, safeId)
     const agentDecls: string[] = []
-    for (const ref of a_refs) {
+    for (const ref of members) {
       const adef = agentFor(agents, ref)
       const model = get<unknown>(adef, 'model', modelDefault)
       const role = get<unknown>(adef, 'role', ref)
@@ -1010,7 +1123,7 @@ return {${repr(out_field)}: final}
       if (truthy(goal)) instructions += `
 
 Goal: ${str(goal)}`
-      const vid_ref = safeId(ref)
+      const vid_ref = agentName(ref)
       agentDecls.push(`${vid_ref}_kernel = _make_kernel(${repr(model)})
 ${vid_ref}_agent  = ChatCompletionAgent(
     kernel=${vid_ref}_kernel,
@@ -1019,12 +1132,12 @@ ${vid_ref}_agent  = ChatCompletionAgent(
 )`)
     }
 
-    const agents_list = a_refs.map((r) => `${safeId(r)}_agent`).join(', ')
+    const agents_list = members.map((r) => `${agentName(r)}_agent`).join(', ')
     // by convention the last agent judges
     if (a_refs.length && isDict(refsValue)) fail('agents must be a list')
     const last: unknown = a_refs.length ? a_refs[a_refs.length - 1] : ''
-    const term_agent_var = truthy(last) ? `${safeId(last)}_agent` : 'None'
-    const term_kernel_var = truthy(last) ? `${safeId(last)}_kernel` : 'None'
+    const term_agent_var = truthy(last) ? `${agentName(last)}_agent` : 'None'
+    const term_kernel_var = truthy(last) ? `${agentName(last)}_kernel` : 'None'
 
     warnings.push(`agent_debate '${str(nid)}': AgentGroupChat — NATIVE MAF mapping (ADR-001 Q11, compare: LG/CR/MA synthesise this as a loop)`)
 
@@ -1036,12 +1149,11 @@ ${vid_ref}_agent  = ChatCompletionAgent(
     function_name='check_termination',
     prompt=(
         'Reply YES if this message signals the debate is concluded '
-        f'(look for the word "${term_keyword}"), otherwise NO.'
-        f' Message: {{$message}}'
+        '(look for the word "' + ${repr(term_keyword)} + '"), otherwise NO.'
+        ' Message: {{$message}}'
     ),
-    kernel=${term_kernel_var},
 )
-termination = KernelFunctionTerminationStrategy(
+termination = _LatestMessageTermination(
     agents=[${term_agent_var}],
     function=termination_fn,
     kernel=${term_kernel_var},
@@ -1052,7 +1164,8 @@ group_chat = AgentGroupChat(
     agents=[${agents_list}],
     termination_strategy=termination,
 )
-opening = _render(${pyStr(init_msg)}, state)
+# the group chat drops an empty message, and an agent cannot speak to an empty history
+opening = _render(${pyStr(init_msg)}, state).strip() or 'Begin the discussion.'
 await group_chat.add_chat_message(
     ChatMessageContent(role=AuthorRole.USER, content=opening)
 )
@@ -1115,9 +1228,9 @@ function branchCondition(branch: Dict): string {
   return `${lhs} ${py_op} ${repr(value)}`
 }
 
-function conditionRouter(node: Node): string {
+function conditionRouter(node: Node, nodeName: (id: unknown) => string): string {
   const nid: string = node.id
-  const vid = safeId(nid)
+  const vid = nodeName(nid)
   const branches = listOr(node.branches, 'branches')
   const def = get<unknown>(node, 'default_target', '')
   const label = get<unknown>(node, 'label', nid)
@@ -1127,15 +1240,15 @@ function conditionRouter(node: Node): string {
     const branch = dict(entry, 'a branch')
     const target = get<unknown>(branch, 'target', '')
     const py_cond = branchCondition(branch)
-    lines.push(`    if ${py_cond}:`, `        return ${repr(safeId(target))}`)
+    lines.push(`    if ${py_cond}:`, `        return ${repr(nodeName(target))}`)
   }
-  lines.push(truthy(def) ? `    return ${repr(safeId(def))}  # default_target` : "    return '__end__'", '')
+  lines.push(truthy(def) ? `    return ${repr(nodeName(def))}  # default_target` : "    return '__end__'", '')
   return lines.join('\n')
 }
 
 // ─── Flow runner ─────────────────────────────────────────────────────────────
 
-function flowRunner(spec: RawSpec, warnings: string[]): string {
+function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, string>): string {
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<Dict[]>(spec, 'edges', [])
   const { byId, fwd, bwd } = buildAdjacency(nodes, edges)
@@ -1150,6 +1263,7 @@ function flowRunner(spec: RawSpec, warnings: string[]): string {
   }
 
   const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', '    # Merge HITL resume payload into state so downstream nodes see it.', '    if _hitl_resume:', '        state.update(_hitl_resume)', '']
+  const nodeName = nodeNames(spec)
   const visited = new Set<unknown>()
 
   function walk(nid: string): void {
@@ -1157,7 +1271,7 @@ function flowRunner(spec: RawSpec, warnings: string[]): string {
     const node = byId.get(nid)
     if (!node) return
     const ntype: string = node.type
-    const vid = safeId(nid)
+    const vid = nodeName(nid)
 
     if (ntype === 'input' || ntype === 'annotation') {
       visited.add(nid)
@@ -1171,7 +1285,7 @@ function flowRunner(spec: RawSpec, warnings: string[]): string {
     if (ntype === 'parallel_fork') {
       visited.add(nid)
       const branch_ids = parallel.get(nid) ?? []
-      const calls = branch_ids.map((bid) => `_exec_node(${repr(bid)}, node_${safeId(bid)}, state, on_node_start, on_node_done)`).join(', ')
+      const calls = branch_ids.map((bid) => `_exec_node(${repr(bid)}, node_${nodeName(bid)}, state, on_node_start, on_node_done)`).join(', ')
       lines.push(`    # parallel_fork → asyncio.gather for branches: ${str(branch_ids)}`, `    _par_results = await asyncio.gather(${calls})`, '    for _r in _par_results:', '        state = {**state, **_r}', '')
       for (const bid of branch_ids) visited.add(bid)
       const join = forkToJoin.get(nid)
@@ -1206,15 +1320,20 @@ function flowRunner(spec: RawSpec, warnings: string[]): string {
       const targets: unknown[] = branches.map((b) => get<unknown>(b, 'target', ''))
       if (truthy(def_target)) targets.push(def_target)
 
+      // a branch to the output (or a note) ends the flow there: there is nothing to run
+      const run = (target: any): string => {
+        const type = byId.get(target)?.type
+        return type === 'output' || type === 'annotation' ? '        pass' : `        state = {**state, **(await _exec_node(${repr(target)}, node_${nodeName(target)}, state, on_node_start, on_node_done))}`
+      }
       let first = true
       for (const b of branches) {
         const target = get<unknown>(b, 'target', '')
         if (!truthy(target)) continue
         const kw = first ? '    if' : '    elif'
         first = false
-        lines.push(`${kw} _route_${vid} == ${repr(safeId(target))}:`, `        state = {**state, **(await _exec_node(${repr(target)}, node_${safeId(target)}, state, on_node_start, on_node_done))}`)
+        lines.push(`${kw} _route_${vid} == ${repr(nodeName(target))}:`, run(target))
       }
-      if (truthy(def_target)) lines.push(first ? '    if True:' : '    else:', `        state = {**state, **(await _exec_node(${repr(def_target)}, node_${safeId(def_target)}, state, on_node_start, on_node_done))}`)
+      if (truthy(def_target)) lines.push(first ? '    if True:' : '    else:', run(def_target))
       lines.push('')
 
       // what follows the branches, in the order the branches name it
@@ -1232,6 +1351,7 @@ function flowRunner(spec: RawSpec, warnings: string[]): string {
   const input = nodes.find((n) => n.type === 'input')
   if (input) for (const s of next(input.id)) walk(s)
   else warnings.push('No input node found — flow runner may be empty')
+  warnUnwiredRoutes(routes, visited as Set<unknown>, warnings)
 
   lines.push('', '    return state', '', '', 'def run_flow(inputs: dict, _hitl_resume: Optional[dict] = None) -> dict:', '    """Synchronous entry point — wraps the async runner."""', '    return asyncio.run(_run_flow_async(inputs, _hitl_resume=_hitl_resume))', '')
   return lines.join('\n')
@@ -1267,10 +1387,10 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
   checkShape(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []
-  const nodes = get<Node[]>(spec, 'nodes', [])
-  const edges = get<Dict[]>(spec, 'edges', [])
-  if (!truthy(nodes)) return { code: `# Empty spec — no nodes to compile.
+  if (!truthy(get<Node[]>(spec, 'nodes', []))) return { code: `# Empty spec — no nodes to compile.
 `, warnings: [] }
+  const { nodes, edges, routes } = conditionalEdgesAsNodes(get<Node[]>(spec, 'nodes', []), get<Dict[]>(spec, 'edges', []), warnings)
+  const graphSpec: RawSpec = { ...spec, nodes, edges }
 
   const sorted = topoSort(nodes, edges)
   const contextMap = buildContextMap(edges)
@@ -1282,26 +1402,29 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
     otelSetup(spec),
     helpers(spec),
     kernelFactory(spec),
+    nodeTypes(spec).has('agent_debate') ? debateHelper : '',
     memoryStores(spec),
-    toolStubs(spec, extraToolImpls),
+    toolStubs(graphSpec, extraToolImpls),
+    hasOutputMap(spec) ? toolFieldHelper : '',
     harnessEnabled ? harnessPreamble() : '',
   ]
 
   const nodeFunctions: string[] = ['# ─── Node functions ──────────────────────────────────────────────────────────', '']
+  const nodeName = nodeNames(graphSpec)
   for (const node of sorted) {
     if (node.type === 'condition') {
-      nodeFunctions.push(conditionRouter(node))
+      nodeFunctions.push(conditionRouter(node, nodeName))
       // a condition may be another condition's branch target, which the flow runner calls
-      const vid = safeId(node.id)
+      const vid = nodeName(node.id)
       nodeFunctions.push(`# stub for condition node used as branch target
 async def node_${vid}(state: dict) -> dict: return {}
 `)
     }
-    const fn = nodeFunction(node, spec, contextMap, warnings)
+    const fn = nodeFunction(node, graphSpec, contextMap, warnings, extraToolImpls)
     if (fn) nodeFunctions.push(fn)
   }
   parts.push(nodeFunctions.join('\n'))
-  parts.push(flowRunner(spec, warnings))
+  parts.push(flowRunner(graphSpec, warnings, routes))
   parts.push(entrypoint(spec))
 
   return { code: parts.filter(Boolean).join('\n'), warnings }

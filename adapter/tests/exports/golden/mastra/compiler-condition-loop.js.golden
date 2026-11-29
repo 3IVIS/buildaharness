@@ -80,7 +80,7 @@ export const compilerConditionLoopWorkflow = createWorkflow({
 compilerConditionLoopWorkflow
   .then(draftStep)
   .branch([
-    [async () => true, draftStep],  // default
+    [async ({ inputData }) => Boolean(!(inputData?.answer == 'ok')), draftStep],  // default
   ])
   .then(_bf_checkStep)
   .commit()

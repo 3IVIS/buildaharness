@@ -96,10 +96,11 @@ const callToolStep = createStep({
   outputSchema: z.record(z.unknown()),
   execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
     // Invoke tool 'echo' with fail_branch → 'fallback' (max_attempts=3)
+    const _state = { ...(triggerData ?? {}), ...inputData }
     for (let _attempt = 0; _attempt < 3; _attempt++) {
       try {
-        const result = await echoTool.execute({ context: inputData ?? {} })
-        return { result: result }
+        const result = await echoTool.execute({ context: { "query": (_state?.["message"] ?? null) } })
+        return { ..._state, ["other"]: result?.["result"] ?? result }
       } catch (err) {
         if (_attempt === 3 - 1) {
           throw Object.assign(new Error(String(err)), { failTarget: "fallback" })

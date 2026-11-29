@@ -79,7 +79,7 @@ export const compilerConditionDefaultOnlyWorkflow = createWorkflow({
 
 compilerConditionDefaultOnlyWorkflow
   .branch([
-    [async () => true, bStep],  // default
+    [async ({ inputData }) => Boolean(!(inputData?.message == 'x')), bStep],  // default
   ])
   .then(_bf_onlyStep)
   // output node — workflow ends here

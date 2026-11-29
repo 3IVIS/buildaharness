@@ -14,10 +14,32 @@ type Node = any
 export const ADAPTER_VERSION = '0.1.0'
 export const MASTRA_PKG = '@mastra/core@^0.10.0'
 
-/** A node or agent id as a camelCase TypeScript identifier. */
+/** A node, tool or agent id as a camelCase TypeScript identifier. Different ids can give the same one. */
 export function safeId(id: string): string {
-  const [first, ...rest] = replaceAll(id, '-', '_').split('_')
-  return first + rest.map((p) => p.slice(0, 1).toUpperCase() + p.slice(1).toLowerCase()).join('')
+  const [first, ...rest] = id.replace(/[^\p{L}\p{N}_$]/gu, '_').split('_')
+  const name = first + rest.map((p) => p.slice(0, 1).toUpperCase() + p.slice(1).toLowerCase()).join('')
+  return /^\p{N}/u.test(name) ? `_${name}` : name || '_node'
+}
+
+/** The identifier of each id: `base(id)`, numbered where an earlier id already has it. */
+export function uniqueNames(ids: readonly unknown[], base: (id: any) => string): (id: unknown) => string {
+  const names = new Map<unknown, string>()
+  const taken = new Set<string>()
+  for (const id of ids) {
+    if (names.has(id)) continue
+    const wanted = base(id)
+    let name = wanted
+    for (let n = 2; taken.has(name); n++) name = `${wanted}_${n}`
+    taken.add(name)
+    names.set(id, name)
+  }
+  return (id) => names.get(id) ?? base(id)
+}
+
+const nodeNames = (spec: RawSpec) => uniqueNames(get<Node[]>(spec, 'nodes', []).map((n) => n.id), safeId)
+const toolNames = (spec: RawSpec) => {
+  const defined = get<any>(spec, 'tools', {})
+  return uniqueNames(truthy(defined) ? Object.keys(defined) : [], safeId)
 }
 
 // Backslashes first, or they would undo the escapes that follow.
@@ -42,8 +64,81 @@ function tsResolveStateExpr(expr: string, stateVar: string, asString: boolean): 
   return asString ? `String(${accessor} ?? '')` : `(${accessor} ?? null)`
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+/** A mapping's value as JavaScript: a `$.` path read from `root`, any other value as written. */
+function jsValue(value: unknown, root: string): string {
+  if (typeof value !== 'string' || !value.startsWith('$.')) return JSON.stringify(value) ?? 'null'
+  const path = value === '$.state' ? '' : value.replace(/^\$\.(state\.)?/, '')
+  const steps = path.match(/[^.[\]]+/g) ?? []
+  return `(${root}${steps.map((s) => `?.[${/^\d+$/.test(s) ? s : dumps(s)}]`).join('')} ?? null)`
+}
+
+const stateKey = (path: unknown) => str(path).replace(/^\$\.(state\.)?/, '')
+
+/**
+ * The parameters a tool takes: its input_schema's properties, then anything else a tool_invoke node passes it.
+ * Null for the default single `query`.
+ */
+function toolParams(spec: RawSpec, id: string, tool: any): { name: string; type: string; required: boolean }[] | null {
+  const schema: Record<string, unknown> = isObject(tool?.input_schema) ? tool.input_schema : {}
+  const properties = isObject(schema['properties']) ? schema['properties'] : {}
+  const required = new Set<unknown>(Array.isArray(schema['required']) ? schema['required'] : [])
+  const params = Object.entries(properties).map(([name, p]) => ({
+    name,
+    type: lookup(ZOD_TYPES, str(get(isObject(p) ? p : {}, 'type', 'string'))) ?? 'z.unknown()',
+    required: required.has(name),
+  }))
+  for (const node of get<Node[]>(spec, 'nodes', [])) {
+    if (node.type !== 'tool_invoke' || node.tool_id !== id || !isObject(node.input_map)) continue
+    for (const name of Object.keys(node.input_map)) {
+      if (!params.some((p) => p.name === name)) params.push({ name, type: 'z.unknown()', required: false })
+    }
+  }
+  const onlyQuery = params.length === 1 && params[0]!.name === 'query' && ['z.string()', 'z.unknown()'].includes(params[0]!.type)
+  return !params.length || onlyQuery ? null : params
+}
+
 const edgeFrom = (e: any): string => get(e, 'from', get(e, 'source', ''))
 const edgeTo = (e: any): string => get(e, 'to', get(e, 'target', ''))
+
+/**
+ * A conditional edge says what a condition node after its source says, so it is compiled as one. `routes` holds the ids
+ * of the nodes made for them, with the source each came from.
+ */
+export function conditionalEdgesAsNodes(nodes: Node[], edges: any[], warnings: string[]): { nodes: Node[]; edges: any[]; routes: Map<string, string> } {
+  const routes = new Map<string, string>()
+  const taken = new Set<unknown>(nodes.map((n) => n.id))
+  const added: Node[] = []
+  const rewritten: any[] = []
+  for (const e of edges) {
+    if (e.type !== 'conditional') {
+      rewritten.push(e)
+      continue
+    }
+    const from = edgeFrom(e)
+    const source = nodes.find((n) => n.id === from)
+    if (!source || ['condition', 'parallel_fork', 'output'].includes(source.type)) {
+      warnings.push(`conditional edge from '${str(from)}' is not wired: it has to start at a step or at the input`)
+      continue
+    }
+    let id = `after_${from}`
+    for (let n = 2; taken.has(id); n++) id = `after_${from}_${n}`
+    taken.add(id)
+    routes.set(id, from)
+    const branches = (Array.isArray(e.branches) ? e.branches : []).map((b: any) => ({ condition: b.condition, target: b.to ?? b.target }))
+    added.push({ id, type: 'condition', branches, default_target: e.default_target ?? '' })
+    rewritten.push({ type: 'direct', from, to: id })
+  }
+  return { nodes: added.length ? [...nodes, ...added] : nodes, edges: rewritten, routes }
+}
+
+/** A route that the flow's walk never came to would otherwise be dropped without a word. */
+export function warnUnwiredRoutes(routes: Map<string, string>, visited: Set<unknown>, warnings: string[]): void {
+  for (const [id, from] of routes) {
+    if (!visited.has(id)) warnings.push(`conditional edge from '${from}' is not wired: the compiler does not reach it`)
+  }
+}
 
 function buildGraph(nodes: Node[], edges: any[]) {
   const byId = new Map<string, Node>(nodes.map((n) => [n.id, n]))
@@ -127,10 +222,9 @@ const HARNESS_DESCRIPTIONS: Record<string, string> = {
   process_concept: "seed task graph from process concept",
 }
 
-function harnessStep(node: Node): string {
+function harnessStep(node: Node, vid: string): string {
   const ntype = node.type
   const nid = node.id
-  const vid = safeId(nid)
   const desc = lookup(HARNESS_DESCRIPTIONS, ntype) ?? ntype
   return `// Harness node: ${ntype} — ${desc}
 // State-transparent: receives the full accumulated state and passes it through.
@@ -149,8 +243,8 @@ const ${vid}Step = createStep({
 `
 }
 
-function branchFlattenStep(conditionId: string): string {
-  const fid = `_bf_${safeId(conditionId)}`
+function branchFlattenStep(conditionId: string, vid: string): string {
+  const fid = `_bf_${vid}`
   return `// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
 // This step merges all branch outputs into a flat state object.
 const ${fid}Step = createStep({
@@ -220,15 +314,21 @@ function tools(spec: RawSpec): string {
   const defined = get<any>(spec, 'tools', {})
   if (!truthy(defined)) return ''
   const lines = ["// ─── Tool stubs ──────────────────────────────────────────────────────────────", '// See: https://mastra.ai/docs/tools', '']
+  const toolName = toolNames(spec)
   for (const [id, tool] of Object.entries<any>(defined)) {
-    const vid = safeId(id)
+    const vid = toolName(id)
     const body = lookup(BUILTIN_TOOLS, id)
+    // a built-in body reads context.query
+    const params = body ? null : toolParams(spec, id, tool)
+    const inputSchema = params
+      ? `z.object({ ${params.map((p) => `${dumps(p.name)}: ${p.type}${p.required ? '' : '.optional()'}`).join(', ')} })`
+      : 'z.object({ query: z.string() })'
     lines.push(
       `// tool_ref: ${str(get(tool, 'tool_ref', id))}`,
       `const ${vid}Tool = {`,
       `  id: ${dumps(id)},`,
       `  description: ${dumps(get(tool, 'description', id))},`,
-      '  inputSchema: z.object({ query: z.string() }),',
+      `  inputSchema: ${inputSchema},`,
       '  outputSchema: z.object({ result: z.string() }),',
       '  execute: async ({ context }) => {',
       body ? body.join('\n') : `    throw new Error(${dumps(`Implement ${id} tool`)})`,
@@ -239,6 +339,20 @@ function tools(spec: RawSpec): string {
   }
   return lines.join('\n')
 }
+
+/** Stores behind the adapter's memory bridge; the others are kept in the generated module. */
+const BRIDGED = new Set(['postgres', 'redis'])
+const backendOf = (spec: RawSpec, storeId: string): string =>
+  str(get(get<any>(truthy(spec.memory_stores) ? (spec.memory_stores as object) : {}, storeId, {}), 'backend', ''))
+const isLocalMemory = (spec: RawSpec, node: Node): boolean =>
+  (node.type === 'memory_write' || (node.type === 'memory_read' && get<string>(node, 'retrieval_mode', 'key_value') !== 'semantic')) &&
+  !BRIDGED.has(backendOf(spec, get<string>(node, 'store_id', '')))
+
+const LOCAL_MEMORY = `// ─── Memory ─────────────────────────────────────────────────────────────────
+// Kept in this module, so it lasts as long as the process. Replace for a real backend.
+const _memory = new Map()
+const _memoryKey = (store, key) => JSON.stringify([store, String(key)])
+`
 
 const PASSTHROUGH = 'z.object({}).passthrough()'
 const RECORD = 'z.record(z.unknown())'
@@ -273,7 +387,8 @@ function failBranch(node: Node): { target: string; attempts: unknown } {
 function stepForNode(node: Node, spec: RawSpec, warnings: string[], contextFrom: string[] | undefined): string {
   const ntype: string = node.type
   const nid: string = node.id
-  const vid = safeId(nid)
+  const nodeName = nodeNames(spec)
+  const vid = nodeName(nid)
   const label = get(node, 'label', nid)
   const agents = new Map<string, any>(get<any[]>(spec, 'agents', []).map((a) => [a.id, a]))
   const stateSchema = get<any>(spec, 'state_schema', {})
@@ -339,14 +454,24 @@ ${indented}
 
   if (ntype === 'tool_invoke') {
     const tool_id = str(get(node, 'tool_id', ''))
-    const tool_var = tool_id ? `${safeId(tool_id)}Tool` : 'undefined'
-    const out_key = 'result'
+    const tool_var = tool_id ? `${toolNames(spec)(tool_id)}Tool` : 'undefined'
     const { target: fb_target, attempts: fb_retry } = failBranch(node)
+    // input_map: parameter → state path. Without one the tool gets the whole state.
+    const context = isObject(node.input_map) && truthy(node.input_map)
+      ? `{ ${Object.entries(node.input_map).map(([name, from]) => `${dumps(name)}: ${jsValue(from, '_state')}`).join(', ')} }`
+      : '_state'
+    // output_map: field of the tool's output → state key. `result` also names the whole output.
+    const field = (name: string) => `result?.[${dumps(name)}] ?? ${name === 'result' ? 'result' : 'null'}`
+    const returned = isObject(node.output_map) && truthy(node.output_map)
+      ? `{ ..._state, ${Object.entries(node.output_map).map(([name, to]) => `[${dumps(stateKey(to))}]: ${field(name)}`).join(', ')} }`
+      : '{ ..._state, result: result }'
+    const merge = '    const _state = { ...(triggerData ?? {}), ...inputData }'
     const body = truthy(fb_target) ? `    // Invoke tool '${tool_id}' with fail_branch → '${fb_target}' (max_attempts=${fb_retry})
+${merge}
     for (let _attempt = 0; _attempt < ${fb_retry}; _attempt++) {
       try {
-        const result = await ${tool_var}.execute({ context: inputData ?? {} })
-        return { ${out_key}: result }
+        const result = await ${tool_var}.execute({ context: ${context} })
+        return ${returned}
       } catch (err) {
         if (_attempt === ${fb_retry} - 1) {
           throw Object.assign(new Error(String(err)), { failTarget: ${dumps(fb_target)} })
@@ -354,9 +479,9 @@ ${indented}
       }
     }
     throw new Error('Unreachable')` : `    // Invoke tool '${tool_id}'
-    const _state = { ...(triggerData ?? {}), ...inputData }
-    const result = await ${tool_var}.execute({ context: _state })
-    return { ..._state, ${out_key}: result }`
+${merge}
+    const result = await ${tool_var}.execute({ context: ${context} })
+    return ${returned}`
     return wrap(PASSTHROUGH, RECORD, body)
   }
 
@@ -497,18 +622,19 @@ ${indented}
     const _data = await _resp.json()
     const _readResult = (_data?.value !== undefined) ? _data.value : null
     return { ..._state, ${out_key}: _readResult }`
-    } else body = `    // memory_read: store='${store_id}', mode='${mode}'
+    } else if (mode !== 'semantic') body = `    // memory_read: key-value from store '${store_id}'
+    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _key = ${jsValue(get(node, 'key_expr', ''), '_state')}
+    // a key nothing wrote to keeps a value the state already has
+    const _value = _memory.get(_memoryKey(${dumps(store_id)}, _key)) ?? _state[${dumps(out_key)}] ?? null
+    return { ..._state, [${dumps(out_key)}]: _value }`
+    else body = `    // memory_read: store='${store_id}', mode='${mode}'
     const _state = { ...(triggerData ?? {}), ...inputData }
     const memory = mastra?.memory
     let ${out_key} = null
     if (memory) {
-      if (${dumps(mode)} === 'semantic') {
-        const query = ${tsStr(query_exp)} // resolves query_expr
-        const results = await memory.query({ query, topK: ${top_k} })
-        ${out_key} = results
-      } else {
-        ${out_key} = await memory.get({ key: ${dumps(store_id)} })
-      }
+      const query = ${tsStr(query_exp)} // resolves query_expr
+      ${out_key} = await memory.query({ query, topK: ${top_k} })
     }
     return { ..._state, ${out_key} }`
     return wrap(PASSTHROUGH, RECORD, body)
@@ -541,15 +667,15 @@ ${indented}
       throw new Error(\`memory_write ${store_id} failed (\${_resp.status}): \${_err}\`)
     }
     return { ..._state, written: true }`
-    } else body = `    // memory_write: store='${store_id}', tier='${tier}', mode='${write_mode}'
+    } else {
+      if (!['', 'in_memory'].includes(backend)) warnings.push(`memory_write '${nid}': backend '${backend}' is not wired; the value is kept in memory only`)
+      body = `    // memory_write: store='${store_id}', tier='${tier}', mode='${write_mode}'
     const _state = { ...(triggerData ?? {}), ...inputData }
-    const memory = mastra?.memory
-    const key    = ${tsStr(key_expr)}   // key_expr
-    const value  = ${tsStr(val_expr)}  // value_expr
-    if (memory) {
-      await memory.set({ key, value, overwrite: ${dumps(write_mode === 'overwrite')} })
-    }
+    const _key = ${jsValue(key_expr, '_state')}
+    const _value = ${jsValue(val_expr, '_state')}
+    _memory.set(_memoryKey(${dumps(store_id)}, _key), _value)
     return { ..._state, written: true }`
+    }
     return wrap(PASSTHROUGH, RECORD, body)
   }
 
@@ -571,7 +697,7 @@ ${indented}
     if (contextFrom?.length) {
       context.push('    const _ctxParts = []')
       for (const id of contextFrom) {
-        const v = `_ctx${safeId(id)}`
+        const v = `_ctx${nodeName(id)}`
         context.push(`    const ${v} = getStepResult({ id: ${dumps(id)} })`)
         context.push(`    if (${v}) _ctxParts.push(Object.entries(${v}).map(([k, v]) => \`\${k}: \${String(v)}\`).join('\\n'))`)
       }
@@ -598,18 +724,21 @@ ${indented}
     const max_rounds = str(get(cfg, 'max_rounds', 10))
     const out_field = str(get(cfg, 'output_field', 'debateTranscript'))
     const term_cond = get<string>(truthy(cfg.termination_condition) ? cfg.termination_condition : {}, 'expr', '')
+    const agentName = uniqueNames(a_refs, safeId)
     const members = a_refs.map((ref) => ({
       ref,
       model: get(agents.get(ref) ?? {}, 'model', modelDefault),
       role: get(agents.get(ref) ?? {}, 'role', ref),
     }))
-    const agent_inits = members.map((m) => `    const ${safeId(m.ref)}Model = _openaiProvider(${dumps(m.model)}) // ${str(m.role)}`).join('\n')
+    // an agent listed twice is declared once
+    const declared = [...new Map(members.map((m) => [m.ref, m])).values()]
+    const agent_inits = declared.map((m) => `    const ${agentName(m.ref)}Model = _openaiProvider(${dumps(m.model)}) // ${str(m.role)}`).join('\n')
     warnings.push(`agent_debate '${nid}': multi-agent loop synthesised — consider using Mastra's Agent API with custom turn management for production`)
     const keyword = term_cond.includes(' contains ') ? (term_cond.split(' contains ').pop() as string) : 'VERDICT'
     const _break_cond = term_cond ? `if (lastMessage.includes(${dumps(keyword)})) break` : ''
     const termination = term_cond ? dumps(term_cond) : 'max_rounds reached'
-    const model_map = members.map((m) => `      [${dumps(`${safeId(m.ref)}Model`)}]: ${safeId(m.ref)}Model,`).join('\n')
-    const speakers = members.map((m) => `        [${dumps(`${safeId(m.ref)}Model`)}, ${dumps(m.role)}],`).join('\n')
+    const model_map = declared.map((m) => `      [${dumps(`${agentName(m.ref)}Model`)}]: ${agentName(m.ref)}Model,`).join('\n')
+    const speakers = members.map((m) => `        [${dumps(`${agentName(m.ref)}Model`)}, ${dumps(m.role)}],`).join('\n')
     return wrap(PASSTHROUGH, RECORD, `    // agent_debate: ${max_rounds} rounds, agents: ${repr(a_refs)}
     // termination: ${termination}
 ${agent_inits}
@@ -647,7 +776,7 @@ ${speakers}
     throw new Error('Subgraph ${flow_ref} not yet wired — see comment above')`)
   }
 
-  if (lookup(HARNESS_DESCRIPTIONS, ntype) !== undefined) return harnessStep(node)
+  if (lookup(HARNESS_DESCRIPTIONS, ntype) !== undefined) return harnessStep(node, vid)
 
   if (ntype === 'parallel_join') {
     // the branches' results arrive keyed by step id (.parallel())
@@ -696,7 +825,7 @@ const NO_STEP_IN_BRANCH = new Set(['input', 'output', 'annotation', 'parallel_fo
  * The workflow builder chain: .then() for a sequence, .branch() for a condition, .parallel() for a fork.
  * Returns the branch-flatten step definitions (emitted before the chain) and the chain itself.
  */
-function workflowChain(spec: RawSpec): [string, string] {
+function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, string>): [string, string] {
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<any[]>(spec, 'edges', [])
   const graph = buildGraph(nodes, edges)
@@ -721,6 +850,7 @@ function workflowChain(spec: RawSpec): [string, string] {
     return ['', lines.join('\n')]
   }
 
+  const nodeName = nodeNames(spec)
   const visited = new Set<string>()
   const flattenSteps: string[] = []
   const parallel = findParallelGroups(nodes, edges)
@@ -740,7 +870,7 @@ function workflowChain(spec: RawSpec): [string, string] {
     const node = graph.byId.get(nid)
     if (!node) return
     const ntype: string = node.type
-    const vid = safeId(nid)
+    const vid = nodeName(nid)
     const follow = (id: string | undefined) => { if (id !== undefined) walk(id) }
 
     if (ntype === 'input' || ntype === 'annotation') {
@@ -756,7 +886,7 @@ function workflowChain(spec: RawSpec): [string, string] {
     if (ntype === 'parallel_fork') {
       visited.add(nid)
       const branches = parallel.get(nid) ?? []
-      lines.push(`  .parallel([${branches.map((b) => `${safeId(b)}Step`).join(', ')}])`)
+      lines.push(`  .parallel([${branches.map((b) => `${nodeName(b)}Step`).join(', ')}])`)
       for (const b of branches) visited.add(b)
       const join = forkToJoin.get(nid)
       if (join) walk(join)
@@ -779,9 +909,12 @@ function workflowChain(spec: RawSpec): [string, string] {
         const cond = truthy(b.condition) ? b.condition : {}
         const target = get<string>(b, 'target', '')
         if (target && graph.byId.has(target)) {
-          if (NO_STEP_IN_BRANCH.has(graph.byId.get(target).type)) continue
+          const type = graph.byId.get(target).type
+          // a branch that ends the flow has no step, but it still keeps the default from running
+          const ends = type === 'output' || type === 'annotation'
+          if (NO_STEP_IN_BRANCH.has(type) && !ends) continue
           const safe = jsCondition(cond)
-          branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${safeId(target)}Step],`)
+          if (!ends) branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${nodeName(target)}Step],`)
           prior.push(safe)
         }
       }
@@ -792,14 +925,16 @@ function workflowChain(spec: RawSpec): [string, string] {
         else if (!NO_STEP_IN_BRANCH.has(type)) {
           if (prior.length) {
             const negated = prior.map((e) => `!(${e})`).join(' && ')
-            branchLines.push(`    [async ({ inputData }) => Boolean(${negated}), ${safeId(fallback)}Step],  // default`)
-          } else branchLines.push(`    [async () => true, ${safeId(fallback)}Step],  // default`)
+            branchLines.push(`    [async ({ inputData }) => Boolean(${negated}), ${nodeName(fallback)}Step],  // default`)
+          } else branchLines.push(`    [async () => true, ${nodeName(fallback)}Step],  // default`)
         }
       }
-      lines.push('  .branch([', ...branchLines, '  ])')
-      // .branch() output is keyed by step id: flatten it for the steps that follow
-      flattenSteps.push(branchFlattenStep(nid))
-      lines.push(`  .then(_bf_${safeId(nid)}Step)`)
+      if (branchLines.length) {
+        lines.push('  .branch([', ...branchLines, '  ])')
+        // .branch() output is keyed by step id: flatten it for the steps that follow
+        flattenSteps.push(branchFlattenStep(nid, vid))
+        lines.push(`  .then(_bf_${vid}Step)`)
+      }
 
       const targets = new Set<string>([...branches.map((b) => get<string>(b, 'target', '')), ...(fallback ? [fallback] : [])])
       if (chainsCondition) walk(fallback)
@@ -816,6 +951,7 @@ function workflowChain(spec: RawSpec): [string, string] {
 
   const first = next(input.id)
   if (first !== undefined) walk(first)
+  warnUnwiredRoutes(routes, visited, warnings)
   lines.push('  .commit()')
   return [flattenSteps.join('\n'), lines.join('\n')]
 }
@@ -826,9 +962,9 @@ export function compileMastra(input: RawSpec): CompileResult {
   checkShape(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []
-  const nodes = get<Node[]>(spec, 'nodes', [])
-  const edges = get<any[]>(spec, 'edges', [])
-  if (!truthy(nodes)) return { code: '// Empty spec — no nodes to compile.\n', warnings: [] }
+  if (!truthy(get<Node[]>(spec, 'nodes', []))) return { code: '// Empty spec — no nodes to compile.\n', warnings: [] }
+  const { nodes, edges, routes } = conditionalEdgesAsNodes(get<Node[]>(spec, 'nodes', []), get<any[]>(spec, 'edges', []), warnings)
+  const graphSpec = { ...spec, nodes, edges }
 
   // target node → the nodes whose output it takes as context
   const contextFrom = new Map<string, string[]>()
@@ -841,10 +977,11 @@ export function compileMastra(input: RawSpec): CompileResult {
   const steps: string[] = []
   for (const id of topoSort(nodes, edges)) {
     const node = nodes.find((n) => n.id === id)
-    if (node && !NO_STEP.has(node.type)) steps.push(stepForNode(node, spec, warnings, contextFrom.get(id)))
+    if (node && !NO_STEP.has(node.type)) steps.push(stepForNode(node, graphSpec, warnings, contextFrom.get(id)))
   }
 
-  const [flattenSteps, chain] = workflowChain(spec)
-  const code = [header(spec), tools(spec), "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
+  const [flattenSteps, chain] = workflowChain(graphSpec, warnings, routes)
+  const memory = nodes.some((n) => isLocalMemory(spec, n)) ? LOCAL_MEMORY : ''
+  const code = [header(spec), tools(graphSpec), memory, "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
   return { code, warnings }
 }

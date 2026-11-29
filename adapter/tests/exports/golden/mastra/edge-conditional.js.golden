@@ -61,6 +61,30 @@ const bStep = createStep({
   },
 })
 
+// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
+// This step merges all branch outputs into a flat state object.
+const _bf_afterStartStep = createStep({
+  id: "_bf_afterStart",
+  description: "Flatten keyed branch output after condition after_start",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => {
+    const _raw = inputData ?? {}
+    const _vals = Object.values(_raw)
+    // Flatten when every value is either null/undefined (non-ran branch step) OR an object
+    // (ran branch step output). Mastra delivers { step_id: output | null } after .branch().
+    const _canFlatten = _vals.length > 0 && _vals.every(
+      v => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v))
+    )
+    if (_canFlatten) {
+      return _vals
+        .filter(v => v !== null && v !== undefined)
+        .reduce((acc, v) => ({ ...acc, ...v }), {})
+    }
+    return _raw
+  },
+})
+
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
 
@@ -73,4 +97,10 @@ export const edgeConditionalWorkflow = createWorkflow({
 })
 
 edgeConditionalWorkflow
+  .branch([
+    [async ({ inputData }) => Boolean(inputData?.message == 'yes'), aStep],
+    [async ({ inputData }) => Boolean(!(inputData?.message == 'yes')), bStep],  // default
+  ])
+  .then(_bf_afterStartStep)
+  // output node — workflow ends here
   .commit()
