@@ -487,6 +487,45 @@ def _invoke_agent_with_trace(node_id: str, model: str, agent, messages: list, re
 
 `
 
+const OUTPUT_FIELD_HELPER = `def _output_field(result: Any, path: str) -> Any:
+    """The part of a tool's result an output_map names. 'result' and '' name the whole of it."""
+    value = result
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    for segment in path.split('.') if path else []:
+        if not isinstance(value, dict) or segment not in value:
+            return result if path == 'result' else None
+        value = value[segment]
+    return value if path else result
+
+`
+
+const hasOutputMap = (spec: RawSpec): boolean =>
+  get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'tool_invoke' && truthy(get(n, 'output_map', null)))
+
+/** A node's input_map as a Python expression: a $. path is looked up in the state, anything else is passed as written. */
+function inputExpression(value: unknown): string {
+  if (typeof value === 'string') return value.startsWith('$.') ? `_resolve(state, ${repr(value)})` : repr(value)
+  if (Array.isArray(value)) return `[${value.map(inputExpression).join(', ')}]`
+  if (isObject(value)) return `{${Object.entries(value).map(([k, v]) => `${repr(k)}: ${inputExpression(v)}`).join(', ')}}`
+  return repr(value)
+}
+
+/**
+ * An output_map as [state key, field of the result]. It is written {field: state key}. An entry whose value is a path
+ * ($.…) or empty reads the other way round: {state key: path into the result}.
+ */
+function outputEntries(outputMap: unknown): [stateKey: string, field: string][] {
+  return Object.entries(dictOrEmpty(outputMap, 'output_map')).map(([key, value]) => {
+    const target = text(value, 'an output_map value')
+    if (target === '' || target.startsWith('$.')) return [key, target.replace(/^\$\.(?:(?:state|result|output|subgraph)\.)?/, '')]
+    return [target, key]
+  })
+}
+
 const storesOf = (spec: RawSpec) => dictOrEmpty(get(spec, 'memory_stores', null), 'spec.memory_stores')
 const hasQdrantStore = (spec: RawSpec): boolean =>
   Object.values(storesOf(spec)).some((s) => get(dict(s, 'a memory store'), 'backend', null) === 'qdrant')
@@ -551,7 +590,8 @@ function imports(spec: RawSpec): string {
   return lines.join('\n')
 }
 
-const helpers = (spec: RawSpec): string => HELPERS + (hasQdrantStore(spec) ? QDRANT_HELPER : '')
+const helpers = (spec: RawSpec): string =>
+  HELPERS + (hasQdrantStore(spec) ? QDRANT_HELPER : '') + (hasOutputMap(spec) ? OUTPUT_FIELD_HELPER : '')
 
 const TYPE_MAP = new Map<unknown, string>([
   ['string', 'str'],
@@ -597,6 +637,11 @@ function stateTypedDict(spec: RawSpec): string {
     if (isNew(outKey)) extra.set(outKey, `  # intermediate output from '${str(node.id)}'`)
     const outField = get<unknown>(dictOrEmpty(get(node, 'config', null), 'config'), 'output_field', null)
     if (isNew(outField)) extra.set(outField, `  # agent_role output from '${str(node.id)}'`)
+    if (node.type === 'tool_invoke') {
+      for (const [key] of outputEntries(get(node, 'output_map', null))) {
+        if (isNew(key)) extra.set(key, `  # output_map of '${str(node.id)}'`)
+      }
+    }
   }
   for (const [key, comment] of extra) fields.push([str(key), 'object', comment])
 
@@ -640,6 +685,41 @@ function memoryStores(spec: RawSpec): string {
   return lines.join('\n')
 }
 
+// parameter names LangChain or the stub's own body give another meaning
+const RESERVED_PARAMS = new Set(['self', 'cls', 'config', 'run_manager', 'callbacks', 'args', 'kwargs', 'json', 'schema'])
+
+interface StubSignature {
+  decorator: string
+  params: string
+  /** The arguments as entries of a dict literal. */
+  passed: string
+}
+
+/** The parameters of a tool stub, from the tool's input_schema; without one it takes `query`. */
+function stubSignature(tool: Record<string, any>): StubSignature {
+  const schema = get<unknown>(tool, 'input_schema', null)
+  const properties = isObject(schema) ? get<unknown>(schema, 'properties', null) : null
+  if (!isObject(schema) || !isObject(properties)) return { decorator: '@tool', params: 'query: str', passed: "'query': query" }
+  const names = Object.keys(properties)
+  if (!names.every((n) => isName(n) && /^[A-Za-z]\w*$/.test(n) && !RESERVED_PARAMS.has(n))) {
+    // such a name cannot be a Python parameter: LangChain takes the schema itself
+    return { decorator: `@tool(args_schema=${repr(schema)})`, params: '**kwargs', passed: '**kwargs' }
+  }
+  const required = new Set(iterate(orList(get(schema, 'required', null)), 'input_schema.required'))
+  const param = (name: string) => {
+    const property = dictOrEmpty(properties[name], 'an input_schema property')
+    const given = get<unknown>(property, 'type', null)
+    const rawType = Array.isArray(given) ? given.find((t) => t !== 'null') : given
+    const type = (typeof rawType === 'string' ? TYPE_MAP.get(rawType) : undefined) ?? 'Any'
+    if (required.has(name)) return `${name}: ${type}`
+    if (has(property, 'default')) return `${name}: ${type} = ${repr(property['default'])}`
+    return type === 'Any' ? `${name}: Any = None` : `${name}: ${type} | None = None`
+  }
+  // Python wants the parameters without a default first
+  const ordered = [...names.filter((n) => required.has(n)), ...names.filter((n) => !required.has(n))]
+  return { decorator: '@tool', params: ordered.map(param).join(', '), passed: names.map((n) => `${repr(n)}: ${n}`).join(', ') }
+}
+
 function toolStubs(spec: RawSpec): string {
   const tools = toolsOf(spec)
   if (!truthy(tools)) return ''
@@ -651,6 +731,7 @@ function toolStubs(spec: RawSpec): string {
     const ref = get<unknown>(tdef, 'tool_ref', tid)
     const source = get<unknown>(tdef, 'source', 'npm')
     const impl = BUILTIN_TOOLS.get(tid)
+    const { decorator, params, passed } = stubSignature(tdef)
     if (impl) {
       const expr = impl[1]
       lines.push(`# tool_ref: ${str(ref)}  source: ${str(source)}`, `${vid} = ${str(expr)}`, '')
@@ -669,18 +750,18 @@ function toolStubs(spec: RawSpec): string {
         `    ${vid} = _ST_${vid}.from_function(_raw_${vid}, name=${repr(tid)}, description=${pyStr(desc)})`,
         'except (ImportError, AttributeError):',
         '    # fallback stub when local module is unavailable',
-        '    @tool',
-        `    def ${vid}(query: str) -> str:`,
+        `    ${decorator}`,
+        `    def ${vid}(${params}) -> str:`,
         `        ${pyStr(desc)}`,
-        `        return json.dumps({'error': 'Local tool ${str(tid)} not available', 'query': query})`,
+        `        return json.dumps({'error': 'Local tool ${str(tid)} not available'${passed ? `, ${passed}` : ''}})`,
         '',
       )
     } else {
       lines.push(
         `# tool_ref: ${str(ref)}  source: ${str(source)}`,
         '# Stub — replace raise with real logic.',
-        '@tool',
-        `def ${vid}(query: str) -> str:`,
+        decorator,
+        `def ${vid}(${params}) -> str:`,
         `    ${pyStr(desc)}`,
         `    raise NotImplementedError(${repr(`Implement ${str(tid)}`)})`,
         '',
@@ -947,8 +1028,15 @@ ${inner}
     const fbTarget = get<unknown>(failBranch, 'target', '')
     const fbRetry = get<unknown>(dictOrEmpty(get(failBranch, 'retry', null), 'fail_branch.retry'), 'max_attempts', 3)
 
-    const inExpr = truthy(inputMap) ? repr(inputMap) : "{'query': str(state)}"
-    const outExpr = truthy(outputMap) ? repr(outputMap) : "{'result': result}"
+    // without an input_map: the state as `query`, or the state fields a tool without `query` names as its parameters
+    const schema = has(tools, toolId) ? get<unknown>(dict(tools[toolId as string], 'a tool'), 'input_schema', null) : null
+    const properties = isObject(schema) ? get<unknown>(schema, 'properties', null) : null
+    const names = isObject(properties) && !has(properties, 'query') ? Object.keys(properties) : null
+    const defaultIn = names ? `{k: state[k] for k in ${repr(names)} if k in state}` : "{'query': str(state)}"
+    const inExpr = truthy(inputMap) ? inputExpression(inputMap) : defaultIn
+    const outExpr = truthy(outputMap)
+      ? `{${outputEntries(outputMap).map(([key, field]) => `${repr(key)}: _output_field(result, ${repr(field)})`).join(', ')}}`
+      : "{'result': result}"
 
     let body: string
     if (truthy(fbTarget)) {

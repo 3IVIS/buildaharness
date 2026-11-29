@@ -1,0 +1,138 @@
+"""The LangGraph export, compiled and run: what the generated code does, not what it looks like.
+
+No model is called; the flows move values with tool_invoke, transform, subgraph and condition nodes.
+"""
+
+from __future__ import annotations
+
+from itertools import pairwise
+
+import pytest
+
+from compiler import compile_langgraph
+
+pytest.importorskip("langgraph")
+
+
+def _load(spec: dict, **tools: str) -> dict:
+    """Compile and exec a flow. `tools` replaces the stub of that tool with a body, as a user would fill it in."""
+    code, _ = compile_langgraph(spec)
+    for name, body in tools.items():
+        stub = f"raise NotImplementedError('Implement {name}')"
+        assert stub in code
+        code = code.replace(stub, body)
+    namespace: dict = {}
+    exec(compile(code, "<langgraph_generated>", "exec"), namespace)
+    return namespace
+
+
+def _flow(*nodes: dict, edges: list | None = None, state: tuple[str, ...] = (), **extra: object) -> dict:
+    """A flow running the given nodes one after the other, unless edges are given."""
+    ids = ["start", *[n["id"] for n in nodes], "done"]
+    return {
+        "spec_version": "0.2.0",
+        "id": "generated",
+        "name": "generated",
+        "state_schema": {"type": "object", "properties": {k: {} for k in state}},
+        "nodes": [{"id": "start", "type": "input"}, *nodes, {"id": "done", "type": "output"}],
+        "edges": edges or [{"type": "direct", "from": a, "to": b} for a, b in pairwise(ids)],
+        **extra,
+    }
+
+
+def _tool_node(**fields: object) -> dict:
+    return {"id": "call", "type": "tool_invoke", "tool_id": "echo", **fields}
+
+
+# ─── tool_invoke ─────────────────────────────────────────────────────────────
+
+
+def test_input_map_passes_state_values_and_literals() -> None:
+    spec = _flow(
+        _tool_node(input_map={"text": "$.state.message", "mode": "loud"}, output_map={"result": "out"}),
+        state=("message", "out"),
+        tools={
+            "echo": {
+                "tool_ref": "echo",
+                "input_schema": {"type": "object", "properties": {"text": {"type": "string"}, "mode": {}}},
+            }
+        },
+    )
+    graph = _load(spec, echo="return text + ':' + mode")["compiled"]
+    assert graph.invoke({"message": "hello"})["out"] == "hello:loud"
+
+
+def test_output_map_takes_fields_of_the_result_into_state_keys_not_declared_in_the_schema() -> None:
+    spec = _flow(
+        _tool_node(input_map={"query": "$.state.message"}, output_map={"result": "whole", "a.b": "part", "no": "gone"}),
+        state=("message",),
+        tools={"echo": {"tool_ref": "echo"}},
+    )
+    graph = _load(spec, echo='return \'{"a": {"b": 2}}\'')["compiled"]
+    state = graph.invoke({"message": "hello"})
+    assert (state["whole"], state["part"], state["gone"]) == ('{"a": {"b": 2}}', 2, None)
+
+
+def test_output_map_written_with_paths_reads_state_key_from_path() -> None:
+    spec = _flow(
+        _tool_node(input_map={"query": "x"}, output_map={"status": "$.result.code", "all": ""}),
+        tools={"echo": {"tool_ref": "echo"}},
+    )
+    graph = _load(spec, echo="return {'code': 200}")["compiled"]
+    assert graph.invoke({}) == {"status": 200, "all": {"code": 200}}
+
+
+def test_stub_takes_the_parameters_of_input_schema() -> None:
+    spec = _flow(
+        _tool_node(),
+        tools={
+            "echo": {
+                "tool_ref": "echo",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "count": {"type": "integer", "default": 2},
+                        "city": {"type": "string"},
+                        "tags": {"type": ["array", "null"]},
+                    },
+                    "required": ["city"],
+                },
+            }
+        },
+        state=("city", "result"),
+    )
+    namespace = _load(spec, echo="return f'{city} {count} {tags}'")
+    assert set(namespace["echo"].args) == {"city", "count", "tags"}
+    # without an input_map the parameters are filled from the state fields of the same name
+    assert namespace["compiled"].invoke({"city": "Oslo"})["result"] == "Oslo 2 None"
+
+
+def test_stub_with_parameter_names_python_cannot_declare() -> None:
+    spec = _flow(
+        _tool_node(input_map={"max-results": "$.state.n", "class": "a"}, output_map={"result": "out"}),
+        state=("n", "out"),
+        tools={
+            "echo": {
+                "tool_ref": "echo",
+                "source": "local",
+                "input_schema": {"type": "object", "properties": {"max-results": {}, "class": {}}},
+            }
+        },
+    )
+    graph = _load(spec, echo="return str(sorted(kwargs.items()))")["compiled"]
+    assert graph.invoke({"n": 3})["out"] == "[('class', 'a'), ('max-results', 3)]"
+
+
+def test_unavailable_local_tool_reports_its_arguments() -> None:
+    spec = _flow(
+        _tool_node(input_map={"city": "$.state.city"}, output_map={"result": "out"}),
+        state=("city", "out"),
+        tools={
+            "echo": {
+                "tool_ref": "no_such_module_here:echo",
+                "source": "local",
+                "input_schema": {"type": "object", "properties": {"city": {"type": "string"}}},
+            }
+        },
+    )
+    assert '"city": "Oslo"' in _load(spec)["compiled"].invoke({"city": "Oslo"})["out"]

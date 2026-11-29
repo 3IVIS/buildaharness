@@ -223,6 +223,20 @@ def _invoke_agent_with_trace(node_id: str, model: str, agent, messages: list, re
         except _GraphRecursionError:
             return {"messages": []}
 
+def _output_field(result: Any, path: str) -> Any:
+    """The part of a tool's result an output_map names. 'result' and '' name the whole of it."""
+    value = result
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    for segment in path.split('.') if path else []:
+        if not isinstance(value, dict) or segment not in value:
+            return result if path == 'result' else None
+        value = value[segment]
+    return value if path else result
+
 
 # ─── State ───────────────────────────────────────────────────────────────────
 
@@ -243,8 +257,8 @@ def echo(query: str) -> str:
 
 # call_tool
 def node_call_tool(state: FlowState) -> dict:
-    result = echo.invoke({'query': '$.state.message'})
-    return {'result': 'tool_result'}
+    result = echo.invoke({'query': _resolve(state, '$.state.message')})
+    return {'tool_result': _output_field(result, 'result')}
 
 # ─── Graph ───────────────────────────────────────────────────────────────────
 
