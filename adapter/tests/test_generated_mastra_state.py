@@ -175,3 +175,115 @@ def test_only_the_first_matching_branch_runs(n: int, expected: str, tmp_path: Pa
     nodes = [route("r", *branches, default="c"), step("a"), step("b"), step("c")]
     spec = graph(nodes, "start r a done", "r b done", "r c done")
     assert picked(run(spec, {"n": n}, tmp_path), ["a", "b", "c"]) == [expected]
+
+
+# ─── paths longer than one step ──────────────────────────────────────────────
+
+TWO_ARMS = ["start first r a1 a2 a3 join last done", "r b1 b2 join"]
+ARMS = ["first", "a1", "a2", "a3", "b1", "b2", "join", "last"]
+
+
+def two_arms(*paths: str, default: str = "b1") -> dict:
+    ids = [step(i) for i in ARMS]
+    return graph([*ids, route("r", when("$.state.n > 1", "a1"), default=default)], *(paths or TWO_ARMS))
+
+
+@pytest.mark.parametrize(
+    ("n", "expected"), [(2, ["first", "a1", "a2", "a3", "join", "last"]), (0, ["first", "b1", "b2", "join", "last"])]
+)
+def test_long_branches_run_whole_and_meet_again(n: int, expected: list[str], tmp_path: Path) -> None:
+    result = run(two_arms(), {"n": n}, tmp_path)
+    assert picked(result, ARMS) == expected
+    assert {k for k in result["state"] if k.startswith("took_")} == {f"took_{i}" for i in expected}
+    assert result["warnings"] == []
+
+
+@pytest.mark.parametrize(("n", "expected"), [(2, ["first", "a1", "a2"]), (0, ["first", "b1", "b2"])])
+def test_long_branches_that_never_meet(n: int, expected: list[str], tmp_path: Path) -> None:
+    spec = two_arms("start first r a1 a2 done", "r b1 b2 done")
+    assert picked(run(spec, {"n": n}, tmp_path), ARMS) == expected
+
+
+def test_a_branch_that_changes_what_was_decided_on_does_not_run_the_other_one(tmp_path: Path) -> None:
+    flip = {"id": "a1", "type": "transform", "mapping": [{"from": "$.state.zero", "to": "$.state.n"}]}
+    nodes = [route("r", when("$.state.n > 1", "a1"), default="b1"), flip, step("a2"), step("b1")]
+    result = run(graph(nodes, "start r a1 a2 done", "r b1 done"), {"n": 2, "zero": 0}, tmp_path)
+    assert picked(result, ["a1", "a2", "b1"]) == ["a1", "a2"]
+
+
+@pytest.mark.parametrize(
+    ("n", "m", "expected"),
+    [(2, 2, ["a1", "x", "tail", "end"]), (2, 0, ["a1", "y", "tail", "end"]), (0, 2, ["b1", "end"])],
+)
+def test_a_condition_inside_a_branch(n: int, m: int, expected: list[str], tmp_path: Path) -> None:
+    nodes = [
+        route("r", when("$.state.n > 1", "a1"), default="b1"),
+        route("inner", when("$.state.m > 1", "x"), default="y"),
+        *(step(i) for i in ("a1", "x", "y", "tail", "b1", "end")),
+    ]
+    spec = graph(nodes, "start r a1 inner x tail end done", "inner y tail", "r b1 end")
+    assert picked(run(spec, {"n": n, "m": m}, tmp_path), ["a1", "x", "y", "tail", "b1", "end"]) == expected
+
+
+@pytest.mark.parametrize("n", [2, 0])
+def test_forks_inside_a_branch(n: int, tmp_path: Path) -> None:
+    nodes = [
+        route("r", when("$.state.n > 1", "fork"), default="other"),
+        {"id": "fork", "type": "parallel_fork"},
+        {"id": "join", "type": "parallel_join"},
+        *(step(i) for i in ("p", "q", "other", "end")),
+    ]
+    spec = graph(nodes, "start r fork p join end done", "fork q join", "r other end")
+    result = run(spec, {"n": n}, tmp_path)
+    expected = {"p", "q", "end"} if n > 1 else {"other", "end"}
+    assert set(picked(result, ["p", "q", "other", "end"])) == expected
+    assert ("join" in result["ran"]) == (n > 1)
+    assert {k for k in result["state"] if k.startswith("took_")} == {f"took_{i}" for i in expected}
+    assert result["state"]["n"] == n
+
+
+@pytest.mark.parametrize("n", [2, 0])
+def test_a_pause_inside_a_long_branch_resumes_where_it_was(n: int, tmp_path: Path) -> None:
+    nodes = [
+        route("r", when("$.state.n > 1", "a1"), default="b1"),
+        {"id": "ask", "type": "hitl_breakpoint", "output_key": "said"},
+        {"id": "ask2", "type": "hitl_breakpoint", "output_key": "said2"},
+        *(step(i) for i in ("a1", "a2", "b1", "b2", "end")),
+    ]
+    spec = graph(nodes, "start r a1 ask a2 end done", "r b1 ask2 b2 end")
+    result = run(spec, {"n": n}, tmp_path, answers=[{"decision": "go"}])
+    assert result["status"] == "success", result
+    arm = ["a1", "a2"] if n > 1 else ["b1", "b2"]
+    assert picked(result, ["a1", "a2", "b1", "b2", "end"]) == [*arm, "end"]
+    state = result["state"]
+    assert state["said" if n > 1 else "said2"] == {"decision": "go"}
+    assert {k for k in state if k.startswith("took_")} == {f"took_{i}" for i in [*arm, "end"]}
+
+
+@pytest.mark.parametrize("again", [True, False])
+def test_a_branch_back_runs_its_step_once_more_and_says_loops_are_not_carried_out(again: bool, tmp_path: Path) -> None:
+    nodes = [step("draft"), step("end"), route("check", when("$.state.again == true", "draft"), default="end")]
+    result = run(graph(nodes, "start draft check end done", "check draft"), {"again": again}, tmp_path)
+    assert picked(result, ["draft", "end"]) == (["draft", "draft"] if again else ["draft", "end"])
+    assert any("loops are not carried out" in w for w in result["warnings"])
+
+
+def test_a_long_parallel_branch_is_reported_with_everything_behind_it(tmp_path: Path) -> None:
+    nodes = [
+        {"id": "fork", "type": "parallel_fork"},
+        {"id": "join", "type": "parallel_join"},
+        route("r", when("$.state.n > 1", "x"), default="end"),
+        *(step(i) for i in ("p", "p2", "q", "x", "end")),
+    ]
+    spec = graph(nodes, "start fork p p2 r x join end done", "fork q join", "r end done")
+    result = run(spec, {"n": 2}, tmp_path)
+    assert picked(result, ["p", "p2", "q", "x", "end"]) == ["p", "q", "end"]
+    unwired = [w.split("'")[1] for w in result["warnings"] if w.startswith("step ")]
+    assert unwired == ["p2", "r", "x"]
+
+
+def test_an_edge_back_is_reported(tmp_path: Path) -> None:
+    nodes = [step("draft"), step("fix"), route("check", when("$.state.n > 1", "fix"))]
+    result = run(graph(nodes, "start draft check fix draft"), {"n": 2}, tmp_path)
+    assert picked(result, ["draft", "fix"]) == ["draft", "fix"]
+    assert any("'fix' -> 'draft'" in w for w in result["warnings"])

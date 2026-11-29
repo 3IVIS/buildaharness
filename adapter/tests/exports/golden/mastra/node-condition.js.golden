@@ -61,29 +61,55 @@ const bStep = createStep({
   },
 })
 
-// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
-// This step merges all branch outputs into a flat state object.
-const _bf_routeStep = createStep({
-  id: "_bf_route",
-  description: "Flatten keyed branch output after condition route",
+// ─── Routing ──────────────────────────────────────────────────────────────────
+// Steps are chained in dependency order; one that the taken path does not reach only passes the state on.
+const _holds = (test) => {
+  try { return Boolean(test()) } catch { return false }
+}
+const _ran = (getStepResult, id) => Boolean(getStepResult({ id }))
+// a condition's step returns the state it saw, which its choice is made from
+const _took = (getStepResult, id, pick, target) => {
+  const seen = getStepResult({ id })
+  return Boolean(seen) && pick(seen) === target
+}
+const _passOn = (id) => createStep({
+  id,
+  description: "Not on the taken path",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => {
-    const _raw = inputData ?? {}
-    const _vals = Object.values(_raw)
-    // Flatten when every value is either null/undefined (non-ran branch step) OR an object
-    // (ran branch step output). Mastra delivers { step_id: output | null } after .branch().
-    const _canFlatten = _vals.length > 0 && _vals.every(
-      v => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v))
-    )
-    if (_canFlatten) {
-      return _vals
-        .filter(v => v !== null && v !== undefined)
-        .reduce((acc, v) => ({ ...acc, ...v }), {})
-    }
-    return _raw
-  },
+  execute: async ({ inputData }) => inputData ?? {},
 })
+// .branch() and .parallel() deliver { [step id]: output }
+const _merge = (id) => createStep({
+  id,
+  description: "Merge the state",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
+})
+
+const routeStep = createStep({
+  id: "route",
+  description: "route",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => inputData ?? {},
+})
+// the first branch that holds, else the default
+const _pick_route = (inputData) => {
+  if (_holds(() => inputData?.message == 'yes')) return "a"
+  return "b"
+}
+
+const _runs_a = ({ getStepResult }) => _took(getStepResult, "route", _pick_route, "a")
+const _skip_aStep = _passOn("_skip_a")
+
+const _bf_aStep = _merge("_bf_a")
+
+const _runs_b = ({ getStepResult }) => _took(getStepResult, "route", _pick_route, "b")
+const _skip_bStep = _passOn("_skip_b")
+
+const _bf_bStep = _merge("_bf_b")
 
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
@@ -97,10 +123,15 @@ export const nodeConditionWorkflow = createWorkflow({
 })
 
 nodeConditionWorkflow
+  .then(routeStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.message == 'yes'), aStep],
-    [async ({ inputData }) => Boolean(!(inputData?.message == 'yes')), bStep],  // default
+    [async (ctx) => _runs_a(ctx), aStep],
+    [async (ctx) => !_runs_a(ctx), _skip_aStep],
   ])
-  .then(_bf_routeStep)
-  // output node — workflow ends here
+  .then(_bf_aStep)
+  .branch([
+    [async (ctx) => _runs_b(ctx), bStep],
+    [async (ctx) => !_runs_b(ctx), _skip_bStep],
+  ])
+  .then(_bf_bStep)
   .commit()

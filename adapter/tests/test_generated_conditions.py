@@ -87,7 +87,7 @@ def test_mastra_conditions_evaluate_in_javascript() -> None:
     expressions = []
     for expr, extra, _ in CASES:
         code, _warnings = compile_mastra(_flow(expr, extra))
-        match = re.search(r"\[async \(\{ inputData \}\) => Boolean\((.*)\), yesStep\],", code)
+        match = re.search(r'if \(_holds\(\(\) => (.*)\)\) return "yes"', code)
         assert match, f"no branch for {expr!r}"
         expressions.append(match.group(1))
     results = ", ".join(f"Boolean({e})" for e in expressions)

@@ -321,77 +321,116 @@ Respond with JSON: { "passed": true/false, "verdict": "one sentence", "missing":
   },
 })
 
-// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
-// This step merges all branch outputs into a flat state object.
-const _bf_routePlanStep = createStep({
-  id: "_bf_routePlan",
-  description: "Flatten keyed branch output after condition route_plan",
+// ─── Routing ──────────────────────────────────────────────────────────────────
+// Steps are chained in dependency order; one that the taken path does not reach only passes the state on.
+const _holds = (test) => {
+  try { return Boolean(test()) } catch { return false }
+}
+const _ran = (getStepResult, id) => Boolean(getStepResult({ id }))
+// a condition's step returns the state it saw, which its choice is made from
+const _took = (getStepResult, id, pick, target) => {
+  const seen = getStepResult({ id })
+  return Boolean(seen) && pick(seen) === target
+}
+const _passOn = (id) => createStep({
+  id,
+  description: "Not on the taken path",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => {
-    const _raw = inputData ?? {}
-    const _vals = Object.values(_raw)
-    // Flatten when every value is either null/undefined (non-ran branch step) OR an object
-    // (ran branch step output). Mastra delivers { step_id: output | null } after .branch().
-    const _canFlatten = _vals.length > 0 && _vals.every(
-      v => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v))
-    )
-    if (_canFlatten) {
-      return _vals
-        .filter(v => v !== null && v !== undefined)
-        .reduce((acc, v) => ({ ...acc, ...v }), {})
-    }
-    return _raw
-  },
+  execute: async ({ inputData }) => inputData ?? {},
+})
+// .branch() and .parallel() deliver { [step id]: output }
+const _merge = (id) => createStep({
+  id,
+  description: "Merge the state",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
 })
 
-// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
-// This step merges all branch outputs into a flat state object.
-const _bf_routeHumanStepsStep = createStep({
-  id: "_bf_routeHumanSteps",
-  description: "Flatten keyed branch output after condition route_human_steps",
+const routePlanStep = createStep({
+  id: "route_plan",
+  description: "Plan valid?",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => {
-    const _raw = inputData ?? {}
-    const _vals = Object.values(_raw)
-    // Flatten when every value is either null/undefined (non-ran branch step) OR an object
-    // (ran branch step output). Mastra delivers { step_id: output | null } after .branch().
-    const _canFlatten = _vals.length > 0 && _vals.every(
-      v => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v))
-    )
-    if (_canFlatten) {
-      return _vals
-        .filter(v => v !== null && v !== undefined)
-        .reduce((acc, v) => ({ ...acc, ...v }), {})
-    }
-    return _raw
-  },
+  execute: async ({ inputData }) => inputData ?? {},
 })
+// the first branch that holds, else the default
+const _pick_routePlan = (inputData) => {
+  if (_holds(() => inputData?.verification_result?.valid == false)) return "plan_goal"
+  return "execute_tasks"
+}
 
-// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
-// This step merges all branch outputs into a flat state object.
-const _bf_routeFinalStep = createStep({
-  id: "_bf_routeFinal",
-  description: "Flatten keyed branch output after condition route_final",
+const _runs_routePlan = ({ getStepResult }) => _took(getStepResult, "route_plan", _pick_routePlan, "plan_goal")
+const _skip_routePlanStep = _passOn("_skip_routePlan")
+
+const _bf_routePlanStep = _merge("_bf_routePlan")
+
+const _runs_executeTasks = ({ getStepResult }) => _took(getStepResult, "route_plan", _pick_routePlan, "execute_tasks")
+const _skip_executeTasksStep = _passOn("_skip_executeTasks")
+
+const _bf_executeTasksStep = _merge("_bf_executeTasks")
+
+const _runs_detectHumanSteps = ({ getStepResult }) => _ran(getStepResult, "execute_tasks")
+const _skip_detectHumanStepsStep = _passOn("_skip_detectHumanSteps")
+
+const _bf_detectHumanStepsStep = _merge("_bf_detectHumanSteps")
+
+const routeHumanStepsStep = createStep({
+  id: "route_human_steps",
+  description: "Any human steps?",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => {
-    const _raw = inputData ?? {}
-    const _vals = Object.values(_raw)
-    // Flatten when every value is either null/undefined (non-ran branch step) OR an object
-    // (ran branch step output). Mastra delivers { step_id: output | null } after .branch().
-    const _canFlatten = _vals.length > 0 && _vals.every(
-      v => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v))
-    )
-    if (_canFlatten) {
-      return _vals
-        .filter(v => v !== null && v !== undefined)
-        .reduce((acc, v) => ({ ...acc, ...v }), {})
-    }
-    return _raw
-  },
+  execute: async ({ inputData }) => inputData ?? {},
 })
+// the first branch that holds, else the default
+const _pick_routeHumanSteps = (inputData) => {
+  if (_holds(() => inputData?.pending_human_steps?.has_human_steps == true)) return "human_action"
+  return "synthesise_output"
+}
+
+const _runs_routeHumanSteps = ({ getStepResult }) => _ran(getStepResult, "detect_human_steps")
+const _skip_routeHumanStepsStep = _passOn("_skip_routeHumanSteps")
+
+const _bf_routeHumanStepsStep = _merge("_bf_routeHumanSteps")
+
+const _runs_humanAction = ({ getStepResult }) => _took(getStepResult, "route_human_steps", _pick_routeHumanSteps, "human_action")
+const _skip_humanActionStep = _passOn("_skip_humanAction")
+
+const _bf_humanActionStep = _merge("_bf_humanAction")
+
+const _runs_synthesiseOutput = ({ getStepResult }) => _ran(getStepResult, "human_action") || _took(getStepResult, "route_human_steps", _pick_routeHumanSteps, "synthesise_output")
+const _skip_synthesiseOutputStep = _passOn("_skip_synthesiseOutput")
+
+const _bf_synthesiseOutputStep = _merge("_bf_synthesiseOutput")
+
+const _runs_finalQualityGate = ({ getStepResult }) => _ran(getStepResult, "synthesise_output")
+const _skip_finalQualityGateStep = _passOn("_skip_finalQualityGate")
+
+const _bf_finalQualityGateStep = _merge("_bf_finalQualityGate")
+
+const routeFinalStep = createStep({
+  id: "route_final",
+  description: "Output passes QG?",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => inputData ?? {},
+})
+// the first branch that holds, else the default
+const _pick_routeFinal = (inputData) => {
+  if (_holds(() => inputData?.verification_result?.passed == false)) return "synthesise_output"
+  return "done"
+}
+
+const _runs_routeFinal = ({ getStepResult }) => _ran(getStepResult, "final_quality_gate")
+const _skip_routeFinalStep = _passOn("_skip_routeFinal")
+
+const _bf_routeFinalStep = _merge("_bf_routeFinal")
+
+const _runs_routeFinal_2 = ({ getStepResult }) => _took(getStepResult, "route_final", _pick_routeFinal, "synthesise_output")
+const _skip_routeFinal_2Step = _passOn("_skip_routeFinal_2")
+
+const _bf_routeFinal_2Step = _merge("_bf_routeFinal_2")
 
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
@@ -416,20 +455,50 @@ toddlyPlanExecuteWorkflow
   .then(clarifyStep)
   .then(planGoalStep)
   .then(verifyPlanStep)
+  .then(routePlanStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.verification_result?.valid == false), planGoalStep],
-    [async ({ inputData }) => Boolean(!(inputData?.verification_result?.valid == false)), executeTasksStep],  // default
+    [async (ctx) => _runs_routePlan(ctx), planGoalStep],
+    [async (ctx) => !_runs_routePlan(ctx), _skip_routePlanStep],
   ])
   .then(_bf_routePlanStep)
-  .then(detectHumanStepsStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.pending_human_steps?.has_human_steps == true), humanActionStep],
-    [async ({ inputData }) => Boolean(!(inputData?.pending_human_steps?.has_human_steps == true)), synthesiseOutputStep],  // default
+    [async (ctx) => _runs_executeTasks(ctx), executeTasksStep],
+    [async (ctx) => !_runs_executeTasks(ctx), _skip_executeTasksStep],
+  ])
+  .then(_bf_executeTasksStep)
+  .branch([
+    [async (ctx) => _runs_detectHumanSteps(ctx), detectHumanStepsStep],
+    [async (ctx) => !_runs_detectHumanSteps(ctx), _skip_detectHumanStepsStep],
+  ])
+  .then(_bf_detectHumanStepsStep)
+  .branch([
+    [async (ctx) => _runs_routeHumanSteps(ctx), routeHumanStepsStep],
+    [async (ctx) => !_runs_routeHumanSteps(ctx), _skip_routeHumanStepsStep],
   ])
   .then(_bf_routeHumanStepsStep)
-  .then(finalQualityGateStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.verification_result?.passed == false), synthesiseOutputStep],
+    [async (ctx) => _runs_humanAction(ctx), humanActionStep],
+    [async (ctx) => !_runs_humanAction(ctx), _skip_humanActionStep],
+  ])
+  .then(_bf_humanActionStep)
+  .branch([
+    [async (ctx) => _runs_synthesiseOutput(ctx), synthesiseOutputStep],
+    [async (ctx) => !_runs_synthesiseOutput(ctx), _skip_synthesiseOutputStep],
+  ])
+  .then(_bf_synthesiseOutputStep)
+  .branch([
+    [async (ctx) => _runs_finalQualityGate(ctx), finalQualityGateStep],
+    [async (ctx) => !_runs_finalQualityGate(ctx), _skip_finalQualityGateStep],
+  ])
+  .then(_bf_finalQualityGateStep)
+  .branch([
+    [async (ctx) => _runs_routeFinal(ctx), routeFinalStep],
+    [async (ctx) => !_runs_routeFinal(ctx), _skip_routeFinalStep],
   ])
   .then(_bf_routeFinalStep)
+  .branch([
+    [async (ctx) => _runs_routeFinal_2(ctx), synthesiseOutputStep],
+    [async (ctx) => !_runs_routeFinal_2(ctx), _skip_routeFinal_2Step],
+  ])
+  .then(_bf_routeFinal_2Step)
   .commit()
