@@ -158,3 +158,59 @@ def test_mastra_memory_read_of_a_key_never_written_keeps_the_value_in_state(tmp_
     code, _ = compile_mastra(flow([LOAD]))
     assert run_mastra(code, {"who": "ada", "recalled": "given"}, tmp_path)["recalled"] == "given"
     assert run_mastra(code, {"who": "ada"}, tmp_path)["recalled"] is None
+
+
+# ─── conditional edges ───────────────────────────────────────────────────────
+
+
+def mark(node_id: str) -> dict:
+    """A step that leaves a trace in state, took_<id>, and keeps the rest of it."""
+    return {**LOAD, "id": node_id, "output_key": f"took_{node_id}"}
+
+
+def when_yes(source: str, yes: str, otherwise: str) -> dict:
+    branch = {"condition": {"type": "expr", "expr": "$.state.message == 'yes'"}, "to": yes}
+    return {"type": "conditional", "from": source, "branches": [branch], "default_target": otherwise}
+
+
+def took(state: dict) -> set[str]:
+    return {key.removeprefix("took_") for key in state if key.startswith("took_")}
+
+
+# a conditional edge from the input; one after a step; one whose default, or whose branch, is the output
+ROUTED = {
+    "from-input": (
+        [mark("a"), mark("b")],
+        [when_yes("start", "a", "b"), ("a", "done"), ("b", "done")],
+        {"yes": {"a"}, "no": {"b"}},
+    ),
+    "after-a-step": (
+        [mark("first"), mark("a"), mark("b")],
+        [("start", "first"), when_yes("first", "a", "b"), ("a", "done"), ("b", "done")],
+        {"yes": {"first", "a"}, "no": {"first", "b"}},
+    ),
+    "default-ends": (
+        [mark("first"), mark("a")],
+        [("start", "first"), when_yes("first", "a", "done"), ("a", "done")],
+        {"yes": {"first", "a"}, "no": {"first"}},
+    ),
+    "branch-ends": (
+        [mark("first"), mark("b")],
+        [("start", "first"), when_yes("first", "done", "b"), ("b", "done")],
+        {"yes": {"first"}, "no": {"first", "b"}},
+    ),
+}
+
+
+@pytest.mark.parametrize("answer", ["yes", "no"])
+@pytest.mark.parametrize("shape", ROUTED)
+@pytest.mark.parametrize("runtime", ["maf", "mastra"])
+def test_a_conditional_edge_picks_the_path(runtime: str, shape: str, answer: str, tmp_path: Path) -> None:
+    nodes, edges, expected = ROUTED[shape]
+    spec = flow(nodes, edges)
+    if runtime == "maf":
+        state = run_maf(compile_maf(spec)[0], {"message": answer})
+    else:
+        state = run_mastra(compile_mastra(spec)[0], {"message": answer}, tmp_path)
+    assert took(state) == expected[answer]
+    assert state["message"] == answer

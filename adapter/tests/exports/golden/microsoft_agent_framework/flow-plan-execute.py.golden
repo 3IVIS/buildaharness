@@ -534,7 +534,7 @@ async def _run_flow_async(
     if _route_route_final == 'synthesise_output':
         state = {**state, **(await _exec_node('synthesise_output', node_synthesise_output, state, on_node_start, on_node_done))}
     else:
-        state = {**state, **(await _exec_node('done', node_done, state, on_node_start, on_node_done))}
+        pass
 
 
     return state

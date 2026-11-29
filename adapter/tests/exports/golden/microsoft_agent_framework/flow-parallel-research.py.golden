@@ -551,7 +551,7 @@ async def _run_flow_async(
     if _route_route_quality == 'write_report':
         state = {**state, **(await _exec_node('write_report', node_write_report, state, on_node_start, on_node_done))}
     else:
-        state = {**state, **(await _exec_node('done', node_done, state, on_node_start, on_node_done))}
+        pass
 
 
     return state

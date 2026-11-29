@@ -80,6 +80,44 @@ function toolParams(spec: RawSpec, id: string, tool: any): { name: string; type:
 const edgeFrom = (e: any): string => get(e, 'from', get(e, 'source', ''))
 const edgeTo = (e: any): string => get(e, 'to', get(e, 'target', ''))
 
+/**
+ * A conditional edge says what a condition node after its source says, so it is compiled as one. `routes` holds the ids
+ * of the nodes made for them, with the source each came from.
+ */
+export function conditionalEdgesAsNodes(nodes: Node[], edges: any[], warnings: string[]): { nodes: Node[]; edges: any[]; routes: Map<string, string> } {
+  const routes = new Map<string, string>()
+  const taken = new Set<unknown>(nodes.map((n) => n.id))
+  const added: Node[] = []
+  const rewritten: any[] = []
+  for (const e of edges) {
+    if (e.type !== 'conditional') {
+      rewritten.push(e)
+      continue
+    }
+    const from = edgeFrom(e)
+    const source = nodes.find((n) => n.id === from)
+    if (!source || ['condition', 'parallel_fork', 'output'].includes(source.type)) {
+      warnings.push(`conditional edge from '${str(from)}' is not wired: it has to start at a step or at the input`)
+      continue
+    }
+    let id = `after_${from}`
+    for (let n = 2; taken.has(id); n++) id = `after_${from}_${n}`
+    taken.add(id)
+    routes.set(id, from)
+    const branches = (Array.isArray(e.branches) ? e.branches : []).map((b: any) => ({ condition: b.condition, target: b.to ?? b.target }))
+    added.push({ id, type: 'condition', branches, default_target: e.default_target ?? '' })
+    rewritten.push({ type: 'direct', from, to: id })
+  }
+  return { nodes: added.length ? [...nodes, ...added] : nodes, edges: rewritten, routes }
+}
+
+/** A route that the flow's walk never came to would otherwise be dropped without a word. */
+export function warnUnwiredRoutes(routes: Map<string, string>, visited: Set<unknown>, warnings: string[]): void {
+  for (const [id, from] of routes) {
+    if (!visited.has(id)) warnings.push(`conditional edge from '${from}' is not wired: the compiler does not reach it`)
+  }
+}
+
 function buildGraph(nodes: Node[], edges: any[]) {
   const byId = new Map<string, Node>(nodes.map((n) => [n.id, n]))
   const fwd = new Map<string, string[]>()
@@ -761,7 +799,7 @@ const NO_STEP_IN_BRANCH = new Set(['input', 'output', 'annotation', 'parallel_fo
  * The workflow builder chain: .then() for a sequence, .branch() for a condition, .parallel() for a fork.
  * Returns the branch-flatten step definitions (emitted before the chain) and the chain itself.
  */
-function workflowChain(spec: RawSpec): [string, string] {
+function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, string>): [string, string] {
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<any[]>(spec, 'edges', [])
   const graph = buildGraph(nodes, edges)
@@ -844,9 +882,12 @@ function workflowChain(spec: RawSpec): [string, string] {
         const cond = truthy(b.condition) ? b.condition : {}
         const target = get<string>(b, 'target', '')
         if (target && graph.byId.has(target)) {
-          if (NO_STEP_IN_BRANCH.has(graph.byId.get(target).type)) continue
+          const type = graph.byId.get(target).type
+          // a branch that ends the flow has no step, but it still keeps the default from running
+          const ends = type === 'output' || type === 'annotation'
+          if (NO_STEP_IN_BRANCH.has(type) && !ends) continue
           const safe = jsCondition(cond)
-          branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${safeId(target)}Step],`)
+          if (!ends) branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${safeId(target)}Step],`)
           prior.push(safe)
         }
       }
@@ -861,10 +902,12 @@ function workflowChain(spec: RawSpec): [string, string] {
           } else branchLines.push(`    [async () => true, ${safeId(fallback)}Step],  // default`)
         }
       }
-      lines.push('  .branch([', ...branchLines, '  ])')
-      // .branch() output is keyed by step id: flatten it for the steps that follow
-      flattenSteps.push(branchFlattenStep(nid))
-      lines.push(`  .then(_bf_${safeId(nid)}Step)`)
+      if (branchLines.length) {
+        lines.push('  .branch([', ...branchLines, '  ])')
+        // .branch() output is keyed by step id: flatten it for the steps that follow
+        flattenSteps.push(branchFlattenStep(nid))
+        lines.push(`  .then(_bf_${safeId(nid)}Step)`)
+      }
 
       const targets = new Set<string>([...branches.map((b) => get<string>(b, 'target', '')), ...(fallback ? [fallback] : [])])
       if (chainsCondition) walk(fallback)
@@ -881,6 +924,7 @@ function workflowChain(spec: RawSpec): [string, string] {
 
   const first = next(input.id)
   if (first !== undefined) walk(first)
+  warnUnwiredRoutes(routes, visited, warnings)
   lines.push('  .commit()')
   return [flattenSteps.join('\n'), lines.join('\n')]
 }
@@ -891,9 +935,9 @@ export function compileMastra(input: RawSpec): CompileResult {
   checkShape(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []
-  const nodes = get<Node[]>(spec, 'nodes', [])
-  const edges = get<any[]>(spec, 'edges', [])
-  if (!truthy(nodes)) return { code: '// Empty spec — no nodes to compile.\n', warnings: [] }
+  if (!truthy(get<Node[]>(spec, 'nodes', []))) return { code: '// Empty spec — no nodes to compile.\n', warnings: [] }
+  const { nodes, edges, routes } = conditionalEdgesAsNodes(get<Node[]>(spec, 'nodes', []), get<any[]>(spec, 'edges', []), warnings)
+  const graphSpec = { ...spec, nodes, edges }
 
   // target node → the nodes whose output it takes as context
   const contextFrom = new Map<string, string[]>()
@@ -909,7 +953,7 @@ export function compileMastra(input: RawSpec): CompileResult {
     if (node && !NO_STEP.has(node.type)) steps.push(stepForNode(node, spec, warnings, contextFrom.get(id)))
   }
 
-  const [flattenSteps, chain] = workflowChain(spec)
+  const [flattenSteps, chain] = workflowChain(graphSpec, warnings, routes)
   const memory = nodes.some((n) => isLocalMemory(spec, n)) ? LOCAL_MEMORY : ''
   const code = [header(spec), tools(spec), memory, "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
   return { code, warnings }

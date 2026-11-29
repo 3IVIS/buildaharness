@@ -12,6 +12,7 @@ import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
 import * as harness from './harness-nodes.js'
+import { conditionalEdgesAsNodes, warnUnwiredRoutes } from './mastra.js'
 import { get, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -1222,7 +1223,7 @@ function conditionRouter(node: Node): string {
 
 // ─── Flow runner ─────────────────────────────────────────────────────────────
 
-function flowRunner(spec: RawSpec, warnings: string[]): string {
+function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, string>): string {
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<Dict[]>(spec, 'edges', [])
   const { byId, fwd, bwd } = buildAdjacency(nodes, edges)
@@ -1293,15 +1294,20 @@ function flowRunner(spec: RawSpec, warnings: string[]): string {
       const targets: unknown[] = branches.map((b) => get<unknown>(b, 'target', ''))
       if (truthy(def_target)) targets.push(def_target)
 
+      // a branch to the output (or a note) ends the flow there: there is nothing to run
+      const run = (target: any): string => {
+        const type = byId.get(target)?.type
+        return type === 'output' || type === 'annotation' ? '        pass' : `        state = {**state, **(await _exec_node(${repr(target)}, node_${safeId(target)}, state, on_node_start, on_node_done))}`
+      }
       let first = true
       for (const b of branches) {
         const target = get<unknown>(b, 'target', '')
         if (!truthy(target)) continue
         const kw = first ? '    if' : '    elif'
         first = false
-        lines.push(`${kw} _route_${vid} == ${repr(safeId(target))}:`, `        state = {**state, **(await _exec_node(${repr(target)}, node_${safeId(target)}, state, on_node_start, on_node_done))}`)
+        lines.push(`${kw} _route_${vid} == ${repr(safeId(target))}:`, run(target))
       }
-      if (truthy(def_target)) lines.push(first ? '    if True:' : '    else:', `        state = {**state, **(await _exec_node(${repr(def_target)}, node_${safeId(def_target)}, state, on_node_start, on_node_done))}`)
+      if (truthy(def_target)) lines.push(first ? '    if True:' : '    else:', run(def_target))
       lines.push('')
 
       // what follows the branches, in the order the branches name it
@@ -1319,6 +1325,7 @@ function flowRunner(spec: RawSpec, warnings: string[]): string {
   const input = nodes.find((n) => n.type === 'input')
   if (input) for (const s of next(input.id)) walk(s)
   else warnings.push('No input node found — flow runner may be empty')
+  warnUnwiredRoutes(routes, visited as Set<unknown>, warnings)
 
   lines.push('', '    return state', '', '', 'def run_flow(inputs: dict, _hitl_resume: Optional[dict] = None) -> dict:', '    """Synchronous entry point — wraps the async runner."""', '    return asyncio.run(_run_flow_async(inputs, _hitl_resume=_hitl_resume))', '')
   return lines.join('\n')
@@ -1354,10 +1361,10 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
   checkShape(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []
-  const nodes = get<Node[]>(spec, 'nodes', [])
-  const edges = get<Dict[]>(spec, 'edges', [])
-  if (!truthy(nodes)) return { code: `# Empty spec — no nodes to compile.
+  if (!truthy(get<Node[]>(spec, 'nodes', []))) return { code: `# Empty spec — no nodes to compile.
 `, warnings: [] }
+  const { nodes, edges, routes } = conditionalEdgesAsNodes(get<Node[]>(spec, 'nodes', []), get<Dict[]>(spec, 'edges', []), warnings)
+  const graphSpec: RawSpec = { ...spec, nodes, edges }
 
   const sorted = topoSort(nodes, edges)
   const contextMap = buildContextMap(edges)
@@ -1385,11 +1392,11 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
 async def node_${vid}(state: dict) -> dict: return {}
 `)
     }
-    const fn = nodeFunction(node, spec, contextMap, warnings, extraToolImpls)
+    const fn = nodeFunction(node, graphSpec, contextMap, warnings, extraToolImpls)
     if (fn) nodeFunctions.push(fn)
   }
   parts.push(nodeFunctions.join('\n'))
-  parts.push(flowRunner(spec, warnings))
+  parts.push(flowRunner(graphSpec, warnings, routes))
   parts.push(entrypoint(spec))
 
   return { code: parts.filter(Boolean).join('\n'), warnings }
