@@ -215,3 +215,25 @@ def test_an_agent_id_cannot_hold_quotes(agent_id: str) -> None:
 def test_an_mcp_address_may_name_environment_variables() -> None:
     spec = {"nodes": [], "tools": {"t": {"tool_ref": "x", "source": "mcp", "mcp_server_url": "${MCP_URL}/sse?k=1"}}}
     assert prepare_for_codegen(spec) == spec
+
+
+def _mapped(mapping: list[dict[str, str]]) -> str:
+    nodes = [{"id": "in", "type": "input"}, {"id": "t", "type": "transform", "mapping": mapping}]
+    code, _ = compile_mastra({"id": "f", "nodes": nodes, "edges": [{"from": "in", "to": "t"}]})
+    return code
+
+
+@pytest.mark.parametrize("source", ["process.env.OPENAI_API_KEY", "globalThis.process"])
+def test_a_mapping_source_that_is_not_a_state_path_is_text(source: str) -> None:
+    assert f'out["x"] = {json.dumps(source)}' in _mapped([{"from": source, "to": "x"}])
+
+
+def test_a_mapping_path_only_reads_quoted_properties_of_the_state() -> None:
+    code = _mapped([{"from": "$.state.a[process.env.KEY]", "to": "x"}])
+    assert 'out["x"] = (state?.["a"]?.["process"]?.["env"]?.["KEY"] ?? null)' in code
+
+
+def test_a_mapping_source_that_is_a_state_path_is_read() -> None:
+    code = _mapped([{"from": "$.state.a.b", "to": "x"}, {"from": "$.output.x", "to": "$.output.y"}])
+    assert 'out["x"] = (state?.["a"]?.["b"] ?? null)' in code
+    assert 'out["y"] = (out?.["x"] ?? null)' in code
