@@ -43,9 +43,20 @@ Each changes generated code, and the golden files with it.
 - Conditions were translated by search and replace, so `!`, `not`, `contains`, `true` and `false` came out wrong or
   not at all, and text inside quotes was rewritten (all four). They are now parsed once (`expression.ts`) and written
   per language. A path on its own with neither `op` nor `value` is true when the value is.
+- `tool_invoke` mappings passed `$.` paths as literal text or were ignored, and tool stubs always took `query`
+  (LangGraph, Mastra, Microsoft).
+- LangGraph: `conditional` edges never ran; a subgraph's `output_map` was read backwards; a `fail_branch` target never
+  ran; list items could not be read; ordering against a missing value raised.
+- Mastra: a memory read returned nothing after a write. Mastra and Microsoft: `conditional` edges; ids such as `a-b` and
+  `a_b` collided. Microsoft: `agent_debate` failed on current semantic-kernel.
+- CrewAI: `condition`, `transform`, `memory_read` and `memory_write` were only sentences given to a model; tasks were
+  missing from some crews and `fn_ref` ran twice; keyword ids and some tool schemas did not parse.
 
 Open:
 
-- Nothing reads `fail_target`, so after the last attempt the error is raised and the target node does not run.
-- The generated Python cannot look up a list index (`$.state.items[0]` reads as missing).
-- `<`, `>` and the like inside a compound LangGraph or Microsoft expression raise when the value is missing.
+- `subgraph` is a stub in Mastra and Microsoft, and not carried out in CrewAI, as is `agent_debate` there.
+- Harness nodes fail in LangGraph and Microsoft.
+- A `state_schema` property whose `type` is a list is refused.
+- Mastra: a mapping `transform` or `hitl_breakpoint` step passes on only its own output, and every matching condition
+  branch runs. Mastra and Microsoft: condition branches longer than one step are not followed properly.
+- The browser runtime reads `output_map` as state key to result field; the compilers follow the schema, the other way.
