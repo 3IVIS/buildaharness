@@ -12,6 +12,7 @@ import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
 import * as harness from './harness-nodes.js'
+import * as wiring from './harness-wiring.js'
 import { conditionalEdgesAsNodes, uniqueNames, warnUnwiredRoutes } from './mastra.js'
 import { get, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
@@ -253,6 +254,7 @@ except ImportError:
 # Harness node compilers emit code using _make_llm / _invoke_with_trace /
 # HumanMessage — originally written for the LangGraph adapter. These shims
 # make those calls work inside the MAF-generated exec() namespace.
+import json, re
 from langchain_openai import ChatOpenAI as _ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -292,19 +294,19 @@ def _invoke_with_trace(node_id: str, model: str, llm, messages: list):
 `
 
 /** The harness node types, with the variables each one's code works on. */
-const HARNESS: Record<string, (node: Dict) => string> = {
+const HARNESS: Record<string, (node: Dict, model: any) => string> = {
   gather_evidence: (node) => harness.gatherEvidence(node, 'evidence_store'),
   apply_tool_reliability: (node) => harness.applyToolReliability(node, 'evidence_store', 'diagnostics'),
-  update_world_model: (node) => harness.updateWorldModel(node, 'world_model', 'evidence_store'),
+  update_world_model: (node, model) => harness.updateWorldModel(node, 'world_model', 'evidence_store', model),
   world_model: (node) => harness.worldModelNode(node, 'world_model'),
   hypothesis_set: (node) => harness.hypothesisSet(node, 'world_model', 'evidence_store', 'hypothesis_set'),
   control_state: (node) => harness.controlState(node, 'diagnostics', 'world_model'),
   task_graph_node: (node) => harness.taskGraph(node, 'task_graph'),
-  verification_gate: (node) => harness.verificationGate(node, 'result', 'tool_manifest'),
+  verification_gate: wiring.verificationGate,
   recovery_node: (node) => harness.recovery(node, 'strategy_state'),
   evidence_store_node: (node) => harness.evidenceStore(node, 'evidence_store', 'tool_manifest'),
   experience_store_node: (node) => harness.experienceStore(node, '_harness_state.experience_store', 'strategy_state'),
-  reviewer_pass: (node) => harness.reviewerPass(node, 'world_model', 'task_graph', 'hypothesis_set'),
+  reviewer_pass: wiring.reviewerPass,
   process_concept: (node) => harness.processConcept(node, '_harness_state'),
 }
 // these write fixed code and never read the node's settings
@@ -317,33 +319,11 @@ function checkHarnessSettings(node: Dict): void {
   for (const layer of listOr(config['enabled_layers'], 'enabled_layers')) hashable(layer, 'an enabled layer')
 }
 
-function harnessStep(node: Dict): string {
+function harnessStep(node: Dict, spec: RawSpec, model: unknown): string {
   checkHarnessSettings(node)
-  const preamble = `    # Harness node — shared state from _harness_state
-    world_model = _harness_state.world_model
-    evidence_store = _harness_state.evidence_store
-    hypothesis_set = _harness_state.hypothesis_set
-    diagnostics = _harness_state.diagnostics
-    task_graph = _harness_state.task_graph
-    strategy_state = _harness_state.strategy_state
-    tool_manifest = _harness_state.tool_manifest
-    tool_output = state.get('tool_output', '')
-    result = state.get('result', {})
-    success_criteria = []
-    assumptions = []
-    task_risk = None
-`
-  const core = `${indentLines(splitLines((HARNESS[node['type']] as (n: Dict) => string)(node)))}\n`
-  const postamble = `    # Write back mutated harness structures
-    _harness_state.evidence_store = evidence_store
-    _harness_state.hypothesis_set = hypothesis_set
-    _harness_state.strategy_state = strategy_state
-    _harness_state.world_model = world_model
-    _harness_state.task_graph = task_graph
-    _harness_state.diagnostics = diagnostics
-    return {}
-`
-  return preamble + core + postamble
+  const core = (HARNESS[node['type']] as (n: Dict, model: unknown) => string)(node, model)
+  const inputKey = get<unknown>(dictOr(spec['harness_meta'], 'harness_meta'), 'input_key', 'input')
+  return `${indentLines(splitLines(wiring.harnessBody(node, { core, inputKey, appends: false, repr })))}\n`
 }
 
 // ─── Code sections ───────────────────────────────────────────────────────────
@@ -1192,7 +1172,7 @@ raise NotImplementedError(${pyStr(notWired)})
 
   if (hasOwn(HARNESS, ntype)) {
     const body = `${ctx}# harness node: ${str(ntype)}
-` + harnessStep(node)
+` + harnessStep(node, spec, modelDefault)
     return asyncFn(`Harness: ${str(label)} (${str(ntype)})`, vid, body)
   }
 
@@ -1248,6 +1228,9 @@ function conditionRouter(node: Node, nodeName: (id: unknown) => string): string 
 
 // ─── Flow runner ─────────────────────────────────────────────────────────────
 
+// as LangGraph's default recursion limit, a loop that never leaves is stopped
+const MAX_RUNS_OF_A_STEP = 25
+
 function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, string>): string {
   const nodes = get<Node[]>(spec, 'nodes', [])
   const edges = get<Dict[]>(spec, 'edges', [])
@@ -1265,6 +1248,115 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
   const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', '    # Merge HITL resume payload into state so downstream nodes see it.', '    if _hitl_resume:', '        state.update(_hitl_resume)', '']
   const nodeName = nodeNames(spec)
   const visited = new Set<unknown>()
+
+  function joinLines(node: Node): string[] {
+    const out_key = get<unknown>(node, 'output_key', null)
+    const reducer = get<unknown>(node, 'join_reducer', 'merge')
+    const join_fn_ref = get<unknown>(node, 'join_fn_ref', '')
+    const out = [`    # parallel_join: reducer=${repr(reducer)}`]
+    let merged: string
+    if (reducer === 'fn_ref' && truthy(join_fn_ref)) {
+      const [module, fn] = refParts(join_fn_ref, 'join')
+      out.push('    import importlib as _ilib', `    _join_fn = _ilib.import_module(${repr(module)}).__dict__[${repr(fn)}]`)
+      merged = '_join_fn(list(state.values()))'
+    } else if (reducer === 'append') merged = '[v for v in state.values() if v is not None]'
+    else merged = 'dict(state)'
+    // without an output_key the branches are already merged into state
+    out.push(truthy(out_key) ? `    state = {**state, ${repr(out_key)}: ${merged}}` : '    # (no output_key — branch results already in state)')
+    return out
+  }
+
+  /** The steps an edge to `id` leads to: a note passes it on, and the output (or no such node) ends the path. */
+  function stepsAt(id: unknown, passed = new Set<unknown>()): string[] {
+    const type = byId.get(hashable(id, 'a node reference') as string)?.type
+    if (type === undefined || type === 'output' || passed.has(id)) return []
+    if (type !== 'annotation' && type !== 'input') return [id as string]
+    passed.add(id)
+    return next(id).flatMap((t) => stepsAt(t, passed))
+  }
+
+  /** What may run after a step. A condition's own edges do not count: its branches say where it leads. */
+  function after(id: string): string[] {
+    const node = byId.get(id) as Node
+    if (node.type !== 'condition') return next(id).flatMap((t) => stepsAt(t))
+    const targets: unknown[] = listOr(node.branches, 'branches').map((b) => get<unknown>(dict(b, 'a branch'), 'target', ''))
+    const def = get<unknown>(node, 'default_target', '')
+    if (truthy(def)) targets.push(def)
+    return [...new Set(targets)].filter(truthy).flatMap((t) => stepsAt(t))
+  }
+
+  /**
+   * A flow with conditions: which steps run is only known as it runs, so the runner follows the edges. Each step is
+   * placed before every step it leads to (loops aside), so a step where paths meet runs after all of them.
+   */
+  function followEdges(inputId: string): void {
+    const entry = next(inputId).flatMap((t) => stepsAt(t))
+    const order: string[] = []
+    const seen = new Set<string>()
+    const place = (id: string): void => {
+      if (seen.has(id)) return
+      seen.add(id)
+      for (const t of [...after(id)].reverse()) place(t)
+      order.unshift(id)
+    }
+    for (const id of [...entry].reverse()) place(id)
+    for (const id of order) visited.add(id)
+    if (!order.length) return
+
+    const set = (ids: string[]) => (ids.length ? `{${[...new Set(ids)].map(repr).join(', ')}}` : '')
+    const makeDue = (ids: string[], indent: string) => (ids.length ? [`${indent}_due |= ${set(ids)}`] : [])
+    const run = (id: string) => `_exec_node(${repr(id)}, node_${nodeName(id)}, state, on_node_start, on_node_done)`
+
+    lines.push(
+      '    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are',
+      '    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.',
+      `    _order = [${order.map(repr).join(', ')}]`,
+      `    _due = ${set(entry)}`,
+      '    _runs: dict = {}',
+      '    while _due:',
+      '        _node = min(_due, key=_order.index)',
+      '        _due.remove(_node)',
+      '        _runs[_node] = _runs.get(_node, 0) + 1',
+      `        if _runs[_node] > ${MAX_RUNS_OF_A_STEP}:`,
+      `            raise RuntimeError(f'step {_node} ran ${MAX_RUNS_OF_A_STEP} times: the flow loops without end')`,
+    )
+    order.forEach((id, i) => {
+      const node = byId.get(id) as Node
+      lines.push(`        ${i ? 'elif' : 'if'} _node == ${repr(id)}:`)
+      if (node.type === 'condition') {
+        const vid = nodeName(id)
+        lines.push(`            _route_${vid} = route_${vid}(state)`)
+        const targets: unknown[] = listOr(node.branches, 'branches').map((b) => get<unknown>(b as Dict, 'target', ''))
+        const def = get<unknown>(node, 'default_target', '')
+        if (truthy(def)) targets.push(def)
+        let word = 'if'
+        for (const target of new Set(targets.filter(truthy))) {
+          const steps = stepsAt(target)
+          if (!steps.length) continue
+          lines.push(`            ${word} _route_${vid} == ${repr(nodeName(target))}:`, ...makeDue(steps, '                '))
+          word = 'elif'
+        }
+      } else if (node.type === 'parallel_fork') {
+        const branches = after(id)
+        const plain = [...new Set(branches)].filter((b) => !['condition', 'parallel_fork', 'parallel_join'].includes((byId.get(b) as Node).type))
+        const others = branches.filter((b) => !plain.includes(b))
+        if (plain.length) {
+          lines.push(
+            `            # parallel_fork → asyncio.gather for branches: ${str(plain)}`,
+            `            _par_results = await asyncio.gather(${plain.map(run).join(', ')})`,
+            '            for _r in _par_results:',
+            '                state = {**state, **_r}',
+          )
+        } else if (!others.length) lines.push('            pass')
+        lines.push(...makeDue([...plain.flatMap(after), ...others], '            '))
+      } else if (node.type === 'parallel_join') {
+        lines.push(...joinLines(node).map((line) => `        ${line}`), ...makeDue(after(id), '            '))
+      } else {
+        lines.push(`            state = {**state, **(await ${run(id)})}`, ...makeDue(after(id), '            '))
+      }
+    })
+    lines.push('')
+  }
 
   function walk(nid: string): void {
     if (visited.has(nid)) return
@@ -1294,53 +1386,8 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     }
     if (ntype === 'parallel_join') {
       visited.add(nid)
-      const out_key = get<unknown>(node, 'output_key', null)
-      const reducer = get<unknown>(node, 'join_reducer', 'merge')
-      const join_fn_ref = get<unknown>(node, 'join_fn_ref', '')
-      lines.push(`    # parallel_join: reducer=${repr(reducer)}`)
-      let merged: string
-      if (reducer === 'fn_ref' && truthy(join_fn_ref)) {
-        const [module, fn] = refParts(join_fn_ref, 'join')
-        lines.push('    import importlib as _ilib', `    _join_fn = _ilib.import_module(${repr(module)}).__dict__[${repr(fn)}]`)
-        merged = '_join_fn(list(state.values()))'
-      } else if (reducer === 'append') merged = '[v for v in state.values() if v is not None]'
-      else merged = 'dict(state)'
-      // without an output_key the branches are already merged into state
-      lines.push(truthy(out_key) ? `    state = {**state, ${repr(out_key)}: ${merged}}` : '    # (no output_key — branch results already in state)', '')
+      lines.push(...joinLines(node), '')
       for (const s of next(nid)) walk(s)
-      return
-    }
-    if (ntype === 'condition') {
-      visited.add(nid)
-      const branches = listOr(node.branches, 'branches').map((b) => dict(b, 'a branch'))
-      const def_target = get<unknown>(node, 'default_target', '')
-
-      lines.push(`    # condition: route via route_${vid}()`, `    _route_${vid} = route_${vid}(state)`)
-
-      const targets: unknown[] = branches.map((b) => get<unknown>(b, 'target', ''))
-      if (truthy(def_target)) targets.push(def_target)
-
-      // a branch to the output (or a note) ends the flow there: there is nothing to run
-      const run = (target: any): string => {
-        const type = byId.get(target)?.type
-        return type === 'output' || type === 'annotation' ? '        pass' : `        state = {**state, **(await _exec_node(${repr(target)}, node_${nodeName(target)}, state, on_node_start, on_node_done))}`
-      }
-      let first = true
-      for (const b of branches) {
-        const target = get<unknown>(b, 'target', '')
-        if (!truthy(target)) continue
-        const kw = first ? '    if' : '    elif'
-        first = false
-        lines.push(`${kw} _route_${vid} == ${repr(nodeName(target))}:`, run(target))
-      }
-      if (truthy(def_target)) lines.push(first ? '    if True:' : '    else:', run(def_target))
-      lines.push('')
-
-      // what follows the branches, in the order the branches name it
-      const successors = new Set(targets.flatMap((t) => next(t)))
-      const common = [...successors].filter((s) => !targets.includes(s))
-      for (const t of targets) visited.add(t)
-      for (const s of common) walk(s)
       return
     }
     visited.add(nid)
@@ -1349,8 +1396,9 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
   }
 
   const input = nodes.find((n) => n.type === 'input')
-  if (input) for (const s of next(input.id)) walk(s)
-  else warnings.push('No input node found — flow runner may be empty')
+  if (!input) warnings.push('No input node found — flow runner may be empty')
+  else if (nodes.some((n) => n.type === 'condition')) followEdges(input.id)
+  else for (const s of next(input.id)) walk(s)
   warnUnwiredRoutes(routes, visited as Set<unknown>, warnings)
 
   lines.push('', '    return state', '', '', 'def run_flow(inputs: dict, _hitl_resume: Optional[dict] = None) -> dict:', '    """Synchronous entry point — wraps the async runner."""', '    return asyncio.run(_run_flow_async(inputs, _hitl_resume=_hitl_resume))', '')
@@ -1394,7 +1442,8 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
 
   const sorted = topoSort(nodes, edges)
   const contextMap = buildContextMap(edges)
-  const harnessEnabled = truthy(dictOr(spec['harness_meta'], 'harness_meta')['enabled'])
+  // any harness node needs the harness state, whatever harness_meta says
+  const harnessEnabled = truthy(dictOr(spec['harness_meta'], 'harness_meta')['enabled']) || nodes.some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
 
   const parts = [
     header(spec),
@@ -1414,11 +1463,6 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
   for (const node of sorted) {
     if (node.type === 'condition') {
       nodeFunctions.push(conditionRouter(node, nodeName))
-      // a condition may be another condition's branch target, which the flow runner calls
-      const vid = nodeName(node.id)
-      nodeFunctions.push(`# stub for condition node used as branch target
-async def node_${vid}(state: dict) -> dict: return {}
-`)
     }
     const fn = nodeFunction(node, graphSpec, contextMap, warnings, extraToolImpls)
     if (fn) nodeFunctions.push(fn)

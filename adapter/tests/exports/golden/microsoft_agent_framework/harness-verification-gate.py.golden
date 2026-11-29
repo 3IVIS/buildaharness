@@ -107,6 +107,71 @@ def _make_kernel(model: str = 'gpt-4o-mini') -> Kernel:
     return kernel
 
 
+# ─── Harness state ───────────────────────────────────────────────────────────
+import sys as _sys, pathlib as _pl, os as _os
+# __file__ is undefined when the code is exec()'d — fall back to cwd (/app in container)
+_sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
+                        if globals().get('__file__') else _os.getcwd()))
+from harness.runtime import build_harness_run_state as _build_harness_run_state
+
+# HarnessRunState, seeded the way the TS initializeHarness seeds a run
+_harness_state = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID", "run-1"))
+
+try:
+    from harness.process_tools import list_processes as _list_processes
+    from harness.process_tools import load_process as _load_process
+    from harness.process_tools import get_current_step as _get_current_step
+    from harness.process_tools import complete_step as _complete_step
+    from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
+    def list_processes(): return _list_processes(_concept_registry)
+    def load_process(concept_id): return _load_process(concept_id, _harness_state.task_graph, _concept_registry)
+    def get_current_step(): return _get_current_step(_harness_state.task_graph)
+    def complete_step(step_id): return _complete_step(step_id, _harness_state.task_graph)
+except ImportError:
+    pass
+
+# ─── LangChain shims for harness node compilers ───────────────────────────
+# Harness node compilers emit code using _make_llm / _invoke_with_trace /
+# HumanMessage — originally written for the LangGraph adapter. These shims
+# make those calls work inside the MAF-generated exec() namespace.
+import json, re
+from langchain_openai import ChatOpenAI as _ChatOpenAI
+from langchain_core.messages import HumanMessage, SystemMessage
+
+def _make_llm(model: str, temperature: float = 0.7, max_tokens: int = 1024):
+    _base_url = _os.environ.get("OPENAI_BASE_URL", "")
+    _api_key  = _os.environ.get("OPENAI_API_KEY", "")
+    kw: dict = {"model": model, "temperature": temperature, "max_tokens": max_tokens}
+    if _base_url:
+        kw["base_url"] = _base_url
+        kw["api_key"]  = _api_key or "ollama"
+    return _ChatOpenAI(**kw)
+
+def _invoke_with_trace(node_id: str, model: str, llm, messages: list):
+    if not _os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        return llm.invoke(messages)
+    try:
+        from langfuse import get_client as _lf_get
+        _lf = _lf_get()
+        _inp = [
+            {"role": "system" if getattr(m, "type", "") == "system" else "user",
+             "content": m.content}
+            for m in messages
+        ]
+        with _lf.start_as_current_observation(
+            name=f"llm-{node_id}", as_type="generation", model=model, input=_inp,
+        ):
+            _resp = llm.invoke(messages)
+            _tok = getattr(_resp, "usage_metadata", {}) or {}
+            _lf.update_current_generation(
+                output=getattr(_resp, "content", None),
+                usage_details={"input": _tok.get("input_tokens", 0), "output": _tok.get("output_tokens", 0)},
+            )
+            return _resp
+    except Exception:
+        return llm.invoke(messages)
+
+
 # ─── Node functions ──────────────────────────────────────────────────────────
 
 # Harness: h (verification_gate)
@@ -114,22 +179,33 @@ async def node_h(state: dict) -> dict:
     # harness node: verification_gate
         # Harness node — shared state from _harness_state
         world_model = _harness_state.world_model
+        # Seed world model from persisted state snapshot on turn 2+
+        _wm_snap = state.get('world_model_state')
+        if (_wm_snap and isinstance(_wm_snap, dict)
+                and 'observations' in _wm_snap
+                and not world_model.observations and not world_model.beliefs):
+            from harness.world_model import WorldModel as _WorldModel
+            _harness_state.world_model = _WorldModel.from_dict(_wm_snap)
+            world_model = _harness_state.world_model
         evidence_store = _harness_state.evidence_store
         hypothesis_set = _harness_state.hypothesis_set
         diagnostics = _harness_state.diagnostics
         task_graph = _harness_state.task_graph
         strategy_state = _harness_state.strategy_state
         tool_manifest = _harness_state.tool_manifest
-        tool_output = state.get('tool_output', '')
+        tool_output = (state.get('tool_output') or state.get('input', ''))
         result = state.get('result', {})
         success_criteria = []
-        assumptions = []
+        assumptions = list(world_model.assumptions)
         task_risk = None
+        from harness.runtime import _ALL_TOOLS_AVAILABLE as verification_tools
         from harness.verification import verify as _verify
         from harness.verification import VerificationResult as _VerificationResult
         _full_vr = _verify(
             result, success_criteria, assumptions,
-            tool_manifest, task_risk,
+            verification_tools, task_risk,
+            evidence_store=evidence_store,
+            world_model=world_model,
         )
         verify_result = _full_vr
         # Write back mutated harness structures
@@ -139,7 +215,17 @@ async def node_h(state: dict) -> dict:
         _harness_state.world_model = world_model
         _harness_state.task_graph = task_graph
         _harness_state.diagnostics = diagnostics
-        return {}
+        _harness_state.tool_manifest = tool_manifest
+        _vg_sw = strategy_state.switch_count if strategy_state is not None else 0
+        if _vg_sw >= 2:
+            return {'verification_result': {'passed': True, 'failed_layers': [],
+                                            'reason': 'Recovery cap — verification bypassed'}}
+        return {'verification_result': {
+            'passed': not verify_result.has_critical_failure,
+            'failed_layers': [lr.layer for lr in verify_result.layer_results if lr.status == 'FAIL'],
+            'reason': ('All layers passed' if not verify_result.has_critical_failure else
+                       'Failed: ' + ', '.join(lr.layer for lr in verify_result.layer_results if lr.status == 'FAIL')),
+        }}
 
 # ask
 async def node_ask(state: dict) -> dict:

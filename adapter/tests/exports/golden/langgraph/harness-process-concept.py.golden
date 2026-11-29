@@ -228,6 +228,30 @@ def _invoke_agent_with_trace(node_id: str, model: str, agent, messages: list, re
             return {"messages": []}
 
 
+# ─── Harness state ───────────────────────────────────────────────────────────
+import sys as _sys, pathlib as _pl, os as _os
+# __file__ is undefined when the code is exec()'d — fall back to cwd (/app in container)
+_sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
+                        if globals().get('__file__') else _os.getcwd()))
+from harness.runtime import build_harness_run_state as _build_harness_run_state
+
+# HarnessRunState, seeded the way the TS initializeHarness seeds a run
+_harness_state = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID", "run-1"))
+
+try:
+    from harness.process_tools import list_processes as _list_processes
+    from harness.process_tools import load_process as _load_process
+    from harness.process_tools import get_current_step as _get_current_step
+    from harness.process_tools import complete_step as _complete_step
+    from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
+    def list_processes(): return _list_processes(_concept_registry)
+    def load_process(concept_id): return _load_process(concept_id, _harness_state.task_graph, _concept_registry)
+    def get_current_step(): return _get_current_step(_harness_state.task_graph)
+    def complete_step(step_id): return _complete_step(step_id, _harness_state.task_graph)
+except ImportError:
+    pass
+
+
 # ─── State ───────────────────────────────────────────────────────────────────
 
 class FlowState(TypedDict, total=False):
@@ -245,6 +269,7 @@ def node_h(state: FlowState) -> dict:
     if (_wm_snap and isinstance(_wm_snap, dict)
             and 'observations' in _wm_snap
             and not world_model.observations and not world_model.beliefs):
+        from harness.world_model import WorldModel as _WorldModel
         _harness_state.world_model = _WorldModel.from_dict(_wm_snap)
         world_model = _harness_state.world_model
     evidence_store = _harness_state.evidence_store
@@ -256,12 +281,19 @@ def node_h(state: FlowState) -> dict:
     tool_output = (state.get('tool_output') or state.get('input', ''))
     result = state.get('result', {})
     success_criteria = []
-    assumptions = []
+    assumptions = list(world_model.assumptions)
     task_risk = None
     if hasattr(_harness_state, 'process_concept_id'):
         _harness_state.process_concept_id = 'review'
     elif isinstance(_harness_state, dict):
         _harness_state['process_concept_id'] = 'review'
+    from harness.process_registry import DEFAULT_REGISTRY as _registry
+    from harness.process_tools import load_process as _seed_process
+    if 'review' in _registry.list_available():
+        _seed_process('review', task_graph, _registry)
+    else:
+        import logging as _logging
+        _logging.getLogger(__name__).warning('process concept %r is not registered: no tasks added', 'review')
     # Write back mutated harness structures
     _harness_state.evidence_store = evidence_store
     _harness_state.hypothesis_set = hypothesis_set
@@ -269,7 +301,7 @@ def node_h(state: FlowState) -> dict:
     _harness_state.world_model = world_model
     _harness_state.task_graph = task_graph
     _harness_state.diagnostics = diagnostics
-
+    _harness_state.tool_manifest = tool_manifest
     return {}
 
 # ask

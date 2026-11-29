@@ -115,9 +115,6 @@ def route_only(state: dict) -> str:
         return 'done'
     return 'b'  # default_target
 
-# stub for condition node used as branch target
-async def node_only(state: dict) -> dict: return {}
-
 # b
 async def node_b(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o-mini')
@@ -149,12 +146,23 @@ async def _run_flow_async(
     if _hitl_resume:
         state.update(_hitl_resume)
 
-    # condition: route via route_only()
-    _route_only = route_only(state)
-    if _route_only == 'done':
-        pass
-    else:
-        state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
+    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
+    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    _order = ['only', 'b']
+    _due = {'only'}
+    _runs: dict = {}
+    while _due:
+        _node = min(_due, key=_order.index)
+        _due.remove(_node)
+        _runs[_node] = _runs.get(_node, 0) + 1
+        if _runs[_node] > 25:
+            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')
+        if _node == 'only':
+            _route_only = route_only(state)
+            if _route_only == 'b':
+                _due |= {'b'}
+        elif _node == 'b':
+            state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
 
 
     return state

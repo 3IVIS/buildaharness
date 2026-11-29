@@ -288,9 +288,6 @@ def route_route_plan(state: dict) -> str:
         return 'plan_goal'
     return 'execute_tasks'  # default_target
 
-# stub for condition node used as branch target
-async def node_route_plan(state: dict) -> dict: return {}
-
 # Execute task sequence
 async def node_execute_tasks(state: dict) -> dict:
     # agent_role → ChatCompletionAgent  (MAF native — ADR-001 Q10)
@@ -382,9 +379,6 @@ def route_route_human_steps(state: dict) -> str:
     if _resolve(state, '$.state.pending_human_steps.has_human_steps') == True:
         return 'human_action'
     return 'synthesise_output'  # default_target
-
-# stub for condition node used as branch target
-async def node_route_human_steps(state: dict) -> dict: return {}
 
 # Human steps required
 async def node_human_action(state: dict) -> dict:
@@ -493,9 +487,6 @@ def route_route_final(state: dict) -> str:
         return 'synthesise_output'
     return 'done'  # default_target
 
-# stub for condition node used as branch target
-async def node_route_final(state: dict) -> dict: return {}
-
 # ─── Flow runner ─────────────────────────────────────────────────────────────
 
 async def _run_flow_async(
@@ -510,31 +501,57 @@ async def _run_flow_async(
     if _hitl_resume:
         state.update(_hitl_resume)
 
-    state = {**state, **(await _exec_node('clarify', node_clarify, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('plan_goal', node_plan_goal, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('verify_plan', node_verify_plan, state, on_node_start, on_node_done))}
-    # condition: route via route_route_plan()
-    _route_route_plan = route_route_plan(state)
-    if _route_route_plan == 'plan_goal':
-        state = {**state, **(await _exec_node('plan_goal', node_plan_goal, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('execute_tasks', node_execute_tasks, state, on_node_start, on_node_done))}
-
-    state = {**state, **(await _exec_node('detect_human_steps', node_detect_human_steps, state, on_node_start, on_node_done))}
-    # condition: route via route_route_human_steps()
-    _route_route_human_steps = route_route_human_steps(state)
-    if _route_route_human_steps == 'human_action':
-        state = {**state, **(await _exec_node('human_action', node_human_action, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('synthesise_output', node_synthesise_output, state, on_node_start, on_node_done))}
-
-    state = {**state, **(await _exec_node('final_quality_gate', node_final_quality_gate, state, on_node_start, on_node_done))}
-    # condition: route via route_route_final()
-    _route_route_final = route_route_final(state)
-    if _route_route_final == 'synthesise_output':
-        state = {**state, **(await _exec_node('synthesise_output', node_synthesise_output, state, on_node_start, on_node_done))}
-    else:
-        pass
+    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
+    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    _order = ['clarify', 'plan_goal', 'verify_plan', 'route_plan', 'execute_tasks', 'detect_human_steps', 'route_human_steps', 'human_action', 'synthesise_output', 'final_quality_gate', 'route_final']
+    _due = {'clarify'}
+    _runs: dict = {}
+    while _due:
+        _node = min(_due, key=_order.index)
+        _due.remove(_node)
+        _runs[_node] = _runs.get(_node, 0) + 1
+        if _runs[_node] > 25:
+            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')
+        if _node == 'clarify':
+            state = {**state, **(await _exec_node('clarify', node_clarify, state, on_node_start, on_node_done))}
+            _due |= {'plan_goal'}
+        elif _node == 'plan_goal':
+            state = {**state, **(await _exec_node('plan_goal', node_plan_goal, state, on_node_start, on_node_done))}
+            _due |= {'verify_plan'}
+        elif _node == 'verify_plan':
+            state = {**state, **(await _exec_node('verify_plan', node_verify_plan, state, on_node_start, on_node_done))}
+            _due |= {'route_plan'}
+        elif _node == 'route_plan':
+            _route_route_plan = route_route_plan(state)
+            if _route_route_plan == 'plan_goal':
+                _due |= {'plan_goal'}
+            elif _route_route_plan == 'execute_tasks':
+                _due |= {'execute_tasks'}
+        elif _node == 'execute_tasks':
+            state = {**state, **(await _exec_node('execute_tasks', node_execute_tasks, state, on_node_start, on_node_done))}
+            _due |= {'detect_human_steps'}
+        elif _node == 'detect_human_steps':
+            state = {**state, **(await _exec_node('detect_human_steps', node_detect_human_steps, state, on_node_start, on_node_done))}
+            _due |= {'route_human_steps'}
+        elif _node == 'route_human_steps':
+            _route_route_human_steps = route_route_human_steps(state)
+            if _route_route_human_steps == 'human_action':
+                _due |= {'human_action'}
+            elif _route_route_human_steps == 'synthesise_output':
+                _due |= {'synthesise_output'}
+        elif _node == 'human_action':
+            state = {**state, **(await _exec_node('human_action', node_human_action, state, on_node_start, on_node_done))}
+            _due |= {'synthesise_output'}
+        elif _node == 'synthesise_output':
+            state = {**state, **(await _exec_node('synthesise_output', node_synthesise_output, state, on_node_start, on_node_done))}
+            _due |= {'final_quality_gate'}
+        elif _node == 'final_quality_gate':
+            state = {**state, **(await _exec_node('final_quality_gate', node_final_quality_gate, state, on_node_start, on_node_done))}
+            _due |= {'route_final'}
+        elif _node == 'route_final':
+            _route_route_final = route_route_final(state)
+            if _route_route_final == 'synthesise_output':
+                _due |= {'synthesise_output'}
 
 
     return state

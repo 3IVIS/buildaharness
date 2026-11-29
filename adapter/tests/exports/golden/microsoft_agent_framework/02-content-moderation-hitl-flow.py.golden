@@ -167,9 +167,6 @@ def route_route(state: dict) -> str:
         return 'human_review'
     return 'auto_respond'  # default_target
 
-# stub for condition node used as branch target
-async def node_route(state: dict) -> dict: return {}
-
 # Human review — high severity
 async def node_human_review(state: dict) -> dict:
     # HITL pause — raises _HitlPause; runner marks job as 'paused'.
@@ -216,13 +213,30 @@ async def _run_flow_async(
     if _hitl_resume:
         state.update(_hitl_resume)
 
-    state = {**state, **(await _exec_node('classify', node_classify, state, on_node_start, on_node_done))}
-    # condition: route via route_route()
-    _route_route = route_route(state)
-    if _route_route == 'human_review':
-        state = {**state, **(await _exec_node('human_review', node_human_review, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('auto_respond', node_auto_respond, state, on_node_start, on_node_done))}
+    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
+    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    _order = ['classify', 'route', 'human_review', 'auto_respond']
+    _due = {'classify'}
+    _runs: dict = {}
+    while _due:
+        _node = min(_due, key=_order.index)
+        _due.remove(_node)
+        _runs[_node] = _runs.get(_node, 0) + 1
+        if _runs[_node] > 25:
+            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')
+        if _node == 'classify':
+            state = {**state, **(await _exec_node('classify', node_classify, state, on_node_start, on_node_done))}
+            _due |= {'route'}
+        elif _node == 'route':
+            _route_route = route_route(state)
+            if _route_route == 'human_review':
+                _due |= {'human_review'}
+            elif _route_route == 'auto_respond':
+                _due |= {'auto_respond'}
+        elif _node == 'human_review':
+            state = {**state, **(await _exec_node('human_review', node_human_review, state, on_node_start, on_node_done))}
+        elif _node == 'auto_respond':
+            state = {**state, **(await _exec_node('auto_respond', node_auto_respond, state, on_node_start, on_node_done))}
 
 
     return state

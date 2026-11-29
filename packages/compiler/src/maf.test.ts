@@ -416,7 +416,7 @@ const CASES: Case[] = [
       "def route_c(state: dict) -> str:\n    if _resolve(state, '$.state.v') == 'a':\n        return 'x'\n    if _resolve(state, '$.state.v') != 'a':\n        return 'x'\n    if (lambda _v: _v is not None and _v > 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if (lambda _v: _v is not None and _v >= 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if (lambda _v: _v is not None and _v < 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if (lambda _v: _v is not None and _v <= 'a')(_resolve(state, '$.state.v')):\n        return 'x'\n    if 'a' in (_resolve(state, '$.state.v') or ''):\n        return 'x'\n    if _resolve(state, '$.state.v') is not None:\n        return 'x'\n    if _resolve(state, '$.state.v') == 'a':\n        return 'x'\n    if True:\n        return 'x'\n    if _resolve(state, '$.state.v') == False:\n        return '_node'\n    if _resolve(state, '$.state.v') >= 2:\n        return 'x'\n    return '__end__'\n"
     ],
     "warnings": [],
-    "sha256": "09a27d50e90a48cb261cb974c80f8ff1d9f29cafd238c1118dcf4c5202b11709"
+    "sha256": "4a95466f5fd9b9bbc80e2d4288625b9b2cc022ec6473f293d683d68a1ead04b5"
   },
   {
     "name": "compound expressions",
@@ -460,7 +460,7 @@ const CASES: Case[] = [
       "def route_c(state: dict) -> str:\n    if _resolve(state, '$.state.a') != None and _resolve(state, '$.items[0]') > 1 or _resolve(state, '$.state.b') == 'null':\n        return 'x'\n    return 'x'  # default_target"
     ],
     "warnings": [],
-    "sha256": "0774de327cef96f07374c20a8dfdb62aff39848ad7b77a30cb06bd90a95c18f0"
+    "sha256": "2ac92c4e37939380c14aeabcd29c3ec8f26ef694678f94b9b9c62ea36a0e7636"
   },
   {
     "name": "a default target and no branches",
@@ -493,10 +493,10 @@ const CASES: Case[] = [
       ]
     },
     "contains": [
-      "    if True:\n        state = {**state, **(await _exec_node('x', node_x, state, on_node_start, on_node_done))}"
+      "    _order = ['c', 'x']\n    _due = {'c'}\n    _runs: dict = {}\n    while _due:\n        _node = min(_due, key=_order.index)\n        _due.remove(_node)\n        _runs[_node] = _runs.get(_node, 0) + 1\n        if _runs[_node] > 25:\n            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')\n        if _node == 'c':\n            _route_c = route_c(state)\n            if _route_c == 'x':\n                _due |= {'x'}\n        elif _node == 'x':\n            state = {**state, **(await _exec_node('x', node_x, state, on_node_start, on_node_done))}\n\n\n"
     ],
     "warnings": [],
-    "sha256": "fcde072a3b411ae790b049192eb3d7c6b47ebd6af66a19dd66a44e3adcace8eb"
+    "sha256": "765a44f5d6d55b2d941f7bdb547bdcbca8fdb00bed01188b5d1bde8d5adcb2ba"
   },
   {
     "name": "condition branches that meet again",
@@ -553,10 +553,10 @@ const CASES: Case[] = [
       ]
     },
     "contains": [
-      "    # condition: route via route_c()\n    _route_c = route_c(state)\n    if _route_c == 'x':\n        state = {**state, **(await _exec_node('x', node_x, state, on_node_start, on_node_done))}\n    else:\n        state = {**state, **(await _exec_node('y', node_y, state, on_node_start, on_node_done))}\n\n    state = {**state, **(await _exec_node('z', node_z, state, on_node_start, on_node_done))}\n\n    return state\n\n"
+      "    _order = ['c', 'x', 'y', 'z']\n    _due = {'c'}\n    _runs: dict = {}\n    while _due:\n        _node = min(_due, key=_order.index)\n        _due.remove(_node)\n        _runs[_node] = _runs.get(_node, 0) + 1\n        if _runs[_node] > 25:\n            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')\n        if _node == 'c':\n            _route_c = route_c(state)\n            if _route_c == 'x':\n                _due |= {'x'}\n            elif _route_c == 'y':\n                _due |= {'y'}\n        elif _node == 'x':\n            state = {**state, **(await _exec_node('x', node_x, state, on_node_start, on_node_done))}\n            _due |= {'z'}\n        elif _node == 'y':\n            state = {**state, **(await _exec_node('y', node_y, state, on_node_start, on_node_done))}\n            _due |= {'z'}\n        elif _node == 'z':\n            state = {**state, **(await _exec_node('z', node_z, state, on_node_start, on_node_done))}\n            _due |= {'c'}\n\n\n"
     ],
     "warnings": [],
-    "sha256": "861fe5484b8ce0b311bf08ef7dbd372f7890d5a23228f237cab5ceb8e42ced7d"
+    "sha256": "34bc8021d49cc155317be7ec96d05604553b3bf71061af2d3cd0a667039e0241"
   },
   {
     "name": "transforms",
@@ -979,7 +979,7 @@ const CASES: Case[] = [
       "    _inputs = {'q\\u3000': '<str>', \"it's\": '<str>', '2': '<integer>', '1': '<str>'}"
     ],
     "warnings": [],
-    "sha256": "70d4bf815121a75d8ecb09c89cb1b166030304371aa16ac086bab0a117fc7cb8"
+    "sha256": "d6e830baf815e46024ae9e45b27afab73024385c6222980887a0a697f7b490ec"
   },
   {
     "name": "numbers",
@@ -1146,7 +1146,7 @@ const CASES: Case[] = [
       "# \u2500\u2500\u2500 Harness state \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500"
     ],
     "warnings": [],
-    "sha256": "9c01ff215423e10681e7a8244e8dd1d457a354aeabb89c757f898e5e2c9e7de8"
+    "sha256": "811965492304d136b6ff4dc4692855e11d285462732d9bc75f50944d66c66d01"
   },
   {
     "name": "names that exist on every JavaScript object",
@@ -1206,7 +1206,7 @@ const CASES: Case[] = [
       "Unknown node type 'toString' for 'constructor' \u2014 stub node emitted",
       "tool_invoke 't': tool_id='constructor' not in tools registry \u2014 stub emitted"
     ],
-    "sha256": "6238619c1552c6c58a1c078bf93c2a1cc67b32721fe3dc2592fd23d4fef1f576"
+    "sha256": "450f769bf355eebbeca9da361e626e6b60cec57f4c4292bdc2ec956a8dd91d46"
   },
   {
     "name": "extra tool implementations",

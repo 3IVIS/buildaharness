@@ -538,9 +538,6 @@ def route_route_review(state: dict) -> str:
         return 'start'
     return 'finalise'  # default_target
 
-# stub for condition node used as branch target
-async def node_route_review(state: dict) -> dict: return {}
-
 # Revise document
 async def node_revise_document(state: dict) -> dict:
     # agent_role → ChatCompletionAgent  (MAF native — ADR-001 Q10)
@@ -621,27 +618,64 @@ async def _run_flow_async(
     if _hitl_resume:
         state.update(_hitl_resume)
 
-    state = {**state, **(await _exec_node('clarify', node_clarify, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('plan_queries', node_plan_queries, state, on_node_start, on_node_done))}
-    # parallel_fork → asyncio.gather for branches: ['research_a', 'research_b', 'research_c']
-    _par_results = await asyncio.gather(_exec_node('research_a', node_research_a, state, on_node_start, on_node_done), _exec_node('research_b', node_research_b, state, on_node_start, on_node_done), _exec_node('research_c', node_research_c, state, on_node_start, on_node_done))
-    for _r in _par_results:
-        state = {**state, **_r}
-
-    # parallel_join: reducer='append'
-    state = {**state, 'raw_findings': [v for v in state.values() if v is not None]}
-
-    state = {**state, **(await _exec_node('synthesise', node_synthesise, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('draft_document', node_draft_document, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('quality_review', node_quality_review, state, on_node_start, on_node_done))}
-    # condition: route via route_route_review()
-    _route_route_review = route_route_review(state)
-    if _route_route_review == 'revise_document':
-        state = {**state, **(await _exec_node('revise_document', node_revise_document, state, on_node_start, on_node_done))}
-    elif _route_route_review == 'start':
-        state = {**state, **(await _exec_node('start', node_start, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('finalise', node_finalise, state, on_node_start, on_node_done))}
+    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
+    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    _order = ['clarify', 'plan_queries', 'fork_research', 'research_a', 'research_b', 'research_c', 'join_research', 'synthesise', 'draft_document', 'quality_review', 'route_review', 'revise_document', 'finalise']
+    _due = {'clarify'}
+    _runs: dict = {}
+    while _due:
+        _node = min(_due, key=_order.index)
+        _due.remove(_node)
+        _runs[_node] = _runs.get(_node, 0) + 1
+        if _runs[_node] > 25:
+            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')
+        if _node == 'clarify':
+            state = {**state, **(await _exec_node('clarify', node_clarify, state, on_node_start, on_node_done))}
+            _due |= {'plan_queries'}
+        elif _node == 'plan_queries':
+            state = {**state, **(await _exec_node('plan_queries', node_plan_queries, state, on_node_start, on_node_done))}
+            _due |= {'fork_research'}
+        elif _node == 'fork_research':
+            # parallel_fork → asyncio.gather for branches: ['research_a', 'research_b', 'research_c']
+            _par_results = await asyncio.gather(_exec_node('research_a', node_research_a, state, on_node_start, on_node_done), _exec_node('research_b', node_research_b, state, on_node_start, on_node_done), _exec_node('research_c', node_research_c, state, on_node_start, on_node_done))
+            for _r in _par_results:
+                state = {**state, **_r}
+            _due |= {'join_research'}
+        elif _node == 'research_a':
+            state = {**state, **(await _exec_node('research_a', node_research_a, state, on_node_start, on_node_done))}
+            _due |= {'join_research'}
+        elif _node == 'research_b':
+            state = {**state, **(await _exec_node('research_b', node_research_b, state, on_node_start, on_node_done))}
+            _due |= {'join_research'}
+        elif _node == 'research_c':
+            state = {**state, **(await _exec_node('research_c', node_research_c, state, on_node_start, on_node_done))}
+            _due |= {'join_research'}
+        elif _node == 'join_research':
+            # parallel_join: reducer='append'
+            state = {**state, 'raw_findings': [v for v in state.values() if v is not None]}
+            _due |= {'synthesise'}
+        elif _node == 'synthesise':
+            state = {**state, **(await _exec_node('synthesise', node_synthesise, state, on_node_start, on_node_done))}
+            _due |= {'draft_document'}
+        elif _node == 'draft_document':
+            state = {**state, **(await _exec_node('draft_document', node_draft_document, state, on_node_start, on_node_done))}
+            _due |= {'quality_review'}
+        elif _node == 'quality_review':
+            state = {**state, **(await _exec_node('quality_review', node_quality_review, state, on_node_start, on_node_done))}
+            _due |= {'route_review'}
+        elif _node == 'route_review':
+            _route_route_review = route_route_review(state)
+            if _route_route_review == 'revise_document':
+                _due |= {'revise_document'}
+            elif _route_route_review == 'start':
+                _due |= {'clarify'}
+            elif _route_route_review == 'finalise':
+                _due |= {'finalise'}
+        elif _node == 'revise_document':
+            state = {**state, **(await _exec_node('revise_document', node_revise_document, state, on_node_start, on_node_done))}
+            _due |= {'quality_review'}
+        elif _node == 'finalise':
+            state = {**state, **(await _exec_node('finalise', node_finalise, state, on_node_start, on_node_done))}
 
 
     return state

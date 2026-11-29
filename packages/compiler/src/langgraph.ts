@@ -6,6 +6,7 @@
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
+import * as wiring from './harness-wiring.js'
 import { parseExpression, toPython, type Expression } from './expression.js'
 import { dumps, get, isName, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
@@ -590,6 +591,10 @@ const flowConfigOf = (spec: RawSpec) => dictOrEmpty(get(spec, 'flow_config', nul
 const checkpointOf = (spec: RawSpec) => dictOrEmpty(get(flowConfigOf(spec), 'checkpoint', null), 'flow_config.checkpoint')
 const toolsOf = (spec: RawSpec) => dictOrEmpty(get(spec, 'tools', null), 'spec.tools')
 const harnessMetaOf = (spec: RawSpec) => dictOrEmpty(get(spec, 'harness_meta', null), 'spec.harness_meta')
+const harnessInputKeyOf = (spec: RawSpec) => get<unknown>(harnessMetaOf(spec), 'input_key', 'input')
+/** Whether the code needs the harness state: any harness node does, whatever harness_meta says. */
+const usesHarness = (spec: RawSpec): boolean =>
+  truthy(get(harnessMetaOf(spec), 'enabled', null)) || get<Node[]>(spec, 'nodes', []).some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
 const stateSchemaOf = (spec: RawSpec) => dictOrEmpty(get(spec, 'state_schema', null), 'spec.state_schema')
 
 function header(spec: RawSpec): string {
@@ -665,7 +670,22 @@ const TYPE_MAP = new Map<unknown, string>([
 
 const NOT_STATE_NODES = new Set(['input', 'output', 'annotation', 'condition', 'parallel_fork'])
 
-function stateTypedDict(spec: RawSpec): string {
+const HARNESS_KEY_TYPES: Record<wiring.KeyUse, string> = {
+  read: 'object',
+  // nodes of parallel branches may write it in the same step; unset it reads None (type(None)() is None)
+  written: 'Annotated[type(None), lambda a, b: b]',
+  appended: 'Annotated[list, operator.add]',
+}
+
+/** The annotation of a JSON Schema type list such as ["string", "null"]; Any when a member says nothing more. */
+function unionType(types: unknown[]): string {
+  const members = new Set(types.filter((t) => t !== 'null').map((t) => TYPE_MAP.get(hashable(t, 'a state_schema type'))))
+  if (!members.size || members.has(undefined)) return 'Any'
+  if (types.includes('null')) members.add('None')
+  return [...members].join(' | ')
+}
+
+function stateTypedDict(spec: RawSpec, warnings: string[]): string {
   const properties = get<unknown>(stateSchemaOf(spec), 'properties', null)
   const fields: [name: string, type: string, comment: string][] = []
   const declared = new Set<unknown>()
@@ -677,7 +697,7 @@ function stateTypedDict(spec: RawSpec): string {
       const rawType = get<unknown>(pdef, 'type', 'string')
       const desc = get<unknown>(pdef, 'description', '')
       const comment = truthy(desc) ? `  # ${str(desc)}` : ''
-      const mapped = () => TYPE_MAP.get(hashable(rawType, 'a state_schema type')) ?? 'Any'
+      const mapped = () => (Array.isArray(rawType) ? unionType(rawType) : (TYPE_MAP.get(hashable(rawType, 'a state_schema type')) ?? 'Any'))
       let pyType: string
       if (reducer === 'append') pyType = 'Annotated[list, operator.add]'
       else if (reducer === 'merge') pyType = 'dict'
@@ -708,6 +728,23 @@ function stateTypedDict(spec: RawSpec): string {
     if (isNew(key)) extra.set(key, `  # error of '${str(id)}', for its fail_branch`)
   }
   for (const [key, comment] of extra) fields.push([str(key), 'object', comment])
+
+  // what the harness nodes read and write; LangGraph would drop it otherwise
+  const nodeIds = new Set<unknown>(get<Node[]>(spec, 'nodes', []).map((n) => n.id))
+  const harnessKeys = new Set<unknown>()
+  for (const node of get<Node[]>(spec, 'nodes', [])) {
+    if (!wiring.HARNESS_NODE_TYPES.has(node.type)) continue
+    for (const [key, use] of wiring.harnessStateKeys(node, harnessInputKeyOf(spec))) {
+      if (!isNew(key) || harnessKeys.has(key)) continue
+      harnessKeys.add(key)
+      if (nodeIds.has(key)) {
+        // LangGraph refuses a state key with a node's name
+        warnings.push(`state key '${str(key)}' of harness node '${str(node.id)}' is also a node id — it is not part of the state`)
+        continue
+      }
+      fields.push([str(key), HARNESS_KEY_TYPES[use], `  # of harness node '${str(node.id)}'`])
+    }
+  }
 
   const lines = ['# ─── State ───────────────────────────────────────────────────────────────────', '']
   if (fields.every(([name]) => isName(name))) {
@@ -847,18 +884,11 @@ function nodeFunction(label: unknown, vid: string, body: string): string {
 
 function verificationGate(node: Node): string {
   const config = dictOrEmpty(get(node, 'harness_config', null), 'harness_config')
-  const resultKey = get<unknown>(config, 'result_key', 'result')
-  // with result_key set (say 'response_draft'), the verifier must see that content, not {}
-  const remap = resultKey !== 'result' ? `result = state.get(${repr(resultKey)}) or result
-` : ''
   // harness.verificationGate expects a list; the Python iterates whatever it is given
   const layers = get<unknown>(config, 'enabled_layers', null)
-  let prepared = node
-  if (truthy(layers)) {
-    const list = iterate(layers, 'enabled_layers').map((l) => hashable(l, 'an enabled layer'))
-    prepared = { ...node, harness_config: { ...config, enabled_layers: list } }
-  }
-  return remap + harness.verificationGate(prepared, 'result', 'tool_manifest')
+  if (!truthy(layers)) return wiring.verificationGate(node)
+  const list = iterate(layers, 'enabled_layers').map((l) => hashable(l, 'an enabled layer'))
+  return wiring.verificationGate({ ...node, harness_config: { ...config, enabled_layers: list } })
 }
 
 type HarnessCompiler = (node: Node, model: any) => string
@@ -875,77 +905,8 @@ const HARNESS_COMPILERS = new Map<string, HarnessCompiler>([
   ['recovery_node', (n) => harness.recovery(n, 'strategy_state')],
   ['evidence_store_node', (n) => harness.evidenceStore(n, 'evidence_store', 'tool_manifest')],
   ['experience_store_node', (n) => harness.experienceStore(n, '_harness_state.experience_store', 'strategy_state')],
-  ['reviewer_pass', (n) => harness.reviewerPass(n, 'world_model', 'task_graph', 'hypothesis_set')],
+  ['reviewer_pass', wiring.reviewerPass],
   ['process_concept', (n) => harness.processConcept(n, '_harness_state')],
-])
-
-/** The body of a harness node: read the shared structures, run the node's code, write them back. */
-function harnessNodeBody(node: Node, compiler: HarnessCompiler, model: unknown, harnessInputKey: unknown): string {
-  const preamble = `# Harness node — shared state from _harness_state
-world_model = _harness_state.world_model
-# Seed world model from persisted state snapshot on turn 2+
-_wm_snap = state.get('world_model_state')
-if (_wm_snap and isinstance(_wm_snap, dict)
-        and 'observations' in _wm_snap
-        and not world_model.observations and not world_model.beliefs):
-    _harness_state.world_model = _WorldModel.from_dict(_wm_snap)
-    world_model = _harness_state.world_model
-evidence_store = _harness_state.evidence_store
-hypothesis_set = _harness_state.hypothesis_set
-diagnostics = _harness_state.diagnostics
-task_graph = _harness_state.task_graph
-strategy_state = _harness_state.strategy_state
-tool_manifest = _harness_state.tool_manifest
-tool_output = (state.get('tool_output') or state.get(${repr(harnessInputKey)}, ''))
-result = state.get('result', {})
-success_criteria = []
-assumptions = []
-task_risk = None
-`
-  const core = compiler(node, model)
-  const postamble = `# Write back mutated harness structures
-_harness_state.evidence_store = evidence_store
-_harness_state.hypothesis_set = hypothesis_set
-_harness_state.strategy_state = strategy_state
-_harness_state.world_model = world_model
-_harness_state.task_graph = task_graph
-_harness_state.diagnostics = diagnostics
-`
-  return preamble + core + postamble
-}
-
-// What a harness node returns to LangGraph state; a type not listed here returns {}.
-const HARNESS_RETURNS = new Map<string, string>([
-  ['world_model', `return {}
-`],
-  ['update_world_model', `_uwm_base = dict(state.get('world_model_state') or {})
-_uwm_base.update(world_model.to_dict())
-return {'world_model_state': _uwm_base, 'observations': _new_obs_dicts}
-`],
-  ['control_state', `return {'control_state': str(getattr(diagnostics, 'resolved_control_state', 'NORMAL'))}
-`],
-  ['verification_gate', `_vg_sw = strategy_state.switch_count if strategy_state is not None else 0
-if _vg_sw >= 2:
-    return {'verification_result': {'passed': True, 'failed_layers': [],
-                                    'reason': 'Recovery cap — verification bypassed'}}
-return {'verification_result': {
-    'passed': not verify_result.has_critical_failure,
-    'failed_layers': [lr.layer for lr in verify_result.layer_results if lr.status == 'FAIL'],
-    'reason': ('All layers passed' if not verify_result.has_critical_failure else
-               'Failed: ' + ', '.join(lr.layer for lr in verify_result.layer_results if lr.status == 'FAIL')),
-}}
-`],
-  ['recovery_node', `_vr_fl = (state.get('verification_result') or {}).get('failed_layers') or []
-_sw = strategy_state.switch_count if strategy_state is not None else 0
-_strat = strategy_state.current_strategy if strategy_state is not None else ''
-_hint = (f'Recovery strategy: {_strat}. Fix these verification failures: '
-         + '; '.join(_vr_fl)) if _vr_fl else ''
-if _sw >= 2 and _vr_fl:
-    return {'loop_break_hint': _hint, 'recovery_cap_reached': True,
-            'verification_result': {'passed': True, 'failed_layers': [],
-                                    'reason': 'Recovery cap — accepting response after 2 retries'}}
-return {'loop_break_hint': _hint}
-`],
 ])
 
 // ─── Node functions ──────────────────────────────────────────────────────────
@@ -999,12 +960,9 @@ function nodeCode(node: Node, { spec, failRoutes, contexts, outputKeys, warnings
 
   const compiler = HARNESS_COMPILERS.get(ntype)
   if (compiler) {
-    const readOnly = get<unknown>(dictOrEmpty(get(node, 'harness_config', null), 'harness_config'), 'read_only', null)
-    const returnStmt = truthy(readOnly) ? 'return {}\n' : (HARNESS_RETURNS.get(ntype) ?? 'return {}\n')
-    const harnessInputKey = get<unknown>(harnessMetaOf(spec), 'input_key', 'input')
-    const body = `${ctx}${harnessNodeBody(node, compiler, modelDefault, harnessInputKey)}
-${returnStmt}`
-    return nodeFunction(label, vid, body)
+    dictOrEmpty(get(node, 'harness_config', null), 'harness_config')
+    const body = wiring.harnessBody(node, { core: compiler(node, modelDefault), inputKey: harnessInputKeyOf(spec), appends: true, repr })
+    return nodeFunction(label, vid, `${ctx}${body}`)
   }
 
   if (ntype === 'input' || ntype === 'output' || ntype === 'annotation' || ntype === 'condition') return null
@@ -1777,14 +1735,13 @@ export function compileLangGraph(input: RawSpec): CompileResult {
 
   const sortedNodes = topoSort(nodes, edges)
   const context: Context = { spec, failRoutes: failRoutes(nodes), contexts: contextMap(edges), outputKeys: outputKeyMap(nodes), warnings }
-  const harnessEnabled = truthy(get(harnessMetaOf(spec), 'enabled', null))
 
   const parts: string[] = [
     header(spec),
     imports(spec),
     helpers(spec),
-    harnessEnabled ? HARNESS_PREAMBLE : '',
-    stateTypedDict(spec),
+    usesHarness(spec) ? HARNESS_PREAMBLE : '',
+    stateTypedDict(spec, warnings),
     memoryStores(spec),
     toolStubs(spec),
   ]
