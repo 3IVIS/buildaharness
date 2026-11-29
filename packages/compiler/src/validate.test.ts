@@ -33,6 +33,49 @@ describe('validateSpec', () => {
   })
 })
 
+// The rest of adapter/tests/test_spec_and_compile.py's validation cases.
+describe('validateSpec: structure and fn_refs', () => {
+  it('accepts a minimal flow', () => {
+    expect(() => validateSpec(flow())).not.toThrow()
+  })
+
+  it.each([
+    ['no nodes key', { spec_version: '0.2.0', id: 'x', edges: [] }, 'spec.nodes must be a non-empty array'],
+    ['an old version', flow({ spec_version: '0.1.0' }), 'spec_version'],
+    ['no input node', flow({ nodes: [{ id: 'o', type: 'output' }] }), 'at least one input node'],
+    ['no output node', flow({ nodes: [{ id: 'i', type: 'input' }] }), 'at least one output node'],
+  ])('refuses %s with status 400', (_name, spec, message) => {
+    expect(() => validateSpec(spec)).toThrow(message)
+    expect(() => validateSpec(spec)).toThrow(expect.objectContaining({ status: 400 }))
+  })
+
+  it.each([
+    'my_module:transform', 'my_pkg.sub.module:my_func', 'transforms:join_reducer', 'a:b',
+    '@canvas/flows-rag/formatChunks', '@langchain/community/tools/TavilySearch', './local/path:fn', '@scope/pkg',
+  ])('accepts the fn_ref %j', (ref) => {
+    expect(() => checkFnRef(ref, 'fn_ref')).not.toThrow()
+  })
+
+  it.each([
+    '../../../etc/passwd', 'os.path:join; import os', "__import__('os')", 'module:func with space',
+    'module:func`evil`', 'module|pipe', 'module&chain', '$ENV_VAR', 'module:func:extra',
+  ])('refuses the fn_ref %j', (ref) => {
+    expect(() => checkFnRef(ref, 'test fn_ref')).toThrow('Invalid test fn_ref')
+  })
+
+  // A crafted ref is refused wherever a spec can carry one, before anything is compiled.
+  it.each([
+    ['a transform', {}, { id: 't', type: 'transform', mode: 'fn_ref', fn_ref: '../../../etc/passwd' }],
+    ['a join reducer', {}, { id: 't', type: 'parallel_join', join_reducer: 'fn_ref', join_fn_ref: 'a;b' }],
+    ['a branch condition', {}, { id: 't', type: 'condition', branches: [{ condition: { type: 'fn_ref', fn_ref: 'a b' }, target: 'o' }] }],
+    ['a speaker selector', {}, { id: 't', type: 'agent_debate', config: { speaker_selection_fn_ref: 'a|b' } }],
+    ['an invoked tool', { tools: { x: { tool_ref: 'os.path:join; import os' } } }, { id: 't', type: 'tool_invoke', tool_id: 'x' }],
+  ])('compileSpec refuses a bad fn_ref on %s', (_name, extra, node) => {
+    expect(() => compileSpec(flow(extra, [node]))).toThrow(SpecValidationError)
+    expect(() => compileSpec(flow(extra, [node]))).toThrow('Invalid')
+  })
+})
+
 describe('compileSpec', () => {
   it('compiles with the preferred runtime, defaulting to LangGraph', () => {
     expect(compileSpec(flow()).runtime).toBe('langgraph')
