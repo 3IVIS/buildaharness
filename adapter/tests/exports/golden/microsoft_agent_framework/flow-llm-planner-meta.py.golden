@@ -283,9 +283,6 @@ def route_route_scrutiny(state: dict) -> str:
         return 'refine_flowspec'
     return 'validate_schema'  # default_target
 
-# stub for condition node used as branch target
-async def node_route_scrutiny(state: dict) -> dict: return {}
-
 # Refine FlowSpec
 async def node_refine_flowspec(state: dict) -> dict:
     # agent_role → ChatCompletionAgent  (MAF native — ADR-001 Q10)
@@ -378,9 +375,6 @@ def route_route_validation(state: dict) -> str:
         return 'refine_flowspec'
     return 'finalise_flowspec'  # default_target
 
-# stub for condition node used as branch target
-async def node_route_validation(state: dict) -> dict: return {}
-
 # Emit final FlowSpec
 async def node_finalise_flowspec(state: dict) -> dict:
     return {}  # no mapping defined
@@ -399,22 +393,46 @@ async def _run_flow_async(
     if _hitl_resume:
         state.update(_hitl_resume)
 
-    state = {**state, **(await _exec_node('clarify_goal', node_clarify_goal, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('generate_flowspec', node_generate_flowspec, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('scrutinise_plan', node_scrutinise_plan, state, on_node_start, on_node_done))}
-    # condition: route via route_route_scrutiny()
-    _route_route_scrutiny = route_route_scrutiny(state)
-    if _route_route_scrutiny == 'refine_flowspec':
-        state = {**state, **(await _exec_node('refine_flowspec', node_refine_flowspec, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('validate_schema', node_validate_schema, state, on_node_start, on_node_done))}
-
-    # condition: route via route_route_validation()
-    _route_route_validation = route_route_validation(state)
-    if _route_route_validation == 'refine_flowspec':
-        state = {**state, **(await _exec_node('refine_flowspec', node_refine_flowspec, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('finalise_flowspec', node_finalise_flowspec, state, on_node_start, on_node_done))}
+    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
+    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    _order = ['clarify_goal', 'generate_flowspec', 'scrutinise_plan', 'route_scrutiny', 'validate_schema', 'route_validation', 'refine_flowspec', 'finalise_flowspec']
+    _due = {'clarify_goal'}
+    _runs: dict = {}
+    while _due:
+        _node = min(_due, key=_order.index)
+        _due.remove(_node)
+        _runs[_node] = _runs.get(_node, 0) + 1
+        if _runs[_node] > 25:
+            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')
+        if _node == 'clarify_goal':
+            state = {**state, **(await _exec_node('clarify_goal', node_clarify_goal, state, on_node_start, on_node_done))}
+            _due |= {'generate_flowspec'}
+        elif _node == 'generate_flowspec':
+            state = {**state, **(await _exec_node('generate_flowspec', node_generate_flowspec, state, on_node_start, on_node_done))}
+            _due |= {'scrutinise_plan'}
+        elif _node == 'scrutinise_plan':
+            state = {**state, **(await _exec_node('scrutinise_plan', node_scrutinise_plan, state, on_node_start, on_node_done))}
+            _due |= {'route_scrutiny'}
+        elif _node == 'route_scrutiny':
+            _route_route_scrutiny = route_route_scrutiny(state)
+            if _route_route_scrutiny == 'refine_flowspec':
+                _due |= {'refine_flowspec'}
+            elif _route_route_scrutiny == 'validate_schema':
+                _due |= {'validate_schema'}
+        elif _node == 'validate_schema':
+            state = {**state, **(await _exec_node('validate_schema', node_validate_schema, state, on_node_start, on_node_done))}
+            _due |= {'route_validation'}
+        elif _node == 'route_validation':
+            _route_route_validation = route_route_validation(state)
+            if _route_route_validation == 'refine_flowspec':
+                _due |= {'refine_flowspec'}
+            elif _route_route_validation == 'finalise_flowspec':
+                _due |= {'finalise_flowspec'}
+        elif _node == 'refine_flowspec':
+            state = {**state, **(await _exec_node('refine_flowspec', node_refine_flowspec, state, on_node_start, on_node_done))}
+            _due |= {'scrutinise_plan'}
+        elif _node == 'finalise_flowspec':
+            state = {**state, **(await _exec_node('finalise_flowspec', node_finalise_flowspec, state, on_node_start, on_node_done))}
 
 
     return state

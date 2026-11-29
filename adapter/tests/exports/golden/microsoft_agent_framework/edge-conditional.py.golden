@@ -149,9 +149,6 @@ def route_after_start(state: dict) -> str:
         return 'a'
     return 'b'  # default_target
 
-# stub for condition node used as branch target
-async def node_after_start(state: dict) -> dict: return {}
-
 # ─── Flow runner ─────────────────────────────────────────────────────────────
 
 async def _run_flow_async(
@@ -166,12 +163,27 @@ async def _run_flow_async(
     if _hitl_resume:
         state.update(_hitl_resume)
 
-    # condition: route via route_after_start()
-    _route_after_start = route_after_start(state)
-    if _route_after_start == 'a':
-        state = {**state, **(await _exec_node('a', node_a, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
+    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
+    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    _order = ['after_start', 'a', 'b']
+    _due = {'after_start'}
+    _runs: dict = {}
+    while _due:
+        _node = min(_due, key=_order.index)
+        _due.remove(_node)
+        _runs[_node] = _runs.get(_node, 0) + 1
+        if _runs[_node] > 25:
+            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')
+        if _node == 'after_start':
+            _route_after_start = route_after_start(state)
+            if _route_after_start == 'a':
+                _due |= {'a'}
+            elif _route_after_start == 'b':
+                _due |= {'b'}
+        elif _node == 'a':
+            state = {**state, **(await _exec_node('a', node_a, state, on_node_start, on_node_done))}
+        elif _node == 'b':
+            state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
 
 
     return state

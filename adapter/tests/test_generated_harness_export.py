@@ -277,3 +277,119 @@ def test_langgraph_takes_a_state_property_with_a_list_of_types(types: list, anno
         assert f"    value: Annotated[{annotation}, lambda a, b: b]\n" in export.code
     value = {"append": [1], "merge": {"a": 1}}.get(reducer, "x")
     assert export.ns["compiled"].invoke({"value": value})["value"] == value
+
+
+# ── Microsoft: condition branches ─────────────────────────────────────────────
+
+
+def _graph(types: dict[str, str], edges: list[str], conditions: dict[str, tuple[dict[str, str], str]]) -> dict:
+    """edges as "a>b". A condition takes the branch whose key equals state.<its id>, else its default."""
+    nodes: list[dict] = [{"id": "start", "type": "input"}, {"id": "done", "type": "output"}]
+    nodes += [{"id": i, "type": kind} for i, kind in types.items()]
+    for cond, (branches, default) in conditions.items():
+        chosen = [
+            {"condition": {"type": "expr", "expr": f"$.state.{cond} == '{value}'"}, "target": target}
+            for value, target in branches.items()
+        ]
+        nodes.append({"id": cond, "type": "condition", "branches": chosen, "default_target": default})
+    return {
+        "spec_version": "0.2.0",
+        "id": "branches",
+        "name": "branches",
+        "nodes": nodes,
+        "edges": [{"type": "direct", "from": a, "to": b} for a, b in (e.split(">") for e in edges)],
+    }
+
+
+def _steps_run(spec: dict, state: dict, writes: dict[str, Any] | None = None) -> list[str]:
+    """The steps the Microsoft runner calls, in order. `writes` gives a step's update from how often it has run."""
+    export = Export("microsoft_agent_framework", spec)
+    ran: list[str] = []
+
+    def recorder(name: str) -> Any:
+        async def step(_state: dict) -> dict:
+            ran.append(name)
+            update = (writes or {}).get(name)
+            return update(ran.count(name)) if update else {}
+
+        return step
+
+    for node in spec["nodes"]:
+        if node["type"] == "transform":
+            export.ns[f"node_{node['id']}"] = recorder(node["id"])
+    asyncio.run(export.ns["_run_flow_async"](dict(state)))
+    return ran
+
+
+def _transforms(*ids: str) -> dict[str, str]:
+    return dict.fromkeys(ids, "transform")
+
+
+@pytest.mark.parametrize(("choice", "ran"), [("a", ["a1", "a2", "a3"]), ("b", ["b1", "b2"])])
+def test_every_step_of_the_chosen_branch_runs_and_no_other(choice: str, ran: list[str]) -> None:
+    spec = _graph(
+        _transforms("a1", "a2", "a3", "b1", "b2"),
+        ["start>c", "c>a1", "c>b1", "a1>a2", "a2>a3", "a3>done", "b1>b2", "b2>done"],
+        {"c": ({"a": "a1"}, "b1")},
+    )
+    assert _steps_run(spec, {"c": choice}) == ran
+
+
+@pytest.mark.parametrize(
+    ("choice", "ran"),
+    [("a", ["a1", "a2", "z", "after"]), ("b", ["b1", "z", "after"]), ("z", ["z", "after"])],
+)
+def test_branches_that_meet_again_run_the_shared_steps_once(choice: str, ran: list[str]) -> None:
+    spec = _graph(
+        _transforms("a1", "a2", "b1", "z", "after"),
+        ["start>c", "a1>a2", "a2>z", "b1>z", "z>after", "after>done"],
+        {"c": ({"a": "a1", "b": "b1"}, "z")},
+    )
+    assert _steps_run(spec, {"c": choice}) == ran
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "ran"),
+    [("a", "x", ["a", "x1", "x2", "end"]), ("a", "y", ["a", "y", "end"]), ("b", "x", ["b", "end"])],
+)
+def test_a_condition_inside_a_branch(first: str, second: str, ran: list[str]) -> None:
+    spec = _graph(
+        _transforms("a", "b", "x1", "x2", "y", "end"),
+        ["start>c1", "a>c2", "x1>x2", "x2>end", "y>end", "b>end", "end>done"],
+        {"c1": ({"a": "a"}, "b"), "c2": ({"x": "x1"}, "y")},
+    )
+    assert _steps_run(spec, {"c1": first, "c2": second}) == ran
+
+
+@pytest.mark.parametrize(("choice", "ran"), [("a", ["p", "q", "p2", "q2", "after"]), ("b", ["b"])])
+def test_a_fork_inside_a_branch(choice: str, ran: list[str]) -> None:
+    spec = _graph(
+        {**_transforms("p", "q", "p2", "q2", "after", "b"), "fork": "parallel_fork", "join": "parallel_join"},
+        ["start>c", "fork>p", "fork>q", "p>p2", "q>q2", "p2>join", "q2>join", "join>after", "after>done", "b>done"],
+        {"c": ({"a": "fork"}, "b")},
+    )
+    assert _steps_run(spec, {"c": choice}) == ran
+
+
+def test_a_branch_back_to_an_earlier_step_repeats_from_there() -> None:
+    spec = _graph(
+        _transforms("draft", "review", "publish"),
+        ["start>draft", "draft>review", "review>c", "publish>done"],
+        {"c": ({"yes": "publish"}, "draft")},
+    )
+    writes = {"review": lambda times: {"c": "yes" if times == 3 else "no"}}
+    assert _steps_run(spec, {}, writes) == ["draft", "review"] * 3 + ["publish"]
+
+
+def test_a_loop_that_never_leaves_is_stopped() -> None:
+    spec = _graph(_transforms("draft"), ["start>draft", "draft>c"], {"c": ({"yes": "done"}, "draft")})
+    with pytest.raises(RuntimeError, match="loops without end"):
+        _steps_run(spec, {"c": "no"})
+
+
+@pytest.mark.parametrize(("choice", "ran"), [("a", ["first", "a1", "a2"]), ("b", ["first"])])
+def test_the_steps_after_a_conditional_edge(choice: str, ran: list[str]) -> None:
+    spec = _graph(_transforms("first", "a1", "a2"), ["start>first", "a1>a2", "a2>done"], {})
+    branch = {"condition": {"type": "expr", "expr": "$.state.pick == 'a'"}, "to": "a1"}
+    spec["edges"].append({"type": "conditional", "from": "first", "branches": [branch], "default_target": "done"})
+    assert _steps_run(spec, {"pick": choice}) == ran

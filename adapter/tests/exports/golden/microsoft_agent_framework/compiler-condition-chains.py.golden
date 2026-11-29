@@ -115,9 +115,6 @@ def route_first(state: dict) -> str:
         return 'a'
     return 'second'  # default_target
 
-# stub for condition node used as branch target
-async def node_first(state: dict) -> dict: return {}
-
 # a
 async def node_a(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o-mini')
@@ -142,9 +139,6 @@ def route_second(state: dict) -> str:
     if _resolve(state, '$.state.message') == 'c':
         return 'c'
     return 'd'  # default_target
-
-# stub for condition node used as branch target
-async def node_second(state: dict) -> dict: return {}
 
 # b
 async def node_b(state: dict) -> dict:
@@ -228,17 +222,46 @@ async def _run_flow_async(
     if _hitl_resume:
         state.update(_hitl_resume)
 
-    # condition: route via route_first()
-    _route_first = route_first(state)
-    if _route_first == 'a':
-        state = {**state, **(await _exec_node('a', node_a, state, on_node_start, on_node_done))}
-    else:
-        state = {**state, **(await _exec_node('second', node_second, state, on_node_start, on_node_done))}
+    # Conditions decide which way the flow goes, so the runner follows the edges as it runs: of the steps that are
+    # due, the one earliest in the flow goes next. An edge back to an earlier step runs it, and what follows, again.
+    _order = ['first', 'a', 'second', 'b', 'c', 'd', 'tail']
+    _due = {'first'}
+    _runs: dict = {}
+    while _due:
+        _node = min(_due, key=_order.index)
+        _due.remove(_node)
+        _runs[_node] = _runs.get(_node, 0) + 1
+        if _runs[_node] > 25:
+            raise RuntimeError(f'step {_node} ran 25 times: the flow loops without end')
+        if _node == 'first':
+            _route_first = route_first(state)
+            if _route_first == 'a':
+                _due |= {'a'}
+            elif _route_first == 'second':
+                _due |= {'second'}
+        elif _node == 'a':
+            state = {**state, **(await _exec_node('a', node_a, state, on_node_start, on_node_done))}
+            _due |= {'tail'}
+        elif _node == 'second':
+            _route_second = route_second(state)
+            if _route_second == 'b':
+                _due |= {'b'}
+            elif _route_second == 'c':
+                _due |= {'c'}
+            elif _route_second == 'd':
+                _due |= {'d'}
+        elif _node == 'b':
+            state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
+            _due |= {'tail'}
+        elif _node == 'c':
+            state = {**state, **(await _exec_node('c', node_c, state, on_node_start, on_node_done))}
+            _due |= {'tail'}
+        elif _node == 'd':
+            state = {**state, **(await _exec_node('d', node_d, state, on_node_start, on_node_done))}
+            _due |= {'tail'}
+        elif _node == 'tail':
+            state = {**state, **(await _exec_node('tail', node_tail, state, on_node_start, on_node_done))}
 
-    state = {**state, **(await _exec_node('tail', node_tail, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('b', node_b, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('c', node_c, state, on_node_start, on_node_done))}
-    state = {**state, **(await _exec_node('d', node_d, state, on_node_start, on_node_done))}
 
     return state
 
