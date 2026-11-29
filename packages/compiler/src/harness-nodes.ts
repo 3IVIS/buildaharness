@@ -1,6 +1,7 @@
 // The Python code each harness node type compiles to, shared by the Python-target compilers. Generated once from
 // adapter/harness/node_compilers.py with placeholder values; harness-nodes.test.ts checks the output stays equal to
 // what that module produces.
+import { SpecError } from './check-shape.js'
 import { get, repr, str, truthy } from './python.js'
 
 type Node = Record<string, unknown>
@@ -199,7 +200,10 @@ _full_vr = _verify(
 )
 ${out} = _full_vr
 `
-  const layers = enabled.length ? `{${[...new Set(enabled)].map(repr).join(', ')}}` : 'set()'
+  // Python takes whatever it can iterate: a list, the characters of a string; a falsy value gives the empty set
+  if (truthy(enabled) && !Array.isArray(enabled) && typeof enabled !== 'string') throw new SpecError('verification_gate enabled_layers must be a list')
+  const listed: unknown[] = truthy(enabled) ? [...(enabled as unknown[] | string)] : []
+  const layers = listed.length ? `{${[...new Set(listed)].map(repr).join(', ')}}` : 'set()'
   return `from harness.verification import verify as _verify
 from harness.verification import VerificationResult as _VerificationResult
 _full_vr = _verify(

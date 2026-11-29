@@ -8,9 +8,9 @@ not transcluded, since GitHub-rendered markdown has no include mechanism.
 
 | Metric | Count | Source |
 |---|---|---|
-| Frontend tests (vitest) | 6401 across 495 files | `npm test` (root — aggregates src/ and every packages/* workspace) |
+| Frontend tests (vitest) | 6623 across 500 files | `npm test` (root — aggregates src/ and every packages/* workspace) |
 | Adapter tests (pytest) | 2094 | `pytest adapter/tests/ -v` |
 | MAF adapter tests | 43 | `pytest adapter/tests/test_maf_adapter.py -v` |
-| Project-wide tests | 8,495 | pytest + vitest combined |
+| Project-wide tests | 8,717 | pytest + vitest combined |
 | Node types | 27 (14 execution + 13 harness) | `Node`/`HarnessNode` discriminated unions in `spec/schema.ts` |
 | Docker Compose services | 11 | `docker-compose.yml` top-level `services:` keys, excluding one-shot `restart: "no"` init jobs |
