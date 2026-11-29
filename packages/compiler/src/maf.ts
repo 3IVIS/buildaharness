@@ -12,7 +12,7 @@ import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
 import * as harness from './harness-nodes.js'
-import { conditionalEdgesAsNodes, warnUnwiredRoutes } from './mastra.js'
+import { conditionalEdgesAsNodes, uniqueNames, warnUnwiredRoutes } from './mastra.js'
 import { get, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -134,6 +134,16 @@ export function safeId(id: unknown): string {
   })
   return chars.join('').replace(/^[0-9]+/, '') || '_node'
 }
+
+const nodeNames = (spec: RawSpec) => uniqueNames(get<Node[]>(spec, 'nodes', []).map((n) => n.id), safeId)
+
+/** Tools are methods of one class, named by their id: not a keyword, and not one of Python's own __names__. */
+const toolNames = (spec: RawSpec) =>
+  uniqueNames(Object.keys(dictOr(spec['tools'], 'tools')), (id) => {
+    const name = safeId(id)
+    if (PY_KEYWORDS.has(name)) return `${name}_`
+    return name.startsWith('__') ? `tool${name}` : name
+  })
 
 /** A triple-quoted Python string literal. */
 function pyStr(value: unknown): string {
@@ -585,14 +595,6 @@ const BUILTIN_TOOLS: Record<string, MafToolImpl> = {
 const PY_KEYWORDS = new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' '))
 const PY_TYPES: Record<string, string> = { string: 'str', integer: 'int', number: 'float', boolean: 'bool', array: 'list', object: 'dict' }
 
-/** `base`, or `base` numbered until `taken` does not hold it; the result is added to `taken`. */
-function unique(base: string, taken: Set<string>): string {
-  let name = base
-  for (let n = 2; taken.has(name); n++) name = `${base}_${n}`
-  taken.add(name)
-  return name
-}
-
 interface ToolParam { name: string; py: string; type: string; required: boolean }
 
 /**
@@ -618,7 +620,10 @@ function toolParams(spec: RawSpec, tid: unknown, tool: unknown): ToolParam[] | n
   return [...found].map(([name, p]) => {
     let py = name.replace(/\W/g, '_').replace(/^(?=\d|$)/, '_')
     if (PY_KEYWORDS.has(py)) py += '_'
-    return { name, py: unique(py, taken), ...p }
+    const wanted = py
+    for (let n = 2; taken.has(py); n++) py = `${wanted}_${n}`
+    taken.add(py)
+    return { name, py, ...p }
   })
 }
 
@@ -649,9 +654,10 @@ function toolStubs(spec: RawSpec, extra: Record<string, MafToolImpl>): string {
 
   const importLines: string[] = []
   const lines: string[] = ['# ─── Tools (KernelFunctions) ─────────────────────────────────────────────────', '# MCP-source tools: replace the stub body with an async HTTP call to', '# mcp_server_url (set via env var per ADR-001 Q12).', '', 'class _ToolStubs:']
+  const toolName = toolNames(spec)
   for (const [tid, value] of Object.entries(tools)) {
     const tdef = dict(value, 'a tool')
-    const vid = safeId(tid)
+    const vid = toolName(tid)
     const desc = get<unknown>(tdef, 'description', tid)
     const source = get<unknown>(tdef, 'source', 'npm')
     const ref = get<unknown>(tdef, 'tool_ref', tid)
@@ -712,7 +718,7 @@ const NO_FUNCTION = new Set(['input', 'output', 'annotation', 'condition', 'para
 function nodeFunction(node: Node, spec: RawSpec, contextMap: Map<unknown, unknown[]>, warnings: string[], extraToolImpls: Record<string, MafToolImpl>): string | null {
   const ntype: string = node.type
   const nid: string = node.id
-  const vid = safeId(nid)
+  const vid = nodeNames(spec)(nid)
   const label = str(get(node, 'label', nid))
 
   const modelDefault = get<unknown>(dictOr(spec['model_defaults'], 'model_defaults'), 'model', 'gpt-4o-mini')
@@ -785,7 +791,7 @@ return {}
     const { fb_target, fb_retry } = failBranch(node)
 
     const registered = hasOwn(tools, hashable(tool_id, 'tool_id'))
-    const plugin_fn = registered ? `_TOOL_STUBS.${safeId(tool_id)}` : 'None'
+    const plugin_fn = registered ? `_TOOL_STUBS.${toolNames(spec)(tool_id)}` : 'None'
     const implemented = registered && (hasOwn(BUILTIN_TOOLS, tool_id) || hasOwn(extraToolImpls, tool_id))
     const params = registered && !implemented ? toolParams(spec, tool_id, tools[tool_id as string]) : null
     const pyName = (name: string) => params?.find((a) => a.name === name)?.py ?? name
@@ -1086,8 +1092,11 @@ return {${repr(out_field)}: final}
       term_keyword = strip(parts[parts.length - 1] as string).replace(/^['"]+/, '').replace(/['"]+$/, '')
     }
 
+    // an agent listed twice is declared once
+    const members = [...new Set(a_refs)]
+    const agentName = uniqueNames(members, safeId)
     const agentDecls: string[] = []
-    for (const ref of a_refs) {
+    for (const ref of members) {
       const adef = agentFor(agents, ref)
       const model = get<unknown>(adef, 'model', modelDefault)
       const role = get<unknown>(adef, 'role', ref)
@@ -1098,7 +1107,7 @@ return {${repr(out_field)}: final}
       if (truthy(goal)) instructions += `
 
 Goal: ${str(goal)}`
-      const vid_ref = safeId(ref)
+      const vid_ref = agentName(ref)
       agentDecls.push(`${vid_ref}_kernel = _make_kernel(${repr(model)})
 ${vid_ref}_agent  = ChatCompletionAgent(
     kernel=${vid_ref}_kernel,
@@ -1107,12 +1116,12 @@ ${vid_ref}_agent  = ChatCompletionAgent(
 )`)
     }
 
-    const agents_list = a_refs.map((r) => `${safeId(r)}_agent`).join(', ')
+    const agents_list = members.map((r) => `${agentName(r)}_agent`).join(', ')
     // by convention the last agent judges
     if (a_refs.length && isDict(refsValue)) fail('agents must be a list')
     const last: unknown = a_refs.length ? a_refs[a_refs.length - 1] : ''
-    const term_agent_var = truthy(last) ? `${safeId(last)}_agent` : 'None'
-    const term_kernel_var = truthy(last) ? `${safeId(last)}_kernel` : 'None'
+    const term_agent_var = truthy(last) ? `${agentName(last)}_agent` : 'None'
+    const term_kernel_var = truthy(last) ? `${agentName(last)}_kernel` : 'None'
 
     warnings.push(`agent_debate '${str(nid)}': AgentGroupChat — NATIVE MAF mapping (ADR-001 Q11, compare: LG/CR/MA synthesise this as a loop)`)
 
@@ -1203,9 +1212,9 @@ function branchCondition(branch: Dict): string {
   return `${lhs} ${py_op} ${repr(value)}`
 }
 
-function conditionRouter(node: Node): string {
+function conditionRouter(node: Node, nodeName: (id: unknown) => string): string {
   const nid: string = node.id
-  const vid = safeId(nid)
+  const vid = nodeName(nid)
   const branches = listOr(node.branches, 'branches')
   const def = get<unknown>(node, 'default_target', '')
   const label = get<unknown>(node, 'label', nid)
@@ -1215,9 +1224,9 @@ function conditionRouter(node: Node): string {
     const branch = dict(entry, 'a branch')
     const target = get<unknown>(branch, 'target', '')
     const py_cond = branchCondition(branch)
-    lines.push(`    if ${py_cond}:`, `        return ${repr(safeId(target))}`)
+    lines.push(`    if ${py_cond}:`, `        return ${repr(nodeName(target))}`)
   }
-  lines.push(truthy(def) ? `    return ${repr(safeId(def))}  # default_target` : "    return '__end__'", '')
+  lines.push(truthy(def) ? `    return ${repr(nodeName(def))}  # default_target` : "    return '__end__'", '')
   return lines.join('\n')
 }
 
@@ -1238,6 +1247,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
   }
 
   const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', '    # Merge HITL resume payload into state so downstream nodes see it.', '    if _hitl_resume:', '        state.update(_hitl_resume)', '']
+  const nodeName = nodeNames(spec)
   const visited = new Set<unknown>()
 
   function walk(nid: string): void {
@@ -1245,7 +1255,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     const node = byId.get(nid)
     if (!node) return
     const ntype: string = node.type
-    const vid = safeId(nid)
+    const vid = nodeName(nid)
 
     if (ntype === 'input' || ntype === 'annotation') {
       visited.add(nid)
@@ -1259,7 +1269,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     if (ntype === 'parallel_fork') {
       visited.add(nid)
       const branch_ids = parallel.get(nid) ?? []
-      const calls = branch_ids.map((bid) => `_exec_node(${repr(bid)}, node_${safeId(bid)}, state, on_node_start, on_node_done)`).join(', ')
+      const calls = branch_ids.map((bid) => `_exec_node(${repr(bid)}, node_${nodeName(bid)}, state, on_node_start, on_node_done)`).join(', ')
       lines.push(`    # parallel_fork → asyncio.gather for branches: ${str(branch_ids)}`, `    _par_results = await asyncio.gather(${calls})`, '    for _r in _par_results:', '        state = {**state, **_r}', '')
       for (const bid of branch_ids) visited.add(bid)
       const join = forkToJoin.get(nid)
@@ -1297,7 +1307,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
       // a branch to the output (or a note) ends the flow there: there is nothing to run
       const run = (target: any): string => {
         const type = byId.get(target)?.type
-        return type === 'output' || type === 'annotation' ? '        pass' : `        state = {**state, **(await _exec_node(${repr(target)}, node_${safeId(target)}, state, on_node_start, on_node_done))}`
+        return type === 'output' || type === 'annotation' ? '        pass' : `        state = {**state, **(await _exec_node(${repr(target)}, node_${nodeName(target)}, state, on_node_start, on_node_done))}`
       }
       let first = true
       for (const b of branches) {
@@ -1305,7 +1315,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
         if (!truthy(target)) continue
         const kw = first ? '    if' : '    elif'
         first = false
-        lines.push(`${kw} _route_${vid} == ${repr(safeId(target))}:`, run(target))
+        lines.push(`${kw} _route_${vid} == ${repr(nodeName(target))}:`, run(target))
       }
       if (truthy(def_target)) lines.push(first ? '    if True:' : '    else:', run(def_target))
       lines.push('')
@@ -1377,17 +1387,18 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
     helpers(spec),
     kernelFactory(spec),
     memoryStores(spec),
-    toolStubs(spec, extraToolImpls),
+    toolStubs(graphSpec, extraToolImpls),
     hasOutputMap(spec) ? toolFieldHelper : '',
     harnessEnabled ? harnessPreamble() : '',
   ]
 
   const nodeFunctions: string[] = ['# ─── Node functions ──────────────────────────────────────────────────────────', '']
+  const nodeName = nodeNames(graphSpec)
   for (const node of sorted) {
     if (node.type === 'condition') {
-      nodeFunctions.push(conditionRouter(node))
+      nodeFunctions.push(conditionRouter(node, nodeName))
       // a condition may be another condition's branch target, which the flow runner calls
-      const vid = safeId(node.id)
+      const vid = nodeName(node.id)
       nodeFunctions.push(`# stub for condition node used as branch target
 async def node_${vid}(state: dict) -> dict: return {}
 `)

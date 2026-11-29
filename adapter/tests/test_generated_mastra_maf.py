@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 from itertools import pairwise
 from pathlib import Path
@@ -214,3 +215,48 @@ def test_a_conditional_edge_picks_the_path(runtime: str, shape: str, answer: str
         state = run_mastra(compile_mastra(spec)[0], {"message": answer}, tmp_path)
     assert took(state) == expected[answer]
     assert state["message"] == answer
+
+
+# ─── ids that give the same identifier ───────────────────────────────────────
+
+# a-b and a_b, ids Python or JavaScript cannot write, and keywords
+CLASHING = ["a-b", "a_b", "1st", "2st", "class", "x.y"]
+
+
+def clashing_flow() -> dict:
+    tools = {tool: {"tool_ref": "t", "source": "local"} for tool in CLASHING}
+    nodes = [{"id": f"n.{i}" if i == "x.y" else i, "type": "tool_invoke", "tool_id": i} for i in CLASHING]
+    for node in nodes:
+        node["output_map"] = {"result": "from_" + node["tool_id"]}
+    return flow(nodes, tools=tools)
+
+
+def test_maf_ids_that_clash_stay_apart() -> None:
+    code, _ = compile_maf(clashing_flow())
+    # every stub answers with the id its message names
+    code = re.sub(r'return "Tool (\S+) is not yet configured in this runtime\."', r'return "\1"', code)
+    state = run_maf(code, {})
+    assert {i: state["from_" + i] for i in CLASHING} == {i: i for i in CLASHING}
+
+
+def test_mastra_ids_that_clash_stay_apart(tmp_path: Path) -> None:
+    code, _ = compile_mastra(clashing_flow())
+    code = re.sub(r'throw new Error\("Implement (\S+) tool"\)', r'return { result: "\1" }', code)
+    state = run_mastra(code, {}, tmp_path)
+    assert {i: state["from_" + i] for i in CLASHING} == {i: i for i in CLASHING}
+
+
+@pytest.mark.parametrize("runtime", ["maf", "mastra"])
+def test_debate_agents_that_clash_stay_apart(runtime: str) -> None:
+    debate = {"id": "d", "type": "agent_debate", "config": {"agents": ["Senior Writer", "Senior_Writer"]}}
+    agents = [{"id": "Senior Writer", "role": "ONE"}, {"id": "Senior_Writer", "role": "TWO"}]
+    spec = flow([debate], agents=agents)
+    if runtime == "maf":
+        code = compile_maf(spec)[0]
+        declared = re.findall(r"^    (\w+)_agent  = ChatCompletionAgent", code, re.M)
+    else:
+        code = compile_mastra(spec)[0]
+        declared = re.findall(r"^    const (.+)Model = ", code, re.M)
+        checked = subprocess.run(["node", "--input-type=module", "--check"], input=code, text=True, capture_output=True)
+        assert checked.returncode == 0, checked.stderr[:600]
+    assert len(declared) == len(set(declared)) == 2

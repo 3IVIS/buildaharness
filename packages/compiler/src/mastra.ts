@@ -14,10 +14,32 @@ type Node = any
 export const ADAPTER_VERSION = '0.1.0'
 export const MASTRA_PKG = '@mastra/core@^0.10.0'
 
-/** A node or agent id as a camelCase TypeScript identifier. */
+/** A node, tool or agent id as a camelCase TypeScript identifier. Different ids can give the same one. */
 export function safeId(id: string): string {
-  const [first, ...rest] = replaceAll(id, '-', '_').split('_')
-  return first + rest.map((p) => p.slice(0, 1).toUpperCase() + p.slice(1).toLowerCase()).join('')
+  const [first, ...rest] = id.replace(/[^\p{L}\p{N}_$]/gu, '_').split('_')
+  const name = first + rest.map((p) => p.slice(0, 1).toUpperCase() + p.slice(1).toLowerCase()).join('')
+  return /^\p{N}/u.test(name) ? `_${name}` : name || '_node'
+}
+
+/** The identifier of each id: `base(id)`, numbered where an earlier id already has it. */
+export function uniqueNames(ids: readonly unknown[], base: (id: any) => string): (id: unknown) => string {
+  const names = new Map<unknown, string>()
+  const taken = new Set<string>()
+  for (const id of ids) {
+    if (names.has(id)) continue
+    const wanted = base(id)
+    let name = wanted
+    for (let n = 2; taken.has(name); n++) name = `${wanted}_${n}`
+    taken.add(name)
+    names.set(id, name)
+  }
+  return (id) => names.get(id) ?? base(id)
+}
+
+const nodeNames = (spec: RawSpec) => uniqueNames(get<Node[]>(spec, 'nodes', []).map((n) => n.id), safeId)
+const toolNames = (spec: RawSpec) => {
+  const defined = get<any>(spec, 'tools', {})
+  return uniqueNames(truthy(defined) ? Object.keys(defined) : [], safeId)
 }
 
 // Backslashes first, or they would undo the escapes that follow.
@@ -200,10 +222,9 @@ const HARNESS_DESCRIPTIONS: Record<string, string> = {
   process_concept: "seed task graph from process concept",
 }
 
-function harnessStep(node: Node): string {
+function harnessStep(node: Node, vid: string): string {
   const ntype = node.type
   const nid = node.id
-  const vid = safeId(nid)
   const desc = lookup(HARNESS_DESCRIPTIONS, ntype) ?? ntype
   return `// Harness node: ${ntype} — ${desc}
 // State-transparent: receives the full accumulated state and passes it through.
@@ -222,8 +243,8 @@ const ${vid}Step = createStep({
 `
 }
 
-function branchFlattenStep(conditionId: string): string {
-  const fid = `_bf_${safeId(conditionId)}`
+function branchFlattenStep(conditionId: string, vid: string): string {
+  const fid = `_bf_${vid}`
   return `// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
 // This step merges all branch outputs into a flat state object.
 const ${fid}Step = createStep({
@@ -293,8 +314,9 @@ function tools(spec: RawSpec): string {
   const defined = get<any>(spec, 'tools', {})
   if (!truthy(defined)) return ''
   const lines = ["// ─── Tool stubs ──────────────────────────────────────────────────────────────", '// See: https://mastra.ai/docs/tools', '']
+  const toolName = toolNames(spec)
   for (const [id, tool] of Object.entries<any>(defined)) {
-    const vid = safeId(id)
+    const vid = toolName(id)
     const body = lookup(BUILTIN_TOOLS, id)
     // a built-in body reads context.query
     const params = body ? null : toolParams(spec, id, tool)
@@ -365,7 +387,8 @@ function failBranch(node: Node): { target: string; attempts: unknown } {
 function stepForNode(node: Node, spec: RawSpec, warnings: string[], contextFrom: string[] | undefined): string {
   const ntype: string = node.type
   const nid: string = node.id
-  const vid = safeId(nid)
+  const nodeName = nodeNames(spec)
+  const vid = nodeName(nid)
   const label = get(node, 'label', nid)
   const agents = new Map<string, any>(get<any[]>(spec, 'agents', []).map((a) => [a.id, a]))
   const stateSchema = get<any>(spec, 'state_schema', {})
@@ -431,7 +454,7 @@ ${indented}
 
   if (ntype === 'tool_invoke') {
     const tool_id = str(get(node, 'tool_id', ''))
-    const tool_var = tool_id ? `${safeId(tool_id)}Tool` : 'undefined'
+    const tool_var = tool_id ? `${toolNames(spec)(tool_id)}Tool` : 'undefined'
     const { target: fb_target, attempts: fb_retry } = failBranch(node)
     // input_map: parameter → state path. Without one the tool gets the whole state.
     const context = isObject(node.input_map) && truthy(node.input_map)
@@ -674,7 +697,7 @@ ${merge}
     if (contextFrom?.length) {
       context.push('    const _ctxParts = []')
       for (const id of contextFrom) {
-        const v = `_ctx${safeId(id)}`
+        const v = `_ctx${nodeName(id)}`
         context.push(`    const ${v} = getStepResult({ id: ${dumps(id)} })`)
         context.push(`    if (${v}) _ctxParts.push(Object.entries(${v}).map(([k, v]) => \`\${k}: \${String(v)}\`).join('\\n'))`)
       }
@@ -701,18 +724,21 @@ ${merge}
     const max_rounds = str(get(cfg, 'max_rounds', 10))
     const out_field = str(get(cfg, 'output_field', 'debateTranscript'))
     const term_cond = get<string>(truthy(cfg.termination_condition) ? cfg.termination_condition : {}, 'expr', '')
+    const agentName = uniqueNames(a_refs, safeId)
     const members = a_refs.map((ref) => ({
       ref,
       model: get(agents.get(ref) ?? {}, 'model', modelDefault),
       role: get(agents.get(ref) ?? {}, 'role', ref),
     }))
-    const agent_inits = members.map((m) => `    const ${safeId(m.ref)}Model = _openaiProvider(${dumps(m.model)}) // ${str(m.role)}`).join('\n')
+    // an agent listed twice is declared once
+    const declared = [...new Map(members.map((m) => [m.ref, m])).values()]
+    const agent_inits = declared.map((m) => `    const ${agentName(m.ref)}Model = _openaiProvider(${dumps(m.model)}) // ${str(m.role)}`).join('\n')
     warnings.push(`agent_debate '${nid}': multi-agent loop synthesised — consider using Mastra's Agent API with custom turn management for production`)
     const keyword = term_cond.includes(' contains ') ? (term_cond.split(' contains ').pop() as string) : 'VERDICT'
     const _break_cond = term_cond ? `if (lastMessage.includes(${dumps(keyword)})) break` : ''
     const termination = term_cond ? dumps(term_cond) : 'max_rounds reached'
-    const model_map = members.map((m) => `      [${dumps(`${safeId(m.ref)}Model`)}]: ${safeId(m.ref)}Model,`).join('\n')
-    const speakers = members.map((m) => `        [${dumps(`${safeId(m.ref)}Model`)}, ${dumps(m.role)}],`).join('\n')
+    const model_map = declared.map((m) => `      [${dumps(`${agentName(m.ref)}Model`)}]: ${agentName(m.ref)}Model,`).join('\n')
+    const speakers = members.map((m) => `        [${dumps(`${agentName(m.ref)}Model`)}, ${dumps(m.role)}],`).join('\n')
     return wrap(PASSTHROUGH, RECORD, `    // agent_debate: ${max_rounds} rounds, agents: ${repr(a_refs)}
     // termination: ${termination}
 ${agent_inits}
@@ -750,7 +776,7 @@ ${speakers}
     throw new Error('Subgraph ${flow_ref} not yet wired — see comment above')`)
   }
 
-  if (lookup(HARNESS_DESCRIPTIONS, ntype) !== undefined) return harnessStep(node)
+  if (lookup(HARNESS_DESCRIPTIONS, ntype) !== undefined) return harnessStep(node, vid)
 
   if (ntype === 'parallel_join') {
     // the branches' results arrive keyed by step id (.parallel())
@@ -824,6 +850,7 @@ function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, st
     return ['', lines.join('\n')]
   }
 
+  const nodeName = nodeNames(spec)
   const visited = new Set<string>()
   const flattenSteps: string[] = []
   const parallel = findParallelGroups(nodes, edges)
@@ -843,7 +870,7 @@ function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, st
     const node = graph.byId.get(nid)
     if (!node) return
     const ntype: string = node.type
-    const vid = safeId(nid)
+    const vid = nodeName(nid)
     const follow = (id: string | undefined) => { if (id !== undefined) walk(id) }
 
     if (ntype === 'input' || ntype === 'annotation') {
@@ -859,7 +886,7 @@ function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, st
     if (ntype === 'parallel_fork') {
       visited.add(nid)
       const branches = parallel.get(nid) ?? []
-      lines.push(`  .parallel([${branches.map((b) => `${safeId(b)}Step`).join(', ')}])`)
+      lines.push(`  .parallel([${branches.map((b) => `${nodeName(b)}Step`).join(', ')}])`)
       for (const b of branches) visited.add(b)
       const join = forkToJoin.get(nid)
       if (join) walk(join)
@@ -887,7 +914,7 @@ function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, st
           const ends = type === 'output' || type === 'annotation'
           if (NO_STEP_IN_BRANCH.has(type) && !ends) continue
           const safe = jsCondition(cond)
-          if (!ends) branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${safeId(target)}Step],`)
+          if (!ends) branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${nodeName(target)}Step],`)
           prior.push(safe)
         }
       }
@@ -898,15 +925,15 @@ function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, st
         else if (!NO_STEP_IN_BRANCH.has(type)) {
           if (prior.length) {
             const negated = prior.map((e) => `!(${e})`).join(' && ')
-            branchLines.push(`    [async ({ inputData }) => Boolean(${negated}), ${safeId(fallback)}Step],  // default`)
-          } else branchLines.push(`    [async () => true, ${safeId(fallback)}Step],  // default`)
+            branchLines.push(`    [async ({ inputData }) => Boolean(${negated}), ${nodeName(fallback)}Step],  // default`)
+          } else branchLines.push(`    [async () => true, ${nodeName(fallback)}Step],  // default`)
         }
       }
       if (branchLines.length) {
         lines.push('  .branch([', ...branchLines, '  ])')
         // .branch() output is keyed by step id: flatten it for the steps that follow
-        flattenSteps.push(branchFlattenStep(nid))
-        lines.push(`  .then(_bf_${safeId(nid)}Step)`)
+        flattenSteps.push(branchFlattenStep(nid, vid))
+        lines.push(`  .then(_bf_${vid}Step)`)
       }
 
       const targets = new Set<string>([...branches.map((b) => get<string>(b, 'target', '')), ...(fallback ? [fallback] : [])])
@@ -950,11 +977,11 @@ export function compileMastra(input: RawSpec): CompileResult {
   const steps: string[] = []
   for (const id of topoSort(nodes, edges)) {
     const node = nodes.find((n) => n.id === id)
-    if (node && !NO_STEP.has(node.type)) steps.push(stepForNode(node, spec, warnings, contextFrom.get(id)))
+    if (node && !NO_STEP.has(node.type)) steps.push(stepForNode(node, graphSpec, warnings, contextFrom.get(id)))
   }
 
   const [flattenSteps, chain] = workflowChain(graphSpec, warnings, routes)
   const memory = nodes.some((n) => isLocalMemory(spec, n)) ? LOCAL_MEMORY : ''
-  const code = [header(spec), tools(spec), memory, "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
+  const code = [header(spec), tools(graphSpec), memory, "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), flattenSteps, chain].filter(Boolean).join('\n')
   return { code, warnings }
 }
