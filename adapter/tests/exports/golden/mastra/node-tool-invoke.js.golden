@@ -38,9 +38,9 @@ const callToolStep = createStep({
   description: "call_tool",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Invoke tool 'echo'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const result = await echoTool.execute({ context: { "query": (_state?.["message"] ?? null) } })
     return { ..._state, ["tool_result"]: result?.["result"] ?? result }
   },

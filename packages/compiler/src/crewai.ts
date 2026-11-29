@@ -1438,7 +1438,10 @@ function crewAndKickoff(spec: RawSpec, crewTasks: string[], copies: string[], hy
   for (const f of required) {
     const id = key(f, 'state_schema.required')
     const property = entry(dict(properties, 'state_schema.properties'), f, 'state_schema.required')
-    examples.set(id, [examples.get(id)?.[0] ?? f, `<${str(get<unknown>(property, 'type', 'str'))}>`])
+    // of a list of types, the first that is not null, as the API's initial state does
+    const type = get<unknown>(property, 'type', 'str')
+    const named = Array.isArray(type) ? (type.find((t) => t !== 'null') ?? 'null') : type
+    examples.set(id, [examples.get(id)?.[0] ?? f, `<${str(named)}>`])
   }
   const example = '{' + [...examples.values()].map(([f, v]) => `${repr(f)}: ${repr(v)}`).join(', ') + '}'
 

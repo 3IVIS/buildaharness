@@ -24,9 +24,9 @@ const preparePositionStep = createStep({
   description: "Advocate prepares opening",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='advocate', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -48,7 +48,7 @@ const debateStep = createStep({
   description: "Moderated debate",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_debate: 12 rounds, agents: ['advocate', 'devil_advocate', 'judge']
     // termination: "$.last_message contains 'VERDICT'"
     const advocateModel = _openaiProvider("gpt-4o") // Debate Advocate
@@ -78,7 +78,7 @@ const debateStep = createStep({
         if (lastMessage.includes("'VERDICT'")) break
       }
     }
-    return { debate_transcript: transcript.join("\n") }
+    return { ...inputData, ["debate_transcript"]: transcript.join("\n") }
   },
 })
 
@@ -87,13 +87,13 @@ const formatOutputStep = createStep({
   description: "Format A2A response",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const state = inputData ?? {}
     const out = {}
-    out["proposition"] = state.proposition
-    out["transcript"] = state.debate_transcript
-    out["verdict"] = state.verdict
-    return out
+    out["proposition"] = (state?.["proposition"] ?? null)
+    out["transcript"] = (state?.["debate_transcript"] ?? null)
+    out["verdict"] = (state?.["verdict"] ?? null)
+    return { ...state, ...out }
   },
 })
 

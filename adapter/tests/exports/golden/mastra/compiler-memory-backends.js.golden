@@ -24,9 +24,9 @@ const w1Step = createStep({
   description: "w1",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_write: store='pg', backend='postgres' → Python adapter bridge
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = String(_state?.["message"] ?? '')
     const _value = (_state?.["message"] ?? null)
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
@@ -48,9 +48,9 @@ const w2Step = createStep({
   description: "w2",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_write: store='rd', backend='redis' → Python adapter bridge
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = "fixed-key"
     const _value = (_state?.["message"] ?? null)
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
@@ -72,9 +72,9 @@ const r1Step = createStep({
   description: "r1",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: store='pg', backend='postgres' → Python adapter bridge
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = ""
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(`${_adapterUrl}/run/memory_read`, {
@@ -97,9 +97,9 @@ const r2Step = createStep({
   description: "r2",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: store='rd', backend='redis' → Python adapter bridge
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = String(_state?.["message"] ?? '')
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(`${_adapterUrl}/run/memory_read`, {
@@ -122,9 +122,9 @@ const r3Step = createStep({
   description: "r3",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: store='vec', mode='semantic'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const memory = mastra?.memory
     let other = null
     if (memory) {

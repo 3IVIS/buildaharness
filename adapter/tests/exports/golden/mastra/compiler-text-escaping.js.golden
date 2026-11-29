@@ -27,8 +27,8 @@ const askStep = createStep({
   answer: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Back\\slash, `tick`, ${dollar}, \u00e9 \ud83c\udf89\nsecond line",

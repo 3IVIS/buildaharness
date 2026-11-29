@@ -29,8 +29,8 @@ const classifyStep = createStep({
   response: z.string().optional(),  // Final moderation response
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { object } = await generateObject({
       model: _openaiProvider("gpt-4o"),
       system: "You are a content moderation classifier. Classify the severity as low, medium, or high. Respond with JSON only \u2014 no preamble.",
@@ -50,13 +50,13 @@ const humanReviewStep = createStep({
   description: "Human review \u2014 high severity",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Suspend workflow and wait for human input
     // timeout_seconds: 86400
     // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
-      return { reviewer_outcome: resumeData }
+      return { ...inputData, ["reviewer_outcome"]: resumeData }
     }
     await suspend({
       prompt: "High-severity content requires your review.\n\nContent: {{$.state.content}}\nReason: {{$.state.classification.reason}}\n\nPlease provide your decision.",
@@ -66,7 +66,7 @@ const humanReviewStep = createStep({
 }),
       resume_schema_fields: ["decision", "reviewer_note"],
     })
-    return { reviewer_outcome: null }
+    return { ...inputData, ["reviewer_outcome"]: null }
   },
 })
 
@@ -80,8 +80,8 @@ const autoRespondStep = createStep({
   response: z.string().optional(),  // Final moderation response
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "You are a content moderator. Write a clear, constructive moderation response.",
@@ -97,29 +97,55 @@ Reason: ${String(_state?.["classification"]?.["reason"] ?? '')}`,
   },
 })
 
-// Branch-flatten: Mastra delivers { [step_id]: output } after .branch().
-// This step merges all branch outputs into a flat state object.
-const _bf_routeStep = createStep({
-  id: "_bf_route",
-  description: "Flatten keyed branch output after condition route",
+// ─── Routing ──────────────────────────────────────────────────────────────────
+// Steps are chained in dependency order; one that the taken path does not reach only passes the state on.
+const _holds = (test) => {
+  try { return Boolean(test()) } catch { return false }
+}
+const _ran = (getStepResult, id) => Boolean(getStepResult({ id }))
+// a condition's step returns the state it saw, which its choice is made from
+const _took = (getStepResult, id, pick, target) => {
+  const seen = getStepResult({ id })
+  return Boolean(seen) && pick(seen) === target
+}
+const _passOn = (id) => createStep({
+  id,
+  description: "Not on the taken path",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => {
-    const _raw = inputData ?? {}
-    const _vals = Object.values(_raw)
-    // Flatten when every value is either null/undefined (non-ran branch step) OR an object
-    // (ran branch step output). Mastra delivers { step_id: output | null } after .branch().
-    const _canFlatten = _vals.length > 0 && _vals.every(
-      v => v === null || v === undefined || (typeof v === "object" && !Array.isArray(v))
-    )
-    if (_canFlatten) {
-      return _vals
-        .filter(v => v !== null && v !== undefined)
-        .reduce((acc, v) => ({ ...acc, ...v }), {})
-    }
-    return _raw
-  },
+  execute: async ({ inputData }) => inputData ?? {},
 })
+// .branch() and .parallel() deliver { [step id]: output }
+const _merge = (id) => createStep({
+  id,
+  description: "Merge the state",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
+})
+
+const routeStep = createStep({
+  id: "route",
+  description: "Route by severity",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async ({ inputData }) => inputData ?? {},
+})
+// the first branch that holds, else the default
+const _pick_route = (inputData) => {
+  if (_holds(() => inputData?.classification?.severity == 'high')) return "human_review"
+  return "auto_respond"
+}
+
+const _runs_humanReview = ({ getStepResult }) => _took(getStepResult, "route", _pick_route, "human_review")
+const _skip_humanReviewStep = _passOn("_skip_humanReview")
+
+const _bf_humanReviewStep = _merge("_bf_humanReview")
+
+const _runs_autoRespond = ({ getStepResult }) => _took(getStepResult, "route", _pick_route, "auto_respond")
+const _skip_autoRespondStep = _passOn("_skip_autoRespond")
+
+const _bf_autoRespondStep = _merge("_bf_autoRespond")
 
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
@@ -136,10 +162,15 @@ export const contentModerationHitlFlowWorkflow = createWorkflow({
 
 contentModerationHitlFlowWorkflow
   .then(classifyStep)
+  .then(routeStep)
   .branch([
-    [async ({ inputData }) => Boolean(inputData?.classification?.severity == 'high'), humanReviewStep],
-    [async ({ inputData }) => Boolean(!(inputData?.classification?.severity == 'high')), autoRespondStep],  // default
+    [async (ctx) => _runs_humanReview(ctx), humanReviewStep],
+    [async (ctx) => !_runs_humanReview(ctx), _skip_humanReviewStep],
   ])
-  .then(_bf_routeStep)
-  // output node — workflow ends here
+  .then(_bf_humanReviewStep)
+  .branch([
+    [async (ctx) => _runs_autoRespond(ctx), autoRespondStep],
+    [async (ctx) => !_runs_autoRespond(ctx), _skip_autoRespondStep],
+  ])
+  .then(_bf_autoRespondStep)
   .commit()
