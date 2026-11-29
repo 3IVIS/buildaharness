@@ -24,9 +24,9 @@ const aStep = createStep({
   description: "a",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='x', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -44,9 +44,9 @@ const bStep = createStep({
   description: "b",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='y', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -64,7 +64,7 @@ const joinStep = createStep({
   description: "join",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // parallel_join: Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten all
     // step outputs so downstream steps see a single-level state dict (no step-ID wrapper).
     const _raw = inputData ?? {}

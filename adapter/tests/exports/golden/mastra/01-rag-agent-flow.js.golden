@@ -24,9 +24,9 @@ const retrieveStep = createStep({
   description: "Semantic retrieval",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: semantic retrieval from Qdrant store 'knowledge_base'
-    const _state   = { ...(triggerData ?? {}), ...inputData }
+    const _state   = { ...inputData }
     const _question = String(_state.question ?? _state[Object.keys(_state)[0]] ?? '')
     // Embed via LiteLLM (EMBED_BASE_URL) so the call appears in Langfuse
     const _embBase = process.env.EMBED_BASE_URL || process.env.OPENAI_BASE_URL || 'http://localhost:11434/v1'
@@ -60,7 +60,7 @@ const formatContextStep = createStep({
   description: "Format chunks",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // fn_ref: rag_utils:format_chunks (inlined — no Python state needed)
     const state = inputData ?? {}
     const chunks = Array.isArray(state.retrieved_chunks) ? state.retrieved_chunks : []
@@ -85,8 +85,8 @@ const generateStep = createStep({
   answer: z.string().optional(),  // Generated grounded answer
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("mistral:latest"),
       system: "You are a helpful assistant. Answer using only the provided context. If the context is insufficient, say so clearly \u2014 do not guess.",
@@ -108,9 +108,9 @@ const cacheQaStep = createStep({
   description: "Cache Q&A pair",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_write: store='qa_cache', backend='redis' → Python adapter bridge
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = String(_state?.["question"] ?? '')
     const _value = (_state?.["answer"] ?? null)
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'

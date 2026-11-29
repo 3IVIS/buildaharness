@@ -29,9 +29,9 @@ const saveStep = createStep({
   description: "save",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_write: store='notes', tier='short', mode='upsert'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = (_state?.["message"] ?? null)
     const _value = (_state?.["secret"] ?? null)
     _memory.set(_memoryKey("notes", _key), _value)
@@ -44,9 +44,9 @@ const loadStep = createStep({
   description: "load",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // memory_read: key-value from store 'notes'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = (_state?.["message"] ?? null)
     // a key nothing wrote to keeps a value the state already has
     const _value = _memory.get(_memoryKey("notes", _key)) ?? _state["recalled"] ?? null
@@ -64,8 +64,8 @@ const askStep = createStep({
   answer: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",

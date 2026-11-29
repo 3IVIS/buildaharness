@@ -28,8 +28,8 @@ const aStep = createStep({
   other: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",
@@ -50,8 +50,8 @@ const bStep = createStep({
   other: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",
@@ -72,8 +72,8 @@ const cStep = createStep({
   other: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",
@@ -94,8 +94,8 @@ const dStep = createStep({
   other: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",
@@ -116,8 +116,8 @@ const tailStep = createStep({
   other: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",

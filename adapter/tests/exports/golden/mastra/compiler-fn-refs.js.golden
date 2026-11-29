@@ -24,11 +24,10 @@ const bridgedStep = createStep({
   description: "bridged",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // fn_ref: my_tools.text:shout → Python adapter bridge
-    // Merge triggerData + all prior step outputs so the Python function sees
-    // the full accumulated state (not just the immediate predecessor's output).
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    // Every step passes the whole state on, so the Python function sees all of it.
+    const _state = { ...inputData }
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(`${_adapterUrl}/run/fn_ref`, {
       method: 'POST',
@@ -50,7 +49,7 @@ const bareStep = createStep({
   description: "bare",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // fn_ref: ./transforms/local (bare module — not callable via bridge)
     // TODO: implement ./transforms/local or add it to the bridge allowlist
     return inputData ?? {}
@@ -62,7 +61,7 @@ const inlineStep = createStep({
   description: "inline",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // fn_ref: format_rag_context (bare module — not callable via bridge)
     // TODO: implement format_rag_context or add it to the bridge allowlist
     return inputData ?? {}
@@ -78,8 +77,8 @@ const aStep = createStep({
   other: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",
@@ -100,8 +99,8 @@ const bStep = createStep({
   other: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",
@@ -118,15 +117,15 @@ const joinStep = createStep({
   description: "join",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // parallel_join with join_fn_ref: my_tools.merge:combine → Python adapter bridge
     // Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten values first,
-    // then merge triggerData so Python functions receive a single-level state dict.
+    // so Python functions receive a single-level state dict.
     const _rawIn = inputData ?? {}
     const _flatIn = Object.values(_rawIn)
       .filter(v => v !== null && v !== undefined && typeof v === 'object' && !Array.isArray(v))
       .reduce((acc, v) => ({ ...acc, ...v }), {})
-    const _state = { ...triggerData, ..._flatIn }
+    const _state = { ..._flatIn }
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(`${_adapterUrl}/run/fn_ref`, {
       method: 'POST',

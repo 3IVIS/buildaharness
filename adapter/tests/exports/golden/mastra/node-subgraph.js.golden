@@ -24,7 +24,7 @@ const childStep = createStep({
   description: "child",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // subgraph: flow_ref='node-llm-call'
     // Import the compiled workflow and trigger it:
     // const { nodeLlmCallWorkflow } = await import('node-llm-call')
@@ -43,8 +43,8 @@ const afterStep = createStep({
   answer: z.string().optional(),
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "Answer briefly.",

@@ -29,8 +29,8 @@ const classifyStep = createStep({
   response: z.string().optional(),  // Final moderation response
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { object } = await generateObject({
       model: _openaiProvider("gpt-4o"),
       system: "You are a content moderation classifier. Classify the severity as low, medium, or high. Respond with JSON only \u2014 no preamble.",
@@ -50,13 +50,13 @@ const humanReviewStep = createStep({
   description: "Human review \u2014 high severity",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Suspend workflow and wait for human input
     // timeout_seconds: 86400
     // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
-      return { reviewer_outcome: resumeData }
+      return { ...inputData, ["reviewer_outcome"]: resumeData }
     }
     await suspend({
       prompt: "High-severity content requires your review.\n\nContent: {{$.state.content}}\nReason: {{$.state.classification.reason}}\n\nPlease provide your decision.",
@@ -66,7 +66,7 @@ const humanReviewStep = createStep({
 }),
       resume_schema_fields: ["decision", "reviewer_note"],
     })
-    return { reviewer_outcome: null }
+    return { ...inputData, ["reviewer_outcome"]: null }
   },
 })
 
@@ -80,8 +80,8 @@ const autoRespondStep = createStep({
   response: z.string().optional(),  // Final moderation response
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),
       system: "You are a content moderator. Write a clear, constructive moderation response.",

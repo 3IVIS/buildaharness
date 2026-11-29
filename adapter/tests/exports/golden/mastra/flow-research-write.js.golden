@@ -55,13 +55,13 @@ const clarifyStep = createStep({
   description: "Clarify goal",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Suspend workflow and wait for human input
     // timeout_seconds: 86400
     // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
-      return { clarifications: resumeData }
+      return { ...inputData, ["clarifications"]: resumeData }
     }
     await suspend({
       prompt: "Before planning, I need a few details to scope the research correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. Target audience (e.g. executive summary, technical deep-dive, blog post)\n2. Desired output format (e.g. markdown report, bullet summary, long-form article)\n3. Any sources to prefer or exclude\n4. Approximate length (e.g. 500 words, 2000 words)",
@@ -73,7 +73,7 @@ const clarifyStep = createStep({
 }),
       resume_schema_fields: ["audience", "output_format", "source_prefs", "length"],
     })
-    return { clarifications: null }
+    return { ...inputData, ["clarifications"]: null }
   },
 })
 
@@ -91,8 +91,8 @@ const planQueriesStep = createStep({
   final_document: z.string().optional(),  // Polished final document (maps to write_file execution step)
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { object } = await generateObject({
       model: _openaiProvider("gpt-4o"),
       system: "You are the planning engine of an autonomous task-execution system. Your job is to decompose a research goal into 2\u20134 concrete sub-topics that can be researched in parallel. Respond with JSON only \u2014 no explanation, no markdown.",
@@ -116,9 +116,9 @@ const researchAStep = createStep({
   description: "Research sub-topic A",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -139,9 +139,9 @@ const researchBStep = createStep({
   description: "Research sub-topic B",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -162,9 +162,9 @@ const researchCStep = createStep({
   description: "Research sub-topic C",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -185,7 +185,7 @@ const joinResearchStep = createStep({
   description: "Collect research branches",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // parallel_join: Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten all
     // step outputs so downstream steps see a single-level state dict (no step-ID wrapper).
     const _raw = inputData ?? {}
@@ -201,9 +201,9 @@ const synthesiseStep = createStep({
   description: "Synthesise findings",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='synthesiser', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -224,13 +224,13 @@ const draftDocumentStep = createStep({
   description: "Draft document",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='writer', memory_access='isolated'
     const _ctxParts = []
     const _ctxjoinResearch = getStepResult({ id: "join_research" })
     if (_ctxjoinResearch) _ctxParts.push(Object.entries(_ctxjoinResearch).map(([k, v]) => `${k}: ${String(v)}`).join('\n'))
     const _ctxStr = _ctxParts.length > 0 ? `\n\nContext from prior steps:\n${_ctxParts.join('\n\n')}` : ''
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -256,13 +256,13 @@ const qualityReviewStep = createStep({
   description: "Quality review",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // Suspend workflow and wait for human input
     // timeout_seconds: 86400
     // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
-      return { reviewer_feedback: resumeData }
+      return { ...inputData, ["reviewer_feedback"]: resumeData }
     }
     await suspend({
       prompt: "Please review the draft document below.\n\nOriginal goal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\n\n---\n{{$.state.draft}}\n---\n\nProvide your decision and any specific revision notes.",
@@ -272,7 +272,7 @@ const qualityReviewStep = createStep({
 }),
       resume_schema_fields: ["decision", "revision_notes"],
     })
-    return { reviewer_feedback: null }
+    return { ...inputData, ["reviewer_feedback"]: null }
   },
 })
 
@@ -281,9 +281,9 @@ const reviseDocumentStep = createStep({
   description: "Revise document",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='writer', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -307,10 +307,10 @@ const finaliseStep = createStep({
   description: "Finalise document",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     const state = inputData ?? {}
     const out = {}
-    return out
+    return { ...state, ...out }
   },
 })
 

@@ -24,7 +24,7 @@ const debateStep = createStep({
   description: "debate",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_debate: 2 rounds, agents: ['x', 'y']
     // termination: max_rounds reached
     const xModel = _openaiProvider("gpt-4o") // ROLE-X
@@ -51,7 +51,7 @@ const debateStep = createStep({
         
       }
     }
-    return { answer: transcript.join("\n") }
+    return { ...inputData, ["answer"]: transcript.join("\n") }
   },
 })
 

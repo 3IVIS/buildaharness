@@ -55,9 +55,9 @@ const researchAStep = createStep({
   description: "Research topic A",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher_a', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -83,9 +83,9 @@ const researchBStep = createStep({
   description: "Research topic B",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher_b', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -111,9 +111,9 @@ const researchCStep = createStep({
   description: "Research topic C",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='researcher_c', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -139,7 +139,7 @@ const joinStep = createStep({
   description: "Collect all findings",
   inputSchema: z.record(z.unknown()),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // parallel_join: Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten all
     // step outputs so downstream steps see a single-level state dict (no step-ID wrapper).
     const _raw = inputData ?? {}
@@ -155,9 +155,9 @@ const crossAnalyseStep = createStep({
   description: "Cross-topic analysis",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // agent_role → agent_ref='analyst', memory_access='isolated'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -183,14 +183,14 @@ const writeReportStep = createStep({
   description: "Write comparative report",
   inputSchema: z.object({}).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
     // tool_approval=human — consider adding a suspend() gate before tool calls
     // agent_role → agent_ref='report_writer', memory_access='shared'
     const _ctxParts = []
     const _ctxjoin = getStepResult({ id: "join" })
     if (_ctxjoin) _ctxParts.push(Object.entries(_ctxjoin).map(([k, v]) => `${k}: ${String(v)}`).join('\n'))
     const _ctxStr = _ctxParts.length > 0 ? `\n\nContext from prior steps:\n${_ctxParts.join('\n\n')}` : ''
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider("gpt-4o")
     const { text } = await generateText({
       model: agentModel,
@@ -225,8 +225,8 @@ const qualityCheckStep = createStep({
   final_report: z.string().optional(),  // Final comparative report
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
-    const _state = { ...(triggerData ?? {}), ...inputData }
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    const _state = { ...inputData }
     const { object } = await generateObject({
       model: _openaiProvider("gpt-4o"),
       system: "You are a quality reviewer. Check whether the report covers all topics and addresses the context. Respond with JSON only.",

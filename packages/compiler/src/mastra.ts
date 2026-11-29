@@ -47,7 +47,7 @@ const tsEscape = (s: string) => replaceAll(replaceAll(replaceAll(s, '\\', '\\\\'
 const tsStr = (s: string) => `\`${tsEscape(s)}\``
 
 /** A `{{key}}` / `{{$.state.key}}` prompt template as a TypeScript template literal. */
-export function tsPrompt(s: string, dataVar = 'triggerData'): string {
+export function tsPrompt(s: string, dataVar = 'inputData'): string {
   const escaped = tsEscape(s)
   const result = escaped.replace(/\{\{([^}]+)\}\}/g, (_match, inner: string) => {
     const key = inner.trim().replace(/^\$\.state\./, '').replace(/^\$\./, '')
@@ -75,6 +75,13 @@ function jsValue(value: unknown, root: string): string {
 }
 
 const stateKey = (path: unknown) => str(path).replace(/^\$\.(state\.)?/, '')
+
+/** A transform mapping's source: a path into the state, or into what the mapping has written so far (`$.output.`). */
+function mappingSource(from: string): string {
+  const written = /^(\$\.output|out)\./.exec(from)
+  if (written) return jsValue(`$.${from.slice(written[0].length)}`, 'out')
+  return jsValue(from.replace(/^state\./, '$.state.'), 'state')
+}
 
 /**
  * The parameters a tool takes: its input_schema's properties, then anything else a tool_invoke node passes it.
@@ -399,7 +406,7 @@ function stepForNode(node: Node, spec: RawSpec, warnings: string[], contextFrom:
   description: ${dumps(label)},
   inputSchema: ${input_schema},
   outputSchema: ${output_schema},
-  execute: async ({ inputData, triggerData, resumeData, suspend, getStepResult, mastra }) => {
+  execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
 ${body}
   },
 })
@@ -414,7 +421,7 @@ ${body}
     const max_tok = str(get(params, 'max_tokens', 512))
     const temp = str(get(params, 'temperature', 0.7))
     const { target: fb_target, attempts: fb_retry } = failBranch(node)
-    const state_merge = '    const _state = { ...(triggerData ?? {}), ...inputData }'
+    const state_merge = '    const _state = { ...inputData }'
     const core_body = truthy(node.structured_output)
       ? `${state_merge}
     const { object } = await generateObject({
@@ -465,7 +472,7 @@ ${indented}
     const returned = isObject(node.output_map) && truthy(node.output_map)
       ? `{ ..._state, ${Object.entries(node.output_map).map(([name, to]) => `[${dumps(stateKey(to))}]: ${field(name)}`).join(', ')} }`
       : '{ ..._state, result: result }'
-    const merge = '    const _state = { ...(triggerData ?? {}), ...inputData }'
+    const merge = '    const _state = { ...inputData }'
     const body = truthy(fb_target) ? `    // Invoke tool '${tool_id}' with fail_branch → '${fb_target}' (max_attempts=${fb_retry})
 ${merge}
     for (let _attempt = 0; _attempt < ${fb_retry}; _attempt++) {
@@ -507,9 +514,8 @@ ${merge}
       else if (fn_ref.includes(':')) {
         const [mod_name, fn_name] = splitOnce(fn_ref, ':')
         body = `    // fn_ref: ${fn_ref} → Python adapter bridge
-    // Merge triggerData + all prior step outputs so the Python function sees
-    // the full accumulated state (not just the immediate predecessor's output).
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    // Every step passes the whole state on, so the Python function sees all of it.
+    const _state = { ...inputData }
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/fn_ref\`, {
       method: 'POST',
@@ -529,13 +535,11 @@ ${merge}
     } else {
       const lines = ['    const state = inputData ?? {}', '    const out = {}']
       for (const m of mapping) {
-        const from = get<string>(m, 'from', '')
         const to = get<string>(m, 'to', '')
-        const expression = replaceAll(replaceAll(from, '$.state.', 'state.'), '$.output.', 'out.')
         const key = to.includes('.') ? (to.split('.').pop() as string) : to
-        lines.push(`    out[${dumps(key)}] = ${expression}`)
+        lines.push(`    out[${dumps(key)}] = ${mappingSource(str(get(m, 'from', '')))}`)
       }
-      lines.push('    return out')
+      lines.push('    return { ...state, ...out }')
       body = lines.join('\n')
     }
     return wrap(PASSTHROUGH, RECORD, body)
@@ -553,14 +557,14 @@ ${merge}
     // In Mastra ^0.10.x, suspend() signals a pause; the step is re-invoked on
     // resume with resumeData set — so we check resumeData first.
     if (resumeData !== undefined && resumeData !== null) {
-      return { ${out_key}: resumeData }
+      return { ...inputData, [${dumps(out_key)}]: resumeData }
     }
     await suspend({
       prompt: ${dumps(prompt)},
       schema: ${zod_resume},
       resume_schema_fields: ${dumps(resume_fields)},
     })
-    return { ${out_key}: null }`)
+    return { ...inputData, [${dumps(out_key)}]: null }`)
   }
 
   if (ntype === 'memory_read') {
@@ -577,7 +581,7 @@ ${merge}
     const emb_model = get(store, 'embedding_model', 'nomic-embed-text')
     let body: string
     if (mode === 'semantic' && backend === 'qdrant') body = `    // memory_read: semantic retrieval from Qdrant store '${store_id}'
-    const _state   = { ...(triggerData ?? {}), ...inputData }
+    const _state   = { ...inputData }
     const _question = String(_state.question ?? _state[Object.keys(_state)[0]] ?? '')
     // Embed via LiteLLM (EMBED_BASE_URL) so the call appears in Langfuse
     const _embBase = process.env.EMBED_BASE_URL || process.env.OPENAI_BASE_URL || 'http://localhost:11434/v1'
@@ -607,7 +611,7 @@ ${merge}
       const backend2 = backend
       const key_access = tsResolveStateExpr(query_exp, '_state', true)
       body = `    // memory_read: store='${store_id}', backend='${backend2}' → Python adapter bridge
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = ${key_access}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/memory_read\`, {
@@ -623,13 +627,13 @@ ${merge}
     const _readResult = (_data?.value !== undefined) ? _data.value : null
     return { ..._state, ${out_key}: _readResult }`
     } else if (mode !== 'semantic') body = `    // memory_read: key-value from store '${store_id}'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = ${jsValue(get(node, 'key_expr', ''), '_state')}
     // a key nothing wrote to keeps a value the state already has
     const _value = _memory.get(_memoryKey(${dumps(store_id)}, _key)) ?? _state[${dumps(out_key)}] ?? null
     return { ..._state, [${dumps(out_key)}]: _value }`
     else body = `    // memory_read: store='${store_id}', mode='${mode}'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const memory = mastra?.memory
     let ${out_key} = null
     if (memory) {
@@ -653,7 +657,7 @@ ${merge}
       const key_access = tsResolveStateExpr(key_expr, '_state', true)
       const val_access = tsResolveStateExpr(val_expr, '_state', false)
       body = `    // memory_write: store='${store_id}', backend='${backend}' → Python adapter bridge
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = ${key_access}
     const _value = ${val_access}
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
@@ -670,7 +674,7 @@ ${merge}
     } else {
       if (!['', 'in_memory'].includes(backend)) warnings.push(`memory_write '${nid}': backend '${backend}' is not wired; the value is kept in memory only`)
       body = `    // memory_write: store='${store_id}', tier='${tier}', mode='${write_mode}'
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const _key = ${jsValue(key_expr, '_state')}
     const _value = ${jsValue(val_expr, '_state')}
     _memory.set(_memoryKey(${dumps(store_id)}, _key), _value)
@@ -706,7 +710,7 @@ ${merge}
     }
     const ctx_block = context.length ? `\n${context.join('\n')}` : ''
     return wrap(PASSTHROUGH, RECORD, `${hitl_comment}    // agent_role → agent_ref='${agent_ref}', memory_access='${mem_acc}'${ctx_block}
-    const _state = { ...(triggerData ?? {}), ...inputData }
+    const _state = { ...inputData }
     const agentModel = _openaiProvider(${dumps(model)})
     const { text } = await generateText({
       model: agentModel,
@@ -762,7 +766,7 @@ ${speakers}
         ${_break_cond}
       }
     }
-    return { ${out_field}: transcript.join("\\n") }`)
+    return { ...inputData, [${dumps(out_field)}]: transcript.join("\\n") }`)
   }
 
   if (ntype === 'subgraph') {
@@ -787,12 +791,12 @@ ${speakers}
       const [_mod_name, _fn_name] = splitOnce(_join_fn_ref, ':')
       body = `    // parallel_join with join_fn_ref: ${_join_fn_ref} → Python adapter bridge
     // Mastra's .parallel() delivers { [stepId]: stepOutput } — flatten values first,
-    // then merge triggerData so Python functions receive a single-level state dict.
+    // so Python functions receive a single-level state dict.
     const _rawIn = inputData ?? {}
     const _flatIn = Object.values(_rawIn)
       .filter(v => v !== null && v !== undefined && typeof v === 'object' && !Array.isArray(v))
       .reduce((acc, v) => ({ ...acc, ...v }), {})
-    const _state = { ...triggerData, ..._flatIn }
+    const _state = { ..._flatIn }
     const _adapterUrl = process.env.ADAPTER_URL ?? 'http://adapter:8000'
     const _resp = await fetch(\`\${_adapterUrl}/run/fn_ref\`, {
       method: 'POST',
@@ -816,7 +820,7 @@ ${speakers}
   }
 
   warnings.push(`Node type '${ntype}' ('${nid}'): stub step emitted`)
-  return wrap(PASSTHROUGH, 'z.object({})', `    // TODO: implement ${ntype} step\n    return {}`)
+  return wrap(PASSTHROUGH, RECORD, `    // TODO: implement ${ntype} step\n    return inputData ?? {}`)
 }
 
 const NO_STEP_IN_BRANCH = new Set(['input', 'output', 'annotation', 'parallel_fork', 'condition'])
