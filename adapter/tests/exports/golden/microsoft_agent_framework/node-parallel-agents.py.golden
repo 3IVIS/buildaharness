@@ -120,9 +120,7 @@ async def node_a(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='x',
-        instructions="""You are ROLE-X. A test agent.
-
-    Goal: GOAL-ROLE-X""",
+        instructions='You are ROLE-X. A test agent.\n\nGoal: GOAL-ROLE-X',
     )
     task  = _render("""BRANCH-A {{$.state.message}}""", state)
     history = ChatHistory()
@@ -158,9 +156,7 @@ async def node_a(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o-mini')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are ROLE-X. A test agent.
-
-    Goal: GOAL-ROLE-X"""))
+            role=AuthorRole.SYSTEM, content='You are ROLE-X. A test agent.\n\nGoal: GOAL-ROLE-X'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -186,9 +182,7 @@ async def node_b(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='y',
-        instructions="""You are ROLE-Y. A test agent.
-
-    Goal: GOAL-ROLE-Y""",
+        instructions='You are ROLE-Y. A test agent.\n\nGoal: GOAL-ROLE-Y',
     )
     task  = _render("""BRANCH-B {{$.state.message}}""", state)
     history = ChatHistory()
@@ -224,9 +218,7 @@ async def node_b(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o-mini')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are ROLE-Y. A test agent.
-
-    Goal: GOAL-ROLE-Y"""))
+            role=AuthorRole.SYSTEM, content='You are ROLE-Y. A test agent.\n\nGoal: GOAL-ROLE-Y'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()

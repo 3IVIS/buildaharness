@@ -148,17 +148,7 @@ async def node_clarify_goal(state: dict) -> dict:
         return {}
     raise _HitlPause(
         node_id='clarify_goal',
-        prompt=_render("""Before generating a flow plan, I need a few details.
-
-    Goal: {{$.state.goal}}
-    Available tools: {{$.state.skills_available}}
-
-    Please answer:
-    1. Preferred adapter runtime (langgraph / crewai / mastra / microsoft_agent_framework)
-    2. Does this flow need human-in-the-loop steps? (yes/no — will add hitl_breakpoint nodes)
-    3. Will tasks run in parallel? (yes/no — will add parallel_fork/join)
-    4. Should clarification questions be asked at runtime? (yes/no — will add a clarify hitl_breakpoint at flow start)
-    5. Min tasks (default: 3) and max tasks (default: 8)""", state),
+        prompt=_render('Before generating a flow plan, I need a few details.\n\nGoal: {{$.state.goal}}\nAvailable tools: {{$.state.skills_available}}\n\nPlease answer:\n1. Preferred adapter runtime (langgraph / crewai / mastra / microsoft_agent_framework)\n2. Does this flow need human-in-the-loop steps? (yes/no — will add hitl_breakpoint nodes)\n3. Will tasks run in parallel? (yes/no — will add parallel_fork/join)\n4. Should clarification questions be asked at runtime? (yes/no — will add a clarify hitl_breakpoint at flow start)\n5. Min tasks (default: 3) and max tasks (default: 8)', state),
         fields=['preferred_adapter', 'needs_hitl', 'parallel_tasks', 'needs_clarify', 'min_tasks', 'max_tasks'],
     )
     return {}
@@ -173,37 +163,9 @@ async def node_generate_flowspec(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='planner',
-        instructions="""You are FlowSpec Planning Engine. Generates buildaharness FlowSpec JSON from a natural language goal. Knows the FlowSpec v0.2.0 schema: node types (input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role, agent_debate), edge types (direct, conditional), and state_schema conventions. Always responds with valid JSON and nothing else.
-
-    Goal: Produce a complete, valid FlowSpec v0.2.0 JSON for the given goal. Use the minimum number of nodes needed. Always include input and output nodes. Add hitl_breakpoint for any step requiring human action. Use parallel_fork/join for independent tasks that can run concurrently.""",
+        instructions='You are FlowSpec Planning Engine. Generates buildaharness FlowSpec JSON from a natural language goal. Knows the FlowSpec v0.2.0 schema: node types (input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role, agent_debate), edge types (direct, conditional), and state_schema conventions. Always responds with valid JSON and nothing else.\n\nGoal: Produce a complete, valid FlowSpec v0.2.0 JSON for the given goal. Use the minimum number of nodes needed. Always include input and output nodes. Add hitl_breakpoint for any step requiring human action. Use parallel_fork/join for independent tasks that can run concurrently.',
     )
-    task  = _render("""Generate a complete FlowSpec v0.2.0 JSON for this goal.
-
-    Goal: {{$.state.goal}}
-    Preferred adapter: {{$.state.clarifications.preferred_adapter}}
-    Needs HITL: {{$.state.clarifications.needs_hitl}}
-    Parallel tasks: {{$.state.clarifications.parallel_tasks}}
-    Needs clarify node: {{$.state.clarifications.needs_clarify}}
-    Min tasks: {{$.state.clarifications.min_tasks}}
-    Max tasks: {{$.state.clarifications.max_tasks}}
-    Available tools: {{$.state.skills_available}}
-
-    FlowSpec v0.2.0 rules:
-    - spec_version must be "0.2.0"
-    - id must be kebab-case
-    - nodes[] must include exactly one input node and at least one output node
-    - Every node needs: id, type, label, position {x, y}
-    - Node types: input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role
-    - Every edge needs: type ("direct"), from, to
-    - All edge targets must reference valid node ids
-    - state_schema must cover all values read/written by nodes via output_key
-    - For llm_call: include system_prompt, prompt_template with {{$.state.field}} references
-    - For condition: branches[] with condition.type and condition.expr, plus default_target
-    - For parallel_fork: targets[] must match existing node ids
-    - For hitl_breakpoint: include prompt and resume_schema
-    - Positions: space nodes 280px apart horizontally, 260px vertically for branches
-
-    Respond with valid FlowSpec JSON only — no explanation, no markdown fences.""", state)
+    task  = _render('Generate a complete FlowSpec v0.2.0 JSON for this goal.\n\nGoal: {{$.state.goal}}\nPreferred adapter: {{$.state.clarifications.preferred_adapter}}\nNeeds HITL: {{$.state.clarifications.needs_hitl}}\nParallel tasks: {{$.state.clarifications.parallel_tasks}}\nNeeds clarify node: {{$.state.clarifications.needs_clarify}}\nMin tasks: {{$.state.clarifications.min_tasks}}\nMax tasks: {{$.state.clarifications.max_tasks}}\nAvailable tools: {{$.state.skills_available}}\n\nFlowSpec v0.2.0 rules:\n- spec_version must be "0.2.0"\n- id must be kebab-case\n- nodes[] must include exactly one input node and at least one output node\n- Every node needs: id, type, label, position {x, y}\n- Node types: input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role\n- Every edge needs: type ("direct"), from, to\n- All edge targets must reference valid node ids\n- state_schema must cover all values read/written by nodes via output_key\n- For llm_call: include system_prompt, prompt_template with {{$.state.field}} references\n- For condition: branches[] with condition.type and condition.expr, plus default_target\n- For parallel_fork: targets[] must match existing node ids\n- For hitl_breakpoint: include prompt and resume_schema\n- Positions: space nodes 280px apart horizontally, 260px vertically for branches\n\nRespond with valid FlowSpec JSON only — no explanation, no markdown fences.', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -237,9 +199,7 @@ async def node_generate_flowspec(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are FlowSpec Planning Engine. Generates buildaharness FlowSpec JSON from a natural language goal. Knows the FlowSpec v0.2.0 schema: node types (input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role, agent_debate), edge types (direct, conditional), and state_schema conventions. Always responds with valid JSON and nothing else.
-
-    Goal: Produce a complete, valid FlowSpec v0.2.0 JSON for the given goal. Use the minimum number of nodes needed. Always include input and output nodes. Add hitl_breakpoint for any step requiring human action. Use parallel_fork/join for independent tasks that can run concurrently."""))
+            role=AuthorRole.SYSTEM, content='You are FlowSpec Planning Engine. Generates buildaharness FlowSpec JSON from a natural language goal. Knows the FlowSpec v0.2.0 schema: node types (input, output, llm_call, tool_invoke, condition, parallel_fork, parallel_join, hitl_breakpoint, memory_read, memory_write, subgraph, transform, agent_role, agent_debate), edge types (direct, conditional), and state_schema conventions. Always responds with valid JSON and nothing else.\n\nGoal: Produce a complete, valid FlowSpec v0.2.0 JSON for the given goal. Use the minimum number of nodes needed. Always include input and output nodes. Add hitl_breakpoint for any step requiring human action. Use parallel_fork/join for independent tasks that can run concurrently.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -265,26 +225,9 @@ async def node_scrutinise_plan(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='scrutiniser',
-        instructions="""You are Plan Scrutiniser. Reviews FlowSpec drafts for correctness and completeness. Checks edge targets, state field coverage, node type appropriateness, and whether the flow will actually achieve the stated goal.
-
-    Goal: Produce a detailed scrutiny report identifying any issues with the draft FlowSpec. Be specific — name the node IDs and fields that are wrong.""",
+        instructions='You are Plan Scrutiniser. Reviews FlowSpec drafts for correctness and completeness. Checks edge targets, state field coverage, node type appropriateness, and whether the flow will actually achieve the stated goal.\n\nGoal: Produce a detailed scrutiny report identifying any issues with the draft FlowSpec. Be specific — name the node IDs and fields that are wrong.',
     )
-    task  = _render("""Scrutinise this FlowSpec draft for correctness.
-
-    Original goal: {{$.state.goal}}
-    Preferred adapter: {{$.state.clarifications.preferred_adapter}}
-    Draft FlowSpec: {{$.state.draft_flowspec}}
-
-    Check:
-    1. Every edge from/to references a valid node id
-    2. Every condition branch target references a valid node id
-    3. Every parallel_fork target references a valid node id
-    4. Every output_key used in a node is defined in state_schema.properties
-    5. The flow can actually achieve the goal (correct node types, prompts are task-appropriate)
-    6. At least one path from input to output exists
-    7. No isolated nodes (every non-input/output node has at least one incoming and one outgoing edge)
-
-    Respond with JSON: { "issues": [ { "severity": "error|warning", "node_id": "...", "field": "...", "message": "..." } ], "overall": "pass|fail" }""", state)
+    task  = _render('Scrutinise this FlowSpec draft for correctness.\n\nOriginal goal: {{$.state.goal}}\nPreferred adapter: {{$.state.clarifications.preferred_adapter}}\nDraft FlowSpec: {{$.state.draft_flowspec}}\n\nCheck:\n1. Every edge from/to references a valid node id\n2. Every condition branch target references a valid node id\n3. Every parallel_fork target references a valid node id\n4. Every output_key used in a node is defined in state_schema.properties\n5. The flow can actually achieve the goal (correct node types, prompts are task-appropriate)\n6. At least one path from input to output exists\n7. No isolated nodes (every non-input/output node has at least one incoming and one outgoing edge)\n\nRespond with JSON: { "issues": [ { "severity": "error|warning", "node_id": "...", "field": "...", "message": "..." } ], "overall": "pass|fail" }', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -318,9 +261,7 @@ async def node_scrutinise_plan(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Plan Scrutiniser. Reviews FlowSpec drafts for correctness and completeness. Checks edge targets, state field coverage, node type appropriateness, and whether the flow will actually achieve the stated goal.
-
-    Goal: Produce a detailed scrutiny report identifying any issues with the draft FlowSpec. Be specific — name the node IDs and fields that are wrong."""))
+            role=AuthorRole.SYSTEM, content='You are Plan Scrutiniser. Reviews FlowSpec drafts for correctness and completeness. Checks edge targets, state field coverage, node type appropriateness, and whether the flow will actually achieve the stated goal.\n\nGoal: Produce a detailed scrutiny report identifying any issues with the draft FlowSpec. Be specific — name the node IDs and fields that are wrong.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -355,19 +296,9 @@ async def node_refine_flowspec(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='refiner',
-        instructions="""You are FlowSpec Refiner. Applies scrutiny feedback to improve a draft FlowSpec. Makes targeted corrections without restructuring the whole flow unless necessary.
-
-    Goal: Produce a corrected FlowSpec that addresses all issues identified by the scrutiniser. Always respond with valid JSON and nothing else.""",
+        instructions='You are FlowSpec Refiner. Applies scrutiny feedback to improve a draft FlowSpec. Makes targeted corrections without restructuring the whole flow unless necessary.\n\nGoal: Produce a corrected FlowSpec that addresses all issues identified by the scrutiniser. Always respond with valid JSON and nothing else.',
     )
-    task  = _render("""Fix the FlowSpec based on scrutiny feedback.
-
-    Original FlowSpec: {{$.state.draft_flowspec}}
-    Scrutiny issues: {{$.state.scrutiny_result.issues}}
-
-    Fix each error-severity issue. Address warning-severity issues if they are straightforward.
-    Do not restructure the entire flow — make targeted corrections only.
-
-    Respond with the corrected FlowSpec JSON only — no explanation.""", state)
+    task  = _render('Fix the FlowSpec based on scrutiny feedback.\n\nOriginal FlowSpec: {{$.state.draft_flowspec}}\nScrutiny issues: {{$.state.scrutiny_result.issues}}\n\nFix each error-severity issue. Address warning-severity issues if they are straightforward.\nDo not restructure the entire flow — make targeted corrections only.\n\nRespond with the corrected FlowSpec JSON only — no explanation.', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -401,9 +332,7 @@ async def node_refine_flowspec(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are FlowSpec Refiner. Applies scrutiny feedback to improve a draft FlowSpec. Makes targeted corrections without restructuring the whole flow unless necessary.
-
-    Goal: Produce a corrected FlowSpec that addresses all issues identified by the scrutiniser. Always respond with valid JSON and nothing else."""))
+            role=AuthorRole.SYSTEM, content='You are FlowSpec Refiner. Applies scrutiny feedback to improve a draft FlowSpec. Makes targeted corrections without restructuring the whole flow unless necessary.\n\nGoal: Produce a corrected FlowSpec that addresses all issues identified by the scrutiniser. Always respond with valid JSON and nothing else.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -422,15 +351,7 @@ async def node_refine_flowspec(state: dict) -> dict:
 # Validate FlowSpec schema
 async def node_validate_schema(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Validate this FlowSpec against the v0.2.0 rules.
-
-    FlowSpec: {{$.state.draft_flowspec}}
-
-    Required top-level fields: spec_version (must be "0.2.0"), id (kebab-case), nodes (array, min 2), edges (array).
-    Required per node: id, type, position.
-    Required per edge: type ("direct"), from, to.
-
-    Respond with JSON: { "valid": true/false, "errors": ["error 1", ...] }""", state)
+    prompt = _render('Validate this FlowSpec against the v0.2.0 rules.\n\nFlowSpec: {{$.state.draft_flowspec}}\n\nRequired top-level fields: spec_version (must be "0.2.0"), id (kebab-case), nodes (array, min 2), edges (array).\nRequired per node: id, type, position.\nRequired per edge: type ("direct"), from, to.\n\nRespond with JSON: { "valid": true/false, "errors": ["error 1", ...] }', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a FlowSpec v0.2.0 schema validator. Check the spec against the schema rules. Respond with JSON only."""))

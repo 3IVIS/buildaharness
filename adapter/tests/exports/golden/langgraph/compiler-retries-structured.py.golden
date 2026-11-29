@@ -256,23 +256,23 @@ def node_fallback(state: FlowState) -> dict:
 def node_classify(state: FlowState) -> dict:
     for _attempt in range(2):
         try:
-        llm = _make_llm('openai/gpt-4o-mini', temperature=0.1, max_tokens=64)
-        messages = [
-            SystemMessage(content="""Answer briefly."""),
-            HumanMessage(content=_render("""CLASSIFY {{$.state.message}}""", state)),
-        ]
-        response = _invoke_with_trace('classify', 'openai/gpt-4o-mini', llm, messages)
-        try:
-        _resp_val = (
-            json.loads(_strip_code_fence(response.content))
-            if isinstance(response.content, str)
-            else response.content
-        )
-        if isinstance(_resp_val, dict) and 'answer' in _resp_val:
-            _resp_val = _resp_val['answer']
-    except Exception:
-        _resp_val = None
-    return {'answer': _resp_val}
+            llm = _make_llm('openai/gpt-4o-mini', temperature=0.1, max_tokens=64)
+            messages = [
+                SystemMessage(content="""Answer briefly."""),
+                HumanMessage(content=_render("""CLASSIFY {{$.state.message}}""", state)),
+            ]
+            response = _invoke_with_trace('classify', 'openai/gpt-4o-mini', llm, messages)
+            try:
+                _resp_val = (
+                    json.loads(_strip_code_fence(response.content))
+                    if isinstance(response.content, str)
+                    else response.content
+                )
+                if isinstance(_resp_val, dict) and 'answer' in _resp_val:
+                    _resp_val = _resp_val['answer']
+            except Exception:
+                _resp_val = None
+            return {'answer': _resp_val}
         except Exception as _e:
             if _attempt == 2 - 1:
                 err = RuntimeError(str(_e))

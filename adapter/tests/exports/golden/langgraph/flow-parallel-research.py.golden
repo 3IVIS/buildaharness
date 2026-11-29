@@ -271,15 +271,7 @@ def node_research_a(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [web_search, fetch_url])
-    _task  = _render("""Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.
-
-    Topic: {{$.state.topics[0]}}
-    Context: {{$.state.context}}
-
-    For each finding, include:
-    - The key insight (1–2 sentences)
-    - The source URL
-    - Relevance to the context""", state)
+    _task  = _render('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[0]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('research_a', 'gpt-4o', _agent, [SystemMessage(content="""You are Research Specialist — Topic A. Gather at least 5 key findings on the assigned topic, with source URLs for each."""), HumanMessage(content=_task)], recursion_limit=21)
     # expected_output: '5+ structured findings, each with insight, source URL, and relevance note. JSON: { "topic": "...", "findings": [ { "insight": "...", "source": "...", "relevance": "..." } ] }'
@@ -315,15 +307,7 @@ def node_research_b(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [web_search, fetch_url])
-    _task  = _render("""Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.
-
-    Topic: {{$.state.topics[1]}}
-    Context: {{$.state.context}}
-
-    For each finding, include:
-    - The key insight (1–2 sentences)
-    - The source URL
-    - Relevance to the context""", state)
+    _task  = _render('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[1]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('research_b', 'gpt-4o', _agent, [SystemMessage(content="""You are Research Specialist — Topic B. Gather at least 5 key findings on the assigned topic, with source URLs for each."""), HumanMessage(content=_task)], recursion_limit=21)
     # expected_output: '5+ structured findings, each with insight, source URL, and relevance note. JSON: { "topic": "...", "findings": [ { "insight": "...", "source": "...", "relevance": "..." } ] }'
@@ -359,15 +343,7 @@ def node_research_c(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [web_search, fetch_url])
-    _task  = _render("""Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.
-
-    Topic: {{$.state.topics[2]}}
-    Context: {{$.state.context}}
-
-    For each finding, include:
-    - The key insight (1–2 sentences)
-    - The source URL
-    - Relevance to the context""", state)
+    _task  = _render('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[2]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('research_c', 'gpt-4o', _agent, [SystemMessage(content="""You are Research Specialist — Topic C. Gather at least 5 key findings on the assigned topic, with source URLs for each."""), HumanMessage(content=_task)], recursion_limit=21)
     # expected_output: '5+ structured findings, each with insight, source URL, and relevance note. JSON: { "topic": "...", "findings": [ { "insight": "...", "source": "...", "relevance": "..." } ] }'
@@ -410,15 +386,7 @@ def node_cross_analyse(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Analyse the findings across all research topics. Identify:
-    1. Shared themes (what appears across multiple topics)
-    2. Key contrasts (where topics diverge or conflict)
-    3. Synthesis insights (what the combined picture reveals that no single topic shows)
-
-    Context: {{$.state.context}}
-    Findings A: {{$.state.findings_a}}
-    Findings B: {{$.state.findings_b}}
-    Findings C: {{$.state.findings_c}}""", state)
+    _task  = _render('Analyse the findings across all research topics. Identify:\n1. Shared themes (what appears across multiple topics)\n2. Key contrasts (where topics diverge or conflict)\n3. Synthesis insights (what the combined picture reveals that no single topic shows)\n\nContext: {{$.state.context}}\nFindings A: {{$.state.findings_a}}\nFindings B: {{$.state.findings_b}}\nFindings C: {{$.state.findings_c}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('cross_analyse', 'gpt-4o', _agent, [SystemMessage(content="""You are Cross-Topic Analyst. Produce a structured cross-analysis: shared themes, key contrasts, and synthesis insights."""), HumanMessage(content=_task)], recursion_limit=9)
     # expected_output: 'Structured cross-analysis: shared themes (2–4), key contrasts (2–4), synthesis insights (1–3). 400–600 words.'
@@ -460,15 +428,7 @@ def node_write_report(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Write the final comparative report.
-
-    Topics researched: {{$.state.topics}}
-    Context: {{$.state.context}}
-    Requested format: {{$.state.output_format}}
-    Cross-analysis: {{$.state.cross_analysis}}
-    Findings A: {{$.state.findings_a}}
-    Findings B: {{$.state.findings_b}}
-    Findings C: {{$.state.findings_c}}""", state)
+    _task  = _render('Write the final comparative report.\n\nTopics researched: {{$.state.topics}}\nContext: {{$.state.context}}\nRequested format: {{$.state.output_format}}\nCross-analysis: {{$.state.cross_analysis}}\nFindings A: {{$.state.findings_a}}\nFindings B: {{$.state.findings_b}}\nFindings C: {{$.state.findings_c}}', state)
     _ctx_parts = []
     if state.get('all_findings'): _ctx_parts.append('all_findings: ' + str(state['all_findings']))
     _ctx_str = ('\n\nContext from prior steps:\n' + '\n\n'.join(_ctx_parts)) if _ctx_parts else ''
@@ -506,15 +466,7 @@ def node_quality_check(state: FlowState) -> dict:
     llm = _make_llm('gpt-4o', temperature=0.7, max_tokens=1024)
     messages = [
         SystemMessage(content="""You are a quality reviewer. Check whether the report covers all topics and addresses the context. Respond with JSON only."""),
-        HumanMessage(content=_render("""Quality check this comparative report.
-
-    Topics: {{$.state.topics}}
-    Context: {{$.state.context}}
-    Report: {{$.state.final_report}}
-
-    Check: (1) all topics covered, (2) cross-analysis present, (3) sources cited, (4) addresses context.
-
-    Respond with JSON: { "passed": true/false, "issues": ["issue 1", ...] }""", state)),
+        HumanMessage(content=_render('Quality check this comparative report.\n\nTopics: {{$.state.topics}}\nContext: {{$.state.context}}\nReport: {{$.state.final_report}}\n\nCheck: (1) all topics covered, (2) cross-analysis present, (3) sources cited, (4) addresses context.\n\nRespond with JSON: { "passed": true/false, "issues": ["issue 1", ...] }', state)),
     ]
     response = _invoke_with_trace('quality_check', 'gpt-4o', llm, messages)
     try:

@@ -254,9 +254,7 @@ def node_research(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('mistral')
     _agent = create_react_agent(_llm, [web_search])
-    _task  = _render("""Research the following topic thoroughly. Use web search to find recent, accurate information. Cite your sources.
-
-    Topic: {{$.state.topic}}""", state)
+    _task  = _render('Research the following topic thoroughly. Use web search to find recent, accurate information. Cite your sources.\n\nTopic: {{$.state.topic}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('research', 'mistral', _agent, [SystemMessage(content="""You are Senior Research Specialist. Find comprehensive, accurate information on the given topic."""), HumanMessage(content=_task)], recursion_limit=17)
     # expected_output: 'A comprehensive set of research findings: at least 5 key points with sources, covering recent developments, key players, and open questions.'
@@ -336,9 +334,7 @@ def node_write_report(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('mistral')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Using the research findings and analysis provided in context, write a polished executive report on the topic: {{$.state.topic}}.
-
-    The report should have: an executive summary, key findings, analysis and implications, and a conclusion.""", state)
+    _task  = _render('Using the research findings and analysis provided in context, write a polished executive report on the topic: {{$.state.topic}}.\n\nThe report should have: an executive summary, key findings, analysis and implications, and a conclusion.', state)
     _ctx_parts = []
     if state.get('research_findings'): _ctx_parts.append('research_findings: ' + str(state['research_findings']))
     if state.get('analysis'): _ctx_parts.append('analysis: ' + str(state['analysis']))

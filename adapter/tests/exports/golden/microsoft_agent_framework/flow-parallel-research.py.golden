@@ -178,19 +178,9 @@ async def node_research_a(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='researcher_a',
-        instructions="""You are Research Specialist — Topic A. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.
-
-    Goal: Gather at least 5 key findings on the assigned topic, with source URLs for each.""",
+        instructions='You are Research Specialist — Topic A. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.\n\nGoal: Gather at least 5 key findings on the assigned topic, with source URLs for each.',
     )
-    task  = _render("""Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.
-
-    Topic: {{$.state.topics[0]}}
-    Context: {{$.state.context}}
-
-    For each finding, include:
-    - The key insight (1–2 sentences)
-    - The source URL
-    - Relevance to the context""", state)
+    task  = _render('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[0]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -224,9 +214,7 @@ async def node_research_a(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Research Specialist — Topic A. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.
-
-    Goal: Gather at least 5 key findings on the assigned topic, with source URLs for each."""))
+            role=AuthorRole.SYSTEM, content='You are Research Specialist — Topic A. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.\n\nGoal: Gather at least 5 key findings on the assigned topic, with source URLs for each.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -252,19 +240,9 @@ async def node_research_b(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='researcher_b',
-        instructions="""You are Research Specialist — Topic B. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.
-
-    Goal: Gather at least 5 key findings on the assigned topic, with source URLs for each.""",
+        instructions='You are Research Specialist — Topic B. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.\n\nGoal: Gather at least 5 key findings on the assigned topic, with source URLs for each.',
     )
-    task  = _render("""Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.
-
-    Topic: {{$.state.topics[1]}}
-    Context: {{$.state.context}}
-
-    For each finding, include:
-    - The key insight (1–2 sentences)
-    - The source URL
-    - Relevance to the context""", state)
+    task  = _render('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[1]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -298,9 +276,7 @@ async def node_research_b(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Research Specialist — Topic B. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.
-
-    Goal: Gather at least 5 key findings on the assigned topic, with source URLs for each."""))
+            role=AuthorRole.SYSTEM, content='You are Research Specialist — Topic B. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.\n\nGoal: Gather at least 5 key findings on the assigned topic, with source URLs for each.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -326,19 +302,9 @@ async def node_research_c(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='researcher_c',
-        instructions="""You are Research Specialist — Topic C. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.
-
-    Goal: Gather at least 5 key findings on the assigned topic, with source URLs for each.""",
+        instructions='You are Research Specialist — Topic C. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.\n\nGoal: Gather at least 5 key findings on the assigned topic, with source URLs for each.',
     )
-    task  = _render("""Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.
-
-    Topic: {{$.state.topics[2]}}
-    Context: {{$.state.context}}
-
-    For each finding, include:
-    - The key insight (1–2 sentences)
-    - The source URL
-    - Relevance to the context""", state)
+    task  = _render('Research this topic thoroughly. Use web_search to find relevant sources, then fetch_url to read them in detail.\n\nTopic: {{$.state.topics[2]}}\nContext: {{$.state.context}}\n\nFor each finding, include:\n- The key insight (1–2 sentences)\n- The source URL\n- Relevance to the context', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -372,9 +338,7 @@ async def node_research_c(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Research Specialist — Topic C. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.
-
-    Goal: Gather at least 5 key findings on the assigned topic, with source URLs for each."""))
+            role=AuthorRole.SYSTEM, content='You are Research Specialist — Topic C. Focused researcher. Investigates a single topic exhaustively using web search and URL fetching. Produces structured findings with source attribution.\n\nGoal: Gather at least 5 key findings on the assigned topic, with source URLs for each.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -400,19 +364,9 @@ async def node_cross_analyse(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='analyst',
-        instructions="""You are Cross-Topic Analyst. Compares and contrasts findings across multiple research tracks. Identifies patterns, tensions, and connections that individual researchers would miss.
-
-    Goal: Produce a structured cross-analysis: shared themes, key contrasts, and synthesis insights.""",
+        instructions='You are Cross-Topic Analyst. Compares and contrasts findings across multiple research tracks. Identifies patterns, tensions, and connections that individual researchers would miss.\n\nGoal: Produce a structured cross-analysis: shared themes, key contrasts, and synthesis insights.',
     )
-    task  = _render("""Analyse the findings across all research topics. Identify:
-    1. Shared themes (what appears across multiple topics)
-    2. Key contrasts (where topics diverge or conflict)
-    3. Synthesis insights (what the combined picture reveals that no single topic shows)
-
-    Context: {{$.state.context}}
-    Findings A: {{$.state.findings_a}}
-    Findings B: {{$.state.findings_b}}
-    Findings C: {{$.state.findings_c}}""", state)
+    task  = _render('Analyse the findings across all research topics. Identify:\n1. Shared themes (what appears across multiple topics)\n2. Key contrasts (where topics diverge or conflict)\n3. Synthesis insights (what the combined picture reveals that no single topic shows)\n\nContext: {{$.state.context}}\nFindings A: {{$.state.findings_a}}\nFindings B: {{$.state.findings_b}}\nFindings C: {{$.state.findings_c}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -446,9 +400,7 @@ async def node_cross_analyse(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Cross-Topic Analyst. Compares and contrasts findings across multiple research tracks. Identifies patterns, tensions, and connections that individual researchers would miss.
-
-    Goal: Produce a structured cross-analysis: shared themes, key contrasts, and synthesis insights."""))
+            role=AuthorRole.SYSTEM, content='You are Cross-Topic Analyst. Compares and contrasts findings across multiple research tracks. Identifies patterns, tensions, and connections that individual researchers would miss.\n\nGoal: Produce a structured cross-analysis: shared themes, key contrasts, and synthesis insights.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -484,19 +436,9 @@ async def node_write_report(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='report_writer',
-        instructions="""You are Comparative Report Writer. Transforms cross-topic analysis into polished comparative reports. Expert at structuring complex multi-source material.
-
-    Goal: Write a final comparative report that directly addresses the research context and uses the requested output format.""" + _ctx_str,
+        instructions='You are Comparative Report Writer. Transforms cross-topic analysis into polished comparative reports. Expert at structuring complex multi-source material.\n\nGoal: Write a final comparative report that directly addresses the research context and uses the requested output format.' + _ctx_str,
     )
-    task  = _render("""Write the final comparative report.
-
-    Topics researched: {{$.state.topics}}
-    Context: {{$.state.context}}
-    Requested format: {{$.state.output_format}}
-    Cross-analysis: {{$.state.cross_analysis}}
-    Findings A: {{$.state.findings_a}}
-    Findings B: {{$.state.findings_b}}
-    Findings C: {{$.state.findings_c}}""", state)
+    task  = _render('Write the final comparative report.\n\nTopics researched: {{$.state.topics}}\nContext: {{$.state.context}}\nRequested format: {{$.state.output_format}}\nCross-analysis: {{$.state.cross_analysis}}\nFindings A: {{$.state.findings_a}}\nFindings B: {{$.state.findings_b}}\nFindings C: {{$.state.findings_c}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -530,9 +472,7 @@ async def node_write_report(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Comparative Report Writer. Transforms cross-topic analysis into polished comparative reports. Expert at structuring complex multi-source material.
-
-    Goal: Write a final comparative report that directly addresses the research context and uses the requested output format.""" + _ctx_str))
+            role=AuthorRole.SYSTEM, content='You are Comparative Report Writer. Transforms cross-topic analysis into polished comparative reports. Expert at structuring complex multi-source material.\n\nGoal: Write a final comparative report that directly addresses the research context and uses the requested output format.' + _ctx_str))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -551,15 +491,7 @@ async def node_write_report(state: dict) -> dict:
 # Quality check report
 async def node_quality_check(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Quality check this comparative report.
-
-    Topics: {{$.state.topics}}
-    Context: {{$.state.context}}
-    Report: {{$.state.final_report}}
-
-    Check: (1) all topics covered, (2) cross-analysis present, (3) sources cited, (4) addresses context.
-
-    Respond with JSON: { "passed": true/false, "issues": ["issue 1", ...] }""", state)
+    prompt = _render('Quality check this comparative report.\n\nTopics: {{$.state.topics}}\nContext: {{$.state.context}}\nReport: {{$.state.final_report}}\n\nCheck: (1) all topics covered, (2) cross-analysis present, (3) sources cited, (4) addresses context.\n\nRespond with JSON: { "passed": true/false, "issues": ["issue 1", ...] }', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a quality reviewer. Check whether the report covers all topics and addresses the context. Respond with JSON only."""))

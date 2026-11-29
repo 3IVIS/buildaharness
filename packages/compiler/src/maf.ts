@@ -136,6 +136,8 @@ export function safeId(id: unknown): string {
 /** A triple-quoted Python string literal. */
 function pyStr(value: unknown): string {
   let body = text(value, 'a text setting')
+  // a text over several lines goes on one line, escaped: node bodies are indented line by line, which would change it
+  if (LINE_BREAK.test(body)) return repr(body)
   let tail = ''
   // it would merge with the closing quotes and end the literal early
   if (body.endsWith('"')) [body, tail] = [body.slice(0, -1), '\\"']
@@ -696,7 +698,7 @@ return {${repr(out_key)}: _resp_val}`
     ]
     if (!truthy(fb_target)) return asyncFn(label, vid, `${ctx}${coreLines.join('\n')}`)
     warnings.push(`llm_call '${str(nid)}': fail_branch.target='${str(fb_target)}' → retry wrapper emitted`)
-    const inner = coreLines.map((line) => `    ${line}`).join('\n')
+    const inner = splitLines(coreLines.join('\n')).map((line) => `        ${line}`).join('\n')
     return asyncFn(label, vid, `${ctx}for _attempt in range(${str(fb_retry)}):
     try:
 ${inner}

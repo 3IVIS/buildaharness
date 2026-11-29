@@ -239,11 +239,7 @@ def node_review(state: FlowState) -> dict:
     # interrupt(): suspends execution; resumed via graph.update_state()
     # timeout_seconds=86400, on_timeout='raise'
     resume_payload = interrupt({
-        'prompt': _render("""Please confirm the following message before the flow continues.
-
-    Message: {{$.state.message}}
-
-    Respond with {"confirmed": true} to proceed.""", state),
+        'prompt': _render('Please confirm the following message before the flow continues.\n\nMessage: {{$.state.message}}\n\nRespond with {"confirmed": true} to proceed.', state),
         'resume_schema_fields': ['confirmed', 'notes'],
     })
     return {'human_response': resume_payload}

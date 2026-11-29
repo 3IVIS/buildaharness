@@ -248,9 +248,7 @@ def node_assess_legal(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Analyse the following document for legal risks, compliance issues, and liability exposure:
-
-    {{$.state.document}}""", state)
+    _task  = _render('Analyse the following document for legal risks, compliance issues, and liability exposure:\n\n{{$.state.document}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('assess_legal', 'gpt-4o', _agent, [SystemMessage(content="""You are Legal Risk Analyst. Identify legal risks, compliance gaps, and liability issues in documents."""), HumanMessage(content=_task)], recursion_limit=11)
     # expected_output: 'A structured JSON object with keys: risk_level (low/medium/high), risks (array of findings), recommendations (array)'
@@ -286,9 +284,7 @@ def node_assess_financial(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Analyse the following document for financial risks, adverse payment terms, and cash flow concerns:
-
-    {{$.state.document}}""", state)
+    _task  = _render('Analyse the following document for financial risks, adverse payment terms, and cash flow concerns:\n\n{{$.state.document}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('assess_financial', 'gpt-4o', _agent, [SystemMessage(content="""You are Financial Risk Analyst. Identify financial risks, cash flow concerns, and adverse payment terms."""), HumanMessage(content=_task)], recursion_limit=11)
     # expected_output: 'A structured JSON object with keys: risk_level (low/medium/high), risks (array of findings), recommendations (array)'
@@ -324,9 +320,7 @@ def node_assess_technical(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Analyse the following document for technical risks, unrealistic SLAs, and implementation concerns:
-
-    {{$.state.document}}""", state)
+    _task  = _render('Analyse the following document for technical risks, unrealistic SLAs, and implementation concerns:\n\n{{$.state.document}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('assess_technical', 'gpt-4o', _agent, [SystemMessage(content="""You are Technical Risk Analyst. Identify technical risks, unrealistic SLAs, and implementation concerns."""), HumanMessage(content=_task)], recursion_limit=11)
     # expected_output: 'A structured JSON object with keys: risk_level (low/medium/high), risks (array of findings), recommendations (array)'
@@ -368,13 +362,7 @@ def node_synthesise(state: FlowState) -> dict:
     llm = _make_llm('gpt-4o', temperature=0.2, max_tokens=1024)
     messages = [
         SystemMessage(content="""You are a risk committee chair. Synthesise three specialist risk assessments into a clear executive summary."""),
-        HumanMessage(content=_render("""Synthesise the following three risk assessments into a unified executive risk report with overall risk level, cross-cutting themes, and top 5 prioritised recommendations.
-
-    Legal: {{$.state.legal_risk}}
-
-    Financial: {{$.state.financial_risk}}
-
-    Technical: {{$.state.technical_risk}}""", state)),
+        HumanMessage(content=_render('Synthesise the following three risk assessments into a unified executive risk report with overall risk level, cross-cutting themes, and top 5 prioritised recommendations.\n\nLegal: {{$.state.legal_risk}}\n\nFinancial: {{$.state.financial_risk}}\n\nTechnical: {{$.state.technical_risk}}', state)),
     ]
     response = _invoke_with_trace('synthesise', 'gpt-4o', llm, messages)
     return {'risk_report': response.content}

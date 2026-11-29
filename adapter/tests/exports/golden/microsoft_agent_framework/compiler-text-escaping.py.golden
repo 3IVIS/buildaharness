@@ -115,8 +115,7 @@ async def node_ask(state: dict) -> dict:
     prompt = _render("""{{$.state.message.inner}} {{ $.message }} {{message}} $& $1 ' \"""", state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
-        role=AuthorRole.SYSTEM, content="""Back\\slash, `tick`, ${dollar}, é 🎉
-    second line"""))
+        role=AuthorRole.SYSTEM, content='Back\\slash, `tick`, ${dollar}, é 🎉\nsecond line'))
     history.add_message(ChatMessageContent(
         role=AuthorRole.USER, content=prompt))
     svc = kernel.get_service()

@@ -236,8 +236,7 @@ class FlowState(TypedDict, total=False):
 def node_ask(state: FlowState) -> dict:
     llm = _make_llm('gpt-4o-mini', temperature=0.7, max_tokens=1024)
     messages = [
-        SystemMessage(content="""Back\\slash, `tick`, ${dollar}, é 🎉
-    second line"""),
+        SystemMessage(content='Back\\slash, `tick`, ${dollar}, é 🎉\nsecond line'),
         HumanMessage(content=_render("""{{$.state.message.inner}} {{ $.message }} {{message}} $& $1 ' \"""", state)),
     ]
     response = _invoke_with_trace('ask', 'gpt-4o-mini', llm, messages)

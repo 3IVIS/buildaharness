@@ -152,15 +152,9 @@ async def node_prepare_position(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='advocate',
-        instructions="""You are Debate Advocate. An accomplished debater skilled at building compelling, evidence-based arguments in support of a proposition.
-
-    Goal: Argue compellingly in favour of the proposition using logic, evidence, and rhetorical skill.""",
+        instructions='You are Debate Advocate. An accomplished debater skilled at building compelling, evidence-based arguments in support of a proposition.\n\nGoal: Argue compellingly in favour of the proposition using logic, evidence, and rhetorical skill.',
     )
-    task  = _render("""Prepare a strong opening argument in favour of the following proposition:
-
-    {{$.state.proposition}}
-
-    Your opening should: state your position clearly, provide 3 supporting arguments with evidence or logic, and anticipate one likely counterargument.""", state)
+    task  = _render('Prepare a strong opening argument in favour of the following proposition:\n\n{{$.state.proposition}}\n\nYour opening should: state your position clearly, provide 3 supporting arguments with evidence or logic, and anticipate one likely counterargument.', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -194,9 +188,7 @@ async def node_prepare_position(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Debate Advocate. An accomplished debater skilled at building compelling, evidence-based arguments in support of a proposition.
-
-    Goal: Argue compellingly in favour of the proposition using logic, evidence, and rhetorical skill."""))
+            role=AuthorRole.SYSTEM, content='You are Debate Advocate. An accomplished debater skilled at building compelling, evidence-based arguments in support of a proposition.\n\nGoal: Argue compellingly in favour of the proposition using logic, evidence, and rhetorical skill.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -223,25 +215,19 @@ async def node_debate(state: dict) -> dict:
     advocate_agent  = ChatCompletionAgent(
         kernel=advocate_kernel,
         name='advocate',
-        instructions="""You are Debate Advocate. An accomplished debater skilled at building compelling, evidence-based arguments in support of a proposition.
-
-    Goal: Argue compellingly in favour of the proposition using logic, evidence, and rhetorical skill.""",
+        instructions='You are Debate Advocate. An accomplished debater skilled at building compelling, evidence-based arguments in support of a proposition.\n\nGoal: Argue compellingly in favour of the proposition using logic, evidence, and rhetorical skill.',
     )
     devil_advocate_kernel = _make_kernel('gpt-4o')
     devil_advocate_agent  = ChatCompletionAgent(
         kernel=devil_advocate_kernel,
         name='devil_advocate',
-        instructions="""You are Devil's Advocate. A critical thinker who challenges arguments rigorously, exposes logical gaps, and argues the counterposition with precision.
-
-    Goal: Challenge the proposition by exposing weaknesses, offering counterexamples, and proposing alternatives.""",
+        instructions="You are Devil's Advocate. A critical thinker who challenges arguments rigorously, exposes logical gaps, and argues the counterposition with precision.\n\nGoal: Challenge the proposition by exposing weaknesses, offering counterexamples, and proposing alternatives.",
     )
     judge_kernel = _make_kernel('gpt-4o')
     judge_agent  = ChatCompletionAgent(
         kernel=judge_kernel,
         name='judge',
-        instructions="""You are Impartial Judge. A fair and experienced adjudicator who evaluates arguments on their merits, identifies when the debate has reached a conclusion, and delivers a reasoned verdict.
-
-    Goal: Monitor the debate, intervene when arguments become circular, and issue a final verdict ending with the word VERDICT.""",
+        instructions='You are Impartial Judge. A fair and experienced adjudicator who evaluates arguments on their merits, identifies when the debate has reached a conclusion, and delivers a reasoned verdict.\n\nGoal: Monitor the debate, intervene when arguments become circular, and issue a final verdict ending with the word VERDICT.',
     )
     termination_fn = KernelFunctionFromPrompt(
         function_name='check_termination',

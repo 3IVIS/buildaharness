@@ -259,15 +259,7 @@ def node_clarify(state: FlowState) -> dict:
     # interrupt(): suspends execution; resumed via graph.update_state()
     # timeout_seconds=86400, on_timeout='raise'
     resume_payload = interrupt({
-        'prompt': _render("""Before planning, I need a few details to scope the research correctly.
-
-    Goal: {{$.state.goal}}
-
-    Please answer:
-    1. Target audience (e.g. executive summary, technical deep-dive, blog post)
-    2. Desired output format (e.g. markdown report, bullet summary, long-form article)
-    3. Any sources to prefer or exclude
-    4. Approximate length (e.g. 500 words, 2000 words)""", state),
+        'prompt': _render('Before planning, I need a few details to scope the research correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. Target audience (e.g. executive summary, technical deep-dive, blog post)\n2. Desired output format (e.g. markdown report, bullet summary, long-form article)\n3. Any sources to prefer or exclude\n4. Approximate length (e.g. 500 words, 2000 words)', state),
         'resume_schema_fields': ['audience', 'output_format', 'source_prefs', 'length'],
     })
     return {'clarifications': resume_payload}
@@ -277,13 +269,7 @@ def node_plan_queries(state: FlowState) -> dict:
     llm = _make_llm('gpt-4o', temperature=0.7, max_tokens=1024)
     messages = [
         SystemMessage(content="""You are the planning engine of an autonomous task-execution system. Your job is to decompose a research goal into 2–4 concrete sub-topics that can be researched in parallel. Respond with JSON only — no explanation, no markdown."""),
-        HumanMessage(content=_render("""Decompose this research goal into 2–4 parallel sub-topics.
-
-    Goal: {{$.state.goal}}
-    Audience: {{$.state.clarifications.audience}}
-    Format: {{$.state.clarifications.output_format}}
-
-    Respond with JSON: { "queries": ["sub-topic 1", "sub-topic 2", ...] }""", state)),
+        HumanMessage(content=_render('Decompose this research goal into 2–4 parallel sub-topics.\n\nGoal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\nFormat: {{$.state.clarifications.output_format}}\n\nRespond with JSON: { "queries": ["sub-topic 1", "sub-topic 2", ...] }', state)),
     ]
     response = _invoke_with_trace('plan_queries', 'gpt-4o', llm, messages)
     try:
@@ -308,10 +294,7 @@ def node_research_a(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [web_search, fetch_url])
-    _task  = _render("""Research this sub-topic thoroughly using web search and URL fetching.
-
-    Sub-topic: {{$.state.research_queries[0]}}
-    Overall goal: {{$.state.goal}}""", state)
+    _task  = _render('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[0]}}\nOverall goal: {{$.state.goal}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('research_a', 'gpt-4o', _agent, [SystemMessage(content="""You are Web Research Specialist. Gather comprehensive, source-attributed findings on an assigned sub-topic."""), HumanMessage(content=_task)], recursion_limit=17)
     # expected_output: 'At least 3 key findings with source URLs. One finding per paragraph.'
@@ -347,10 +330,7 @@ def node_research_b(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [web_search, fetch_url])
-    _task  = _render("""Research this sub-topic thoroughly using web search and URL fetching.
-
-    Sub-topic: {{$.state.research_queries[1]}}
-    Overall goal: {{$.state.goal}}""", state)
+    _task  = _render('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[1]}}\nOverall goal: {{$.state.goal}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('research_b', 'gpt-4o', _agent, [SystemMessage(content="""You are Web Research Specialist. Gather comprehensive, source-attributed findings on an assigned sub-topic."""), HumanMessage(content=_task)], recursion_limit=17)
     # expected_output: 'At least 3 key findings with source URLs. One finding per paragraph.'
@@ -386,10 +366,7 @@ def node_research_c(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [web_search, fetch_url])
-    _task  = _render("""Research this sub-topic thoroughly using web search and URL fetching.
-
-    Sub-topic: {{$.state.research_queries[2]}}
-    Overall goal: {{$.state.goal}}""", state)
+    _task  = _render('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[2]}}\nOverall goal: {{$.state.goal}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('research_c', 'gpt-4o', _agent, [SystemMessage(content="""You are Web Research Specialist. Gather comprehensive, source-attributed findings on an assigned sub-topic."""), HumanMessage(content=_task)], recursion_limit=17)
     # expected_output: 'At least 3 key findings with source URLs. One finding per paragraph.'
@@ -432,10 +409,7 @@ def node_synthesise(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Synthesise these parallel research findings into a single coherent summary. De-duplicate overlapping points. Preserve source attributions.
-
-    Goal: {{$.state.goal}}
-    Findings: {{$.state.raw_findings}}""", state)
+    _task  = _render('Synthesise these parallel research findings into a single coherent summary. De-duplicate overlapping points. Preserve source attributions.\n\nGoal: {{$.state.goal}}\nFindings: {{$.state.raw_findings}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('synthesise', 'gpt-4o', _agent, [SystemMessage(content="""You are Research Synthesiser. Produce a structured synthesis from all parallel research branches."""), HumanMessage(content=_task)], recursion_limit=9)
     # expected_output: 'A structured synthesis: key themes, supporting evidence, source URLs. 400–600 words.'
@@ -473,15 +447,7 @@ def node_draft_document(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Write a first draft of the document.
-
-    Goal: {{$.state.goal}}
-    Audience: {{$.state.clarifications.audience}}
-    Format: {{$.state.clarifications.output_format}}
-    Approximate length: {{$.state.clarifications.length}}
-
-    Synthesised research:
-    {{$.state.synthesis}}""", state)
+    _task  = _render('Write a first draft of the document.\n\nGoal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\nFormat: {{$.state.clarifications.output_format}}\nApproximate length: {{$.state.clarifications.length}}\n\nSynthesised research:\n{{$.state.synthesis}}', state)
     _ctx_parts = []
     if state.get('raw_findings'): _ctx_parts.append('raw_findings: ' + str(state['raw_findings']))
     _ctx_str = ('\n\nContext from prior steps:\n' + '\n\n'.join(_ctx_parts)) if _ctx_parts else ''
@@ -519,16 +485,7 @@ def node_quality_review(state: FlowState) -> dict:
     # interrupt(): suspends execution; resumed via graph.update_state()
     # timeout_seconds=86400, on_timeout='raise'
     resume_payload = interrupt({
-        'prompt': _render("""Please review the draft document below.
-
-    Original goal: {{$.state.goal}}
-    Audience: {{$.state.clarifications.audience}}
-
-    ---
-    {{$.state.draft}}
-    ---
-
-    Provide your decision and any specific revision notes.""", state),
+        'prompt': _render('Please review the draft document below.\n\nOriginal goal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\n\n---\n{{$.state.draft}}\n---\n\nProvide your decision and any specific revision notes.', state),
         'resume_schema_fields': ['decision', 'revision_notes'],
     })
     return {'reviewer_feedback': resume_payload}
@@ -547,13 +504,7 @@ def node_revise_document(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Revise the draft based on reviewer feedback.
-
-    Original draft:
-    {{$.state.draft}}
-
-    Reviewer notes:
-    {{$.state.reviewer_feedback.revision_notes}}""", state)
+    _task  = _render('Revise the draft based on reviewer feedback.\n\nOriginal draft:\n{{$.state.draft}}\n\nReviewer notes:\n{{$.state.reviewer_feedback.revision_notes}}', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('revise_document', 'gpt-4o', _agent, [SystemMessage(content="""You are Technical Writer. Write a clear, well-structured document matching the user goal and addressing reviewer feedback."""), HumanMessage(content=_task)], recursion_limit=11)
     # expected_output: 'Revised document incorporating all reviewer feedback.'

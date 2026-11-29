@@ -94,11 +94,7 @@ async def node_review(state: dict) -> dict:
         return {}
     raise _HitlPause(
         node_id='review',
-        prompt=_render("""Please confirm the following message before the flow continues.
-
-    Message: {{$.state.message}}
-
-    Respond with {"confirmed": true} to proceed.""", state),
+        prompt=_render('Please confirm the following message before the flow continues.\n\nMessage: {{$.state.message}}\n\nRespond with {"confirmed": true} to proceed.', state),
         fields=['confirmed', 'notes'],
     )
     return {}

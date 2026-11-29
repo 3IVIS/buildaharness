@@ -191,14 +191,7 @@ async def node_clarify(state: dict) -> dict:
         return {}
     raise _HitlPause(
         node_id='clarify',
-        prompt=_render("""Before planning, I need a few details to scope the work correctly.
-
-    Goal: {{$.state.goal}}
-
-    Please answer:
-    1. What does a successful outcome look like? (specific deliverable)
-    2. Are there constraints I should know about? (time, tools, access, format)
-    3. Are there steps that will require your action in the real world? (e.g. sending emails, publishing content, running commands locally)""", state),
+        prompt=_render('Before planning, I need a few details to scope the work correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. What does a successful outcome look like? (specific deliverable)\n2. Are there constraints I should know about? (time, tools, access, format)\n3. Are there steps that will require your action in the real world? (e.g. sending emails, publishing content, running commands locally)', state),
         fields=['success_criteria', 'constraints', 'has_human_steps'],
     )
     return {}
@@ -213,27 +206,9 @@ async def node_plan_goal(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='planner_agent',
-        instructions="""You are Task Planning Engine. Decomposes goals into directed acyclic graphs of concrete, executable tasks. Domain-agnostic — handles software development, document creation, research, data analysis, and content production.
-
-    Goal: Produce a valid task plan as a JSON DAG. Always respond with valid JSON and nothing else.""",
+        instructions='You are Task Planning Engine. Decomposes goals into directed acyclic graphs of concrete, executable tasks. Domain-agnostic — handles software development, document creation, research, data analysis, and content production.\n\nGoal: Produce a valid task plan as a JSON DAG. Always respond with valid JSON and nothing else.',
     )
-    task  = _render("""Decompose this goal into a task plan (3–8 tasks).
-
-    Goal: {{$.state.goal}}
-    Success criteria: {{$.state.clarifications.success_criteria}}
-    Constraints: {{$.state.clarifications.constraints}}
-
-    For each task produce:
-    - node_id (kebab-case)
-    - description (one sentence)
-    - dependencies (list of node_ids this task depends on)
-    - execution_steps (ordered list: each step has execution_type, description, produces)
-      - LLM-executable: search_web, fetch_url, run_code, analyse_data, write_file, write_plan, write_document
-      - Human-required: post_to_reddit, send_email, publish_blog_post, run_terminal_command, deploy_service, open_pull_request
-    - required_input (list: name, type, description)
-    - output (list: name, type, description)
-
-    Respond with JSON: { "tasks": [ { ...task } ] }""", state)
+    task  = _render('Decompose this goal into a task plan (3–8 tasks).\n\nGoal: {{$.state.goal}}\nSuccess criteria: {{$.state.clarifications.success_criteria}}\nConstraints: {{$.state.clarifications.constraints}}\n\nFor each task produce:\n- node_id (kebab-case)\n- description (one sentence)\n- dependencies (list of node_ids this task depends on)\n- execution_steps (ordered list: each step has execution_type, description, produces)\n  - LLM-executable: search_web, fetch_url, run_code, analyse_data, write_file, write_plan, write_document\n  - Human-required: post_to_reddit, send_email, publish_blog_post, run_terminal_command, deploy_service, open_pull_request\n- required_input (list: name, type, description)\n- output (list: name, type, description)\n\nRespond with JSON: { "tasks": [ { ...task } ] }', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -267,9 +242,7 @@ async def node_plan_goal(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Task Planning Engine. Decomposes goals into directed acyclic graphs of concrete, executable tasks. Domain-agnostic — handles software development, document creation, research, data analysis, and content production.
-
-    Goal: Produce a valid task plan as a JSON DAG. Always respond with valid JSON and nothing else."""))
+            role=AuthorRole.SYSTEM, content='You are Task Planning Engine. Decomposes goals into directed acyclic graphs of concrete, executable tasks. Domain-agnostic — handles software development, document creation, research, data analysis, and content production.\n\nGoal: Produce a valid task plan as a JSON DAG. Always respond with valid JSON and nothing else.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -288,14 +261,7 @@ async def node_plan_goal(state: dict) -> dict:
 # Scrutinise plan
 async def node_verify_plan(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Scrutinise this task plan for the goal below.
-
-    Goal: {{$.state.goal}}
-    Plan: {{$.state.task_plan}}
-
-    Check: (1) all declared dependencies exist, (2) no circular dependencies, (3) every task has at least one execution_step, (4) the plan covers the full goal.
-
-    Respond with JSON: { "valid": true/false, "issues": ["issue 1", ...] }""", state)
+    prompt = _render('Scrutinise this task plan for the goal below.\n\nGoal: {{$.state.goal}}\nPlan: {{$.state.task_plan}}\n\nCheck: (1) all declared dependencies exist, (2) no circular dependencies, (3) every task has at least one execution_step, (4) the plan covers the full goal.\n\nRespond with JSON: { "valid": true/false, "issues": ["issue 1", ...] }', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a plan scrutiniser. Check the task plan for completeness and dependency correctness. Respond with JSON only."""))
@@ -335,18 +301,9 @@ async def node_execute_tasks(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='executor_agent',
-        instructions="""You are Task Execution Engine. Executes individual task nodes from a pre-planned DAG, using tools as needed in a loop until the task is done.
-
-    Goal: Complete the assigned task, calling tools as needed. Produce a detailed, self-contained result that can be passed verbatim to downstream tasks.""",
+        instructions='You are Task Execution Engine. Executes individual task nodes from a pre-planned DAG, using tools as needed in a loop until the task is done.\n\nGoal: Complete the assigned task, calling tools as needed. Produce a detailed, self-contained result that can be passed verbatim to downstream tasks.',
     )
-    task  = _render("""Execute each task in the plan in dependency order. For each task:
-    1. Use tools to complete it (search_web, fetch_url, run_code, write_file as needed)
-    2. Produce a self-contained result that can be passed to downstream tasks
-    3. Accumulate all results
-
-    Task plan: {{$.state.task_plan}}
-    Goal: {{$.state.goal}}
-    Previous results: {{$.state.task_results}}""", state)
+    task  = _render('Execute each task in the plan in dependency order. For each task:\n1. Use tools to complete it (search_web, fetch_url, run_code, write_file as needed)\n2. Produce a self-contained result that can be passed to downstream tasks\n3. Accumulate all results\n\nTask plan: {{$.state.task_plan}}\nGoal: {{$.state.goal}}\nPrevious results: {{$.state.task_results}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -380,9 +337,7 @@ async def node_execute_tasks(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Task Execution Engine. Executes individual task nodes from a pre-planned DAG, using tools as needed in a loop until the task is done.
-
-    Goal: Complete the assigned task, calling tools as needed. Produce a detailed, self-contained result that can be passed verbatim to downstream tasks."""))
+            role=AuthorRole.SYSTEM, content='You are Task Execution Engine. Executes individual task nodes from a pre-planned DAG, using tools as needed in a loop until the task is done.\n\nGoal: Complete the assigned task, calling tools as needed. Produce a detailed, self-contained result that can be passed verbatim to downstream tasks.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -401,14 +356,7 @@ async def node_execute_tasks(state: dict) -> dict:
 # Detect human-required steps
 async def node_detect_human_steps(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Identify all pending human-required steps from the task plan.
-
-    Plan: {{$.state.task_plan}}
-    Completed LLM results: {{$.state.task_results}}
-
-    Human-required execution_types: post_to_reddit, post_to_linkedin, send_email, send_newsletter, publish_blog_post, run_terminal_command, deploy_service, open_pull_request, schedule_meeting
-
-    Respond with JSON: { "has_human_steps": true/false, "pending_steps": ["step description 1", ...], "handoff_artifact": "full instructions for the user" }""", state)
+    prompt = _render('Identify all pending human-required steps from the task plan.\n\nPlan: {{$.state.task_plan}}\nCompleted LLM results: {{$.state.task_results}}\n\nHuman-required execution_types: post_to_reddit, post_to_linkedin, send_email, send_newsletter, publish_blog_post, run_terminal_command, deploy_service, open_pull_request, schedule_meeting\n\nRespond with JSON: { "has_human_steps": true/false, "pending_steps": ["step description 1", ...], "handoff_artifact": "full instructions for the user" }', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are an execution planner. Identify which tasks in the plan have execution_steps that require human action. Respond with JSON only."""))
@@ -448,14 +396,7 @@ async def node_human_action(state: dict) -> dict:
         return {}
     raise _HitlPause(
         node_id='human_action',
-        prompt=_render("""The following steps require your action before the workflow can continue.
-
-    {{$.state.pending_human_steps.handoff_artifact}}
-
-    Steps:
-    {{$.state.pending_human_steps.pending_steps}}
-
-    Once you have completed all steps, confirm below.""", state),
+        prompt=_render('The following steps require your action before the workflow can continue.\n\n{{$.state.pending_human_steps.handoff_artifact}}\n\nSteps:\n{{$.state.pending_human_steps.pending_steps}}\n\nOnce you have completed all steps, confirm below.', state),
         fields=['confirmed', 'notes'],
     )
     return {}
@@ -470,16 +411,9 @@ async def node_synthesise_output(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='synthesiser_agent',
-        instructions="""You are Output Synthesiser. Assembles all task results into a coherent final output matching the original goal.
-
-    Goal: Produce a final, polished output from all accumulated task results.""",
+        instructions='You are Output Synthesiser. Assembles all task results into a coherent final output matching the original goal.\n\nGoal: Produce a final, polished output from all accumulated task results.',
     )
-    task  = _render("""Synthesise all task results into a final output that directly addresses the original goal.
-
-    Original goal: {{$.state.goal}}
-    Success criteria: {{$.state.clarifications.success_criteria}}
-    All task results: {{$.state.task_results}}
-    Human step confirmation: {{$.state.human_confirmation}}""", state)
+    task  = _render('Synthesise all task results into a final output that directly addresses the original goal.\n\nOriginal goal: {{$.state.goal}}\nSuccess criteria: {{$.state.clarifications.success_criteria}}\nAll task results: {{$.state.task_results}}\nHuman step confirmation: {{$.state.human_confirmation}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -513,9 +447,7 @@ async def node_synthesise_output(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Output Synthesiser. Assembles all task results into a coherent final output matching the original goal.
-
-    Goal: Produce a final, polished output from all accumulated task results."""))
+            role=AuthorRole.SYSTEM, content='You are Output Synthesiser. Assembles all task results into a coherent final output matching the original goal.\n\nGoal: Produce a final, polished output from all accumulated task results.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -534,13 +466,7 @@ async def node_synthesise_output(state: dict) -> dict:
 # Final quality gate
 async def node_final_quality_gate(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Verify the final output.
-
-    Original goal: {{$.state.goal}}
-    Success criteria: {{$.state.clarifications.success_criteria}}
-    Final output: {{$.state.final_output}}
-
-    Respond with JSON: { "passed": true/false, "verdict": "one sentence", "missing": ["gap 1", ...] }""", state)
+    prompt = _render('Verify the final output.\n\nOriginal goal: {{$.state.goal}}\nSuccess criteria: {{$.state.clarifications.success_criteria}}\nFinal output: {{$.state.final_output}}\n\nRespond with JSON: { "passed": true/false, "verdict": "one sentence", "missing": ["gap 1", ...] }', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a quality gate. Verify the final output meets the original goal and success criteria. Respond with JSON only."""))

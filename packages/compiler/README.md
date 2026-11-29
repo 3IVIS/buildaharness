@@ -30,3 +30,13 @@ Differences from the Python compilers this replaced (deleted 2026-11-29), kept o
   large numbers may be spelled differently (`1e-05` / `0.00001`).
 - Object keys that look like integers (`"1"`) are visited first, as JavaScript orders them.
 - Characters added to Unicode after Python 3.12's version may be written literally where Python escaped them.
+
+## Faults of the old compilers fixed since
+
+Each changes generated code, and the golden files with it.
+
+- A model call with `fail_branch` produced Python that did not parse (LangGraph, Microsoft Agent Framework).
+- A text over several lines was indented inside its string, so the model received other text than written (LangGraph,
+  Microsoft Agent Framework). Such a text is now written on one line, escaped.
+
+Open: nothing reads `fail_target`, so after the last attempt the error is raised and the target node does not run.

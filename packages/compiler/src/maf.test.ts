@@ -855,7 +855,7 @@ const CASES: Case[] = [
     "sha256": "7a51f0ff73b891c84df7baf9a2247b5c736e169ec6763edb80e522e0dd0bc9fd"
   },
   {
-    "name": "retries around structured output (Python writes code that does not parse)",
+    "name": "retries around structured output",
     "spec": {
       "id": "f",
       "nodes": [
@@ -886,12 +886,12 @@ const CASES: Case[] = [
       ]
     },
     "contains": [
-      "    for _attempt in range(2):\n        try:\n        kernel = _make_kernel('gpt-4o-mini')\n        prompt = _render(\"\"\"{{$.state.input}}\"\"\", state)\n        history = ChatHistory()\n        history.add_message(ChatMessageContent(\n            role=AuthorRole.SYSTEM, content=\"\"\"You are a helpful assistant.\"\"\"))\n        history.add_message(ChatMessageContent(\n            role=AuthorRole.USER, content=prompt))\n        svc = kernel.get_service()\n        settings = svc.get_prompt_execution_settings_class()()\n        settings.temperature = 0.7\n        settings.max_tokens  = 1024\n        result  = await svc.get_chat_message_contents(history, settings=settings)\n        response = str(result[0]) if result else ''\n        try:\n        import json as _json\n        _resp_val = _json.loads(response) if isinstance(response, str) else response\n    except Exception:\n        _resp_val = response\n    if isinstance(_resp_val, dict) and 'o' in _resp_val:\n        _resp_val = _resp_val['o']"
+      "    for _attempt in range(2):\n        try:\n            kernel = _make_kernel('gpt-4o-mini')\n            prompt = _render(\"\"\"{{$.state.input}}\"\"\", state)\n            history = ChatHistory()\n            history.add_message(ChatMessageContent(\n                role=AuthorRole.SYSTEM, content=\"\"\"You are a helpful assistant.\"\"\"))\n            history.add_message(ChatMessageContent(\n                role=AuthorRole.USER, content=prompt))\n            svc = kernel.get_service()\n            settings = svc.get_prompt_execution_settings_class()()\n            "
     ],
     "warnings": [
       "llm_call 'a': fail_branch.target='in' \u2192 retry wrapper emitted"
     ],
-    "sha256": "55a96fe2a82b983768ca16300c09cb53e8fcec0a6e291296f6d94520a364cd58"
+    "sha256": "a36786002213d7e17cde2f8ddf83ada0d5f7bf7883471e3e373dadc4c73481fc"
   },
   {
     "name": "line breaks Python knows inside a prompt",
@@ -916,10 +916,10 @@ const CASES: Case[] = [
       ]
     },
     "contains": [
-      "    if state.get('a_resume') is not None:\n        return {}\n    raise _HitlPause(\n        node_id='a',\n        prompt=_render(\"\"\"one\n    two\n    three\n    four\n    five\n    six\n    seven\n    eight"
+      "prompt=_render('one\\r\\ntwo\\rthree\\x0bfour\\x0cfive\\x1csix\\x85seven\\u2028eight\\u2029nine\\n \\t\\n\\\\ ten\"', state),"
     ],
     "warnings": [],
-    "sha256": "b0c9807b89d6e476b476e71d63603405ecb2e7a308082247f668cc40fe04dc85"
+    "sha256": "20b37ccf655320037b442cce95fc45f6ad2a7f9f2c3cb1cf37b15f32aff557d0"
   },
   {
     "name": "text repr() escapes",

@@ -243,11 +243,7 @@ def node_prepare_position(state: FlowState) -> dict:
     # Expands to ReAct sub-graph in LangGraph (ADR-001 Q10)
     _llm   = _make_llm('gpt-4o')
     _agent = create_react_agent(_llm, [])
-    _task  = _render("""Prepare a strong opening argument in favour of the following proposition:
-
-    {{$.state.proposition}}
-
-    Your opening should: state your position clearly, provide 3 supporting arguments with evidence or logic, and anticipate one likely counterargument.""", state)
+    _task  = _render('Prepare a strong opening argument in favour of the following proposition:\n\n{{$.state.proposition}}\n\nYour opening should: state your position clearly, provide 3 supporting arguments with evidence or logic, and anticipate one likely counterargument.', state)
     # _invoke_agent_with_trace wraps the full ReAct loop in a Langfuse generation span.
     _out   = _invoke_agent_with_trace('prepare_position', 'gpt-4o', _agent, [SystemMessage(content="""You are Debate Advocate. Argue compellingly in favour of the proposition using logic, evidence, and rhetorical skill."""), HumanMessage(content=_task)], recursion_limit=13)
     # expected_output: 'A structured opening argument (300-400 words) ready to use in a debate.'

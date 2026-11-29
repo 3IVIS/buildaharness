@@ -140,9 +140,7 @@ def _make_kernel(model: str = 'gpt-4o') -> Kernel:
 # Classify severity
 async def node_classify(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Classify this content:
-
-    {{$.state.content}}""", state)
+    prompt = _render('Classify this content:\n\n{{$.state.content}}', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a content moderation classifier. Classify the severity as low, medium, or high. Respond with JSON only — no preamble."""))
@@ -182,12 +180,7 @@ async def node_human_review(state: dict) -> dict:
         return {}
     raise _HitlPause(
         node_id='human_review',
-        prompt=_render("""High-severity content requires your review.
-
-    Content: {{$.state.content}}
-    Reason: {{$.state.classification.reason}}
-
-    Please provide your decision.""", state),
+        prompt=_render('High-severity content requires your review.\n\nContent: {{$.state.content}}\nReason: {{$.state.classification.reason}}\n\nPlease provide your decision.', state),
         fields=['decision', 'reviewer_note'],
     )
     return {}
@@ -195,11 +188,7 @@ async def node_human_review(state: dict) -> dict:
 # Generate moderation response
 async def node_auto_respond(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Write a moderation response for this content.
-
-    Content: {{$.state.content}}
-    Severity: {{$.state.classification.severity}}
-    Reason: {{$.state.classification.reason}}""", state)
+    prompt = _render('Write a moderation response for this content.\n\nContent: {{$.state.content}}\nSeverity: {{$.state.classification.severity}}\nReason: {{$.state.classification.reason}}', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a content moderator. Write a clear, constructive moderation response."""))

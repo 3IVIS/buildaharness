@@ -172,13 +172,9 @@ async def node_research(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='researcher',
-        instructions="""You are Senior Research Specialist. An expert at gathering accurate, up-to-date information from diverse sources. Produces well-sourced factual summaries.
-
-    Goal: Find comprehensive, accurate information on the given topic.""",
+        instructions='You are Senior Research Specialist. An expert at gathering accurate, up-to-date information from diverse sources. Produces well-sourced factual summaries.\n\nGoal: Find comprehensive, accurate information on the given topic.',
     )
-    task  = _render("""Research the following topic thoroughly. Use web search to find recent, accurate information. Cite your sources.
-
-    Topic: {{$.state.topic}}""", state)
+    task  = _render('Research the following topic thoroughly. Use web search to find recent, accurate information. Cite your sources.\n\nTopic: {{$.state.topic}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -212,9 +208,7 @@ async def node_research(state: dict) -> dict:
         _fb_kernel = _make_kernel('mistral')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Senior Research Specialist. An expert at gathering accurate, up-to-date information from diverse sources. Produces well-sourced factual summaries.
-
-    Goal: Find comprehensive, accurate information on the given topic."""))
+            role=AuthorRole.SYSTEM, content='You are Senior Research Specialist. An expert at gathering accurate, up-to-date information from diverse sources. Produces well-sourced factual summaries.\n\nGoal: Find comprehensive, accurate information on the given topic.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -244,9 +238,7 @@ async def node_analyse(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='analyst',
-        instructions="""You are Strategic Analyst. Turns raw research into sharp analytical insights. Identifies patterns, implications, and knowledge gaps.
-
-    Goal: Interpret research findings and produce a structured analysis with key implications.""" + _ctx_str,
+        instructions='You are Strategic Analyst. Turns raw research into sharp analytical insights. Identifies patterns, implications, and knowledge gaps.\n\nGoal: Interpret research findings and produce a structured analysis with key implications.' + _ctx_str,
     )
     task  = _render("""Analyse the research findings provided in context. Identify the 3 most important implications, any contradictions or gaps, and a recommended direction for the report.""", state)
     history = ChatHistory()
@@ -282,9 +274,7 @@ async def node_analyse(state: dict) -> dict:
         _fb_kernel = _make_kernel('mistral')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Strategic Analyst. Turns raw research into sharp analytical insights. Identifies patterns, implications, and knowledge gaps.
-
-    Goal: Interpret research findings and produce a structured analysis with key implications.""" + _ctx_str))
+            role=AuthorRole.SYSTEM, content='You are Strategic Analyst. Turns raw research into sharp analytical insights. Identifies patterns, implications, and knowledge gaps.\n\nGoal: Interpret research findings and produce a structured analysis with key implications.' + _ctx_str))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -315,13 +305,9 @@ async def node_write_report(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='writer',
-        instructions="""You are Senior Technical Writer. Translates complex research and analysis into clear, well-structured reports for executive audiences.
-
-    Goal: Produce a polished, well-structured report integrating all findings and analysis.""" + _ctx_str,
+        instructions='You are Senior Technical Writer. Translates complex research and analysis into clear, well-structured reports for executive audiences.\n\nGoal: Produce a polished, well-structured report integrating all findings and analysis.' + _ctx_str,
     )
-    task  = _render("""Using the research findings and analysis provided in context, write a polished executive report on the topic: {{$.state.topic}}.
-
-    The report should have: an executive summary, key findings, analysis and implications, and a conclusion.""", state)
+    task  = _render('Using the research findings and analysis provided in context, write a polished executive report on the topic: {{$.state.topic}}.\n\nThe report should have: an executive summary, key findings, analysis and implications, and a conclusion.', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -355,9 +341,7 @@ async def node_write_report(state: dict) -> dict:
         _fb_kernel = _make_kernel('mistral')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Senior Technical Writer. Translates complex research and analysis into clear, well-structured reports for executive audiences.
-
-    Goal: Produce a polished, well-structured report integrating all findings and analysis.""" + _ctx_str))
+            role=AuthorRole.SYSTEM, content='You are Senior Technical Writer. Translates complex research and analysis into clear, well-structured reports for executive audiences.\n\nGoal: Produce a polished, well-structured report integrating all findings and analysis.' + _ctx_str))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()

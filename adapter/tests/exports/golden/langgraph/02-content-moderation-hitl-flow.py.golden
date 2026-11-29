@@ -241,9 +241,7 @@ def node_classify(state: FlowState) -> dict:
     llm = _make_llm('gpt-4o', temperature=0, max_tokens=1024)
     messages = [
         SystemMessage(content="""You are a content moderation classifier. Classify the severity as low, medium, or high. Respond with JSON only — no preamble."""),
-        HumanMessage(content=_render("""Classify this content:
-
-    {{$.state.content}}""", state)),
+        HumanMessage(content=_render('Classify this content:\n\n{{$.state.content}}', state)),
     ]
     response = _invoke_with_trace('classify', 'gpt-4o', llm, messages)
     try:
@@ -269,12 +267,7 @@ def node_human_review(state: FlowState) -> dict:
     # interrupt(): suspends execution; resumed via graph.update_state()
     # timeout_seconds=86400, on_timeout='raise'
     resume_payload = interrupt({
-        'prompt': _render("""High-severity content requires your review.
-
-    Content: {{$.state.content}}
-    Reason: {{$.state.classification.reason}}
-
-    Please provide your decision.""", state),
+        'prompt': _render('High-severity content requires your review.\n\nContent: {{$.state.content}}\nReason: {{$.state.classification.reason}}\n\nPlease provide your decision.', state),
         'resume_schema_fields': ['decision', 'reviewer_note'],
     })
     return {'reviewer_outcome': resume_payload}
@@ -284,11 +277,7 @@ def node_auto_respond(state: FlowState) -> dict:
     llm = _make_llm('gpt-4o', temperature=0.3, max_tokens=300)
     messages = [
         SystemMessage(content="""You are a content moderator. Write a clear, constructive moderation response."""),
-        HumanMessage(content=_render("""Write a moderation response for this content.
-
-    Content: {{$.state.content}}
-    Severity: {{$.state.classification.severity}}
-    Reason: {{$.state.classification.reason}}""", state)),
+        HumanMessage(content=_render('Write a moderation response for this content.\n\nContent: {{$.state.content}}\nSeverity: {{$.state.classification.severity}}\nReason: {{$.state.classification.reason}}', state)),
     ]
     response = _invoke_with_trace('auto_respond', 'gpt-4o', llm, messages)
     return {'response': response.content}

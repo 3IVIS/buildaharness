@@ -300,12 +300,7 @@ def node_generate(state: FlowState) -> dict:
     llm = _make_llm('mistral:latest', temperature=0.1, max_tokens=512)
     messages = [
         SystemMessage(content="""You are a helpful assistant. Answer using only the provided context. If the context is insufficient, say so clearly — do not guess."""),
-        HumanMessage(content=_render("""Context:
-    {{$.state.formatted_context}}
-
-    Question: {{$.state.question}}
-
-    Answer:""", state)),
+        HumanMessage(content=_render('Context:\n{{$.state.formatted_context}}\n\nQuestion: {{$.state.question}}\n\nAnswer:', state)),
     ]
     response = _invoke_with_trace('generate', 'mistral:latest', llm, messages)
     return {'answer': response.content}

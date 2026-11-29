@@ -201,12 +201,7 @@ async def node_format_context(state: dict) -> dict:
 # Generate grounded answer
 async def node_generate(state: dict) -> dict:
     kernel = _make_kernel('mistral:latest')
-    prompt = _render("""Context:
-    {{$.state.formatted_context}}
-
-    Question: {{$.state.question}}
-
-    Answer:""", state)
+    prompt = _render('Context:\n{{$.state.formatted_context}}\n\nQuestion: {{$.state.question}}\n\nAnswer:', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a helpful assistant. Answer using only the provided context. If the context is insufficient, say so clearly — do not guess."""))

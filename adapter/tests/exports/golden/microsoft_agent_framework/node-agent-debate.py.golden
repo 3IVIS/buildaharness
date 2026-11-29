@@ -125,17 +125,13 @@ async def node_debate(state: dict) -> dict:
     x_agent  = ChatCompletionAgent(
         kernel=x_kernel,
         name='x',
-        instructions="""You are ROLE-X. A test agent.
-
-    Goal: GOAL-ROLE-X""",
+        instructions='You are ROLE-X. A test agent.\n\nGoal: GOAL-ROLE-X',
     )
     y_kernel = _make_kernel('gpt-4o-mini')
     y_agent  = ChatCompletionAgent(
         kernel=y_kernel,
         name='y',
-        instructions="""You are ROLE-Y. A test agent.
-
-    Goal: GOAL-ROLE-Y""",
+        instructions='You are ROLE-Y. A test agent.\n\nGoal: GOAL-ROLE-Y',
     )
     termination_fn = KernelFunctionFromPrompt(
         function_name='check_termination',

@@ -172,15 +172,7 @@ async def node_clarify(state: dict) -> dict:
         return {}
     raise _HitlPause(
         node_id='clarify',
-        prompt=_render("""Before planning, I need a few details to scope the research correctly.
-
-    Goal: {{$.state.goal}}
-
-    Please answer:
-    1. Target audience (e.g. executive summary, technical deep-dive, blog post)
-    2. Desired output format (e.g. markdown report, bullet summary, long-form article)
-    3. Any sources to prefer or exclude
-    4. Approximate length (e.g. 500 words, 2000 words)""", state),
+        prompt=_render('Before planning, I need a few details to scope the research correctly.\n\nGoal: {{$.state.goal}}\n\nPlease answer:\n1. Target audience (e.g. executive summary, technical deep-dive, blog post)\n2. Desired output format (e.g. markdown report, bullet summary, long-form article)\n3. Any sources to prefer or exclude\n4. Approximate length (e.g. 500 words, 2000 words)', state),
         fields=['audience', 'output_format', 'source_prefs', 'length'],
     )
     return {}
@@ -188,13 +180,7 @@ async def node_clarify(state: dict) -> dict:
 # Plan research sub-topics
 async def node_plan_queries(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Decompose this research goal into 2–4 parallel sub-topics.
-
-    Goal: {{$.state.goal}}
-    Audience: {{$.state.clarifications.audience}}
-    Format: {{$.state.clarifications.output_format}}
-
-    Respond with JSON: { "queries": ["sub-topic 1", "sub-topic 2", ...] }""", state)
+    prompt = _render('Decompose this research goal into 2–4 parallel sub-topics.\n\nGoal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\nFormat: {{$.state.clarifications.output_format}}\n\nRespond with JSON: { "queries": ["sub-topic 1", "sub-topic 2", ...] }', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are the planning engine of an autonomous task-execution system. Your job is to decompose a research goal into 2–4 concrete sub-topics that can be researched in parallel. Respond with JSON only — no explanation, no markdown."""))
@@ -225,14 +211,9 @@ async def node_research_a(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='researcher',
-        instructions="""You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.
-
-    Goal: Gather comprehensive, source-attributed findings on an assigned sub-topic.""",
+        instructions='You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.\n\nGoal: Gather comprehensive, source-attributed findings on an assigned sub-topic.',
     )
-    task  = _render("""Research this sub-topic thoroughly using web search and URL fetching.
-
-    Sub-topic: {{$.state.research_queries[0]}}
-    Overall goal: {{$.state.goal}}""", state)
+    task  = _render('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[0]}}\nOverall goal: {{$.state.goal}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -266,9 +247,7 @@ async def node_research_a(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.
-
-    Goal: Gather comprehensive, source-attributed findings on an assigned sub-topic."""))
+            role=AuthorRole.SYSTEM, content='You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.\n\nGoal: Gather comprehensive, source-attributed findings on an assigned sub-topic.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -294,14 +273,9 @@ async def node_research_b(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='researcher',
-        instructions="""You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.
-
-    Goal: Gather comprehensive, source-attributed findings on an assigned sub-topic.""",
+        instructions='You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.\n\nGoal: Gather comprehensive, source-attributed findings on an assigned sub-topic.',
     )
-    task  = _render("""Research this sub-topic thoroughly using web search and URL fetching.
-
-    Sub-topic: {{$.state.research_queries[1]}}
-    Overall goal: {{$.state.goal}}""", state)
+    task  = _render('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[1]}}\nOverall goal: {{$.state.goal}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -335,9 +309,7 @@ async def node_research_b(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.
-
-    Goal: Gather comprehensive, source-attributed findings on an assigned sub-topic."""))
+            role=AuthorRole.SYSTEM, content='You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.\n\nGoal: Gather comprehensive, source-attributed findings on an assigned sub-topic.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -363,14 +335,9 @@ async def node_research_c(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='researcher',
-        instructions="""You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.
-
-    Goal: Gather comprehensive, source-attributed findings on an assigned sub-topic.""",
+        instructions='You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.\n\nGoal: Gather comprehensive, source-attributed findings on an assigned sub-topic.',
     )
-    task  = _render("""Research this sub-topic thoroughly using web search and URL fetching.
-
-    Sub-topic: {{$.state.research_queries[2]}}
-    Overall goal: {{$.state.goal}}""", state)
+    task  = _render('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[2]}}\nOverall goal: {{$.state.goal}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -404,9 +371,7 @@ async def node_research_c(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.
-
-    Goal: Gather comprehensive, source-attributed findings on an assigned sub-topic."""))
+            role=AuthorRole.SYSTEM, content='You are Web Research Specialist. Expert at finding accurate, up-to-date information via web search and URL fetching.\n\nGoal: Gather comprehensive, source-attributed findings on an assigned sub-topic.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -432,14 +397,9 @@ async def node_synthesise(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='synthesiser',
-        instructions="""You are Research Synthesiser. Turns raw multi-source findings into coherent, de-duplicated summaries.
-
-    Goal: Produce a structured synthesis from all parallel research branches.""",
+        instructions='You are Research Synthesiser. Turns raw multi-source findings into coherent, de-duplicated summaries.\n\nGoal: Produce a structured synthesis from all parallel research branches.',
     )
-    task  = _render("""Synthesise these parallel research findings into a single coherent summary. De-duplicate overlapping points. Preserve source attributions.
-
-    Goal: {{$.state.goal}}
-    Findings: {{$.state.raw_findings}}""", state)
+    task  = _render('Synthesise these parallel research findings into a single coherent summary. De-duplicate overlapping points. Preserve source attributions.\n\nGoal: {{$.state.goal}}\nFindings: {{$.state.raw_findings}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -473,9 +433,7 @@ async def node_synthesise(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Research Synthesiser. Turns raw multi-source findings into coherent, de-duplicated summaries.
-
-    Goal: Produce a structured synthesis from all parallel research branches."""))
+            role=AuthorRole.SYSTEM, content='You are Research Synthesiser. Turns raw multi-source findings into coherent, de-duplicated summaries.\n\nGoal: Produce a structured synthesis from all parallel research branches.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -505,19 +463,9 @@ async def node_draft_document(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='writer',
-        instructions="""You are Technical Writer. Transforms structured analysis into polished, well-structured documents.
-
-    Goal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback.""" + _ctx_str,
+        instructions='You are Technical Writer. Transforms structured analysis into polished, well-structured documents.\n\nGoal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback.' + _ctx_str,
     )
-    task  = _render("""Write a first draft of the document.
-
-    Goal: {{$.state.goal}}
-    Audience: {{$.state.clarifications.audience}}
-    Format: {{$.state.clarifications.output_format}}
-    Approximate length: {{$.state.clarifications.length}}
-
-    Synthesised research:
-    {{$.state.synthesis}}""", state)
+    task  = _render('Write a first draft of the document.\n\nGoal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\nFormat: {{$.state.clarifications.output_format}}\nApproximate length: {{$.state.clarifications.length}}\n\nSynthesised research:\n{{$.state.synthesis}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -551,9 +499,7 @@ async def node_draft_document(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Technical Writer. Transforms structured analysis into polished, well-structured documents.
-
-    Goal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback.""" + _ctx_str))
+            role=AuthorRole.SYSTEM, content='You are Technical Writer. Transforms structured analysis into polished, well-structured documents.\n\nGoal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback.' + _ctx_str))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -579,16 +525,7 @@ async def node_quality_review(state: dict) -> dict:
         return {}
     raise _HitlPause(
         node_id='quality_review',
-        prompt=_render("""Please review the draft document below.
-
-    Original goal: {{$.state.goal}}
-    Audience: {{$.state.clarifications.audience}}
-
-    ---
-    {{$.state.draft}}
-    ---
-
-    Provide your decision and any specific revision notes.""", state),
+        prompt=_render('Please review the draft document below.\n\nOriginal goal: {{$.state.goal}}\nAudience: {{$.state.clarifications.audience}}\n\n---\n{{$.state.draft}}\n---\n\nProvide your decision and any specific revision notes.', state),
         fields=['decision', 'revision_notes'],
     )
     return {}
@@ -614,17 +551,9 @@ async def node_revise_document(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='writer',
-        instructions="""You are Technical Writer. Transforms structured analysis into polished, well-structured documents.
-
-    Goal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback.""",
+        instructions='You are Technical Writer. Transforms structured analysis into polished, well-structured documents.\n\nGoal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback.',
     )
-    task  = _render("""Revise the draft based on reviewer feedback.
-
-    Original draft:
-    {{$.state.draft}}
-
-    Reviewer notes:
-    {{$.state.reviewer_feedback.revision_notes}}""", state)
+    task  = _render('Revise the draft based on reviewer feedback.\n\nOriginal draft:\n{{$.state.draft}}\n\nReviewer notes:\n{{$.state.reviewer_feedback.revision_notes}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -658,9 +587,7 @@ async def node_revise_document(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Technical Writer. Transforms structured analysis into polished, well-structured documents.
-
-    Goal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback."""))
+            role=AuthorRole.SYSTEM, content='You are Technical Writer. Transforms structured analysis into polished, well-structured documents.\n\nGoal: Write a clear, well-structured document matching the user goal and addressing reviewer feedback.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()

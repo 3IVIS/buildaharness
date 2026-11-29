@@ -128,8 +128,11 @@ export function safeId(id: unknown): string {
 }
 
 /** A triple-quoted Python string literal. */
+const LINE_BREAK = /[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/
 function pyStr(value: unknown): string {
   let s = text(value, 'a prompt or description')
+  // a text over several lines goes on one line, escaped: node bodies are indented line by line, which would change it
+  if (LINE_BREAK.test(s)) return repr(s)
   let tail = ''
   if (s.endsWith('"')) {
     // it would merge with the closing quotes and end the literal early
@@ -915,8 +918,7 @@ return _spread`
     let body: string
     if (truthy(fbTarget)) {
       warnings.push(`llm_call '${nid}': fail_branch.target='${str(fbTarget)}' → retry wrapper emitted`)
-      // as in the Python, these lines end up level with `try:`, so the generated code does not parse
-      const inner = coreLines.map((ln) => `    ${ln}`).join('\n')
+      const inner = splitLines(core).map((ln) => `        ${ln}`).join('\n')
       body = `${ctx}for _attempt in range(${str(fbRetry)}):
     try:
 ${inner}

@@ -147,13 +147,9 @@ async def node_assess_legal(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='legal_analyst',
-        instructions="""You are Legal Risk Analyst. Experienced corporate lawyer specialising in contract risk, regulatory compliance, and liability exposure.
-
-    Goal: Identify legal risks, compliance gaps, and liability issues in documents.""",
+        instructions='You are Legal Risk Analyst. Experienced corporate lawyer specialising in contract risk, regulatory compliance, and liability exposure.\n\nGoal: Identify legal risks, compliance gaps, and liability issues in documents.',
     )
-    task  = _render("""Analyse the following document for legal risks, compliance issues, and liability exposure:
-
-    {{$.state.document}}""", state)
+    task  = _render('Analyse the following document for legal risks, compliance issues, and liability exposure:\n\n{{$.state.document}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -187,9 +183,7 @@ async def node_assess_legal(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Legal Risk Analyst. Experienced corporate lawyer specialising in contract risk, regulatory compliance, and liability exposure.
-
-    Goal: Identify legal risks, compliance gaps, and liability issues in documents."""))
+            role=AuthorRole.SYSTEM, content='You are Legal Risk Analyst. Experienced corporate lawyer specialising in contract risk, regulatory compliance, and liability exposure.\n\nGoal: Identify legal risks, compliance gaps, and liability issues in documents.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -215,13 +209,9 @@ async def node_assess_financial(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='financial_analyst',
-        instructions="""You are Financial Risk Analyst. Senior financial analyst with expertise in cash flow risk, credit exposure, and financial covenant analysis.
-
-    Goal: Identify financial risks, cash flow concerns, and adverse payment terms.""",
+        instructions='You are Financial Risk Analyst. Senior financial analyst with expertise in cash flow risk, credit exposure, and financial covenant analysis.\n\nGoal: Identify financial risks, cash flow concerns, and adverse payment terms.',
     )
-    task  = _render("""Analyse the following document for financial risks, adverse payment terms, and cash flow concerns:
-
-    {{$.state.document}}""", state)
+    task  = _render('Analyse the following document for financial risks, adverse payment terms, and cash flow concerns:\n\n{{$.state.document}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -255,9 +245,7 @@ async def node_assess_financial(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Financial Risk Analyst. Senior financial analyst with expertise in cash flow risk, credit exposure, and financial covenant analysis.
-
-    Goal: Identify financial risks, cash flow concerns, and adverse payment terms."""))
+            role=AuthorRole.SYSTEM, content='You are Financial Risk Analyst. Senior financial analyst with expertise in cash flow risk, credit exposure, and financial covenant analysis.\n\nGoal: Identify financial risks, cash flow concerns, and adverse payment terms.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -283,13 +271,9 @@ async def node_assess_technical(state: dict) -> dict:
     agent = ChatCompletionAgent(
         kernel=kernel,
         name='technical_analyst',
-        instructions="""You are Technical Risk Analyst. Engineering lead with deep experience in technical feasibility assessment, SLA analysis, and delivery risk.
-
-    Goal: Identify technical risks, unrealistic SLAs, and implementation concerns.""",
+        instructions='You are Technical Risk Analyst. Engineering lead with deep experience in technical feasibility assessment, SLA analysis, and delivery risk.\n\nGoal: Identify technical risks, unrealistic SLAs, and implementation concerns.',
     )
-    task  = _render("""Analyse the following document for technical risks, unrealistic SLAs, and implementation concerns:
-
-    {{$.state.document}}""", state)
+    task  = _render('Analyse the following document for technical risks, unrealistic SLAs, and implementation concerns:\n\n{{$.state.document}}', state)
     history = ChatHistory()
     history.add_user_message(task)
     response_parts: list[str] = []
@@ -323,9 +307,7 @@ async def node_assess_technical(state: dict) -> dict:
         _fb_kernel = _make_kernel('gpt-4o')
         _fb_history = ChatHistory()
         _fb_history.add_message(ChatMessageContent(
-            role=AuthorRole.SYSTEM, content="""You are Technical Risk Analyst. Engineering lead with deep experience in technical feasibility assessment, SLA analysis, and delivery risk.
-
-    Goal: Identify technical risks, unrealistic SLAs, and implementation concerns."""))
+            role=AuthorRole.SYSTEM, content='You are Technical Risk Analyst. Engineering lead with deep experience in technical feasibility assessment, SLA analysis, and delivery risk.\n\nGoal: Identify technical risks, unrealistic SLAs, and implementation concerns.'))
         _fb_history.add_user_message(task)
         _fb_svc = _fb_kernel.get_service()
         _fb_settings = _fb_svc.get_prompt_execution_settings_class()()
@@ -344,13 +326,7 @@ async def node_assess_technical(state: dict) -> dict:
 # Synthesise risk report
 async def node_synthesise(state: dict) -> dict:
     kernel = _make_kernel('gpt-4o')
-    prompt = _render("""Synthesise the following three risk assessments into a unified executive risk report with overall risk level, cross-cutting themes, and top 5 prioritised recommendations.
-
-    Legal: {{$.state.legal_risk}}
-
-    Financial: {{$.state.financial_risk}}
-
-    Technical: {{$.state.technical_risk}}""", state)
+    prompt = _render('Synthesise the following three risk assessments into a unified executive risk report with overall risk level, cross-cutting themes, and top 5 prioritised recommendations.\n\nLegal: {{$.state.legal_risk}}\n\nFinancial: {{$.state.financial_risk}}\n\nTechnical: {{$.state.technical_risk}}', state)
     history = ChatHistory()
     history.add_message(ChatMessageContent(
         role=AuthorRole.SYSTEM, content="""You are a risk committee chair. Synthesise three specialist risk assessments into a clear executive summary."""))
