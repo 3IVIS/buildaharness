@@ -47,3 +47,17 @@ def test_a_text_over_several_lines_reaches_the_model_as_written(runtime: str, br
     code, _ = COMPILERS[runtime](_flow(_llm(prompt_template=prompt, system_prompt=prompt)))
     texts = [n.value for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
     assert sum(text.count(prompt) for text in texts) >= 2
+
+
+@pytest.mark.parametrize("name", ["my-field", "class", "1st"])
+def test_a_state_field_may_have_any_name_the_validator_allows(name: str) -> None:
+    schema = {"type": "object", "properties": {name: {"type": "string"}}}
+    code, _ = compile_langgraph(_flow(_llm(output_key=f"{name}-out"), state_schema=schema))
+    namespace: dict = {}
+    # only the state class is run: the rest of the module needs the framework
+    start = next(i for i, line in enumerate(code.splitlines()) if line.startswith(("class FlowState", "FlowState = ")))
+    block = code.splitlines()[start:]
+    end = next(i for i, line in enumerate(block) if line.startswith("# ─── "))
+    exec("from typing import Annotated, Any, TypedDict\nimport operator\n" + "\n".join(block[:end]), namespace)  # noqa: S102
+    assert {name, f"{name}-out"} <= set(namespace["FlowState"].__annotations__)
+    ast.parse(code)

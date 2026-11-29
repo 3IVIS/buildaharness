@@ -38,5 +38,7 @@ Each changes generated code, and the golden files with it.
 - A model call with `fail_branch` produced Python that did not parse (LangGraph, Microsoft Agent Framework).
 - A text over several lines was indented inside its string, so the model received other text than written (LangGraph,
   Microsoft Agent Framework). Such a text is now written on one line, escaped.
+- A state field or output key that is not a Python name (`my-field`, `class`) produced a class that did not parse
+  (LangGraph). Such a state type is now declared with `TypedDict(...)`.
 
 Open: nothing reads `fail_target`, so after the last attempt the error is raised and the target node does not run.

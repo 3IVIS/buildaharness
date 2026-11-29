@@ -6,7 +6,7 @@
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
-import { dumps, get, replaceAll, truthy } from './python.js'
+import { dumps, get, isName, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
 type Node = any
@@ -565,15 +565,9 @@ const NOT_STATE_NODES = new Set(['input', 'output', 'annotation', 'condition', '
 
 function stateTypedDict(spec: RawSpec): string {
   const properties = get<unknown>(stateSchemaOf(spec), 'properties', null)
-  const lines = [
-    '# ─── State ───────────────────────────────────────────────────────────────────',
-    '',
-    'class FlowState(TypedDict, total=False):',
-  ]
+  const fields: [name: string, type: string, comment: string][] = []
   const declared = new Set<unknown>()
-  if (!truthy(properties)) {
-    lines.push('    pass')
-  } else {
+  if (truthy(properties)) {
     for (const [field, definition] of Object.entries(dict(properties, 'state_schema.properties'))) {
       declared.add(field)
       const pdef = dict(definition, 'a state_schema property')
@@ -589,7 +583,7 @@ function stateTypedDict(spec: RawSpec): string {
         const base = mapped()
         pyType = `Annotated[${base}, lambda a, b: b]`
       } else pyType = mapped()
-      lines.push(`    ${field}: ${pyType}${comment}`)
+      fields.push([field, pyType, comment])
     }
   }
 
@@ -603,8 +597,19 @@ function stateTypedDict(spec: RawSpec): string {
     const outField = get<unknown>(dictOrEmpty(get(node, 'config', null), 'config'), 'output_field', null)
     if (isNew(outField)) extra.set(outField, `  # agent_role output from '${str(node.id)}'`)
   }
-  for (const [key, comment] of extra) lines.push(`    ${str(key)}: object${comment}`)
+  for (const [key, comment] of extra) fields.push([str(key), 'object', comment])
 
+  const lines = ['# ─── State ───────────────────────────────────────────────────────────────────', '']
+  if (fields.every(([name]) => isName(name))) {
+    lines.push('class FlowState(TypedDict, total=False):')
+    if (!truthy(properties)) lines.push('    pass')
+    for (const [name, type, comment] of fields) lines.push(`    ${name}: ${type}${comment}`)
+  } else {
+    // a name such as my-field or class cannot be written as a class attribute
+    lines.push('FlowState = TypedDict(', "    'FlowState',", '    {')
+    for (const [name, type, comment] of fields) lines.push(`        ${repr(name)}: ${type},${comment}`)
+    lines.push('    },', '    total=False,', ')')
+  }
   lines.push('')
   return lines.join('\n')
 }

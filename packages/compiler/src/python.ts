@@ -76,3 +76,10 @@ export function splitOnce(text: string, separator: string): [string, string] {
   const at = text.indexOf(separator)
   return at === -1 ? [text, ''] : [text.slice(0, at), text.slice(at + separator.length)]
 }
+
+const KEYWORDS = new Set(
+  'False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield'.split(' '),
+)
+
+/** Whether generated Python can use this as a variable or attribute name. */
+export const isName = (value: string): boolean => /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(value) && !KEYWORDS.has(value)
