@@ -69,55 +69,55 @@
     },
     "world_model": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "hypothesis_set": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "gather_evidence": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "apply_tool_reliability": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "update_world_model": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "control_state": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "task_graph_node": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "verification_gate": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "recovery_node": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "evidence_store_node": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "experience_store_node": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "reviewer_pass": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     },
     "process_concept": {
       "claim": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
-      "result": { "langgraph": "fail", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "fail" }
+      "result": { "langgraph": "weak", "crewai": "weak", "mastra": "weak", "microsoft_agent_framework": "weak" }
     }
   },
   "edges": {

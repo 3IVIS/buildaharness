@@ -1,6 +1,11 @@
 // A tool_invoke or subgraph node's output_map is written {field of the result: state key}, as the schema says and as the
 // exports read it.
 
+const without = (text: string, prefixes: string[]): string => {
+  const prefix = prefixes.find((p) => text.startsWith(p))
+  return prefix ? text.slice(prefix.length) : text
+}
+
 function walk(value: unknown, path: string): unknown {
   let current = value
   for (const part of path.split('.')) {
@@ -28,7 +33,7 @@ function field(result: unknown, name: string): unknown {
 export function mapOutput(result: unknown, outputMap: Record<string, string>): Record<string, unknown> {
   const update: Record<string, unknown> = {}
   for (const [source, target] of Object.entries(outputMap)) {
-    update[target.replace(/^\$\.(state\.)?/, '')] = field(result, source.replace(/^\$\.(state\.|subgraph\.)?/, ''))
+    update[without(target, ['$.state.', '$.'])] = field(result, without(source, ['$.state.', '$.subgraph.', '$.']))
   }
   return update
 }
