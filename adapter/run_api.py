@@ -742,8 +742,8 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 # in the event loop, with per-node callbacks that emit node events.
 #
 # HITL: hitl_breakpoint nodes raise _HitlPause which we catch here.
-#       Resume re-runs the whole flow with the HITL payload merged into inputs
-#       (correct for single-HITL flows; multi-HITL requires Dapr checkpointing).
+#       Resume re-runs the whole flow from the original inputs, with every answer given so far merged in
+#       (there is no checkpoint, so the steps before a pause run again).
 
 
 @_lf_observe(name="maf-flow-run", as_type="chain")
@@ -793,24 +793,9 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
             # Check for _HitlPause raised by hitl_breakpoint nodes
             pause_cls = namespace.get("_HitlPause")
             if pause_cls and isinstance(exc, pause_cls):
-                async with _job_session() as db:
-                    await _emit(job_id, exc.node_id, "paused", db)
-                    await _job_update(
-                        job_id,
-                        db,
-                        status="paused",
-                        hitl_state={
-                            "node_id": exc.node_id,
-                            "prompt": exc.prompt,
-                            "resume_schema_fields": exc.fields,
-                        },
-                        ended_at=None,
-                    )
-                # Store the compiled namespace and spec so resume can re-run
-                _maf_runtime_state[job_id] = {
-                    "namespace": namespace,
-                    "spec": spec,
-                }
+                # Kept before the job shows as paused, so a resume cannot arrive ahead of it.
+                _maf_runtime_state[job_id] = {"namespace": namespace, "spec": spec}
+                await _pause_maf(job_id, exc, inputs or {}, {})
                 return
             raise
 
@@ -842,40 +827,81 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
 _maf_runtime_state: dict[str, dict] = {}
 
 
+async def _pause_maf(job_id: str, pause: Any, inputs: dict, answers: dict) -> None:
+    """Mark a MAF job paused.
+
+    A resume runs the flow again from the start, so the run's inputs and the answers given at earlier pauses are
+    stored with the pause. They sit under "_resume", which the status response (HitlState) leaves out.
+    """
+    async with _job_session() as db:
+        await _emit(job_id, pause.node_id, "paused", db)
+        await _job_update(
+            job_id,
+            db,
+            status="paused",
+            hitl_state={
+                "node_id": pause.node_id,
+                "prompt": pause.prompt,
+                "resume_schema_fields": pause.fields,
+                "_resume": {"inputs": inputs, "answers": answers},
+            },
+            ended_at=None,
+        )
+
+
+def _maf_resume_refusal(job_id: str, hitl_state: dict, spec: dict) -> str | None:
+    """Why this paused MAF job cannot be resumed with what the request carries, or None."""
+    if "_resume" not in hitl_state:
+        return "Cannot resume: the inputs of this run were not stored when it paused. Start the run again."
+    if job_id in _maf_runtime_state:
+        return None
+    if not spec:
+        return (
+            "Cannot resume: this API process does not hold the paused flow (it restarted, or another worker ran it). "
+            "Send the flow of the run in the 'spec' field of the resume request."
+        )
+    if hitl_state.get("node_id") not in {n.get("id") for n in spec.get("nodes", [])}:
+        return f"Cannot resume: the flow in 'spec' has no node '{hitl_state.get('node_id')}', where the run paused."
+    return None
+
+
 @_lf_observe(name="maf-flow-resume", as_type="chain")
 async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str | None = None) -> None:
-    """Resume a paused MAF job by re-running the flow with the HITL payload merged in."""
-    # Read the paused job's hitl_state to find out which node paused and its out_key.
+    """Resume a paused MAF job by re-running the flow with the original inputs and every HITL answer so far."""
     async with _job_session() as db:
         paused_job = await _jobs_get(job_id, db)
         hitl_state_snap = (paused_job.hitl_state or {}) if paused_job else {}
         await _job_update(job_id, db, status="running", ended_at=None)
 
-    # Wrap the resume payload under the node's output_key so the hitl_breakpoint
-    # node can find it in state and skip re-raising _HitlPause.
-    node_id_snap = hitl_state_snap.get("node_id", "")
-    spec_nodes = {n["id"]: n for n in (spec or {}).get("nodes", [])}
-    hitl_node = spec_nodes.get(node_id_snap, {})
-    out_key = hitl_node.get("output_key") or (node_id_snap.replace("-", "_") + "_resume")
-    wrapped_resume = {out_key: resume_payload}
-
     try:
-        # Re-compile from the original spec (or use cached namespace if available)
+        stored = hitl_state_snap.get("_resume") or {}
+        inputs: dict = stored.get("inputs") or {}
+
+        # The flow the run was started with, when this process still holds it; the caller's copy otherwise.
         rt_state = _maf_runtime_state.get(job_id)
         if rt_state:
             namespace = rt_state["namespace"]
-            run_flow_async = namespace.get("_run_flow_async")
+            run_spec = rt_state["spec"]
         else:
-            code, _ = await asyncio.to_thread(compile_maf, spec or {})
+            run_spec = spec
+            code, _ = await asyncio.to_thread(compile_maf, run_spec)
             namespace = {}
             exec(compile(code, "<maf_generated_resume>", "exec"), namespace)
-            run_flow_async = namespace.get("_run_flow_async")
+        run_flow_async = namespace.get("_run_flow_async")
+
+        # Wrap the resume payload under the node's output_key so the hitl_breakpoint
+        # node can find it in state and skip re-raising _HitlPause.
+        node_id_snap = hitl_state_snap.get("node_id", "")
+        spec_nodes = {n["id"]: n for n in run_spec.get("nodes", [])}
+        hitl_node = spec_nodes.get(node_id_snap, {})
+        out_key = hitl_node.get("output_key") or (node_id_snap.replace("-", "_") + "_resume")
+        answers = {**(stored.get("answers") or {}), out_key: resume_payload}
 
         if run_flow_async is None:
             raise RuntimeError("Could not find _run_flow_async for MAF resume")
 
         skip = {"input", "output", "annotation"}
-        trackable = [n["id"] for n in (spec or {}).get("nodes", []) if n.get("type") not in skip]
+        trackable = [n["id"] for n in run_spec.get("nodes", []) if n.get("type") not in skip]
 
         async def on_node_start(node_id: str) -> None:
             async with _job_session() as db:
@@ -885,32 +911,21 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             async with _job_session() as db:
                 await _emit(job_id, node_id, "done", db, elapsed_ms, tokens)
 
-        initial_state = _build_initial_state(spec or {})
+        initial_state = _build_initial_state(run_spec, inputs)
 
         try:
             final_state = await run_flow_async(
                 initial_state,
                 on_node_start=on_node_start,
                 on_node_done=on_node_done,
-                _hitl_resume=wrapped_resume,
+                _hitl_resume=answers,
             )
         except Exception as exc:
             pause_cls = namespace.get("_HitlPause")
             if pause_cls and isinstance(exc, pause_cls):
                 # Chained HITL — pause again
-                async with _job_session() as db:
-                    await _emit(job_id, exc.node_id, "paused", db)
-                    await _job_update(
-                        job_id,
-                        db,
-                        status="paused",
-                        hitl_state={
-                            "node_id": exc.node_id,
-                            "prompt": exc.prompt,
-                            "resume_schema_fields": exc.fields,
-                        },
-                        ended_at=None,
-                    )
+                _maf_runtime_state[job_id] = {"namespace": namespace, "spec": run_spec}
+                await _pause_maf(job_id, exc, inputs, answers)
                 return
             raise
 
@@ -1576,6 +1591,12 @@ async def resume_flow(
     # A resume may carry the flow again to be recompiled and executed: it is checked like a new run.
     if req.spec:
         _validate_spec(req.spec)
+
+    # Refused here, before anything changes, so that the job stays paused and can be resumed correctly.
+    if job.runtime == "microsoft_agent_framework":
+        refusal = _maf_resume_refusal(job_id, job.hitl_state or {}, req.spec)
+        if refusal:
+            raise HTTPException(status_code=409, detail=refusal)
 
     if job.runtime == "mastra":
         background.add_task(_resume_mastra, job_id, req.payload, str(job.org_id) if job.org_id else None)

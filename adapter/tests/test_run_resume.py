@@ -1,0 +1,116 @@
+"""How the API runs and resumes generated flows: POST /run and /run/{id}/resume with the real compiler and runtimes.
+
+The flows call no model, so nothing needs a running stack.
+"""
+
+from __future__ import annotations
+
+import json
+from itertools import pairwise
+from typing import Any
+
+import pytest
+
+import run_api
+
+MAF = "microsoft_agent_framework"
+
+
+def _flow(*nodes: dict, edges: list[tuple[str, str]] | None = None, **extra: Any) -> dict:
+    """input → the nodes in order → output, unless edges are given."""
+    every = [{"id": "start", "type": "input"}, *nodes, {"id": "done", "type": "output"}]
+    pairs = edges or list(pairwise(n["id"] for n in every))
+    return {
+        "spec_version": "0.2.0",
+        "id": "resume-flow",
+        "name": "resume-flow",
+        "nodes": every,
+        "edges": [{"type": "direct", "from": a, "to": b} for a, b in pairs],
+        **extra,
+    }
+
+
+def _copy(node_id: str, source: str, target: str) -> dict:
+    return {"id": node_id, "type": "transform", "mapping": [{"from": f"$.state.{source}", "to": target}]}
+
+
+def _pause(node_id: str, **extra: Any) -> dict:
+    return {"id": node_id, "type": "hitl_breakpoint", "prompt": "Approve?", **extra}
+
+
+async def _start(client, headers, runtime: str, spec: dict, inputs: dict | None = None) -> str:
+    r = await client.post(f"/run?runtime={runtime}", json={"spec": spec, "inputs": inputs or {}}, headers=headers)
+    assert r.status_code == 202, r.text
+    return r.json()["job_id"]
+
+
+async def _status(client, headers, job_id: str) -> dict:
+    return (await client.get(f"/run/{job_id}", headers=headers)).json()
+
+
+async def _resume(client, headers, job_id: str, payload: dict, spec: dict | None = None):
+    body: dict = {"payload": payload, **({"spec": spec} if spec else {})}
+    return await client.post(f"/run/{job_id}/resume", json=body, headers=headers)
+
+
+async def _resumed(client, headers, job_id: str, payload: dict, spec: dict | None = None) -> dict:
+    r = await _resume(client, headers, job_id, payload, spec)
+    assert r.status_code == 202, r.text
+    return await _status(client, headers, job_id)
+
+
+def _paused_at(job: dict) -> str:
+    assert job["status"] == "paused", job
+    return job["hitl_state"]["node_id"]
+
+
+def _state(job: dict) -> dict:
+    assert job["status"] == "done", job
+    return json.loads(job["result"][job["result"].index("{") :])
+
+
+TWO_PAUSES = _flow(
+    _copy("first", "message", "seen"),
+    _pause("one", output_key="answer_one"),
+    _pause("two", output_key="answer_two"),
+    _copy("last", "message", "after"),
+)
+
+
+# ─── Microsoft Agent Framework ───────────────────────────────────────────────
+
+
+@pytest.fixture
+def maf():
+    pytest.importorskip("semantic_kernel")
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_maf_resume_keeps_the_inputs_and_earlier_answers(client, auth_headers, maf, restart) -> None:
+    job_id = await _start(client, auth_headers, MAF, TWO_PAUSES, {"message": "hello"})
+    job = await _status(client, auth_headers, job_id)
+    assert _paused_at(job) == "one"
+    # what a resume needs is stored with the pause, not shown
+    assert set(job["hitl_state"]) == {"node_id", "prompt", "resume_schema_fields"}
+
+    for node, payload, following in [("one", {"n": 1}, "two"), ("two", {"n": 2}, None)]:
+        if restart:
+            run_api._maf_runtime_state.clear()
+        job = await _resumed(client, auth_headers, job_id, payload, TWO_PAUSES if restart else None)
+        if following:
+            assert _paused_at(job) == following, f"after answering {node}"
+
+    state = _state(job)
+    assert state["message"] == state["seen"] == state["after"] == "hello"
+    assert (state["answer_one"], state["answer_two"]) == ({"n": 1}, {"n": 2})
+
+
+async def test_maf_resume_without_the_flow_after_a_restart_leaves_the_job_paused(client, auth_headers, maf) -> None:
+    job_id = await _start(client, auth_headers, MAF, TWO_PAUSES, {"message": "hello"})
+    run_api._maf_runtime_state.clear()
+
+    r = await _resume(client, auth_headers, job_id, {"n": 1})
+    assert r.status_code == 409 and "spec" in r.json()["detail"], r.text
+    r = await _resume(client, auth_headers, job_id, {"n": 1}, _flow(_pause("other")))
+    assert r.status_code == 409 and "no node 'one'" in r.json()["detail"], r.text
+    assert _paused_at(await _status(client, auth_headers, job_id)) == "one"
