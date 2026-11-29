@@ -1,0 +1,90 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-hitl-timeout",
+  "name": "compiler-hitl-timeout",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      },
+      "other": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "review",
+      "type": "hitl_breakpoint",
+      "prompt": "Approve {{$.state.message}}?",
+      "output_key": "answer",
+      "timeout_seconds": 60,
+      "on_timeout": "skip",
+      "resume_schema": {
+        "type": "object",
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved"
+        ]
+      },
+      "label": "review",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "review"
+    },
+    {
+      "type": "direct",
+      "from": "review",
+      "to": "done"
+    }
+  ]
+}

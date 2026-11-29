@@ -1,0 +1,166 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-memory-backends",
+  "name": "compiler-memory-backends",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      },
+      "other": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "w1",
+      "type": "memory_write",
+      "store_id": "pg",
+      "key_expr": "$.state.message",
+      "value_expr": "$.state.message",
+      "tier": "long",
+      "write_mode": "overwrite",
+      "label": "w1",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "w2",
+      "type": "memory_write",
+      "store_id": "rd",
+      "key_expr": "fixed-key",
+      "value_expr": "$.state.message",
+      "label": "w2",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "r1",
+      "type": "memory_read",
+      "store_id": "pg",
+      "retrieval_mode": "key_value",
+      "key_expr": "$.state.message",
+      "output_key": "answer",
+      "label": "r1",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "r2",
+      "type": "memory_read",
+      "store_id": "rd",
+      "retrieval_mode": "semantic",
+      "query_expr": "$.state.message",
+      "output_key": "other",
+      "top_k": 3,
+      "min_score": 0.5,
+      "label": "r2",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    },
+    {
+      "id": "r3",
+      "type": "memory_read",
+      "store_id": "vec",
+      "retrieval_mode": "semantic",
+      "query_expr": "literal question",
+      "output_key": "other",
+      "label": "r3",
+      "position": {
+        "x": 1280,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 1520,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "w1"
+    },
+    {
+      "type": "direct",
+      "from": "w1",
+      "to": "w2"
+    },
+    {
+      "type": "direct",
+      "from": "w2",
+      "to": "r1"
+    },
+    {
+      "type": "direct",
+      "from": "r1",
+      "to": "r2"
+    },
+    {
+      "type": "direct",
+      "from": "r2",
+      "to": "r3"
+    },
+    {
+      "type": "direct",
+      "from": "r3",
+      "to": "done"
+    }
+  ],
+  "memory_stores": {
+    "pg": {
+      "type": "key_value",
+      "backend": "postgres",
+      "connection_env": "DATABASE_URL"
+    },
+    "rd": {
+      "type": "key_value",
+      "backend": "redis"
+    },
+    "vec": {
+      "type": "vector",
+      "backend": "in_memory",
+      "embedding_model": "nomic-embed-text"
+    }
+  }
+}

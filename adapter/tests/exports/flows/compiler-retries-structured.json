@@ -1,0 +1,143 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-retries-structured",
+  "name": "compiler-retries-structured",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      },
+      "other": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "classify",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "CLASSIFY {{$.state.message}}",
+      "output_key": "answer",
+      "structured_output": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "model": "openai/gpt-4o-mini",
+      "model_params": {
+        "temperature": 0.1,
+        "max_tokens": 64
+      },
+      "fail_branch": {
+        "target": "fallback",
+        "retry": {
+          "max_attempts": 2
+        }
+      },
+      "label": "classify",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "call_tool",
+      "type": "tool_invoke",
+      "tool_id": "echo",
+      "input_map": {
+        "query": "$.state.message"
+      },
+      "output_map": {
+        "result": "other"
+      },
+      "fail_branch": {
+        "target": "fallback"
+      },
+      "label": "call_tool",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "fallback",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "FALLBACK",
+      "output_key": "other",
+      "label": "fallback",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "classify"
+    },
+    {
+      "type": "direct",
+      "from": "classify",
+      "to": "call_tool"
+    },
+    {
+      "type": "direct",
+      "from": "call_tool",
+      "to": "done"
+    },
+    {
+      "type": "direct",
+      "from": "fallback",
+      "to": "done"
+    }
+  ],
+  "tools": {
+    "echo": {
+      "tool_ref": "echo",
+      "source": "local"
+    }
+  }
+}

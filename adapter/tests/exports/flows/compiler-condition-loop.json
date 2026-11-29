@@ -1,0 +1,104 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-condition-loop",
+  "name": "compiler-condition-loop",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      },
+      "other": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "draft",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "DRAFT {{$.state.message}}",
+      "output_key": "answer",
+      "label": "draft",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "check",
+      "type": "condition",
+      "branches": [
+        {
+          "condition": {
+            "type": "expr",
+            "expr": "$.state.answer == 'ok'"
+          },
+          "target": "done"
+        }
+      ],
+      "default_target": "draft",
+      "label": "check",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "draft"
+    },
+    {
+      "type": "direct",
+      "from": "draft",
+      "to": "check"
+    },
+    {
+      "type": "direct",
+      "from": "check",
+      "to": "done"
+    },
+    {
+      "type": "direct",
+      "from": "check",
+      "to": "draft"
+    }
+  ]
+}

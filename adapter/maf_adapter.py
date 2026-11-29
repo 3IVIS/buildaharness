@@ -1504,10 +1504,8 @@ def gen_flow_runner(spec: dict, warnings: list[str]) -> str:
             lines.append("")
 
             # Find common successor after the condition branches
-            all_branch_succs: set[str] = set()
-            for bt in branch_targets:
-                for s in fwd.get(bt, []):
-                    all_branch_succs.add(s)
+            # in the order the branches name them: a set here made the generated code differ between runs
+            all_branch_succs = dict.fromkeys(s for bt in branch_targets for s in fwd.get(bt, []))
             common = [s for s in all_branch_succs if s not in branch_targets]
             for bid in branch_targets:
                 visited.add(bid)

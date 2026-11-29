@@ -1,0 +1,180 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-fn-refs",
+  "name": "compiler-fn-refs",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      },
+      "other": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "bridged",
+      "type": "transform",
+      "mode": "fn_ref",
+      "fn_ref": "my_tools.text:shout",
+      "label": "bridged",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "bare",
+      "type": "transform",
+      "mode": "fn_ref",
+      "fn_ref": "./transforms/local",
+      "label": "bare",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "inline",
+      "type": "transform",
+      "mode": "fn_ref",
+      "fn_ref": "format_rag_context",
+      "label": "inline",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "fork",
+      "type": "parallel_fork",
+      "targets": [
+        "a",
+        "b"
+      ],
+      "label": "fork",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    },
+    {
+      "id": "a",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "A {{$.state.message}}",
+      "output_key": "answer",
+      "label": "a",
+      "position": {
+        "x": 1280,
+        "y": 200
+      }
+    },
+    {
+      "id": "b",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "B",
+      "output_key": "other",
+      "label": "b",
+      "position": {
+        "x": 1520,
+        "y": 200
+      }
+    },
+    {
+      "id": "join",
+      "type": "parallel_join",
+      "join_reducer": "fn_ref",
+      "join_fn_ref": "my_tools.merge:combine",
+      "output_key": "other",
+      "label": "join",
+      "position": {
+        "x": 1760,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 2000,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "bridged"
+    },
+    {
+      "type": "direct",
+      "from": "bridged",
+      "to": "bare"
+    },
+    {
+      "type": "direct",
+      "from": "bare",
+      "to": "inline"
+    },
+    {
+      "type": "direct",
+      "from": "inline",
+      "to": "fork"
+    },
+    {
+      "type": "direct",
+      "from": "fork",
+      "to": "a"
+    },
+    {
+      "type": "direct",
+      "from": "fork",
+      "to": "b"
+    },
+    {
+      "type": "direct",
+      "from": "a",
+      "to": "join"
+    },
+    {
+      "type": "direct",
+      "from": "b",
+      "to": "join"
+    },
+    {
+      "type": "direct",
+      "from": "join",
+      "to": "done"
+    }
+  ]
+}
