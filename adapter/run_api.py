@@ -48,6 +48,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from auth import current_user
+from capability_manifest import required_capabilities
 from compiler import compile_crewai, compile_langgraph, compile_maf, compile_mastra, safe_id
 from db import DATABASE_URL, Flow, Job, User, get_session
 from flow_modules import ModuleNotAllowedError, allowed_modules, require_listed_modules
@@ -1259,6 +1260,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
 
         # Compile referenced subgraph flows and inject into namespace so subgraph
         # nodes can call them via globals()['{flow_ref}_compiled'].
+        _sub_pauses = False
         for _sub_node in spec.get("nodes", []):
             if _sub_node.get("type") == "subgraph":
                 _flow_ref = _sub_node.get("flow_ref", "")
@@ -1275,12 +1277,19 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                             _sub_compiled = _sub_ns.get("compiled")
                             if _sub_compiled is not None:
                                 namespace[safe_id(_flow_ref) + "_compiled"] = _sub_compiled
+                                _sub_pauses |= "human_interrupt" in required_capabilities(_sub_flow.current_spec)
                         except Exception:
                             pass  # Subgraph compile failure is non-fatal; stub handles it
 
         compiled_graph = namespace.get("compiled")
         if compiled_graph is None:
             raise RuntimeError("Generated code did not produce a 'compiled' variable")
+        # A pause inside a subflow is resumed from the parent's checkpoint, and the generated code gives the parent
+        # one only for pauses of its own.
+        if _sub_pauses and compiled_graph.checkpointer is None:
+            from langgraph.checkpoint.memory import MemorySaver
+
+            compiled_graph.checkpointer = MemorySaver()
 
         # Namespace the LangGraph checkpointer thread_id with org_id so memory
         # state is siloed per tenant: {org_id}:{job_id} on Postgres checkpointer.

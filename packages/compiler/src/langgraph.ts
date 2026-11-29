@@ -286,10 +286,30 @@ import sys as _sys, pathlib as _pl, os as _os
 # __file__ is undefined when the code is exec()'d — fall back to cwd (/app in container)
 _sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
                         if globals().get('__file__') else _os.getcwd()))
+import threading as _threading, uuid as _uuid_run
 from harness.runtime import build_harness_run_state as _build_harness_run_state
 
-# HarnessRunState, seeded the way the TS initializeHarness seeds a run
-_harness_state = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID", "run-1"))
+# One HarnessRunState per run. A run gets an id when it starts, kept in its flow state, so a resume finds its own.
+_harness_runs: dict = {}
+_harness_lock = _threading.Lock()
+
+
+def harness_state(run_id: str):
+    """The HarnessRunState of a run, by the '_harness_run' of its flow state."""
+    with _harness_lock:
+        run = _harness_runs.pop(run_id, None)
+        if run is None:
+            # seeded the way the TS initializeHarness seeds a run
+            run = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID") or run_id)
+        _harness_runs[run_id] = run  # the most recently used last
+        while _HARNESS_RUNS_KEPT is not None and len(_harness_runs) > _HARNESS_RUNS_KEPT:
+            del _harness_runs[next(iter(_harness_runs))]
+        return run
+
+
+def _harness_start(state) -> dict:
+    return {'_harness_run': _uuid_run.uuid4().hex}
+
 
 try:
     from harness.process_tools import list_processes as _list_processes
@@ -298,13 +318,51 @@ try:
     from harness.process_tools import complete_step as _complete_step
     from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
     def list_processes(): return _list_processes(_concept_registry)
-    def load_process(concept_id): return _load_process(concept_id, _harness_state.task_graph, _concept_registry)
-    def get_current_step(): return _get_current_step(_harness_state.task_graph)
-    def complete_step(step_id): return _complete_step(step_id, _harness_state.task_graph)
+    def load_process(concept_id, run_id): return _load_process(concept_id, harness_state(run_id).task_graph, _concept_registry)
+    def get_current_step(run_id): return _get_current_step(harness_state(run_id).task_graph)
+    def complete_step(step_id, run_id): return _complete_step(step_id, harness_state(run_id).task_graph)
 except ImportError:
     pass
 
 `
+
+// a run that can be resumed is kept, as its checkpoint is
+const harnessPreamble = (spec: RawSpec): string =>
+  `${HARNESS_PREAMBLE}# runs kept in memory: all of them when a run can be resumed, else only the latest
+_HARNESS_RUNS_KEPT: int | None = ${checkpointed(spec) ? 'None' : '1000'}
+
+`
+
+/** In a flow with a control_state node, what a node that acts calls first. */
+const ACTION_GATE = `# ─── Action gate ─────────────────────────────────────────────────────────────
+from harness.escalation import EscalationHalt as _EscalationHalt, SurfaceBlocker as _SurfaceBlocker
+from harness.gates import action_gate as _action_gate
+
+
+def _check_action(state: dict, node_id: str) -> None:
+    """The harness's action gate: while the control state is BLOCKED nothing is done, and the run halts."""
+    run = harness_state(state.get('_harness_run', ''))
+    control = run.control_state
+    verdict = _action_gate(None, control_state=control, world_model=run.world_model,
+                           diagnostics=run.diagnostics, failure_diagnostics=run.failure_diagnostics)
+    if verdict == 'PASS':
+        return
+    raise _EscalationHalt(_SurfaceBlocker(
+        reason='blocked_state',
+        missing_info=[f'{b.recovery_action_class} ({b.dimension})' for b in control.block_mask]
+        or ['human clarification required'],
+        current_task_summary=f'node {node_id!r} was not run: the control state is BLOCKED',
+    ))
+
+`
+
+/** The node types that call a model, a tool, a store or other code. */
+const ACTING_TYPES = new Set(['llm_call', 'tool_invoke', 'memory_read', 'memory_write', 'agent_role', 'agent_debate', 'subgraph'])
+const acts = (node: Node): boolean =>
+  ACTING_TYPES.has(node.type) ||
+  (node.type === 'transform' && get<unknown>(node, 'mode', 'mapping') === 'fn_ref' && truthy(get(node, 'fn_ref', ''))) ||
+  (node.type === 'parallel_join' && get<unknown>(node, 'join_reducer', 'merge') === 'fn_ref' && truthy(get(node, 'join_fn_ref', '')))
+
 
 const QDRANT_HELPER = `def _qdrant_search(
     query: str,
@@ -595,6 +653,15 @@ const harnessInputKeyOf = (spec: RawSpec) => get<unknown>(harnessMetaOf(spec), '
 /** Whether the code needs the harness state: any harness node does, whatever harness_meta says. */
 const usesHarness = (spec: RawSpec): boolean =>
   truthy(get(harnessMetaOf(spec), 'enabled', null)) || get<Node[]>(spec, 'nodes', []).some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
+const nodesOf = (spec: RawSpec) => get<Node[]>(spec, 'nodes', [])
+const hasHarnessNodes = (spec: RawSpec): boolean => nodesOf(spec).some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
+const hasControlState = (spec: RawSpec): boolean => nodesOf(spec).some((n) => n.type === 'control_state')
+/** An agent whose tool calls a person approves pauses too. */
+const approvesTools = (n: Node): boolean => n.type === 'agent_role' && dictOrEmpty(get(n, 'config', null), 'config')['tool_approval'] === 'human'
+const pauses = (spec: RawSpec): boolean => nodesOf(spec).some((n) => n.type === 'hitl_breakpoint' || approvesTools(n))
+/** Whether the graph needs a checkpointer: asked for, or a pause that could not be resumed without one. */
+const checkpointed = (spec: RawSpec): boolean => truthy(get(checkpointOf(spec), 'enabled', null)) || pauses(spec)
+const pausesUnasked = (spec: RawSpec): boolean => pauses(spec) && !truthy(get(checkpointOf(spec), 'enabled', null))
 const stateSchemaOf = (spec: RawSpec) => dictOrEmpty(get(spec, 'state_schema', null), 'spec.state_schema')
 
 function header(spec: RawSpec): string {
@@ -631,19 +698,17 @@ function imports(spec: RawSpec): string {
   const types = new Set(nodes.map((n) => n.type))
   const tools = toolsOf(spec)
   const lines = [
-    'import json, operator, os, re',
+    pausesUnasked(spec) ? 'import json, operator, os, re, uuid' : 'import json, operator, os, re',
     'from typing import Any, TypedDict, Annotated',
     'from langchain_openai import ChatOpenAI',
     'from langchain_core.messages import HumanMessage, SystemMessage',
     'from langchain_core.tools import tool',
     'from langgraph.graph import StateGraph, START, END',
   ]
-  // an agent whose tool calls a person approves pauses too
-  const approves = nodes.some((n) => n.type === 'agent_role' && dictOrEmpty(get(n, 'config', null), 'config')['tool_approval'] === 'human')
-  if (types.has('hitl_breakpoint') || approves) lines.push('from langgraph.types import interrupt')
+  if (pauses(spec)) lines.push('from langgraph.types import interrupt')
   if (failRoutes(nodes).size) lines.push('from langgraph.errors import GraphInterrupt')
   if (types.has('agent_role')) lines.push('from langgraph.prebuilt import create_react_agent')
-  if (truthy(get(checkpointOf(spec), 'enabled', null))) lines.push('from langgraph.checkpoint.memory import MemorySaver')
+  if (checkpointed(spec)) lines.push('from langgraph.checkpoint.memory import MemorySaver')
   if (hasQdrantStore(spec)) {
     lines.push('from qdrant_client import QdrantClient')
     lines.push('from langchain_openai import OpenAIEmbeddings')
@@ -745,6 +810,9 @@ function stateTypedDict(spec: RawSpec, warnings: string[]): string {
       fields.push([str(key), HARNESS_KEY_TYPES[use], `  # of harness node '${str(node.id)}'`])
     }
   }
+
+  // a plain string: which HarnessRunState is this run's
+  if (hasHarnessNodes(spec)) fields.push(['_harness_run', 'Annotated[str, lambda a, b: b]', '  # id of the run\'s harness state'])
 
   const lines = ['# ─── State ───────────────────────────────────────────────────────────────────', '']
   if (fields.every(([name]) => isName(name))) {
@@ -953,7 +1021,12 @@ function nodeCode(node: Node, { spec, failRoutes, contexts, outputKeys, warnings
       }
     }
   }
-  const ctx = ctxLines.length ? `${ctxLines.join('\n')}\n` : ''
+  // the gate goes first: before a pause for approval, and outside a retry that would swallow it
+  const gate = hasControlState(spec) && acts(node) ? `_check_action(state, ${repr(nid)})\n` : ''
+  const ctx = (ctxLines.length ? `${ctxLines.join('\n')}\n` : '') + gate
+  // the state as data, without the harness run's id
+  const hidden = hasHarnessNodes(spec)
+  const visible = (mapping: string) => (hidden ? `{k: v for k, v in ${mapping}.items() if k != '_harness_run'}` : mapping)
   const unroutable = (type: string, target: unknown) => {
     if (!failRoutes.has(nid)) warnings.push(`${type} '${str(nid)}': fail_branch.target='${str(target)}' is not part of the graph — the error is raised`)
   }
@@ -962,7 +1035,7 @@ function nodeCode(node: Node, { spec, failRoutes, contexts, outputKeys, warnings
   if (compiler) {
     dictOrEmpty(get(node, 'harness_config', null), 'harness_config')
     const body = wiring.harnessBody(node, { core: compiler(node, modelDefault), inputKey: harnessInputKeyOf(spec), appends: true, repr })
-    return nodeFunction(label, vid, `${ctx}${body}`)
+    return nodeFunction(label, vid, `${ctx}_harness_state = harness_state(state.get('_harness_run', ''))\n${body}`)
   }
 
   if (ntype === 'input' || ntype === 'output' || ntype === 'annotation' || ntype === 'condition') return null
@@ -1050,7 +1123,7 @@ return _spread`
     const schema = has(tools, toolId) ? get<unknown>(dict(tools[toolId as string], 'a tool'), 'input_schema', null) : null
     const properties = isObject(schema) ? get<unknown>(schema, 'properties', null) : null
     const names = isObject(properties) && !has(properties, 'query') ? Object.keys(properties) : null
-    const defaultIn = names ? `{k: state[k] for k in ${repr(names)} if k in state}` : "{'query': str(state)}"
+    const defaultIn = names ? `{k: state[k] for k in ${repr(names)} if k in state}` : `{'query': str(${visible('state')})}`
     const inExpr = truthy(inputMap) ? inputExpression(inputMap) : defaultIn
     const outExpr = truthy(outputMap)
       ? `{${outputEntries(outputMap).map(([key, field]) => `${repr(key)}: _output_field(result, ${repr(field)})`).join(', ')}}`
@@ -1198,8 +1271,8 @@ return {}
       // dict(state), so the join function can pick keys by name
       const [modName, fnName] = reference(joinFnRef, 'join')
       mExpr = `importlib.import_module(${repr(modName)}).__dict__[${repr(fnName)}](dict(state))`
-    } else if (reducer === 'append') mExpr = '[v for v in state.values() if v is not None]'
-    else mExpr = '{k: v for k, v in state.items()}'
+    } else if (reducer === 'append') mExpr = `[v for v in ${visible('state')}.values() if v is not None]`
+    else mExpr = hidden ? visible('state') : '{k: v for k, v in state.items()}'
 
     const ret = truthy(outKey) ? `return {${repr(outKey)}: merged}` : 'return merged if isinstance(merged, dict) else {}'
     const body =
@@ -1377,7 +1450,8 @@ return {${repr(outField)}: chr(10).join(_log)}
       )
     }
 
-    const compiledRet = compiledLines.length ? `{\n${compiledLines.join(',\n')}\n}` : '_sub_out'
+    // a subflow with a harness has its own run id, which must not replace this flow's
+    const compiledRet = compiledLines.length ? `{\n${compiledLines.join(',\n')}\n}` : visible('_sub_out')
     const stubRet = stubLines.length ? `{\n${stubLines.join(',\n')}\n}` : '{}'
 
     const body = `${ctx}# subgraph: flow_ref=${repr(flowRef)}
@@ -1460,7 +1534,7 @@ function branchTest(cond: Record<string, any>): string {
  * The router of a `conditional` edge and its wiring; null when it cannot be written: a branch without an expression
  * (such as a fn_ref condition), or a source or target that is not part of the graph.
  */
-function edgeRouter(edge: any, name: string, nodes: Node[]): string[] | null {
+function edgeRouter(edge: any, name: string, nodes: Node[], start: string): string[] | null {
   const types = new Map<unknown, unknown>(nodes.map((n) => [n.id, n.type]))
   const src = edgeFrom(edge)
   const fromInput = types.get(src) === 'input'
@@ -1482,7 +1556,7 @@ function edgeRouter(edge: any, name: string, nodes: Node[]): string[] | null {
   if (last === null) return null
   targets.add(last)
   lines.push(`    return ${repr(last)}  # default_target`)
-  lines.push(`graph.add_conditional_edges(${fromInput ? 'START' : repr(src)}, ${name}, ${repr([...targets])})`, '')
+  lines.push(`graph.add_conditional_edges(${fromInput ? start : repr(src)}, ${name}, ${repr([...targets])})`, '')
   return lines
 }
 
@@ -1538,10 +1612,17 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
   const inputId: unknown = inputNode ? inputNode.id : null
   const outputs = new Set<unknown>(nodes.filter((n) => n.type === 'output').map((n) => n.id))
 
+  // a flow with harness nodes starts by giving the run its harness state; a resume does not come this way again
+  let start = 'START'
+  if (hasHarnessNodes(spec) && inputNode && edges.some((e) => edgeFrom(e) === inputNode.id)) {
+    start = "'_harness_start'"
+    lines.push(`graph.add_node(${start}, _harness_start)`, `graph.add_edge(START, ${start})`)
+  }
+
   // START → the first real nodes (or END when the input leads straight to an output)
   if (inputNode) {
     for (const succ of forward.get(inputNode.id) ?? []) {
-      lines.push(outputs.has(succ) ? 'graph.add_edge(START, END)' : `graph.add_edge(START, ${repr(succ)})`)
+      lines.push(outputs.has(succ) ? `graph.add_edge(${start}, END)` : `graph.add_edge(${start}, ${repr(succ)})`)
     }
   }
 
@@ -1567,7 +1648,7 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
     // condition nodes route through their own add_conditional_edges
     if (conditions.has(hashable(src, 'an edge source'))) continue
     if (etype === 'conditional') {
-      const router = edgeRouter(e, `edge_route_${(edgeRouters += 1)}_${safeId(src)}`, nodes)
+      const router = edgeRouter(e, `edge_route_${(edgeRouters += 1)}_${safeId(src)}`, nodes, start)
       if (router) {
         lines.push(...router)
         continue
@@ -1652,6 +1733,12 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
     const backend = get<unknown>(checkpoint, 'backend', 'memory')
     lines.push(`_checkpointer = MemorySaver()  # checkpoint.backend='${str(backend)}'`)
     lines.push('compiled = graph.compile(checkpointer=_checkpointer)')
+  } else if (pauses(spec)) {
+    lines.push(
+      '# the flow pauses: a resume continues from the checkpoint (kept in memory), so invoke it with a thread_id',
+      '_checkpointer = MemorySaver()',
+      'compiled = graph.compile(checkpointer=_checkpointer)',
+    )
   } else lines.push('compiled = graph.compile()')
 
   lines.push('')
@@ -1689,7 +1776,21 @@ function entrypoint(spec: RawSpec): string {
       return [f, `<${str(type)}>`]
     }),
   )
-  const configArg = truthy(get(checkpointOf(spec), 'enabled', null)) ? ', config={"configurable": {"thread_id": "run-1"}}' : ''
+  // without the setting each call is a run of its own, as it was before the pause needed a thread
+  const unasked = pausesUnasked(spec)
+  const threadParam = unasked ? ', thread_id: str | None = None' : ''
+  const threadDoc = unasked
+    ? `
+
+    A pause ends the call early. To resume it, pass a thread_id here and then call
+    compiled.invoke(Command(resume=...), config={"configurable": {"thread_id": thread_id}}).
+    `
+    : ''
+  const configArg = truthy(get(checkpointOf(spec), 'enabled', null))
+    ? ', config={"configurable": {"thread_id": "run-1"}}'
+    : unasked
+      ? ', config={"configurable": {"thread_id": thread_id or uuid.uuid4().hex}}'
+      : ''
   const flowName = get<unknown>(spec, 'name', get<unknown>(spec, 'id', 'flow'))
 
   const parts: string[] = ['# ─── Entry point ──────────────────────────────────────────────────────────────', '']
@@ -1701,8 +1802,8 @@ function entrypoint(spec: RawSpec): string {
   }
 
   parts.push(
-    `def run_flow(inputs: dict) -> dict:
-    """Execute the compiled flow and return the final state."""
+    `def run_flow(inputs: dict${threadParam}) -> dict:
+    """Execute the compiled flow and return the final state.${threadDoc}"""
     final: dict = {}
     for chunk in compiled.stream(inputs, stream_mode="updates"${configArg}):
         for _node_id, _update in chunk.items():
@@ -1740,7 +1841,8 @@ export function compileLangGraph(input: RawSpec): CompileResult {
     header(spec),
     imports(spec),
     helpers(spec),
-    usesHarness(spec) ? HARNESS_PREAMBLE : '',
+    usesHarness(spec) ? harnessPreamble(spec) : '',
+    hasControlState(spec) ? ACTION_GATE : '',
     stateTypedDict(spec, warnings),
     memoryStores(spec),
     toolStubs(spec),

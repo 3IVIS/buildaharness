@@ -10,13 +10,14 @@ Run:
   python -m <this_module>
 """
 
-import json, operator, os, re
+import json, operator, os, re, uuid
 from typing import Any, TypedDict, Annotated
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from langgraph.graph import StateGraph, START, END
 from langgraph.types import interrupt
+from langgraph.checkpoint.memory import MemorySaver
 
 # ─── Runtime helpers (ADR-001) ────────────────────────────────────────────────
 
@@ -262,14 +263,20 @@ graph.add_edge('review', END)
 # Condition routers
 
 # Compile
-compiled = graph.compile()
+# the flow pauses: a resume continues from the checkpoint (kept in memory), so invoke it with a thread_id
+_checkpointer = MemorySaver()
+compiled = graph.compile(checkpointer=_checkpointer)
 
 # ─── Entry point ──────────────────────────────────────────────────────────────
 
-def run_flow(inputs: dict) -> dict:
-    """Execute the compiled flow and return the final state."""
+def run_flow(inputs: dict, thread_id: str | None = None) -> dict:
+    """Execute the compiled flow and return the final state.
+
+    A pause ends the call early. To resume it, pass a thread_id here and then call
+    compiled.invoke(Command(resume=...), config={"configurable": {"thread_id": thread_id}}).
+    """
     final: dict = {}
-    for chunk in compiled.stream(inputs, stream_mode="updates"):
+    for chunk in compiled.stream(inputs, stream_mode="updates", config={"configurable": {"thread_id": thread_id or uuid.uuid4().hex}}):
         for _node_id, _update in chunk.items():
             if isinstance(_update, dict):
                 final.update(_update)

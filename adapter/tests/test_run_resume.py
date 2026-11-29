@@ -233,6 +233,31 @@ async def test_langgraph_refuses_to_resume_a_run_it_no_longer_holds(client, auth
     assert _state(await _resumed(client, auth_headers, job_id, {"ok": True}))["after"] == "hello"
 
 
+async def test_langgraph_resumes_a_flow_without_a_checkpoint_setting(client, auth_headers, lg) -> None:
+    spec = {k: v for k, v in LG_PAUSE.items() if k != "flow_config"}
+    job_id = await _start(client, auth_headers, "langgraph", spec, {"message": "hello"})
+    assert _paused_at(await _status(client, auth_headers, job_id)) == "review"
+    state = _state(await _resumed(client, auth_headers, job_id, {"ok": True}))
+    assert (state["answer"], state["after"]) == ({"ok": True}, "hello")
+
+
+async def test_langgraph_resumes_a_pause_inside_a_subflow(client, auth_headers, lg) -> None:
+    """The parent has no pause of its own, so only the API knows that it needs a checkpoint."""
+    child = _flow(_pause("review", output_key="answer"), state_schema=_typed("answer"))
+    child["id"] = "child-with-a-pause"
+    r = await client.post("/flows", json={"spec": child}, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    parent = _flow(
+        {"id": "sub", "type": "subgraph", "flow_ref": child["id"], "output_map": {"answer": "got"}},
+        _copy("last", "message", "after"),
+        state_schema=_typed("message", "got", "after"),
+    )
+    job_id = await _start(client, auth_headers, "langgraph", parent, {"message": "hello"})
+    assert _paused_at(await _status(client, auth_headers, job_id)) == "sub"
+    state = _state(await _resumed(client, auth_headers, job_id, {"ok": True}))
+    assert (state["got"], state["after"]) == ({"ok": True}, "hello")
+
+
 @pytest.mark.parametrize("after_a_pause", [False, True])
 async def test_langgraph_shows_a_node_that_took_its_fail_branch_as_failed(
     client, auth_headers, lg, after_a_pause
@@ -260,3 +285,19 @@ async def test_langgraph_shows_a_node_that_took_its_fail_branch_as_failed(
     assert _events(job)["fallback"] == ["pending", "running", "done"]
     failed = next(e for e in job["node_events"] if e["status"] == "error")
     assert "NotImplementedError" in failed["error_message"]
+
+
+async def test_langgraph_reports_a_blocked_control_state_as_a_failed_run(client, auth_headers, lg) -> None:
+    broken = {"id": "c1", "type": "pairwise", "severity": "SYSTEM_BREAKING", "scope": "global", "description": "d"}
+    spec = _flow(
+        {"id": "gate", "type": "control_state"},
+        _copy("last", "message", "after"),
+        {"id": "save", "type": "memory_write", "store_id": "s", "key_expr": "$.state.message", "value_expr": "1"},
+        state_schema={"type": "object", "properties": {"message": {}, "after": {}, "world_model_state": {}}},
+        harness_meta={"enabled": True},
+    )
+    inputs = {"message": "hello", "world_model_state": {"observations": [], "contradictions": [broken]}}
+    job = await _status(client, auth_headers, await _start(client, auth_headers, "langgraph", spec, inputs))
+    assert job["status"] == "error" and "blocked_state" in job["error"], job
+    assert _events(job)["last"][-1] == "done"  # moving values is not an action
+    assert _events(job)["save"][-1] == "error"
