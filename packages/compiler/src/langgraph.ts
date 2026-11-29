@@ -219,6 +219,65 @@ function outputKeyMap(nodes: Node[]): Map<unknown, unknown> {
   )
 }
 
+const NOT_GRAPH_NODES = new Set(['input', 'output', 'annotation', 'condition'])
+const FAIL_BRANCH_TYPES = new Set(['llm_call', 'tool_invoke'])
+
+/** Where an edge naming this node leads in the graph: the node, END for an output, null for anything else. */
+function destinationOf(types: Map<unknown, unknown>, target: unknown): string | null {
+  const type = types.get(target) as string | undefined
+  if (type === undefined) return null
+  if (type === 'output') return '__end__'
+  return type === 'condition' || !NOT_GRAPH_NODES.has(type) ? (target as string) : null
+}
+
+interface FailRoute {
+  /** The state key holding the error of the node's last run, or None. */
+  key: string
+  destination: string
+}
+
+/** node id → where its fail_branch leads, for the nodes whose target is part of the graph. */
+function failRoutes(nodes: Node[]): Map<unknown, FailRoute> {
+  const types = new Map<unknown, unknown>(nodes.map((n) => [n.id, n.type]))
+  const routes = new Map<unknown, FailRoute>()
+  for (const n of nodes) {
+    if (!FAIL_BRANCH_TYPES.has(n.type)) continue
+    const target = get<unknown>(dictOrEmpty(get(n, 'fail_branch', null), 'fail_branch'), 'target', '')
+    const destination = truthy(target) ? destinationOf(types, target) : null
+    if (destination !== null) routes.set(n.id, { key: `_fail_${safeId(n.id)}`, destination })
+  }
+  return routes
+}
+
+/** The attempts of a node with a fail_branch. With a route, the last failure is recorded for the router to read. */
+function retried(core: string, attempts: unknown, target: unknown, route: FailRoute | undefined): string {
+  const indent = (code: string, by: string) => splitLines(code).map((line) => `${by}${line}`).join('\n')
+  const last = `        if _attempt == ${str(attempts)} - 1:`
+  if (!route) {
+    return `for _attempt in range(${str(attempts)}):
+    try:
+${indent(core, '        ')}
+    except Exception as _e:
+${last}
+            err = RuntimeError(str(_e))
+            err.fail_target = ${repr(target)}  # type: ignore[attr-defined]
+            raise err
+`
+  }
+  return `def _attempt_once() -> dict:
+${indent(core, '    ')}
+
+for _attempt in range(${str(attempts)}):
+    try:
+        return {**_attempt_once(), ${repr(route.key)}: None}
+    except GraphInterrupt:
+        raise  # a pause for a person is not a failure
+    except Exception as _e:
+${last}
+            return {${repr(route.key)}: f'{type(_e).__name__}: {_e}'}  # on to ${repr(target)}
+`
+}
+
 // ─── Code sections ───────────────────────────────────────────────────────────
 
 const HARNESS_PREAMBLE = `# ─── Harness state ───────────────────────────────────────────────────────────
@@ -579,6 +638,7 @@ function imports(spec: RawSpec): string {
   // an agent whose tool calls a person approves pauses too
   const approves = nodes.some((n) => n.type === 'agent_role' && dictOrEmpty(get(n, 'config', null), 'config')['tool_approval'] === 'human')
   if (types.has('hitl_breakpoint') || approves) lines.push('from langgraph.types import interrupt')
+  if (failRoutes(nodes).size) lines.push('from langgraph.errors import GraphInterrupt')
   if (types.has('agent_role')) lines.push('from langgraph.prebuilt import create_react_agent')
   if (truthy(get(checkpointOf(spec), 'enabled', null))) lines.push('from langgraph.checkpoint.memory import MemorySaver')
   if (hasQdrantStore(spec)) {
@@ -645,6 +705,9 @@ function stateTypedDict(spec: RawSpec): string {
         if (isNew(key)) extra.set(key, `  # output_map of '${str(node.id)}'`)
       }
     }
+  }
+  for (const [id, { key }] of failRoutes(get<Node[]>(spec, 'nodes', []))) {
+    if (isNew(key)) extra.set(key, `  # error of '${str(id)}', for its fail_branch`)
   }
   for (const [key, comment] of extra) fields.push([str(key), 'object', comment])
 
@@ -891,13 +954,14 @@ return {'loop_break_hint': _hint}
 
 interface Context {
   spec: RawSpec
+  failRoutes: Map<unknown, FailRoute>
   contexts: Map<unknown, any[]>
   outputKeys: Map<unknown, unknown>
   warnings: string[]
 }
 
 /** The function for one node; null for nodes that need none (condition nodes get a router instead). */
-function nodeCode(node: Node, { spec, contexts, outputKeys, warnings }: Context): string | null {
+function nodeCode(node: Node, { spec, failRoutes, contexts, outputKeys, warnings }: Context): string | null {
   const ntype: string = node.type
   const nid: string = node.id
   const vid = safeId(nid)
@@ -931,6 +995,9 @@ function nodeCode(node: Node, { spec, contexts, outputKeys, warnings }: Context)
     }
   }
   const ctx = ctxLines.length ? `${ctxLines.join('\n')}\n` : ''
+  const unroutable = (type: string, target: unknown) => {
+    if (!failRoutes.has(nid)) warnings.push(`${type} '${str(nid)}': fail_branch.target='${str(target)}' is not part of the graph — the error is raised`)
+  }
 
   const compiler = HARNESS_COMPILERS.get(ntype)
   if (compiler) {
@@ -1008,16 +1075,8 @@ return _spread`
     let body: string
     if (truthy(fbTarget)) {
       warnings.push(`llm_call '${nid}': fail_branch.target='${str(fbTarget)}' → retry wrapper emitted`)
-      const inner = splitLines(core).map((ln) => `        ${ln}`).join('\n')
-      body = `${ctx}for _attempt in range(${str(fbRetry)}):
-    try:
-${inner}
-    except Exception as _e:
-        if _attempt == ${str(fbRetry)} - 1:
-            err = RuntimeError(str(_e))
-            err.fail_target = ${repr(fbTarget)}  # type: ignore[attr-defined]
-            raise err
-`
+      unroutable('llm_call', fbTarget)
+      body = `${ctx}${retried(core, fbRetry, fbTarget, failRoutes.get(nid))}`
     } else body = `${ctx}${core}`
     return nodeFunction(label, vid, body)
   }
@@ -1044,16 +1103,9 @@ ${inner}
     let body: string
     if (truthy(fbTarget)) {
       warnings.push(`tool_invoke '${nid}': fail_branch → '${str(fbTarget)}', retry wrapper emitted`)
-      body = `${ctx}for _attempt in range(${str(fbRetry)}):
-    try:
-        result = ${toolVar}.invoke(${inExpr})
-        return ${outExpr}
-    except Exception as _e:
-        if _attempt == ${str(fbRetry)} - 1:
-            err = RuntimeError(str(_e))
-            err.fail_target = ${repr(fbTarget)}  # type: ignore[attr-defined]
-            raise err
-`
+      unroutable('tool_invoke', fbTarget)
+      const core = `result = ${toolVar}.invoke(${inExpr})\nreturn ${outExpr}`
+      body = `${ctx}${retried(core, fbRetry, fbTarget, failRoutes.get(nid))}`
     } else body = `${ctx}result = ${toolVar}.invoke(${inExpr})
 return ${outExpr}
 `
@@ -1431,25 +1483,21 @@ function edgeRouter(edge: any, name: string, nodes: Node[]): string[] | null {
   const types = new Map<unknown, unknown>(nodes.map((n) => [n.id, n.type]))
   const src = edgeFrom(edge)
   const fromInput = types.get(src) === 'input'
-  const inGraph = (id: unknown) => types.has(id) && !NOT_GRAPH_NODES.has(types.get(id) as string)
-  if (!fromInput && !inGraph(src)) return null
-  const destination = (target: unknown): string | null => {
-    if (types.get(target) === 'output') return '__end__'
-    return inGraph(target) || types.get(target) === 'condition' ? (target as string) : null
-  }
-
+  if (!fromInput && (!types.has(src) || NOT_GRAPH_NODES.has(types.get(src) as string))) return null
   const targets = new Set<string>()
   const lines = [`# conditional edge from '${str(src)}'`, `def ${name}(state: FlowState) -> str:`]
+  const failed = failRoutes(nodes).get(src)
+  if (failed) lines.push(`    if state.get(${repr(failed.key)}) is not None:`, '        return []  # the fail_branch takes over')
   for (const entry of iterate(orList(get(edge, 'branches', null)), 'branches')) {
     const b = dict(entry, 'a branch')
     const cond = dictOrEmpty(get(b, 'condition', null), 'condition')
-    const target = destination(get<unknown>(b, 'to', get<unknown>(b, 'target', '')))
+    const target = destinationOf(types, get<unknown>(b, 'to', get<unknown>(b, 'target', '')))
     if (!truthy(get(cond, 'expr', '')) || target === null) return null
     targets.add(target)
     lines.push(`    if ${branchTest(cond)}:`, `        return ${repr(target)}`)
   }
   const fallback = get<unknown>(edge, 'default_target', '')
-  const last = truthy(fallback) ? destination(fallback) : '__end__'
+  const last = truthy(fallback) ? destinationOf(types, fallback) : '__end__'
   if (last === null) return null
   targets.add(last)
   lines.push(`    return ${repr(last)}  # default_target`)
@@ -1484,8 +1532,6 @@ function conditionRouter(node: Node): string {
 }
 
 // ─── Graph assembly and entry point ──────────────────────────────────────────
-
-const NOT_GRAPH_NODES = new Set(['input', 'output', 'annotation', 'condition'])
 
 function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): string {
   const nodes = get<Node[]>(spec, 'nodes', [])
@@ -1529,6 +1575,10 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
   }
   const endIfOutput = (target: unknown) => (outputs.has(hashable(target, 'an edge target')) ? '__end__' : target)
 
+  // a node with a fail_branch is wired through one router: its normal successors, or the target when it failed
+  const failing = failRoutes(nodes)
+  const types = new Map<unknown, unknown>(nodes.map((n) => [n.id, n.type]))
+
   let edgeRouters = 0
   for (const e of edges) {
     const src = edgeFrom(e)
@@ -1544,6 +1594,7 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
     }
     // direct edges from the input are wired through START, above
     if (src === inputId && etype !== 'conditional') continue
+    if (etype === 'direct' && failing.has(src)) continue
 
     if (etype === 'direct') {
       const tgt = edgeTo(e)
@@ -1567,6 +1618,22 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
         `ConditionalEdge from '${str(src)}': generate a router function and use add_conditional_edges(${repr(src)}, router, ${repr(mapping)})`,
       )
     }
+  }
+
+  for (const [src, { key, destination }] of failing) {
+    const successors = edges
+      .filter((e) => edgeFrom(e) === src && (get<unknown>(e, 'type', 'direct') === 'direct' || conditions.has(edgeTo(e))))
+      .map((e) => (types.get(edgeTo(e)) === 'output' ? '__end__' : edgeTo(e)))
+    const normal = [...new Set(successors.length ? successors : ['__end__'])]
+    const name = `fail_route_${safeId(src)}`
+    lines.push(
+      `# fail_branch of '${str(src)}'`,
+      `def ${name}(state: FlowState):`,
+      `    if state.get(${repr(key)}) is not None:`,
+      `        return ${repr(destination)}`,
+      `    return ${repr(normal.length === 1 ? normal[0] : normal)}`,
+      `graph.add_conditional_edges(${repr(src)}, ${name}, ${repr([...new Set([...normal, destination])])})`,
+    )
   }
 
   lines.push('')
@@ -1593,7 +1660,7 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
     // incoming edges, except from other condition nodes: add_edge there would fan out
     for (const predEdge of edges.filter((e) => edgeTo(e) === nid)) {
       const src = edgeFrom(predEdge)
-      if (src !== inputId && !conditions.has(hashable(src, 'an edge source'))) addOnce(src, nid, `graph.add_edge(${repr(src)}, ${repr(nid)})`)
+      if (src !== inputId && !conditions.has(hashable(src, 'an edge source')) && !failing.has(src)) addOnce(src, nid, `graph.add_edge(${repr(src)}, ${repr(nid)})`)
     }
     const mappingJson = `{${[...mapping].map(([k, v]) => `${dumps(k)}: ${dumps(v)}`).join(', ')}}`
     lines.push(`graph.add_conditional_edges(${repr(nid)}, route_${vid}, ${mappingJson})`)
@@ -1686,7 +1753,7 @@ export function compileLangGraph(input: RawSpec): CompileResult {
 `, warnings: [] }
 
   const sortedNodes = topoSort(nodes, edges)
-  const context: Context = { spec, contexts: contextMap(edges), outputKeys: outputKeyMap(nodes), warnings }
+  const context: Context = { spec, failRoutes: failRoutes(nodes), contexts: contextMap(edges), outputKeys: outputKeyMap(nodes), warnings }
   const harnessEnabled = truthy(get(harnessMetaOf(spec), 'enabled', null))
 
   const parts: string[] = [

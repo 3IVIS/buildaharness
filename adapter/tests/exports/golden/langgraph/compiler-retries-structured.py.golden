@@ -16,6 +16,7 @@ from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
 from langgraph.graph import StateGraph, START, END
+from langgraph.errors import GraphInterrupt
 
 # ─── Runtime helpers (ADR-001) ────────────────────────────────────────────────
 
@@ -244,6 +245,8 @@ class FlowState(TypedDict, total=False):
     message: str
     answer: str
     other: str
+    _fail_classify: object  # error of 'classify', for its fail_branch
+    _fail_call_tool: object  # error of 'call_tool', for its fail_branch
 
 # ─── Tools ───────────────────────────────────────────────────────────────────
 
@@ -268,42 +271,48 @@ def node_fallback(state: FlowState) -> dict:
 
 # classify
 def node_classify(state: FlowState) -> dict:
+    def _attempt_once() -> dict:
+        llm = _make_llm('openai/gpt-4o-mini', temperature=0.1, max_tokens=64)
+        messages = [
+            SystemMessage(content="""Answer briefly."""),
+            HumanMessage(content=_render("""CLASSIFY {{$.state.message}}""", state)),
+        ]
+        response = _invoke_with_trace('classify', 'openai/gpt-4o-mini', llm, messages)
+        try:
+            _resp_val = (
+                json.loads(_strip_code_fence(response.content))
+                if isinstance(response.content, str)
+                else response.content
+            )
+            if isinstance(_resp_val, dict) and 'answer' in _resp_val:
+                _resp_val = _resp_val['answer']
+        except Exception:
+            _resp_val = None
+        return {'answer': _resp_val}
+
     for _attempt in range(2):
         try:
-            llm = _make_llm('openai/gpt-4o-mini', temperature=0.1, max_tokens=64)
-            messages = [
-                SystemMessage(content="""Answer briefly."""),
-                HumanMessage(content=_render("""CLASSIFY {{$.state.message}}""", state)),
-            ]
-            response = _invoke_with_trace('classify', 'openai/gpt-4o-mini', llm, messages)
-            try:
-                _resp_val = (
-                    json.loads(_strip_code_fence(response.content))
-                    if isinstance(response.content, str)
-                    else response.content
-                )
-                if isinstance(_resp_val, dict) and 'answer' in _resp_val:
-                    _resp_val = _resp_val['answer']
-            except Exception:
-                _resp_val = None
-            return {'answer': _resp_val}
+            return {**_attempt_once(), '_fail_classify': None}
+        except GraphInterrupt:
+            raise  # a pause for a person is not a failure
         except Exception as _e:
             if _attempt == 2 - 1:
-                err = RuntimeError(str(_e))
-                err.fail_target = 'fallback'  # type: ignore[attr-defined]
-                raise err
+                return {'_fail_classify': f'{type(_e).__name__}: {_e}'}  # on to 'fallback'
 
 # call_tool
 def node_call_tool(state: FlowState) -> dict:
+    def _attempt_once() -> dict:
+        result = echo.invoke({'query': _resolve(state, '$.state.message')})
+        return {'other': _output_field(result, 'result')}
+
     for _attempt in range(3):
         try:
-            result = echo.invoke({'query': _resolve(state, '$.state.message')})
-            return {'other': _output_field(result, 'result')}
+            return {**_attempt_once(), '_fail_call_tool': None}
+        except GraphInterrupt:
+            raise  # a pause for a person is not a failure
         except Exception as _e:
             if _attempt == 3 - 1:
-                err = RuntimeError(str(_e))
-                err.fail_target = 'fallback'  # type: ignore[attr-defined]
-                raise err
+                return {'_fail_call_tool': f'{type(_e).__name__}: {_e}'}  # on to 'fallback'
 
 # ─── Graph ───────────────────────────────────────────────────────────────────
 
@@ -316,9 +325,19 @@ graph.add_node('call_tool', node_call_tool)
 
 # Edges
 graph.add_edge(START, 'classify')
-graph.add_edge('classify', 'call_tool')
-graph.add_edge('call_tool', END)
 graph.add_edge('fallback', END)
+# fail_branch of 'classify'
+def fail_route_classify(state: FlowState):
+    if state.get('_fail_classify') is not None:
+        return 'fallback'
+    return 'call_tool'
+graph.add_conditional_edges('classify', fail_route_classify, ['call_tool', 'fallback'])
+# fail_branch of 'call_tool'
+def fail_route_call_tool(state: FlowState):
+    if state.get('_fail_call_tool') is not None:
+        return 'fallback'
+    return '__end__'
+graph.add_conditional_edges('call_tool', fail_route_call_tool, ['__end__', 'fallback'])
 
 # Condition routers
 

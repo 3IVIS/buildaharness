@@ -248,3 +248,82 @@ def test_example_flows_import_what_they_use(flow: Path) -> None:
     }
     used = {name for name in ("interrupt", "Annotated") if re.search(rf"\b{name}[(\[]", code)}
     assert used <= imported
+
+
+# ─── fail_branch ─────────────────────────────────────────────────────────────
+
+
+def _failing(after: list[dict] | None = None, **fields: object) -> dict:
+    """start -> call (a tool that may fail, else to `rescue`) -> next -> done, and rescue -> done."""
+    node = _tool_node(
+        input_map={"query": "$.state.message"},
+        output_map={"result": "out"},
+        fail_branch={"target": "rescue", "retry": {"max_attempts": 2}},
+        **fields,
+    )
+    nodes = [node, _say("next", "x"), _say("rescue", "y"), *(after or [])]
+    edges = [("start", "call"), ("call", "next"), ("next", "done"), ("rescue", "done")]
+    return _flow(
+        *nodes,
+        edges=[{"type": "direct", "from": a, "to": b} for a, b in edges],
+        state=("message", "next", "rescue", "x", "y"),
+        tools={"echo": {"tool_ref": "echo"}},
+    )
+
+
+# fails every time for "bad", and the first time only for "flaky"
+_ECHO = """seen = globals().setdefault('_calls', [])
+    seen.append(query)
+    if query == 'bad' or (query == 'flaky' and len(seen) == 1):
+        raise ValueError('no ' + query)
+    return query"""
+
+
+@pytest.mark.parametrize(("message", "calls", "failed"), [("good", 1, False), ("flaky", 2, False), ("bad", 2, True)])
+def test_fail_branch_target_runs_only_after_the_last_attempt_failed(message: str, calls: int, failed: bool) -> None:
+    namespace = _load(_failing(), echo=_ECHO)
+    state = namespace["compiled"].invoke({"message": message, "next": "N", "rescue": "R"})
+    assert len(namespace["_calls"]) == calls
+    assert (state.get("x"), state.get("y")) == ((None, "R") if failed else ("N", None))
+    assert state["_fail_call"] == ("ValueError: no bad" if failed else None)
+
+
+def test_fail_branch_also_holds_back_a_conditional_edge_of_the_node() -> None:
+    spec = _failing()
+    branch = {"condition": {"type": "expr", "expr": "true"}, "to": "next"}
+    spec["edges"][1] = {"type": "conditional", "from": "call", "branches": [branch], "default_target": "done"}
+    graph = _load(spec, echo=_ECHO)["compiled"]
+    state = graph.invoke({"message": "bad", "next": "N", "rescue": "R"})
+    assert (state.get("x"), state["y"]) == (None, "R")
+
+
+def test_fail_branch_before_a_condition_node() -> None:
+    route = {
+        "id": "route",
+        "type": "condition",
+        "branches": [{"condition": {"type": "expr", "expr": "true"}, "target": "next"}],
+        "default_target": "done",
+    }
+    spec = _failing(after=[route])
+    spec["edges"][1] = {"type": "direct", "from": "call", "to": "route"}
+    graph = _load(spec, echo=_ECHO)["compiled"]
+    assert graph.invoke({"message": "bad", "next": "N", "rescue": "R"}).get("x") is None
+    assert graph.invoke({"message": "ok", "next": "N", "rescue": "R"})["x"] == "N"
+
+
+def test_fail_branch_does_not_swallow_a_pause_for_a_person() -> None:
+    spec = _failing()
+    spec["flow_config"] = {"checkpoint": {"enabled": True}}
+    namespace = _load(spec, echo="from langgraph.types import interrupt\n    return interrupt('ok?')")
+    state = namespace["compiled"].invoke({"message": "m"}, config={"configurable": {"thread_id": "t"}})
+    assert state["__interrupt__"][0].value == "ok?"
+
+
+def test_fail_branch_to_a_node_outside_the_graph_still_raises() -> None:
+    spec = _failing()
+    spec["nodes"][1]["fail_branch"] = {"target": "nowhere"}
+    _, warnings = compile_langgraph(spec)
+    assert any("not part of the graph" in w for w in warnings)
+    graph = _load(spec, echo=_ECHO)["compiled"]
+    with pytest.raises(RuntimeError, match="no bad"):
+        graph.invoke({"message": "bad"})
