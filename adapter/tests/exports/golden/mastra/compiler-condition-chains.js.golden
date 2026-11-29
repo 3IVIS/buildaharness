@@ -196,7 +196,7 @@ compilerConditionChainsWorkflow
   .then(_bf_firstStep)
   .branch([
     [async ({ inputData }) => Boolean(inputData?.message == 'b'), bStep],
-    [async ({ inputData }) => Boolean(inputData?.message == 'c'), cStep],
+    [async ({ inputData }) => Boolean(!(inputData?.message == 'b') && (inputData?.message == 'c')), cStep],
     [async ({ inputData }) => Boolean(!(inputData?.message == 'b') && !(inputData?.message == 'c')), dStep],  // default
   ])
   .then(_bf_secondStep)

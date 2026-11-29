@@ -141,3 +141,37 @@ def test_no_step_reads_a_value_mastra_does_not_pass() -> None:
     ]
     code, _ = compile_mastra(flow(nodes, tools={"s": {"tool_ref": "s", "source": "local"}}))
     assert "triggerData" not in code
+
+
+# ─── only the chosen path runs ───────────────────────────────────────────────
+
+
+def when(expr: str, target: str) -> dict:
+    return {"condition": {"type": "expr", "expr": expr}, "target": target}
+
+
+def route(node_id: str, *branches: dict, default: str = "") -> dict:
+    return {"id": node_id, "type": "condition", "branches": list(branches), "default_target": default}
+
+
+def step(node_id: str) -> dict:
+    """Leaves a trace in state, took_<id>."""
+    return copy(node_id, "n", f"took_{node_id}")
+
+
+def graph(nodes: list[dict], *paths: str, **extra: Any) -> dict:
+    """A flow whose edges are written as paths: "start r a done"."""
+    edges = [pair for path in paths for pair in zip(path.split(), path.split()[1:], strict=False)]
+    return flow(nodes, list(dict.fromkeys(edges)), **extra)
+
+
+def picked(result: dict, ids: list[str]) -> list[str]:
+    return [i for i in result["ran"] if i in ids]
+
+
+@pytest.mark.parametrize(("n", "expected"), [(5, "a"), (2, "b"), (0, "c")])
+def test_only_the_first_matching_branch_runs(n: int, expected: str, tmp_path: Path) -> None:
+    branches = when("$.state.n > 3", "a"), when("$.state.n > 1", "b")
+    nodes = [route("r", *branches, default="c"), step("a"), step("b"), step("c")]
+    spec = graph(nodes, "start r a done", "r b done", "r c done")
+    assert picked(run(spec, {"n": n}, tmp_path), ["a", "b", "c"]) == [expected]

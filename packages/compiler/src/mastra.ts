@@ -907,7 +907,7 @@ function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, st
       const branches = get<any[]>(node, 'branches', [])
       const fallback = get<string>(node, 'default_target', '')
       const branchLines: string[] = []
-      // Mastra 0.10 runs every branch whose condition holds, so the default negates all the others.
+      // Mastra 0.10 runs every branch whose condition holds, so each one also negates those before it.
       const prior: string[] = []
       for (const b of branches) {
         const cond = truthy(b.condition) ? b.condition : {}
@@ -918,7 +918,8 @@ function workflowChain(spec: RawSpec, warnings: string[], routes: Map<string, st
           const ends = type === 'output' || type === 'annotation'
           if (NO_STEP_IN_BRANCH.has(type) && !ends) continue
           const safe = jsCondition(cond)
-          if (!ends) branchLines.push(`    [async ({ inputData }) => Boolean(${safe}), ${nodeName(target)}Step],`)
+          const first = prior.length ? `${prior.map((e) => `!(${e})`).join(' && ')} && (${safe})` : safe
+          if (!ends) branchLines.push(`    [async ({ inputData }) => Boolean(${first}), ${nodeName(target)}Step],`)
           prior.push(safe)
         }
       }
