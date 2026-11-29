@@ -54,6 +54,12 @@ spec:
                   name: {{ include "buildaharness.secretName" . }}
                   key: mastra-runner-api-key
                   optional: true
+            - name: BRIDGE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "buildaharness.secretName" . }}
+                  key: bridge-api-key
+                  optional: true
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:

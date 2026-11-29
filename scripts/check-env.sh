@@ -81,6 +81,15 @@ else
   ok "MASTRA_RUNNER_API_KEY"
 fi
 
+# BRIDGE_API_KEY — without it the runner's fn_ref and flow-memory calls are refused
+if [[ -z "$(get_val "BRIDGE_API_KEY")" ]]; then
+  warn "BRIDGE_API_KEY is empty — Mastra flows cannot call fn_ref or flow memory"
+  echo "         Fix: run ./setup-env.sh to auto-generate it"
+  echo ""
+else
+  ok "BRIDGE_API_KEY"
+fi
+
 # ── Special check: DATABASE_URL must have real password and correct host ────────
 DB_URL=$(get_val "DATABASE_URL")
 PG_PASS=$(get_val "POSTGRES_PASSWORD")
@@ -211,7 +220,7 @@ echo "Checking .env.bak sync …"
 echo ""
 
 CRITICAL_KEYS=(JWT_SECRET POSTGRES_PASSWORD REDIS_PASSWORD DATABASE_URL REDIS_URL
-               LITELLM_MASTER_KEY MASTRA_RUNNER_API_KEY
+               LITELLM_MASTER_KEY MASTRA_RUNNER_API_KEY BRIDGE_API_KEY
                LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_ADMIN_EMAIL
                LANGFUSE_ADMIN_PASSWORD LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT
                LANGFUSE_ENCRYPTION_KEY CLICKHOUSE_PASSWORD OPENAI_API_KEY ANTHROPIC_API_KEY)

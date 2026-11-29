@@ -190,6 +190,7 @@ _fix_secret LANGFUSE_ENCRYPTION_KEY  'rand_hex 32' \
   '[[ ${#current} -eq 64 ]] && [[ "$current" =~ ^[0-9a-fA-F]{64}$ ]]'
 _fix_secret CLICKHOUSE_PASSWORD      'rand_hex 24'
 _fix_secret MASTRA_RUNNER_API_KEY    'rand_base64 32'
+_fix_secret BRIDGE_API_KEY           'rand_base64 32'
 
 # REDIS_URL — build from REDIS_PASSWORD so they're always in sync and concrete
 # (Docker Compose interpolates ${REDIS_PASSWORD} itself, but Python dotenv does not).
@@ -360,7 +361,7 @@ info "Syncing secrets to .env.bak and checking for drift …"
 
 SYNC_KEYS=(
   JWT_SECRET POSTGRES_PASSWORD REDIS_PASSWORD DATABASE_URL REDIS_URL
-  LITELLM_MASTER_KEY MASTRA_RUNNER_API_KEY
+  LITELLM_MASTER_KEY MASTRA_RUNNER_API_KEY BRIDGE_API_KEY
   LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_ADMIN_EMAIL
   LANGFUSE_ADMIN_PASSWORD LANGFUSE_NEXTAUTH_SECRET LANGFUSE_SALT
   LANGFUSE_ENCRYPTION_KEY CLICKHOUSE_PASSWORD OPENAI_API_KEY ANTHROPIC_API_KEY

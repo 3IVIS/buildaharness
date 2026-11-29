@@ -127,6 +127,7 @@ function makeContext(
         QDRANT_URL:        process.env.QDRANT_URL         ?? "http://qdrant:6333",
         EMBED_BASE_URL:    process.env.EMBED_BASE_URL     ?? "",
         ADAPTER_URL:       process.env.ADAPTER_URL        ?? "http://adapter:8000",
+        BRIDGE_API_KEY:    process.env.BRIDGE_API_KEY     ?? "",
       },
     },
     fetch,
