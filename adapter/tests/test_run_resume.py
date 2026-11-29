@@ -89,6 +89,50 @@ TWO_PAUSES = _flow(
 )
 
 
+# ─── CrewAI ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def crewai(monkeypatch):
+    pytest.importorskip("crewai")
+    # The flow calls no model; the generated agents still need an endpoint to be built.
+    for name, value in {
+        "OPENAI_BASE_URL": "http://127.0.0.1:9/v1",
+        "OPENAI_API_KEY": "unused",
+        "CREWAI_DISABLE_TELEMETRY": "true",
+        "CREWAI_TRACING_ENABLED": "false",
+        "OTEL_SDK_DISABLED": "true",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+ROUTE = {
+    "id": "route",
+    "type": "condition",
+    "branches": [{"condition": {"expr": "$.state.message == 'yes'"}, "target": "a"}],
+    "default_target": "b",
+}
+CHOICE = _flow(
+    ROUTE,
+    _copy("a", "message", "from_a"),
+    _copy("a2", "message", "from_a2"),
+    _copy("b", "message", "from_b"),
+    edges=[("start", "route"), ("route", "a"), ("route", "b"), ("a", "a2"), ("a2", "done"), ("b", "done")],
+)
+
+
+@pytest.mark.parametrize(("message", "ran", "left"), [("yes", ["a", "a2"], ["b"]), ("no", ["b"], ["a", "a2"])])
+async def test_crewai_does_not_show_skipped_steps_as_run(client, auth_headers, crewai, message, ran, left) -> None:
+    job_id = await _start(client, auth_headers, "crewai", CHOICE, {"message": message})
+    job = await _status(client, auth_headers, job_id)
+    assert job["status"] == "done", job
+    events = _events(job)
+    for node_id in ["route", *ran]:
+        assert events[node_id][-2:] == ["running", "done"], events
+    for node_id in left:
+        assert set(events[node_id]) == {"pending"}, events
+
+
 # ─── Microsoft Agent Framework ───────────────────────────────────────────────
 
 

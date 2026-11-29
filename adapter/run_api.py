@@ -675,14 +675,21 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 
         loop = asyncio.get_running_loop()
 
-        for i, task in enumerate(crew.tasks):
-            nid = obj_id_to_node.get(id(task))
-            if nid is None:
-                continue
-            next_nid = task_sequence[i + 1] if i + 1 < len(task_sequence) else None
+        # With a condition in the flow, CrewAI still goes through every task: the generated code answers for those on
+        # branches not taken, and _runs() says which they are, as far as the conditions have been decided.
+        runs, step_class = namespace.get("_runs"), namespace.get("_StateTask")
 
-            def make_cb(node_id: str, next_node_id: str | None, _loop: asyncio.AbstractEventLoop = loop):
+        def skipped(task: Any) -> bool:
+            return bool(runs and step_class and isinstance(task, step_class) and not runs(task.node_id))
+
+        tasks = [t for t in crew.tasks if id(t) in obj_id_to_node]
+
+        for i, task in enumerate(tasks):
+            nid = obj_id_to_node[id(task)]
+
+            def make_cb(node_id: str, later: list, _loop: asyncio.AbstractEventLoop = loop):
                 def cb(task_output):
+                    next_node_id = next((obj_id_to_node[id(t)] for t in later if not skipped(t)), None)
                     elapsed: int | None = None
                     if node_id in task_start:
                         elapsed = int((datetime.now(UTC) - task_start[node_id]).total_seconds() * 1000)
@@ -715,7 +722,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 
                 return cb
 
-            task.callback = make_cb(nid, next_nid)
+            task.callback = make_cb(nid, tasks[i + 1 :])
 
         # Hybrid mode: pre-crew fn_ref transforms have already run during exec()
         # and enriched _flow_state.  Use it as kickoff inputs so CrewAI task
@@ -735,13 +742,16 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
             _flow_state = namespace.get("_flow_state") or _flow_state
 
         await _written(writes)
+        not_taken = {obj_id_to_node[id(t)] for t in tasks if skipped(t)}
         async with _job_session() as db:
             job = await _jobs_get(job_id, db)
             if job:
-                seen_done = {e["node_id"] for e in (job.node_events or []) if e["status"] == "done"}
+                latest = {e["node_id"]: e["status"] for e in (job.node_events or [])}
                 for nid in task_sequence:
-                    if nid not in seen_done:
-                        await _emit(job_id, nid, "done", db)
+                    # a step that did not run stays "pending"
+                    status = "pending" if nid in not_taken else "done"
+                    if latest.get(nid) != status:
+                        await _emit(job_id, nid, status, db)
 
         # Prefer _flow_state JSON (hybrid mode — contains response_draft + full state)
         # over the crew's plain-text last-task output.
