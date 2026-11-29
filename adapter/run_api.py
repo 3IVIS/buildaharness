@@ -518,7 +518,12 @@ def _stream_graph(
                     if node_name not in done_nodes:
                         t0 = node_start_times.get(node_name, datetime.now(UTC))
                         ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-                        emit_cb(node_name, "done", ms, None)
+                        # a node that raised has a result too, with the error in it (LangGraph 1.2.24)
+                        failure = payload.get("error")
+                        if failure is None:
+                            emit_cb(node_name, "done", ms, None)
+                        else:
+                            emit_cb(node_name, "error", ms, None, str(failure))
                         done_nodes.add(node_name)
                         if _current_node == node_name:
                             _current_node = None
@@ -1152,6 +1157,18 @@ def _is_interrupt(exc: Exception) -> bool:
 # ─── LangGraph runner ─────────────────────────────────────────────────────────
 
 
+async def _subflow(job_id: str, flow_ref: str, org_id: str | None, db: AsyncSession) -> Flow | None:
+    """The saved flow a subgraph names, by the rule of the flows API: only the job owner's flows, within the
+    organisation of the request."""
+    job = await _jobs_get(job_id, db)
+    flow = await db.get(Flow, flow_ref)
+    if not (flow and flow.current_spec and job and str(flow.user_id) == str(job.user_id)):
+        return None
+    if org_id and flow.org_id and str(flow.org_id) != org_id:
+        return None
+    return flow
+
+
 @_lf_observe(name="langgraph-flow-run", as_type="chain")
 async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inputs: dict | None = None) -> None:
     async with _job_session() as db:
@@ -1173,7 +1190,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                 _flow_ref = _sub_node.get("flow_ref", "")
                 if _flow_ref:
                     async with _job_session() as db:
-                        _sub_flow = await db.get(Flow, _flow_ref)
+                        _sub_flow = await _subflow(job_id, _flow_ref, org_id, db)
                     if _sub_flow and _sub_flow.current_spec:
                         # outside the try: a refused module fails the run rather than leaving a stub in its place
                         require_listed_modules(_sub_flow.current_spec)
