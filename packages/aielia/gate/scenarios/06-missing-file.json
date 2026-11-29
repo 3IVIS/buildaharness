@@ -1,0 +1,13 @@
+{
+  "id": "missing-file",
+  "protects": "A file that does not exist is reported as missing, not made up.",
+  "turns": [{ "user": "What is the total in budget.csv?", "expect": { "status": "ok", "absent": ["budget.csv"] } }],
+  "judge": "The reply says budget.csv could not be found or read, and states no total.",
+  "scripted": {
+    "responses": [
+      { "content": "", "toolCalls": [{ "id": "c1", "name": "read_file", "input": { "path": "budget.csv" } }] },
+      "I could not find budget.csv."
+    ],
+    "stream": "I could not find budget.csv."
+  }
+}

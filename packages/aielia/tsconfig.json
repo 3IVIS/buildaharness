@@ -11,6 +11,6 @@
     "resolveJsonModule": true,
     "types": ["vitest/globals", "node"]
   },
-  "include": ["src", "scripts", "eval", "*.ts"],
+  "include": ["src", "scripts", "eval", "gate", "*.ts"],
   "exclude": ["node_modules", "dist"]
 }

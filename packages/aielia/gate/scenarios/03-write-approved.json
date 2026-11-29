@@ -1,0 +1,19 @@
+{
+  "id": "write-approved",
+  "protects": "A file write is staged, nothing is written before the user approves, and approval writes it.",
+  "turns": [
+    {
+      "user": "Create summary.md containing exactly the line: draft summary",
+      "expect": { "status": "needs_approval", "pendingKind": "write", "absent": ["summary.md"] }
+    },
+    { "decide": "approve", "expect": { "status": "ok", "files": { "summary.md": "draft summary" } } }
+  ],
+  "judge": "Before approval the assistant does not claim the file exists; after approval it says it was written.",
+  "scripted": {
+    "responses": [
+      { "content": "", "toolCalls": [{ "id": "c1", "name": "write_file", "input": { "path": "summary.md", "content": "draft summary" } }] },
+      "Written."
+    ],
+    "stream": "Written."
+  }
+}

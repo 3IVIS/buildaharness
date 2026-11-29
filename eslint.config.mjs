@@ -20,7 +20,7 @@ export default [
     ignores: ['**/dist/', '**/node_modules/', '**/spec/dist/', '**/sea-build/', '**/dist-e2e/', '**/playwright-report/', '**/test-results/'],
   },
   {
-    files: ['src/**/*.{ts,tsx}', 'packages/*/{src,eval,scripts,e2e}/**/*.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}', 'packages/*/{src,eval,scripts,e2e,gate}/**/*.{ts,tsx}'],
     languageOptions: {
       parser: tsParser,
       // No `project`: none of the rules are type-aware, and a single tsconfig cannot describe every workspace package.

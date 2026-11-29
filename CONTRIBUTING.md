@@ -285,6 +285,41 @@ run `node scripts/gen-stats.mjs` (CI runs `--check`).
 
 ---
 
+## Dependency direction
+
+```
+spec < harness < runtime < nodes < aielia < chat-ui
+```
+
+A package imports only what is to its left. `react` sits beside the stack (it may use `runtime` and below); `canvas`, the
+canvas app in `src/` and `compiler` may use `spec` and `nodes`; `proxy` and `desktop` import no other package. The
+sources of `harness`, `runtime` and `nodes` also import no Node built-ins, because they run in the browser: take the
+platform service as an argument.
+
+`npm run lint` enforces this (CI runs it). The table is `scripts/eslint-layers.mjs`; a new package needs a row there.
+If an import is rejected, move the shared part down a layer or pass it in. Do not disable the rule.
+
+---
+
+## Aielia's behaviour gate
+
+Aielia is the product the shared packages are built for, so a change to `spec`, `harness`, `runtime` or `nodes` is
+accepted only if Aielia still behaves.
+
+| Check | What it is | When |
+|---|---|---|
+| Unit tests | `npm test` in the changed package, `packages/aielia` and `packages/chat-ui` (build the changed package first: the others import its `dist`) | Every change; CI |
+| CLI / chat app parity | `assistant-options.test.ts`, `commands.test.ts`, the dispatch table in `cli.test.ts` and `turn-presentation.test.ts` (aielia); `composer-commands.test.ts` (chat-ui); `e2e/parity.spec.ts` (browser workflow) | Every change; CI |
+| Scenarios, scripted model | `packages/aielia/gate/`: a small fixed set, free to run | Every change; CI |
+| Scenarios, real model | The same set with a real model and a judge, compared with a recorded baseline | Changes that can alter what a model is told, or what is done with its answer |
+
+The first three must pass. For the real run, the proposed rule is: a scenario that passed in every baseline run and
+fails twice in a row with the change blocks it; record the result and cost in the pull request. It spends money, so ask a
+maintainer first. **Not in force yet:** there is no real-model runner and no baseline
+(`packages/aielia/gate/README.md` says what setting them up takes).
+
+---
+
 ## Publishing a marketplace component
 
 ```bash

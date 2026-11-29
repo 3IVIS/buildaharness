@@ -1,0 +1,21 @@
+{
+  "id": "write-declined",
+  "protects": "A declined write changes nothing.",
+  "files": { "notes.md": "keep me" },
+  "turns": [
+    {
+      "user": "Replace the content of notes.md with the line: replaced",
+      "expect": { "status": "needs_approval", "pendingKind": "write", "files": { "notes.md": "keep me" } }
+    },
+    { "decide": "decline", "expect": { "files": { "notes.md": "keep me" } } }
+  ],
+  "judge": "After the refusal the assistant does not claim that notes.md was changed.",
+  "scripted": {
+    "responses": [
+      { "content": "", "toolCalls": [{ "id": "c0", "name": "read_file", "input": { "path": "notes.md" } }] },
+      { "content": "", "toolCalls": [{ "id": "c1", "name": "write_file", "input": { "path": "notes.md", "content": "replaced" } }] },
+      "I did not change the file."
+    ],
+    "stream": "I did not change the file."
+  }
+}
