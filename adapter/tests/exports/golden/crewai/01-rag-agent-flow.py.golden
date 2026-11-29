@@ -123,9 +123,12 @@ task_cache_qa = Task(
 
 crew = Crew(
     agents=[_executor],
-    tasks=[task_generate],
+    tasks=[task_retrieve, task_format_context, task_generate, task_cache_qa],
     process=Process.sequential,
-    # memory/tracing disabled in hybrid mode (state via _flow_state; Langfuse via adapter)
+    memory=True,  # checkpoint.backend=postgres
+    # memory tier 'short': short-term (unified memory, crewai 1.x) — configure storage via CREWAI_STORAGE_DIR env
+    # telemetry.provider='langsmith'
+    tracing=True,  # telemetry.enabled=true in spec
     verbose=True,
 )
 

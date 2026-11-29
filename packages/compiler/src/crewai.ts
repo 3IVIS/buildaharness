@@ -4,9 +4,6 @@
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did. Where the Python raised on
 // a value of the wrong kind, this raises SpecError; the helpers below say which kinds Python would have taken.
-//
-// Some faults of the Python compiler are reproduced on purpose, because the output must not change: see the notes in
-// crewAndKickoff() and compileCrewAI().
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
@@ -635,7 +632,8 @@ function lastSegment(expression: unknown, where: string): unknown {
   return truthy(expression) ? expression : ''
 }
 
-function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: boolean): string {
+/** `deferred` collects the hybrid steps that have to run after the Crew, for postCrew(). */
+function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: boolean, deferred: string[]): string {
   const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
   const parallel = parallelTargets(spec)
   const contexts = contextMap(get<any[]>(spec, 'edges', []))
@@ -644,7 +642,20 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
   const lines: string[] = ['# ─── Tasks ──────────────────────────────────────────────────────────────────', '# Ordered by execution sequence (topological sort of spec edges).', '']
 
-  for (const node of sortedNodes) {
+  // Hybrid steps run when the module is loaded, before the Crew. From the first fn_ref that follows the first agent_role
+  // on, fn_refs, memory writes and conditions wait until the Crew has answered, so that each runs once and sees it.
+  const firstAgent = sortedNodes.findIndex((n) => n.type === 'agent_role')
+  let deferring = false
+
+  for (const [index, node] of sortedNodes.entries()) {
+    if (hybrid && firstAgent !== -1 && index > firstAgent && isFnRefTransform(node)) deferring = true
+    /** Where this node's hybrid Python goes. */
+    const python = (type: string): string[] => {
+      if (!deferring) return lines
+      lines.push(`# ${node.id} (${type}) — runs in _post_crew(), after the Crew`, '')
+      deferred.push(`# ${node.id} (${type})`)
+      return deferred
+    }
     const ntype: string = node.type
     const nid: string = node.id
     const vid = safeId(nid)
@@ -855,11 +866,12 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       if (hybrid) {
         const kkey = lastSegment(key_expr, 'node.key_expr')
         const vkey = lastSegment(val_expr, 'node.value_expr')
+        const out = python(ntype)
         if (backend === 'redis') {
-          lines.push(`# memory_write: ${nid} → ${str(store_id)} (redis, ${str(write_mode)}) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _wjson', "    _redis_w = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _wkey_${vid} = str(_flow_state.get(${repr(kkey)}, '') or '') if ${repr(kkey)} else ''`, `    _wval_${vid} = _flow_state.get(${repr(vkey)})`, `    if _wkey_${vid} and _wval_${vid} is not None:`, `        _redis_w.set(f'profile:{_wkey_${vid}}', _wjson.dumps(_wval_${vid}, default=str))`, "        _flow_state.setdefault('_memory_write_log', []).append(", `            {'store': ${repr(store_id)}, 'key': _wkey_${vid}, 'status': 'written'})`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_write:${nid} -> {type(_me).__name__}: {_me}')`, '')
+          out.push(`# memory_write: ${nid} → ${str(store_id)} (redis, ${str(write_mode)}) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _wjson', "    _redis_w = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _wkey_${vid} = str(_flow_state.get(${repr(kkey)}, '') or '') if ${repr(kkey)} else ''`, `    _wval_${vid} = _flow_state.get(${repr(vkey)})`, `    if _wkey_${vid} and _wval_${vid} is not None:`, `        _redis_w.set(f'profile:{_wkey_${vid}}', _wjson.dumps(_wval_${vid}, default=str))`, "        _flow_state.setdefault('_memory_write_log', []).append(", `            {'store': ${repr(store_id)}, 'key': _wkey_${vid}, 'status': 'written'})`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_write:${nid} -> {type(_me).__name__}: {_me}')`, '')
         } else {
           // Postgres and others: run_api's output handler takes the snapshot from _flow_state
-          lines.push(`# memory_write: ${nid} → ${str(store_id)} (${str(backend)}, ${str(write_mode)}) [hybrid Python]`, '# session_snapshot persists via cross-turn state injection', "_flow_state.setdefault('_memory_write_log', []).append(", `    {'store': ${repr(store_id)}, 'key': _flow_state.get(${repr(kkey)}), 'status': 'captured'})`, '')
+          out.push(`# memory_write: ${nid} → ${str(store_id)} (${str(backend)}, ${str(write_mode)}) [hybrid Python]`, '# session_snapshot persists via cross-turn state injection', "_flow_state.setdefault('_memory_write_log', []).append(", `    {'store': ${repr(store_id)}, 'key': _flow_state.get(${repr(kkey)}), 'status': 'captured'})`, '')
         }
         continue
       }
@@ -876,7 +888,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       if (hybrid && isFnRef) {
         // Python, not an LLM task: it runs at exec() time, before the tasks resolve their placeholders
         const parts = fnRefParts(fn_ref)
-        lines.push(`# transform fn_ref: ${str(fn_ref)} (Python, hybrid mode)`, `_fn_ref(${repr(parts[0])}, ${repr(parts[1])})`, '')
+        python(ntype).push(`# transform fn_ref: ${str(fn_ref)} (Python, hybrid mode)`, `_fn_ref(${repr(parts[0])}, ${repr(parts[1])})`, '')
         continue
       }
       let desc: string
@@ -899,16 +911,17 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const def_target = get<unknown>(node, 'default_target', '')
       if (hybrid) {
         // evaluated in Python; later steps read the route from _flow_state
-        lines.push(`# condition: ${nid} (Python evaluation, hybrid mode)`)
+        const out = python(ntype)
+        out.push(`# condition: ${nid} (Python evaluation, hybrid mode)`)
         for (const branch of branches) {
           const b = dict(branch, 'a branch')
           const cond = dict(get(b, 'condition', {}), 'branch.condition')
           const expr = get<unknown>(cond, 'expr', '')
           const target = get<unknown>(b, 'target', '')
-          if (truthy(expr)) lines.push(`if _eval_cond(${repr(pythonCondition(cond))}):`, `    _flow_state['_route_${vid}'] = ${repr(target)}`)
+          if (truthy(expr)) out.push(`if _eval_cond(${repr(pythonCondition(cond))}):`, `    _flow_state['_route_${vid}'] = ${repr(target)}`)
         }
-        if (truthy(def_target)) lines.push(`if '_route_${vid}' not in _flow_state:`, `    _flow_state['_route_${vid}'] = ${repr(def_target)}`)
-        lines.push('')
+        if (truthy(def_target)) out.push(`if '_route_${vid}' not in _flow_state:`, `    _flow_state['_route_${vid}'] = ${repr(def_target)}`)
+        out.push('')
         continue
       }
       const branchList = [
@@ -975,17 +988,13 @@ function writtenTiers(nodes: Node[]): unknown[] {
   throw new SpecError('memory tiers must all be text')
 }
 
-function crewAndKickoff(spec: RawSpec, sortedNodes: Node[]): string {
+function crewAndKickoff(spec: RawSpec, sortedNodes: Node[], hybrid: boolean, post: string): string {
   const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
   const flowConfig = dict(get(spec, 'flow_config', {}), 'spec.flow_config')
   const processType = get<unknown>(flowConfig, 'process_type', 'sequential')
   const managerRef = get<unknown>(flowConfig, 'manager_agent_ref', '')
   const checkpoint = get<unknown>(flowConfig, 'checkpoint', {})
   const telemetry = get<unknown>(flowConfig, 'telemetry', {})
-  // Not the rule compileCrewAI() uses: either condition is enough here, so a flow with only one of the two gets Task
-  // objects that are then left out of the Crew. Kept as the Python has it.
-  const hybrid = hasFnRefs(spec) || harnessMetaEnabled(spec)
-
   const process_val = PROCESSES.get(key(processType, 'flow_config.process_type')) ?? 'Process.sequential'
 
   const skipped = new Set(['input', 'output', 'annotation', 'parallel_fork'])
@@ -1039,28 +1048,23 @@ function crewAndKickoff(spec: RawSpec, sortedNodes: Node[]): string {
   }
   const example = '{' + [...examples.values()].map(([f, v]) => `${repr(f)}: ${repr(v)}`).join(', ') + '}'
 
-  lines.push('', '# ─── Kickoff ─────────────────────────────────────────────────────────────────', '', "if __name__ == '__main__':", '    result = crew.kickoff(', `        inputs=${examples.size ? example : '{}'},`, '    )', '    print(result)')
+  if (post) lines.push('', post)
+  lines.push('', '# ─── Kickoff ─────────────────────────────────────────────────────────────────', '', "if __name__ == '__main__':", '    result = crew.kickoff(', `        inputs=${examples.size ? example : '{}'},`, '    )')
+  if (post) lines.push('    _post_crew(str(result))')
+  lines.push('    print(result)')
   return lines.join('\n')
 }
 
-/** The _post_crew() function: the fn_ref transforms that follow the first agent_role node. */
-function postCrew(sortedNodes: Node[]): string {
-  const first = sortedNodes.findIndex((n) => n.type === 'agent_role')
-  if (first === -1) return ''
-
-  const postFnRefs = sortedNodes
-    .slice(first + 1)
-    .filter(isFnRefTransform)
-    .map((n) => [n.id as string, ...fnRefParts(n.fn_ref)] as const)
-  if (!postFnRefs.length) return ''
-
-  const agent_vid = safeId(sortedNodes[first].id)
+/** The _post_crew() function: the hybrid steps that tasks() held back until the Crew has answered. */
+function postCrew(sortedNodes: Node[], deferred: string[]): string {
+  if (!deferred.length) return ''
+  const agent_vid = safeId(sortedNodes.find((n) => n.type === 'agent_role').id)
   const lines: string[] = [
-    '# ─── Post-crew fn_ref transforms ──────────────────────────────────────────',
+    '# ─── Post-crew steps ──────────────────────────────────────────────────────',
     '# Called by _run_crewai after crew.kickoff() to execute post-agent Python logic.',
     '',
     'def _post_crew(crew_response: str) -> None:',
-    '    """Promote crew output to response_draft and run post-agent fn_refs."""',
+    '    """Promote crew output to response_draft and run the steps that follow the agent."""',
     '    global _flow_state',
     "    # Prefer the agent_role task's raw output over the crew's last-task output",
     '    try:',
@@ -1074,9 +1078,7 @@ function postCrew(sortedNodes: Node[]): string {
     "    if not _flow_state.get('response_draft'):",
     "        _flow_state['response_draft'] = crew_response",
   ]
-  for (const [nid, module, fn] of postFnRefs) {
-    lines.push(`    # post-agent fn_ref: ${str(module)}:${fn}  (${nid})`, `    _fn_ref(${repr(module)}, ${repr(fn)})`)
-  }
+  lines.push(...deferred.map((line) => (line ? `    ${line}` : line)))
   lines.push('')
   return lines.join('\n')
 }
@@ -1094,19 +1096,18 @@ export function compileCrewAI(input: RawSpec): CompileResult {
   const sortedNodes = topoSort(nodes, edges)
   const harnessEnabled = harnessMetaEnabled(spec)
   // Hybrid mode (fn_ref transforms run as Python beside the CrewAI tasks) only for harness flows that have them.
-  // In it, the fn_refs after the first agent run twice: where they stand, and again in _post_crew().
   const hybrid = harnessEnabled && hasFnRefs(spec)
 
   // built in the Python's order, so that bad input fails at the same place
   const head = header(spec)
   const toolSection = tools(spec)
   const agentSection = agents(spec)
-  const taskSection = tasks(spec, sortedNodes, warnings, hybrid)
-  const crewSection = crewAndKickoff(spec, sortedNodes)
+  const deferred: string[] = []
+  const taskSection = tasks(spec, sortedNodes, warnings, hybrid, deferred)
+  const crewSection = crewAndKickoff(spec, sortedNodes, hybrid, postCrew(sortedNodes, deferred))
   const stateHeader = hybrid ? STATE_HEADER : ''
-  const post = hybrid ? postCrew(sortedNodes) : ''
 
-  const code = [head, harnessEnabled ? HARNESS_PREAMBLE : '', stateHeader, toolSection, agentSection, taskSection, crewSection, post]
+  const code = [head, harnessEnabled ? HARNESS_PREAMBLE : '', stateHeader, toolSection, agentSection, taskSection, crewSection]
     .filter(Boolean)
     .join('\n\n')
   return { code, warnings }

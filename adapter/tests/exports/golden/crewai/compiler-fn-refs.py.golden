@@ -112,9 +112,8 @@ task_join = Task(
 
 crew = Crew(
     agents=[_executor],
-    tasks=[task_a, task_b],
+    tasks=[task_bridged, task_bare, task_inline, task_a, task_b, task_join],
     process=Process.sequential,
-    # memory/tracing disabled in hybrid mode (state via _flow_state; Langfuse via adapter)
     verbose=True,
 )
 
