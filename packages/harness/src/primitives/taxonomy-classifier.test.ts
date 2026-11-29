@@ -58,6 +58,7 @@ describe('TaxonomyClassifier', () => {
     const c = new TaxonomyClassifier(makeConfig(), llm)
     const result = await c.classify('some text')
     expect(result.primaryType).toBe('type_fallback')
+    expect(result.rationale).toBe('fallback')
   })
 
   it('JSON parse error in llmCall response: returns fallback, no exception propagated', async () => {
