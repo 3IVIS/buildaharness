@@ -10,6 +10,8 @@ local imports and no circular dependency.
 
 import re
 
+from codegen_guard import UnsafeSpecError, prepare_for_codegen
+
 try:
     from fastapi import HTTPException
 except ImportError:
@@ -104,6 +106,12 @@ def validate_spec(spec: dict) -> None:
         _validate_harness_configs(spec)
 
     _validate_fn_refs(spec)
+
+    # The rules every compiler applies; checked here too so that a request is refused with a clear 400.
+    try:
+        prepare_for_codegen(spec)
+    except UnsafeSpecError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 _EVIDENCE_TYPES = {"OBSERVATION", "INFERENCE", "SYSTEM_ERROR"}
@@ -348,7 +356,7 @@ def _validate_fn_refs(spec: dict) -> None:
 
         if ntype == "agent_debate":
             cfg = node.get("config", {})
-            if isinstance(cfg, dict) and cfg.get("speaker_selection") == "fn_ref":
+            if isinstance(cfg, dict) and cfg.get("speaker_selection_fn_ref"):
                 check_fn_ref(
                     cfg.get("speaker_selection_fn_ref", ""), f"node '{node.get('id')}' speaker_selection_fn_ref"
                 )
@@ -357,7 +365,7 @@ def _validate_fn_refs(spec: dict) -> None:
             tools = spec.get("tools", {})
             tool_id = node.get("tool_id", "")
             tool_def = tools.get(tool_id, {}) if isinstance(tools, dict) else {}
-            if isinstance(tool_def, dict) and tool_def.get("source") == "local":
+            if isinstance(tool_def, dict):
                 check_fn_ref(tool_def.get("tool_ref", ""), f"tool '{tool_id}' tool_ref")
 
 

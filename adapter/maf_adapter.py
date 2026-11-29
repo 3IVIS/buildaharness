@@ -49,6 +49,7 @@ from adapter_logger import (
     log_section,
     log_topo_sort,
 )
+from codegen_guard import prepare_for_codegen
 from plugin_loader import load_plugin_modules
 
 _log = get_adapter_logger("maf")
@@ -79,7 +80,10 @@ def dedent0(text: str) -> str:
 
 def py_str(s: str) -> str:
     """Triple-quoted Python string literal."""
-    return '"""' + s.replace("\\", "\\\\").replace('"""', '\\"\\"\\"') + '"""'
+    tail = ""
+    if s.endswith('"'):  # it would merge with the closing quotes and end the literal early
+        s, tail = s[:-1], '\\"'
+    return '"""' + s.replace("\\", "\\\\").replace('"""', '\\"\\"\\"') + tail + '"""'
 
 
 # ─── Graph analysis (same helpers as langgraph_adapter) ──────────────────────
@@ -1571,6 +1575,7 @@ def compile_maf(spec: dict) -> tuple[str, list[str]]:
     Compile a FlowSpec dict to MS Agent Framework Python source code.
     Returns (code: str, warnings: list[str]).
     """
+    spec = prepare_for_codegen(spec)
     warnings: list[str] = []
     nodes = spec.get("nodes") or []
     edges = spec.get("edges") or []

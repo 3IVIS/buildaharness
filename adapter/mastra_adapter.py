@@ -36,6 +36,7 @@ from adapter_logger import (
     log_section,
     log_topo_sort,
 )
+from codegen_guard import prepare_for_codegen
 
 _log = get_adapter_logger("mastra")
 
@@ -54,7 +55,12 @@ def safe_id(s: str) -> str:
 
 def ts_str(s: str) -> str:
     """TypeScript template-literal safe string (no Handlebars expansion)."""
-    return "`" + s.replace("`", "\\`").replace("${", "\\${") + "`"
+    return "`" + _ts_escape(s) + "`"
+
+
+def _ts_escape(s: str) -> str:
+    """Text for inside a template literal. Backslashes first, or they would undo the escapes that follow."""
+    return s.replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${")
 
 
 import re as _re  # noqa: E402
@@ -69,7 +75,7 @@ def ts_prompt(s: str, data_var: str = "triggerData") -> str:
     string is escaped to prevent unintended JS interpolation.
     """
     # Escape any existing ${ sequences first (before we insert our own)
-    escaped = s.replace("`", "\\`").replace("${", "\\${")
+    escaped = _ts_escape(s)
 
     def _sub(m: _re.Match) -> str:
         key = m.group(1).strip()
@@ -791,7 +797,7 @@ const {vid}Step = createStep({{
                 "    const _ctxStr = _ctxParts.length > 0"
                 " ? `\\n\\nContext from prior steps:\\n${_ctxParts.join('\\n\\n')}` : ''"
             )
-            system_expr = f"`{role_str.replace('`', chr(92) + '`')}${{_ctxStr}}`"
+            system_expr = f"`{_ts_escape(role_str)}${{_ctxStr}}`"
         else:
             system_expr = json.dumps(role_str)
 
@@ -1152,6 +1158,7 @@ def compile_mastra(spec: dict) -> tuple[str, list[str]]:
     Compile a FlowSpec dict to Mastra TypeScript source code.
     Returns (code: str, warnings: list[str]).
     """
+    spec = prepare_for_codegen(spec)
     warnings: list[str] = []
     nodes = spec.get("nodes", [])
     edges = spec.get("edges", [])

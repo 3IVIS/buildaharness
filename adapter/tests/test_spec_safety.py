@@ -1,0 +1,212 @@
+"""Strings from a flow must never become code in what a compiler generates (see codegen_guard.py)."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import json
+import warnings
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codegen_guard import UnsafeSpecError, check_expression, prepare_for_codegen
+from crewai_adapter import compile_crewai
+from langgraph_adapter import compile_langgraph
+from maf_adapter import compile_maf
+from mastra_adapter import compile_mastra
+
+FLOWS = sorted((Path(__file__).resolve().parents[2] / "flows").glob("*.json"))
+PYTHON_COMPILERS = {"langgraph": compile_langgraph, "crewai": compile_crewai, "maf": compile_maf}
+MARKER = "ZZMARKER"
+PAYLOADS = [
+    f"{MARKER}()",
+    f"\n{MARKER}()\n#",
+    f'"""\n{MARKER}()\n"""',
+    f"'\n{MARKER}()\n#",
+    f'"+{MARKER}()+"',
+    f"$.state.a && {MARKER}()",
+    "\\",
+    # without parentheses: enough to read a value into a hand-quoted string
+    f"' or {MARKER}.environ or '",
+    f"it's {MARKER}",
+]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "$.state.answer",
+        "$.state.answer == 'ok'",
+        "$.state.items[0].score >= 0.5 && !$.state.done",
+        "$.last_message contains 'VERDICT'",
+        "($.state.a == true || $.state.b != null) and not $.state.c",
+        "True",
+        "",
+    ],
+)
+def test_ordinary_expressions_are_accepted(expression: str) -> None:
+    check_expression(expression)
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "len('x') > 0",
+        "len('x') > 0 && True",
+        "__import__('os')",
+        "$.state.a && open('f')",
+        "$.state.a.__class__()",
+        "$.state['a']",
+        "state.get('message') == 'yes'",
+        "$.state.a == '{x}'",
+        "$.state.a == 'a\\' b'",
+        "1; 2",
+        "(1)(2)",
+        "$.state.a ==",
+    ],
+)
+def test_anything_else_is_refused(expression: str) -> None:
+    with pytest.raises(UnsafeSpecError):
+        check_expression(expression)
+
+
+@pytest.mark.parametrize("flow", FLOWS, ids=lambda p: p.stem)
+def test_the_example_flows_are_unchanged_by_the_guard(flow: Path) -> None:
+    spec = json.loads(flow.read_text())
+    assert prepare_for_codegen(spec) == spec
+
+
+def _sites(value: object, path: tuple = ()) -> Iterator[tuple]:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield (*path, ("key", key))
+            yield from _sites(item, (*path, key))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            yield from _sites(item, (*path, index))
+    else:
+        yield (*path, ("value", None))
+
+
+def _mutate(spec: dict, site: tuple, payload: str, append: bool) -> dict:
+    result = copy.deepcopy(spec)
+    *path, (kind, key) = site
+    parent: Any = None
+    node: Any = result
+    for step in path:
+        parent, node = node, node[step]
+    if kind == "key":
+        node[key + payload if append else payload] = node.pop(key)
+    else:
+        parent[path[-1]] = node + payload if append and isinstance(node, str) else payload
+    return result
+
+
+def _cases() -> Iterator[tuple[str, dict]]:
+    """Every distinct place in the example flows, with each payload put there."""
+    seen: set[str] = set()
+    for flow in FLOWS:
+        spec = json.loads(flow.read_text())
+        for site in _sites(spec):
+            *path, (kind, _) = site
+            node: object = spec
+            parts = []
+            for step in path:
+                node = node[step]  # type: ignore[index]
+                is_typed = isinstance(step, int) and isinstance(node, dict) and "type" in node
+                parts.append(f"[{node['type']}]" if is_typed else "[]" if isinstance(step, int) else str(step))  # type: ignore[index]
+            signature = ".".join(parts) + kind
+            if signature in seen:
+                continue
+            seen.add(signature)
+            for payload in PAYLOADS:
+                for append in (False, True):
+                    yield f"{flow.stem}:{signature}:{payload!r}", _mutate(spec, site, payload, append)
+
+
+def _marker_is_code(code: str) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and MARKER in node.id) or (isinstance(node, ast.Attribute) and MARKER in node.attr)
+        for node in ast.walk(ast.parse(code))
+    )
+
+
+@pytest.mark.parametrize("runtime", PYTHON_COMPILERS)
+def test_no_string_in_a_flow_becomes_code(runtime: str) -> None:
+    compiled = 0
+    failures: list[str] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for name, spec in _cases():
+            try:
+                code, _ = PYTHON_COMPILERS[runtime](spec)
+            except Exception:  # noqa: S112 - refusing, or failing to compile, leaves no code to run
+                continue
+            compiled += 1
+            try:
+                if _marker_is_code(code):
+                    failures.append(f"code: {name}")
+            except (SyntaxError, ValueError):
+                failures.append(f"does not parse: {name}")
+    assert compiled > 1000
+    assert failures == []
+
+
+@pytest.mark.parametrize("compiler", [compile_langgraph, compile_crewai, compile_maf, compile_mastra])
+def test_every_compiler_refuses_an_unsafe_spec(compiler) -> None:
+    spec = json.loads(FLOWS[1].read_text())
+    spec["nodes"][0]["id"] = "a')\nraise SystemExit\n#"
+    with pytest.raises(UnsafeSpecError):
+        compiler(spec)
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"id": "a", "type": "agent_debate", "config": {"max_rounds": "2: pass"}},
+        {"id": "a", "type": "world_model", "harness_config": {"max_beliefs_shown": "1]; x()"}},
+        {"id": "a", "type": "world_model", "harness_config": {"anything": "1]; x()"}},
+        {"id": "a", "type": "world_model", "harness_config": {"show_observations": "x()"}},
+    ],
+)
+def test_settings_written_into_code_must_have_their_type(node: dict) -> None:
+    with pytest.raises(UnsafeSpecError):
+        prepare_for_codegen({"nodes": [node]})
+
+
+def test_mastra_template_strings_cannot_be_closed_with_a_backslash() -> None:
+    flow = {
+        "id": "x",
+        "nodes": [
+            {"id": "in", "type": "input"},
+            {"id": "ask", "type": "llm_call", "prompt_template": "a\\`+process.exit()+`"},
+        ],
+        "edges": [{"from": "in", "to": "ask"}],
+    }
+    code, _ = compile_mastra(flow)
+    assert "a\\\\\\`+process.exit()+\\`" in code
+
+
+def test_the_validator_refuses_what_the_compilers_would() -> None:
+    from validate import HTTPException, validate_spec
+
+    spec = json.loads(FLOWS[1].read_text())
+    condition = next(n for n in spec["nodes"] if n["type"] == "condition")
+    condition["branches"][0]["condition"]["expr"] = "len('x') > 0 && True"
+    with pytest.raises(HTTPException) as refused:
+        validate_spec(spec)
+    assert refused.value.status_code == 400
+
+
+@pytest.mark.parametrize("agent_id", ["it's complex", "a' or secrets or 'b"])
+def test_an_agent_id_cannot_hold_quotes(agent_id: str) -> None:
+    with pytest.raises(UnsafeSpecError):
+        prepare_for_codegen({"nodes": [{"id": "a", "type": "agent_role", "config": {"agent_ref": agent_id}}]})
+
+
+def test_an_mcp_address_may_name_environment_variables() -> None:
+    spec = {"nodes": [], "tools": {"t": {"tool_ref": "x", "source": "mcp", "mcp_server_url": "${MCP_URL}/sse?k=1"}}}
+    assert prepare_for_codegen(spec) == spec
