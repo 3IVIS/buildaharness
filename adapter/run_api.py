@@ -50,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from auth import current_user
 from compiler import compile_crewai, compile_langgraph, compile_maf, compile_mastra, safe_id
 from db import DATABASE_URL, Flow, Job, User, get_session
+from flow_modules import ModuleNotAllowedError, allowed_modules, require_listed_modules
 from org_context import Org
 from org_context import current_org as _current_org
 from prompt_resolver import resolve_prompts
@@ -177,13 +178,6 @@ class MemoryReadRequest(BaseModel):
     store_id: str
     key: str
 
-
-# Modules the Mastra runner bridge is allowed to call.
-# Must match the fn_ref allowlist in validate.py.
-# Add private module names via EXTRA_CALLABLE_MODULES (comma-separated env var).
-_CALLABLE_MODULES: frozenset[str] = frozenset({"rag_utils"}) | frozenset(
-    m.strip() for m in os.getenv("EXTRA_CALLABLE_MODULES", "").split(",") if m.strip()
-)
 
 # ─── Shared key-value store for memory_write/memory_read bridge ───────────────
 # Redis-backed when REDIS_URL is set (key: buildaharness:store:{store_id}:{key},
@@ -668,6 +662,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
 
     writes: list = []  # node events scheduled by task callbacks
     try:
+        require_listed_modules(spec)
         code, warnings = await asyncio.to_thread(compile_crewai, spec)
         namespace: dict = {"_inputs": inputs or {}}
         exec(compile(code, "<crewai_generated>", "exec"), namespace)
@@ -815,6 +810,7 @@ async def _run_maf(job_id: str, spec: dict, org_id: str | None = None, inputs: d
             await _job_update(job_id, db, trace_id=trace_id, trace_url=trace_url)
 
     try:
+        require_listed_modules(spec)
         code, warnings = await asyncio.to_thread(compile_maf, spec)
         namespace: dict = {}
         exec(compile(code, "<maf_generated>", "exec"), namespace)
@@ -971,6 +967,7 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
             run_spec = rt_state["spec"]
         else:
             run_spec = spec
+            require_listed_modules(run_spec or {})
             code, _ = await asyncio.to_thread(compile_maf, run_spec)
             namespace = {}
             exec(compile(code, "<maf_generated_resume>", "exec"), namespace)
@@ -1255,6 +1252,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
             await _job_update(job_id, db, trace_id=trace_id, trace_url=trace_url)
 
     try:
+        require_listed_modules(spec)
         code, warnings = await asyncio.to_thread(compile_langgraph, spec)
         namespace: dict = {}
         exec(compile(code, "<langgraph_generated>", "exec"), namespace)
@@ -1268,6 +1266,8 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
                     async with _job_session() as db:
                         _sub_flow = await db.get(Flow, _flow_ref)
                     if _sub_flow and _sub_flow.current_spec:
+                        # outside the try: a refused module fails the run rather than leaving a stub in its place
+                        require_listed_modules(_sub_flow.current_spec)
                         try:
                             _sub_code, _ = await asyncio.to_thread(compile_langgraph, _sub_flow.current_spec)
                             _sub_ns: dict = {}
@@ -1435,6 +1435,13 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, org_id: str | Non
 # ─── Routes ───────────────────────────────────────────────────────────────────
 
 
+def _refuse_unlisted_modules(spec: dict) -> None:
+    try:
+        require_listed_modules(spec)
+    except ModuleNotAllowedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
 @router.post("/fn_ref")
 async def call_fn_ref(body: FnRefRequest) -> dict:
     """Execute a Python fn_ref on behalf of the Mastra runner sidecar.
@@ -1453,12 +1460,11 @@ async def call_fn_ref(body: FnRefRequest) -> dict:
     full_ref = f"{body.module}:{body.function}"
     _check_fn_ref(full_ref, "fn_ref bridge")
 
-    if body.module not in _CALLABLE_MODULES:
+    allowed = allowed_modules()
+    if body.module not in allowed:
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"Module '{body.module}' is not in the fn_ref callable allowlist. Allowed: {sorted(_CALLABLE_MODULES)}"
-            ),
+            detail=f"Module '{body.module}' is not in the fn_ref callable allowlist. Allowed: {sorted(allowed)}",
         )
 
     try:
@@ -1547,6 +1553,10 @@ async def run_flow(
                 "Supported: crewai, langgraph, mastra, microsoft_agent_framework"
             ),
         )
+
+    # Mastra code runs in the runner's sandbox, and its fn_refs go through /run/fn_ref, which checks the same list.
+    if runtime != "mastra":
+        _refuse_unlisted_modules(spec)
 
     await _evict_stale_jobs(db)
 
@@ -1658,6 +1668,8 @@ async def resume_flow(
     # A resume may carry the flow again to be recompiled and executed: it is checked like a new run.
     if req.spec:
         _validate_spec(req.spec)
+        if job.runtime != "mastra":
+            _refuse_unlisted_modules(req.spec)
 
     # Refused here, before anything changes, so that the job stays paused and can be resumed correctly.
     # (With several workers, the one that holds the paused run can still take a later request.)

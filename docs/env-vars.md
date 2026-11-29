@@ -97,8 +97,8 @@ Set these in `.env` to override defaults. All are optional.
 | `ADAPTER_LOG_FORMAT` | `text` | Set `json` for one JSON object per log line. |
 | `ADAPTER_LOG_FILE` | — | Also write logs to this file path. |
 | `DOTENV_LOAD` | `true` | Set `false`/`0`/`no` to stop the adapter loading a `.env` file itself. |
-| `EXTRA_CALLABLE_MODULES` | — | Comma-separated Python module names whose functions flows may call via `fn_ref` (in addition to the built-ins). `check-env.sh` warns when it is empty. |
-| `CREWAI_EXECUTOR_MODEL` | — | Override the model used by CrewAI's generic executor agent (non-agent nodes). |
+| `EXTRA_CALLABLE_MODULES` | — | Comma-separated Python module names whose functions flows may call, through `fn_ref` settings and local `tool_ref`s, when the server runs them (in addition to the built-in `rag_utils`). Exact module names; a run naming any other module is refused. Compiling a flow for export needs no listing. `check-env.sh` warns when it is empty. |
+| `CREWAI_EXECUTOR_MODEL` | — | Override the model used by CrewAI's generic executor agent (non-coach tasks). |
 | `MAF_SK_TIMEOUT` | `300` | Timeout in seconds for Semantic Kernel calls in generated MAF code. |
 | `PROMPT_CACHE_TTL` | `60` | Seconds the adapter caches resolved prompts. |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | — | Langfuse API keys used by the adapter for tracing (see the secrets table above). |

@@ -52,13 +52,20 @@ Each changes generated code, and the golden files with it.
 - CrewAI: `condition`, `transform`, `memory_read` and `memory_write` were only sentences given to a model; tasks were
   missing from some crews and `fn_ref` ran twice; keyword ids and some tool schemas did not parse.
 
+- Harness nodes failed in LangGraph and Microsoft, and several did not do what they say. A `state_schema` type list was
+  refused (LangGraph). Microsoft did not follow condition branches longer than one step.
+- Mastra lost the state after a mapping transform or a human step, ran every matching condition branch, and did not
+  follow longer branches; a mapping's `from` was written into the code as it stood.
+
 Open:
 
 - `subgraph` is a stub in Mastra and Microsoft, and not carried out in CrewAI, as is `agent_debate` there.
-- Harness nodes fail in LangGraph and Microsoft.
-- A `state_schema` property whose `type` is a list is refused.
-- Mastra: a mapping `transform` or `hitl_breakpoint` step passes on only its own output, and every matching condition
-  branch runs. Mastra and Microsoft: condition branches longer than one step are not followed properly.
+- Loops are not carried out in Mastra or CrewAI (both warn).
+- Microsoft: two pause nodes with one `output_key` share an answer; `tool_approval: human` pauses again after every
+  resume; `fail_branch` does not run its target; without conditions, a parallel branch loses its later steps.
+- LangGraph: a pause needs `flow_config.checkpoint.enabled` to be resumable.
+- The Mastra runner reports a failed workflow as done.
+- Harness state is shared between runs of a loaded module.
 
 `output_map` of a `tool_invoke` or `subgraph` node is {field of the result: state key}, in the compilers and in
 `@buildaharness/runtime` (which read it the other way round until 2026-11-29: a flow written for it needs its entries

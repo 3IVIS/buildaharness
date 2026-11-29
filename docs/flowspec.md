@@ -553,7 +553,7 @@ Or with a declarative mapping:
 |---|---|---|
 | `mode` | Yes | `"mapping"` (declarative) or `"fn_ref"` (custom code). |
 | `mapping` | Conditional | Required when `mode` is `"mapping"`. Array of `{ "from": JSONPath, "to": state key }`. |
-| `fn_ref` | Conditional | Required when `mode` is `"fn_ref"`. `"module:function"` — validated against the fn_ref allowlist. |
+| `fn_ref` | Conditional | Required when `mode` is `"fn_ref"`. `"module:function"`. To run it on the server, the module must be listed in `EXTRA_CALLABLE_MODULES`. |
 
 ---
 
@@ -715,7 +715,7 @@ Routes to different nodes based on runtime state.
 
 | Field | Required | Description |
 |---|---|---|
-| `tool_ref` | Yes | `"@scope/pkg/fn"` (npm) or `"module:function"` (local). Validated against the fn_ref allowlist at `/compile`, `/flows`, and `/run`. |
+| `tool_ref` | Yes | `"@scope/pkg/fn"` (npm) or `"module:function"` (local). Its form is checked at `/compile`, `/flows`, and `/run`; to run a local tool on the server, its module must be listed in `EXTRA_CALLABLE_MODULES`. |
 | `source` | No | `npm` · `local` · `mcp`. |
 | `mcp_server_url` | Conditional | Required when `source` is `"mcp"`. Must reference an environment variable — never hardcode. |
 | `description` | No | Human-readable description for marketplace listing. |

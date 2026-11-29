@@ -140,7 +140,7 @@ Langfuse web/worker
 
 **SCIM 2.0** — `PATCH /scim/v2/Users/{id}` supports RFC 7644 and Okta-style deactivation. Sets `is_active = false` (blocks all logins/token checks) and the `DEACTIVATED` sentinel on `password_hash` so bcrypt never sees an invalid hash.
 
-**`fn_ref` validation** — validated at all three entry points (`/compile`, `/flows`, `/run`) against a strict allowlist before any codegen or `exec()` call. Path traversal, shell metacharacters, and multiple colons are all rejected with a 400.
+**`fn_ref` validation** — `/compile`, `/flows` and `/run` check the form of every reference before any codegen or `exec()` call (path traversal, shell metacharacters and multiple colons are rejected with a 400). Before the server executes a flow, the module of every `fn_ref` and local `tool_ref` must also be listed: `rag_utils` or one named in `EXTRA_CALLABLE_MODULES`.
 
 **Capability manifest** — `adapter/capability_manifest.py` grades each adapter's real support (`full`/`partial`/`missing`) for five runtime capabilities (`durable_checkpoint`, `human_interrupt`, `parallel_join`, `transactional_tool`, `streaming_tokens`), determined by reading each adapter's actual codegen rather than assumed. `/compile` infers what a FlowSpec requires from its own schema (checkpoint config, streaming mode, `hitl_breakpoint`/`parallel_join` nodes) and fails fast with a 422 if a required capability is `missing` on the target runtime; a `partial` capability compiles with a warning in `CompileResponse.warnings` instead of failing silently.
 
@@ -501,7 +501,7 @@ Thin Hono server that issues short-lived (1-hour) JWTs and forwards LLM requests
 
 **ADR-001 as the spec-to-adapter contract.** Four field semantics were left open during spec design. Closing them via ADR means zero breaking changes and a permanent reference for future adapter authors.
 
-**`fn_ref` allowlist over sandboxing.** Generated code is exec'd directly. Full sandboxing is complex and escape-prone. Validating `fn_ref` values at every entry point before any codegen or exec() call is simpler, auditable, and effective.
+**`fn_ref` allowlist over sandboxing.** Generated code is exec'd directly. Full sandboxing is complex and escape-prone. Letting the operator list the callable modules, and checking the list before any exec() call, is simpler and auditable.
 
 **The model proposes, deterministic code decides.** In Aielia, approval requirements, tool permission, plan activation and memory writes are recomputed from structural signals (risk level, control state, tier rules) rather than taken from a classifier's say-so; a classifier failure fails safe (`UNKNOWN` risk requires approval). Judgement calls about *meaning* are model calls, never regular expressions (ADR-007).
 
