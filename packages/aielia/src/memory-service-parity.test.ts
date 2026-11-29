@@ -1,8 +1,7 @@
 // MemoryService and its list storage: routing, supersession, usage, audit/undo, `/memory off`, secrets, persistence,
 // races and store faults. Ported from adapter/tests/test_agent_memory_service.py and test_agent_memory_store.py.
-// The `it.fails` cases are guarantees the Python service has and TS does not (no multi-key transaction); remove the
-// `.fails` when MemoryService gets one.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+// The last three describes cover concurrent writers, all-or-nothing writes and blank keys.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { InMemoryAdapter, InMemoryReminderStore } from '@buildaharness/runtime'
 import { InMemoryExperienceStore } from '@buildaharness/harness'
 import {
@@ -162,10 +161,7 @@ describe('keyed supersession', () => {
     expect(await memory.get(RETIRED_FACTS_KEY)).toBeUndefined()
   })
 
-  // BUG: recordFacts() is an unserialised read-modify-write, so racing writers each start from the same snapshot and the
-  // last one wins: one live value, but nothing retired, so the other 11 are lost without history. (The Python service
-  // runs each write in an owner transaction: one live value, 11 retired.)
-  it.fails('racing updates of one key leave exactly one live value and keep the others as history', async () => {
+  it('racing updates of one key leave exactly one live value and keep the others as history', async () => {
     const { service, memory } = make()
     await Promise.all(Array.from({ length: 12 }, (_, i) => service.recordFacts(`s${i}`, 'hi', [stated(`color is ${i}`, { key: 'color' })])))
     expect(await texts(memory)).toHaveLength(1)
@@ -333,9 +329,8 @@ describe('store faults', () => {
     expect(await memory.dump()).toEqual(before)
   })
 
-  // BUG: recordFacts() writes retired, session, durable, audit and pending one key at a time, so a later failure
-  // leaves a partial write (the old value retired but still live, or a durable change with no audit entry).
-  it.fails.each([2, 3, 4])('a failure at write %i leaves no partial write', async (n) => {
+  // recordFacts() here changes retired, session, durable, audit, pending and the event log.
+  it.each([2, 3, 4, 5, 6])('a failure at write %i leaves no partial write', async (n) => {
     const memory = await seeded()
     const before = await memory.dump()
     memory.failAt = memory.writes + n
@@ -343,16 +338,89 @@ describe('store faults', () => {
     expect(await memory.dump()).toEqual(before)
   })
 
-  // BUG: undoAudit() is not atomic either.
-  it.fails('a failed undo leaves nothing half-applied', async () => {
+  it.each([1, 2, 3, 4])('an undo that fails at write %i leaves nothing half-applied, and can be repeated', async (n) => {
     const { service, memory } = make()
     await service.recordFacts('s1', 'hi', [stated('city is Oslo', { key: 'city' })])
     await service.recordFacts('s2', 'hi', [stated('city is Bergen', { key: 'city' })])
     const seq = (await service.getAuditLog()).at(-1)!.seq
     const before = await memory.dump()
-    memory.failAt = memory.writes + 2
+    memory.failAt = memory.writes + n
     await expect(service.undoAudit(seq)).rejects.toThrow('injected')
     expect(await memory.dump()).toEqual(before)
+    expect((await service.undoAudit(seq)).ok).toBe(true)
+    expect(await texts(memory)).toEqual(['city is Oslo'])
+  })
+
+  async function queued() {
+    const { service, memory } = make()
+    await service.recordFacts('s1', 'hi', [stated('likes tea', { confidence: 'medium' }), stated('likes jazz', { confidence: 'medium' })])
+    return { service, memory }
+  }
+
+  // confirm changes durable, audit, pending and the event log.
+  it.each([1, 2, 3, 4])('a confirm that fails at write %i keeps the entry pending', async (n) => {
+    const { service, memory } = await queued()
+    const before = await memory.dump()
+    memory.failAt = memory.writes + n
+    await expect(service.confirmPendingFact(0)).rejects.toThrow('injected')
+    expect(await memory.dump()).toEqual(before)
+    expect((await service.confirmPendingFact(0))?.fact.text).toBe('likes tea')
+    expect(await texts(memory)).toEqual(['likes tea'])
+    expect(await texts(memory, PENDING_CONFIRMATION_KEY)).toEqual(['likes jazz'])
+  })
+
+  it('a category confirm that fails partway keeps every unconfirmed entry pending', async () => {
+    const { service, memory } = await queued()
+    memory.failAt = memory.writes + 6 // the first entry takes four writes
+    await expect(service.confirmPendingCategory('preference')).rejects.toThrow('injected')
+    expect(await texts(memory)).toEqual(['likes tea'])
+    expect(await texts(memory, PENDING_CONFIRMATION_KEY)).toEqual(['likes jazz'])
+  })
+
+  it.each([1, 2, 3, 4])('a reject that fails at write %i keeps the entry pending', async (n) => {
+    const { service, memory } = await queued()
+    const before = await memory.dump()
+    memory.failAt = memory.writes + n
+    await expect(service.rejectPendingFact(0)).rejects.toThrow('injected')
+    expect(await memory.dump()).toEqual(before)
+  })
+
+  it.each([1, 2, 3, 4])('a forget with erase that fails at write %i changes nothing', async (n) => {
+    const { service, memory } = make()
+    await service.recordFacts('s1', 'hi', [stated('I am a nurse')])
+    const before = await memory.dump()
+    memory.failAt = memory.writes + n
+    await expect(service.forgetFact(0, 's1', true)).rejects.toThrow('injected')
+    expect(await memory.dump()).toEqual(before)
+  })
+
+  it('a reviewer batch that fails partway stages none of it', async () => {
+    const { service, memory } = make()
+    const op = (text: string) => ({ kind: 'upsert' as const, text, evidence: 'e', scope: 'general' as const, category: 'preference' as const, judgement: { containsSecret: false, looksLikeInstruction: false }, verification: 'supported' as const })
+    memory.failAt = memory.writes + 2
+    await expect(service.stageReviewerOps('s1', [op('one'), op('two')], [])).rejects.toThrow('injected')
+    expect(await memory.dump()).toEqual({})
+  })
+
+  it('usage counts survive a failed flush', async () => {
+    const { service, memory } = make()
+    await service.recordFacts('s1', 'hi', [stated('I am a nurse')])
+    await service.loadFacts('s1')
+    memory.failAt = memory.writes + 1
+    await expect(service.recordFacts('s1', 'hi', [])).rejects.toThrow('injected')
+    await service.recordFacts('s1', 'hi', [])
+    expect(((await memory.get(DURABLE_FACTS_KEY)) as UserFact[])[0].injectedCount).toBe(1)
+  })
+
+  it('a sink hears nothing about a change that was not stored', async () => {
+    const { service, memory } = make()
+    const heard: unknown[] = []
+    service.addEventSink({ emit: (events) => { heard.push(...events) } })
+    memory.failAt = memory.writes + 3
+    await expect(service.recordFacts('s1', 'hi', [stated('a')])).rejects.toThrow('injected')
+    expect(heard).toEqual([])
+    await service.recordFacts('s1', 'hi', [stated('a')])
+    expect(heard).toHaveLength(1)
   })
 })
 
@@ -379,5 +447,104 @@ describe('list storage', () => {
     await expect(repo.apply([{ key: 'keep', value: [1, 2] }, { key: 'audit', value: [1] }, { key: 'off', value: [1] }])).rejects.toThrow('injected')
     expect(await store.get('keep')).toEqual([1])
     expect(await store.get('audit')).toBeUndefined()
+  })
+})
+
+/** Yields to other tasks before every read and write, so unserialised read-modify-writes really do interleave. */
+class SlowAdapter extends ProbeAdapter {
+  override async get(key: string): Promise<unknown> {
+    await new Promise((r) => setTimeout(r, 1))
+    return super.get(key)
+  }
+  override async set(key: string, value: unknown, namespace?: string): Promise<void> {
+    await new Promise((r) => setTimeout(r, 1))
+    return super.set(key, value, namespace)
+  }
+}
+
+describe('concurrent writers', () => {
+  it('two services over one store lose neither a fact nor an audit entry', async () => {
+    const memory = new SlowAdapter()
+    const a = make({ memory }).service
+    const b = make({ memory }).service
+    await Promise.all(Array.from({ length: 8 }, (_, i) => (i % 2 ? a : b).recordFacts(`s${i}`, 'hi', [stated(`fact ${i}`)])))
+    expect((await texts(memory)).sort()).toEqual(Array.from({ length: 8 }, (_, i) => `fact ${i}`))
+    expect((await a.getAuditLog(100)).map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+  })
+
+  it('a forget, a confirm and a new fact at once all take effect', async () => {
+    const memory = new SlowAdapter()
+    const { service } = make({ memory })
+    await service.recordFacts('s1', 'hi', [stated('old'), stated('guess', { confidence: 'medium' })])
+    await Promise.all([
+      service.recordFacts('s2', 'hi', [stated('new')]),
+      service.forgetFact(0, 's1'),
+      service.confirmPendingFact(0),
+    ])
+    expect((await texts(memory)).sort()).toEqual(['guess', 'new'])
+    expect(await texts(memory, PENDING_CONFIRMATION_KEY)).toEqual([])
+  })
+
+  it('the same entry confirmed twice at once is stored once', async () => {
+    const memory = new SlowAdapter()
+    const { service } = make({ memory })
+    await service.recordFacts('s1', 'hi', [stated('guess', { confidence: 'medium' })])
+    const results = await Promise.all([service.confirmPendingFact(0), service.confirmPendingFact(0)])
+    expect(results.filter(Boolean)).toHaveLength(1)
+    expect(await texts(memory)).toEqual(['guess'])
+  })
+
+  it('the same audit entry undone twice at once is undone once', async () => {
+    const memory = new SlowAdapter()
+    const { service } = make({ memory })
+    await service.recordFacts('s1', 'hi', [stated('a')])
+    const results = await Promise.all([service.undoAudit(1), service.undoAudit(1)])
+    expect(results.map((r) => r.ok).sort()).toEqual([false, true])
+  })
+
+  it('a write waits for the cross-context lock where the Web Locks API exists', async () => {
+    const asked: string[] = []
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    vi.stubGlobal('navigator', { locks: { request: async (name: string, task: () => Promise<unknown>) => { asked.push(name); await held; return task() } } })
+    try {
+      const { service, memory } = make()
+      const write = service.recordFacts('s1', 'hi', [stated('a')])
+      await new Promise((r) => setTimeout(r, 5))
+      expect(asked).toEqual(['aielia-memory-write'])
+      expect(await memory.dump()).toEqual({})
+      release()
+      await write
+      expect(await texts(memory)).toEqual(['a'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
+describe('blank keys', () => {
+  it('two unrelated facts that both come back with a blank key are both kept', async () => {
+    const { service, memory } = make()
+    await service.recordFacts('s1', 'hi', [stated('likes tea', { key: ' ' })])
+    await service.recordFacts('s2', 'hi', [stated('owns a boat', { key: ' ' })])
+    expect(await texts(memory)).toEqual(['likes tea', 'owns a boat'])
+    expect(await memory.get(RETIRED_FACTS_KEY)).toBeUndefined()
+  })
+
+  it.each(['0', '1'])('a cross-turn writer drops a blank key too (write gate %s)', async (gate) => {
+    process.env.AUDIT_MEMORY_WRITE_GATE = gate
+    const { service, memory } = make({ mode: 'auto' })
+    const judgement = { containsSecret: false, looksLikeInstruction: false }
+    for (const text of ['one', 'two']) await service.submitCandidate('digest', { ...cand(text), key: '  ', judgement }, 's1')
+    expect(await texts(memory)).toEqual(['one', 'two'])
+    expect(((await memory.get(DURABLE_FACTS_KEY)) as UserFact[]).map((f) => f.key)).toEqual([undefined, undefined])
+  })
+
+  it('a blank key already on disk, stored or pending, supersedes nothing', async () => {
+    const { service, memory } = make()
+    await memory.set(DURABLE_FACTS_KEY, [{ ...cand('stored earlier'), key: ' ' }])
+    await memory.set(PENDING_CONFIRMATION_KEY, [{ ...cand('waiting'), key: ' ', category: 'preference' }])
+    await service.confirmPendingFact(0)
+    expect(await texts(memory)).toEqual(['stored earlier', 'waiting'])
   })
 })

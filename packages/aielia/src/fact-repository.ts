@@ -4,10 +4,10 @@
 // A SQLite or Dexie repository is done when it passes `runFactRepositoryContract` (fact-repository.contract.ts).
 import type { MemoryAdapter } from '@buildaharness/runtime'
 
-/** One list to replace. `value: null` removes the list (distinct from an empty list, so an undo can restore "absent"). */
+/** One list to replace. `value: null` removes the list (distinct from an empty list, so an undo can restore "absent"). A key that holds one record rather than a list (consolidation state) may be changed in the same commit. */
 export interface FactChange {
   key: string
-  value: unknown[] | null
+  value: unknown[] | object | null
 }
 
 /** Thrown by `apply()` when `expectedVersion` is not the repository's current version. */
@@ -61,18 +61,22 @@ export class KeyValueFactRepository implements FactRepository {
     if (expectedVersion !== undefined && expectedVersion !== this.ver) throw new VersionConflictError(expectedVersion, this.ver)
     const before = new Map<string, unknown>()
     for (const c of changes) if (!before.has(c.key)) before.set(c.key, await this.store.get(c.key))
-    const done: string[] = []
+    const attempted: string[] = []
     try {
       for (const c of changes) {
+        // Recorded before the write: a store can fail after it has already changed (part of) the value.
+        attempted.push(c.key)
         if (c.value === null) await this.store.delete(c.key)
         else await this.store.set(c.key, c.value)
-        done.push(c.key)
       }
     } catch (err) {
-      for (const key of done.reverse()) {
+      for (const key of attempted.reverse()) {
         const prior = before.get(key)
-        if (prior === undefined) await this.store.delete(key)
-        else await this.store.set(key, prior)
+        // One key that cannot be restored must not stop the others being restored, nor hide the original error.
+        try {
+          if (prior === undefined) await this.store.delete(key)
+          else await this.store.set(key, prior)
+        } catch { /* the store is failing; nothing more to do for this key */ }
       }
       throw err
     }
@@ -91,5 +95,45 @@ export class KeyValueFactRepository implements FactRepository {
     const next = trim([...(await this.list<T>(key)), ...events])
     await this.apply([{ key, value: next }])
     return next
+  }
+}
+
+/**
+ * Buffers one operation's writes and lands them with a single `apply()`, so an operation that touches several lists
+ * either happens or does not. Reads see the operation's own pending writes. Nothing reaches the store before `commit()`.
+ * Not by itself safe against concurrent writers: hold `withMemoryWriteLock` for the transaction's whole life.
+ */
+export class FactTransaction {
+  private readonly staged = new Map<string, FactChange['value']>()
+  constructor(private readonly base: FactRepository) {}
+
+  async list<T>(key: string): Promise<T[]> {
+    if (!this.staged.has(key)) return this.base.list<T>(key)
+    return (this.staged.get(key) as T[] | null) ?? []
+  }
+
+  put(key: string, value: unknown[] | object): void {
+    this.staged.set(key, value)
+  }
+
+  remove(key: string): void {
+    this.staged.set(key, null)
+  }
+
+  /**
+   * `apply()` rolls back a failed write, but a process that dies mid-commit cannot. So the order is chosen to lose
+   * nothing in that case: `firstKeys` (the audit log, which holds pre-images), then lists that gain entries, then
+   * lists that give them up. A crash can then leave a fact in two places rather than in none.
+   */
+  async commit(firstKeys: readonly string[] = []): Promise<void> {
+    const size = (v: unknown): number => (Array.isArray(v) ? v.length : 0)
+    const ranked: { change: FactChange; rank: number }[] = []
+    for (const [key, value] of this.staged) {
+      const rank = firstKeys.includes(key) ? Number.MAX_SAFE_INTEGER : size(value) - size(await this.base.list(key))
+      ranked.push({ change: { key, value }, rank })
+    }
+    if (ranked.length === 0) return
+    await this.base.apply(ranked.sort((a, b) => b.rank - a.rank).map((r) => r.change))
+    this.staged.clear()
   }
 }
