@@ -1401,6 +1401,59 @@ const OPERATORS = new Map<unknown, string>([
   ['exists', 'is not None'],
 ])
 
+/** A branch condition as a Python test of `state`; 'True' when it has no expression. */
+function branchTest(cond: Record<string, any>): string {
+  const expr = get<unknown>(cond, 'expr', '')
+  const op = get<unknown>(cond, 'op', 'eq')
+  const value = get<unknown>(cond, 'value', '')
+  const pyOp = OPERATORS.get(hashable(op, 'condition.op')) ?? '=='
+  if (!truthy(expr)) return 'True'
+
+  const parsed = parseExpression(text(expr, 'condition.expr'))
+  const lookup = (path: string) => `_resolve(state, ${repr(path)})`
+  if (parsed?.kind !== 'path') return parsed ? toPython(parsed, lookup) : 'True'
+  // a path alone is compared with op and value; with neither, it is true when the value is
+  const lhs = lookup(parsed.text)
+  if (!Object.prototype.hasOwnProperty.call(cond, 'op') && !Object.prototype.hasOwnProperty.call(cond, 'value')) return lhs
+  if (op === 'exists') return `${lhs} is not None`
+  if (op === 'contains') return `${repr(value)} in (${lhs} or '')`
+  return `${lhs} ${pyOp} ${repr(value)}`
+}
+
+/**
+ * The router of a `conditional` edge and its wiring; null when it cannot be written: a branch without an expression
+ * (such as a fn_ref condition), or a source or target that is not part of the graph.
+ */
+function edgeRouter(edge: any, name: string, nodes: Node[]): string[] | null {
+  const types = new Map<unknown, unknown>(nodes.map((n) => [n.id, n.type]))
+  const src = edgeFrom(edge)
+  const fromInput = types.get(src) === 'input'
+  const inGraph = (id: unknown) => types.has(id) && !NOT_GRAPH_NODES.has(types.get(id) as string)
+  if (!fromInput && !inGraph(src)) return null
+  const destination = (target: unknown): string | null => {
+    if (types.get(target) === 'output') return '__end__'
+    return inGraph(target) || types.get(target) === 'condition' ? (target as string) : null
+  }
+
+  const targets = new Set<string>()
+  const lines = [`# conditional edge from '${str(src)}'`, `def ${name}(state: FlowState) -> str:`]
+  for (const entry of iterate(orList(get(edge, 'branches', null)), 'branches')) {
+    const b = dict(entry, 'a branch')
+    const cond = dictOrEmpty(get(b, 'condition', null), 'condition')
+    const target = destination(get<unknown>(b, 'to', get<unknown>(b, 'target', '')))
+    if (!truthy(get(cond, 'expr', '')) || target === null) return null
+    targets.add(target)
+    lines.push(`    if ${branchTest(cond)}:`, `        return ${repr(target)}`)
+  }
+  const fallback = get<unknown>(edge, 'default_target', '')
+  const last = truthy(fallback) ? destination(fallback) : '__end__'
+  if (last === null) return null
+  targets.add(last)
+  lines.push(`    return ${repr(last)}  # default_target`)
+  lines.push(`graph.add_conditional_edges(${fromInput ? 'START' : repr(src)}, ${name}, ${repr([...targets])})`, '')
+  return lines
+}
+
 /** The router function of a condition node, used by add_conditional_edges. */
 function conditionRouter(node: Node): string {
   const nid: string = node.id
@@ -1413,27 +1466,8 @@ function conditionRouter(node: Node): string {
 
   for (const entry of iterate(branches, 'branches')) {
     const b = dict(entry, 'a branch')
-    const cond = dictOrEmpty(get(b, 'condition', null), 'condition')
-    const expr = get<unknown>(cond, 'expr', '')
     const target = get<unknown>(b, 'target', '')
-    const op = get<unknown>(cond, 'op', 'eq')
-    const value = get<unknown>(cond, 'value', '')
-    const pyOp = OPERATORS.get(hashable(op, 'condition.op')) ?? '=='
-
-    let pyCond = 'True'
-    if (truthy(expr)) {
-      const source = text(expr, 'condition.expr')
-      const parsed = parseExpression(source)
-      const lookup = (path: string) => `_resolve(state, ${repr(path)})`
-      if (parsed?.kind === 'path') {
-        // a path alone is compared with op and value; with neither, it is true when the value is
-        const lhs = lookup(parsed.text)
-        if (!Object.prototype.hasOwnProperty.call(cond, 'op') && !Object.prototype.hasOwnProperty.call(cond, 'value')) pyCond = lhs
-        else if (op === 'exists') pyCond = `${lhs} is not None`
-        else if (op === 'contains') pyCond = `${repr(value)} in (${lhs} or '')`
-        else pyCond = `${lhs} ${pyOp} ${repr(value)}`
-      } else if (parsed) pyCond = toPython(parsed, lookup)
-    }
+    const pyCond = branchTest(dictOrEmpty(get(b, 'condition', null), 'condition'))
 
     lines.push(`    if ${pyCond}:`)
     lines.push(`        return ${repr(safeId(target))}`)
@@ -1492,12 +1526,21 @@ function graphAssembly(spec: RawSpec, sortedNodes: Node[], warnings: string[]): 
   }
   const endIfOutput = (target: unknown) => (outputs.has(hashable(target, 'an edge target')) ? '__end__' : target)
 
+  let edgeRouters = 0
   for (const e of edges) {
     const src = edgeFrom(e)
     const etype = get<unknown>(e, 'type', 'direct')
-    // edges from the input are wired through START; condition nodes route through add_conditional_edges
-    if (src === inputId) continue
+    // condition nodes route through their own add_conditional_edges
     if (conditions.has(hashable(src, 'an edge source'))) continue
+    if (etype === 'conditional') {
+      const router = edgeRouter(e, `edge_route_${(edgeRouters += 1)}_${safeId(src)}`, nodes)
+      if (router) {
+        lines.push(...router)
+        continue
+      }
+    }
+    // direct edges from the input are wired through START, above
+    if (src === inputId && etype !== 'conditional') continue
 
     if (etype === 'direct') {
       const tgt = edgeTo(e)

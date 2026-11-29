@@ -161,3 +161,63 @@ def test_subgraph_that_is_not_wired_fills_the_parents_key_from_the_state() -> No
     node = {"id": "sub", "type": "subgraph", "flow_ref": "child-flow", "output_map": {"reply": "child_reply"}}
     graph = _load(_flow(node, state=("reply",)))["compiled"]
     assert graph.invoke({"reply": "from state"})["child_reply"] == "from state"
+
+
+# ─── conditional edges ───────────────────────────────────────────────────────
+
+
+def _say(node_id: str, key: str = "said") -> dict:
+    """A node that writes its id to `said`, so a run shows which way it went."""
+    return {
+        "id": node_id,
+        "type": "transform",
+        "mode": "mapping",
+        "mapping": [{"from": f"$.state.{node_id}", "to": key}],
+    }
+
+
+def _branching(source: str) -> dict:
+    """start (-> first) -> a conditional edge from `source` -> a, b or the output."""
+    nodes = [_say("a"), _say("b")]
+    conditional = {
+        "type": "conditional",
+        "from": source,
+        "branches": [
+            {"condition": {"type": "expr", "expr": "$.state.message == 'yes'"}, "to": "a"},
+            {"condition": {"type": "expr", "expr": "$.state.message == 'stop'"}, "to": "done"},
+        ],
+        "default_target": "b",
+    }
+    edges = [conditional, {"type": "direct", "from": "a", "to": "done"}, {"type": "direct", "from": "b", "to": "done"}]
+    if source != "start":
+        nodes.append(_say(source, "seen"))
+        edges.append({"type": "direct", "from": "start", "to": source})
+    return _flow(*nodes, edges=edges, state=("message", "a", "b", "said", "seen", "first"))
+
+
+@pytest.mark.parametrize("source", ["start", "first"])
+@pytest.mark.parametrize(("message", "said"), [("yes", "A"), ("no", "B"), ("stop", None)])
+def test_conditional_edge_routes(source: str, message: str, said: str | None) -> None:
+    graph = _load(_branching(source))["compiled"]
+    assert graph.invoke({"message": message, "a": "A", "b": "B"}).get("said") == said
+
+
+def test_two_conditional_edges_from_one_node_both_route() -> None:
+    def edge(to: str) -> dict:
+        branch = {"condition": {"type": "expr", "expr": "true"}, "to": to}
+        return {"type": "conditional", "from": "start", "branches": [branch], "default_target": "done"}
+
+    spec = _flow(_say("a", "x"), _say("b", "y"), edges=[edge("a"), edge("b")], state=("a", "b", "x", "y"))
+    state = _load(spec)["compiled"].invoke({"a": "A", "b": "B"})
+    assert (state["x"], state["y"]) == ("A", "B")
+
+
+def test_conditional_edge_that_cannot_be_routed_is_left_with_a_warning() -> None:
+    branch = {"condition": {"type": "fn_ref", "fn_ref": "my.module:test"}, "to": "a"}
+    edges = [
+        {"type": "direct", "from": "start", "to": "a"},
+        {"type": "conditional", "from": "a", "branches": [branch], "default_target": "done"},
+    ]
+    code, warnings = compile_langgraph(_flow(_say("a"), edges=edges))
+    assert "add_conditional_edges" not in code
+    assert any("ConditionalEdge from 'a'" in w for w in warnings)

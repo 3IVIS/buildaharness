@@ -261,6 +261,13 @@ graph.add_node('a', node_a)
 graph.add_node('b', node_b)
 
 # Edges
+# conditional edge from 'start'
+def edge_route_1_start(state: FlowState) -> str:
+    if _resolve(state, '$.state.message') == 'yes':
+        return 'a'
+    return 'b'  # default_target
+graph.add_conditional_edges(START, edge_route_1_start, ['a', 'b'])
+
 graph.add_edge('a', END)
 graph.add_edge('b', END)
 
