@@ -10,7 +10,7 @@
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
-import { get, truthy } from './python.js'
+import { get, isName, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
 type Node = any
@@ -115,6 +115,17 @@ export function safeId(id: unknown): string {
     .map((c) => (c === '_' || /^[\p{L}\p{N}]+$/u.test(text(c, 'an id')) ? c : '_'))
     .join('')
   return cleaned.replace(/^[0-9]+/, '') || '_node'
+}
+
+/** Names the generated module uses itself; a variable of the same name would replace them. */
+const TAKEN = new Set(
+  'Agent Task Crew Process LLM BaseTool os crew _executor _executor_model _inputs _sub _make_llm bool dict float int list str type'.split(' '),
+)
+
+/** The variable an agent or tool is held in: its id, with `_` added when Python or the module already uses the word. */
+function varName(id: unknown): string {
+  const name = safeId(id)
+  return isName(name) && !TAKEN.has(name) ? name : `${name}_`
 }
 
 /** str.capitalize(); tool and store ids are ASCII (codegen guard). */
@@ -389,6 +400,7 @@ function localTool(tid: string, tool: Dict): [string[], string[]] {
   const [modulePart, run] = fnRefParts(text(get(tool, 'tool_ref', ''), 'tool.tool_ref'), 'run')
   const module = str(modulePart)
   const vid = safeId(tid)
+  const instance = varName(tid)
   const clsName = `_${capitalize(vid)}Tool`
   const desc = get<unknown>(tool, 'description', tid)
   const inputSchema = dictOrEmpty(get(tool, 'input_schema', null), 'tool.input_schema')
@@ -427,7 +439,7 @@ function localTool(tid: string, tool: Dict): [string[], string[]] {
       `        from ${module} import ${run} as _fn`,
       `        _kw = ${kwExpr}`,
       '        return _json.dumps(_fn(**{k: v for k, v in _kw.items() if v is not None}))',
-      `${vid} = ${clsName}()`,
+      `${instance} = ${clsName}()`,
     )
   } else {
     body.push(
@@ -438,7 +450,7 @@ function localTool(tid: string, tool: Dict): [string[], string[]] {
       '        import json as _json',
       `        from ${module} import ${run} as _fn`,
       '        return _json.dumps(_fn(query))',
-      `${vid} = ${clsName}()`,
+      `${instance} = ${clsName}()`,
     )
   }
   return [imports, body]
@@ -519,7 +531,7 @@ function tools(spec: RawSpec): string {
         '    def _run(self, query: str) -> str:',
         `        raise NotImplementedError(${repr(`Implement ${tid}`)})`,
         '',
-        `${vid} = _${capitalize(vid)}Tool()`,
+        `${varName(tid)} = _${capitalize(vid)}Tool()`,
         '',
       )
     }
@@ -537,7 +549,7 @@ function agents(spec: RawSpec): string {
   const lines: string[] = ['# ─── Agents ─────────────────────────────────────────────────────────────────', '']
 
   for (const a of defined) {
-    const vid = safeId(a.id)
+    const vid = varName(a.id)
     const role = get<unknown>(a, 'role', a.id)
     const backstory = get<unknown>(a, 'backstory', '')
     const goal = get<unknown>(a, 'goal', '')
@@ -554,7 +566,7 @@ function agents(spec: RawSpec): string {
     lines.push(`    goal=${repr(goal)},`)
     const effective_model = truthy(model) ? model : modelDefault
     if (truthy(effective_model)) lines.push(`    llm=_make_llm(${repr(effective_model)}),`)
-    if (agentTools.length) lines.push(`    tools=[${agentTools.map(safeId).join(', ')}],`)
+    if (agentTools.length) lines.push(`    tools=[${agentTools.map(varName).join(', ')}],`)
     if (useMemory) lines.push('    memory=True,')
     lines.push(`    max_iter=${str(max_iter)},`)
     lines.push(`    allow_delegation=${str(allow_d)},`)
@@ -706,7 +718,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const cfg = dict(get(node, 'config', {}), 'node.config')
       const agent_ref = get<unknown>(cfg, 'agent_ref', '')
       const known = agentIds.has(key(agent_ref, 'config.agent_ref'))
-      const agentVar = known ? safeId(agent_ref) : '_executor'
+      const agentVar = known ? varName(agent_ref) : '_executor'
       if (truthy(agent_ref) && !known) warnings.push(`agent_role '${nid}': agent_ref '${str(agent_ref)}' not in agents[]`)
 
       const taskDesc = crewaiTemplate(get(cfg, 'task_description', 'Execute agent task.'), 'config.task_description')
@@ -728,7 +740,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const out_field = get<unknown>(cfg, 'output_field', '')
       const a_vars = items(a_refs, 'config.agents')
         .filter((a) => agentIds.has(key(a, 'config.agents')))
-        .map((a) => `[${safeId(a)}]`)
+        .map((a) => `[${varName(a)}]`)
         .join(' + ')
       lines.push(
         `# agent_debate '${nid}' — synthesised as an inner sequential Crew`,
@@ -782,7 +794,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
     if (ntype === 'tool_invoke') {
       const tool_id = get<unknown>(node, 'tool_id', '')
-      const tool_ref = truthy(tool_id) ? `[${safeId(tool_id)}]` : '[]'
+      const tool_ref = truthy(tool_id) ? `[${varName(tool_id)}]` : '[]'
       const branch = dictOrEmpty(get(node, 'fail_branch', null), 'node.fail_branch')
       const extra: string[] = [`tools=${tool_ref},`]
       const target = get<unknown>(branch, 'target', null)
@@ -979,10 +991,10 @@ function crewAndKickoff(spec: RawSpec, sortedNodes: Node[]): string {
   const isPython = (n: Node) => hybrid && (isFnRefTransform(n) || pythonTypes.has(n.type) || HARNESS_DESCRIPTIONS.has(n.type))
 
   const taskVars = sortedNodes.filter((n) => !skipped.has(n.type) && !isPython(n)).map((n) => `task_${safeId(n.id)}`)
-  const agentVars = [...get<Node[]>(spec, 'agents', []).map((a) => safeId(a.id)), '_executor']
+  const agentVars = [...get<Node[]>(spec, 'agents', []).map((a) => varName(a.id)), '_executor']
 
   const lines: string[] = ['', '# ─── Crew ───────────────────────────────────────────────────────────────────', '', 'crew = Crew(', `    agents=[${agentVars.join(', ')}],`, `    tasks=[${taskVars.join(', ')}],`, `    process=${process_val},`]
-  if (processType === 'hierarchical' && agentIds.has(key(managerRef, 'flow_config.manager_agent_ref'))) lines.push(`    manager_agent=${safeId(managerRef)},`)
+  if (processType === 'hierarchical' && agentIds.has(key(managerRef, 'flow_config.manager_agent_ref'))) lines.push(`    manager_agent=${varName(managerRef)},`)
   if (processType === 'consensual') lines.push('    # process_type=consensual → no direct equivalent; using sequential')
 
   // hybrid mode: no CrewAI memory or tracing, which need OpenAI; state is in _flow_state
