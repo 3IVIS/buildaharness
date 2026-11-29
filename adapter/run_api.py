@@ -31,10 +31,12 @@ Phase 3 — Postgres job store (migration 0004):
 """
 
 import asyncio
+import contextlib
 import contextvars
 import json as _json
 import os
 import uuid
+import weakref
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
@@ -372,6 +374,16 @@ _lg_runtime_state: dict[str, dict[str, Any]] = {}
 
 # ─── Internal node-event / job-update helpers ─────────────────────────────────
 
+# A job's events are one JSON column, rewritten for each event: two writes at once would drop one of them.
+_event_locks: "weakref.WeakValueDictionary[str, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+async def _written(futures: list) -> None:
+    """Wait for the event writes that worker threads scheduled on this loop. A failed write does not fail the run."""
+    while futures:
+        with contextlib.suppress(Exception):
+            await asyncio.wrap_future(futures.pop(0))
+
 
 async def _emit(
     job_id: str,
@@ -388,16 +400,21 @@ async def _emit(
     the canvas can display it inline on the failing node without a separate
     API call.
     """
-    job = await _jobs_get(job_id, db)
-    if job is None:
-        return
-    events: list = list(job.node_events or [])
-    event: dict = {"node_id": node_id, "status": status, "ts": _now_iso(), "ms": ms, "tokens": tokens}
-    if error_message is not None:
-        event["error_message"] = error_message[:2000]  # guard against huge tracebacks
-    events.append(event)
-    job.node_events = events
-    await db.commit()
+    lock = _event_locks.get(job_id)
+    if lock is None:
+        lock = _event_locks[job_id] = asyncio.Lock()
+    async with lock:  # waiters are served in the order they arrived
+        job = await _jobs_get(job_id, db)
+        if job is None:
+            return
+        await db.refresh(job, ["node_events"])  # this session may hold an older copy
+        events: list = list(job.node_events or [])
+        event: dict = {"node_id": node_id, "status": status, "ts": _now_iso(), "ms": ms, "tokens": tokens}
+        if error_message is not None:
+            event["error_message"] = error_message[:2000]  # guard against huge tracebacks
+        events.append(event)
+        job.node_events = events
+        await db.commit()
 
 
 async def _last_running_node(job_id: str, db: AsyncSession) -> str | None:
@@ -580,19 +597,22 @@ def _stream_graph(
     return final_state
 
 
-def _make_emit_cb(
-    job_id: str,
-    loop: asyncio.AbstractEventLoop,
-    db_factory: Any,
-) -> Any:
-    """Return a thread-safe synchronous emit callback for _stream_graph.
+class _EmitCallback:
+    """A thread-safe synchronous emit callback for _stream_graph.
 
     Signature: cb(node_id, status, ms, tokens, error_message=None)
     error_message is forwarded to _emit so it lands in the node_events row
     and the canvas can display it inline.
+
+    Await written() once the stream has ended, before reading or finishing the job.
     """
 
-    def _cb(
+    def __init__(self, job_id: str, loop: asyncio.AbstractEventLoop, db_factory: Any) -> None:
+        self._job_id, self._loop, self._db_factory = job_id, loop, db_factory
+        self._pending: list = []
+
+    def __call__(
+        self,
         node_id: str,
         status: str,
         ms: int | None,
@@ -600,12 +620,13 @@ def _make_emit_cb(
         error_message: str | None = None,
     ) -> None:
         async def _do():
-            async with db_factory() as db:
-                await _emit(job_id, node_id, status, db, ms, tokens, error_message)
+            async with self._db_factory() as db:
+                await _emit(self._job_id, node_id, status, db, ms, tokens, error_message)
 
-        asyncio.run_coroutine_threadsafe(_do(), loop)
+        self._pending.append(asyncio.run_coroutine_threadsafe(_do(), self._loop))
 
-    return _cb
+    async def written(self) -> None:
+        await _written(self._pending)
 
 
 # ─── CrewAI runner ────────────────────────────────────────────────────────────
@@ -619,6 +640,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
         if trace_id:
             await _job_update(job_id, db, trace_id=trace_id, trace_url=trace_url)
 
+    writes: list = []  # node events scheduled by task callbacks
     try:
         code, warnings = await asyncio.to_thread(compile_crewai, spec)
         namespace: dict = {"_inputs": inputs or {}}
@@ -683,7 +705,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
                     # CrewAI 1.14+ runs kickoff() via asyncio.to_thread(), so callbacks
                     # fire from a worker thread with no running event loop.
                     # run_coroutine_threadsafe is thread-safe; create_task is not.
-                    asyncio.run_coroutine_threadsafe(_do(), _loop)
+                    writes.append(asyncio.run_coroutine_threadsafe(_do(), _loop))
 
                 return cb
 
@@ -706,6 +728,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
             # Refresh _flow_state reference after post_crew updated the module global
             _flow_state = namespace.get("_flow_state") or _flow_state
 
+        await _written(writes)
         async with _job_session() as db:
             job = await _jobs_get(job_id, db)
             if job:
@@ -730,6 +753,7 @@ async def _run_crewai(job_id: str, spec: dict, org_id: str | None = None, inputs
             await _job_update(job_id, db, status="done", result=output, ended_at=datetime.now(UTC))
 
     except Exception as exc:
+        await _written(writes)
         async with _job_session() as db:
             await _mark_error_nodes(job_id, db, error_message=str(exc))
             await _job_update(job_id, db, status="error", error=str(exc), ended_at=datetime.now(UTC))
@@ -1243,7 +1267,7 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
 
         initial_state = _build_initial_state(spec, inputs)
         loop = asyncio.get_running_loop()
-        emit_cb = _make_emit_cb(job_id, loop, _job_session)
+        emit_cb = _EmitCallback(job_id, loop, _job_session)
         ctx = contextvars.copy_context()
 
         try:
@@ -1260,9 +1284,12 @@ async def _run_langgraph(job_id: str, spec: dict, org_id: str | None = None, inp
             )
         except Exception as exc:
             if _is_interrupt(exc):
+                await emit_cb.written()
                 await _handle_pause(job_id, exc)
                 return
             raise
+        finally:
+            await emit_cb.written()
 
         async with _job_session() as db:
             await _mark_stale_nodes_done(job_id, trackable, db)
@@ -1350,7 +1377,7 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
             }
 
         loop = asyncio.get_running_loop()
-        emit_cb = _make_emit_cb(job_id, loop, _job_session)
+        emit_cb = _EmitCallback(job_id, loop, _job_session)
         ctx = contextvars.copy_context()
 
         try:
@@ -1367,9 +1394,12 @@ async def _resume_langgraph(job_id: str, resume_payload: dict, spec: dict, org_i
             )
         except Exception as exc:
             if _is_interrupt(exc):
+                await emit_cb.written()
                 await _handle_pause(job_id, exc)
                 return
             raise
+        finally:
+            await emit_cb.written()
 
         async with _job_session() as db:
             await _mark_stale_nodes_done(job_id, trackable or [], db)

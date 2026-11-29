@@ -69,6 +69,18 @@ def _state(job: dict) -> dict:
     return json.loads(job["result"][job["result"].index("{") :])
 
 
+def _events(job: dict) -> dict[str, list[str]]:
+    """node id → its statuses, in the order they were recorded."""
+    seen: dict[str, list[str]] = {}
+    for event in job["node_events"]:
+        seen.setdefault(event["node_id"], []).append(event["status"])
+    return seen
+
+
+def _typed(*keys: str) -> dict:
+    return {"type": "object", "properties": {key: {"type": "string"} for key in keys}}
+
+
 TWO_PAUSES = _flow(
     _copy("first", "message", "seen"),
     _pause("one", output_key="answer_one"),
@@ -130,3 +142,32 @@ async def test_maf_resumes_a_pause_without_an_output_key(client, auth_headers, m
         assert _paused_at(job) == node_id
         job = await _resumed(client, auth_headers, job_id, {"approved": node_id})
     assert _state(job)["after"] == "hello"
+
+
+# ─── LangGraph ───────────────────────────────────────────────────────────────
+
+LG_PAUSE = _flow(
+    _copy("first", "message", "seen"),
+    _pause("review", output_key="answer"),
+    _copy("last", "message", "after"),
+    flow_config={"checkpoint": {"enabled": True}},
+    state_schema=_typed("message", "seen", "answer", "after"),
+)
+
+
+@pytest.fixture
+def lg():
+    pytest.importorskip("langgraph")
+
+
+async def test_langgraph_records_every_event_and_names_the_paused_node(client, auth_headers, lg) -> None:
+    job_id = await _start(client, auth_headers, "langgraph", LG_PAUSE, {"message": "hello"})
+    job = await _status(client, auth_headers, job_id)
+    assert _paused_at(job) == "review"
+    assert _events(job)["first"] == ["pending", "running", "done"]
+    assert _events(job)["review"][:2] == ["pending", "running"]
+    assert _events(job)["review"][-1] == "paused"
+
+    job = await _resumed(client, auth_headers, job_id, {"ok": True})
+    assert _state(job)["answer"] == {"ok": True}
+    assert _events(job)["last"] == ["pending", "running", "done"]
