@@ -92,6 +92,9 @@ secrets:
   # Shared bearer token between adapter and mastra-runner.
   # Generate: openssl rand -base64 24
   mastraRunnerApiKey: ""
+  # Shared by the adapter and mastra-runner for the runner's calls back into the adapter
+  # (fn_ref and flow memory). Empty: those calls are refused.
+  bridgeApiKey: ""
 
 # ── LLM API keys ──────────────────────────────────────────────────────────────
 llm:

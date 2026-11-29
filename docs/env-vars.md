@@ -36,6 +36,7 @@ These are generated with `openssl` and written to `.env` on first run. They must
 | `LANGFUSE_ENCRYPTION_KEY` | `openssl rand -hex 32` | **Must be exactly 64 lowercase hex characters.** Use `rand -hex 32`, not `rand -base64`. |
 | `CLICKHOUSE_PASSWORD` | `openssl rand -hex 24` | ClickHouse default user password for Langfuse analytics storage. |
 | `MASTRA_RUNNER_API_KEY` | `openssl rand -base64 32` | Shared secret between the adapter and the Mastra Node.js sidecar. Empty = no auth (dev-only, warns on check). |
+| `BRIDGE_API_KEY` | `openssl rand -base64 32` | Shared by the adapter and the Mastra runner for the runner's calls back into the adapter (`fn_ref`, flow memory). Unset: those calls are refused. |
 | `LANGFUSE_PUBLIC_KEY` | `pk-lf-$(openssl rand -hex 16)` | Generated as a `pk-lf-…` key pair with `LANGFUSE_SECRET_KEY`. Must match `VITE_LANGFUSE_PUBLIC_KEY` in `.env.local`. |
 | `LANGFUSE_SECRET_KEY` | `sk-lf-$(openssl rand -hex 16)` | Generated alongside `LANGFUSE_PUBLIC_KEY`. |
 

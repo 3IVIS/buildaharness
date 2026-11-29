@@ -32,6 +32,7 @@ Phase 3 — Postgres job store (migration 0004):
 
 import asyncio
 import contextvars
+import hmac
 import json as _json
 import os
 import uuid
@@ -40,7 +41,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
 import httpx as _httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -1386,7 +1387,20 @@ def _refuse_unlisted_modules(spec: dict) -> None:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
-@router.post("/fn_ref")
+def _require_bridge_key(x_bridge_key: str = Header(default="")) -> None:
+    """The bridge routes run listed functions and read and write flow memory without a user, so a caller must hold
+    the key that the adapter and the Mastra runner share. Without a key the routes are off."""
+    expected = os.getenv("BRIDGE_API_KEY", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="BRIDGE_API_KEY is not set, so the Mastra runner's bridge is off")
+    if not hmac.compare_digest(x_bridge_key.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Wrong or missing X-Bridge-Key")
+
+
+_BRIDGE = [Depends(_require_bridge_key)]
+
+
+@router.post("/fn_ref", dependencies=_BRIDGE)
 async def call_fn_ref(body: FnRefRequest) -> dict:
     """Execute a Python fn_ref on behalf of the Mastra runner sidecar.
 
@@ -1394,8 +1408,7 @@ async def call_fn_ref(body: FnRefRequest) -> dict:
     so it calls this endpoint to delegate fn_ref execution back to the adapter
     process where private fn_ref modules are already loaded.
 
-    No user auth — this endpoint is only reachable from within the Docker
-    network (adapter and mastra-runner share the same internal bridge).
+    No user auth: the caller holds BRIDGE_API_KEY.
     """
     import importlib
 
@@ -1432,24 +1445,24 @@ async def call_fn_ref(body: FnRefRequest) -> dict:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@router.post("/memory_write")
+@router.post("/memory_write", dependencies=_BRIDGE)
 async def bridge_memory_write(body: MemoryWriteRequest) -> dict:
     """Write a value to the shared key-value store on behalf of the Mastra runner.
 
     Uses the same Redis/in-memory backend as the LangGraph adapter's _store_set,
     so session state written by one runtime is readable by the other.
-    Only reachable from within the Docker network (no user auth required).
+    No user auth: the caller holds BRIDGE_API_KEY.
     """
     _bridge_store_set(body.store_id, body.key, body.value)
     return {"written": True}
 
 
-@router.post("/memory_read")
+@router.post("/memory_read", dependencies=_BRIDGE)
 async def bridge_memory_read(body: MemoryReadRequest) -> dict:
     """Read a value from the shared key-value store on behalf of the Mastra runner.
 
     Returns {"value": <stored_value>} — value is null when the key has no entry.
-    Only reachable from within the Docker network (no user auth required).
+    No user auth: the caller holds BRIDGE_API_KEY.
     """
     value = _bridge_store_get(body.store_id, body.key)
     return {"value": value}
