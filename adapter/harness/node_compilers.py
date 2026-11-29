@@ -302,7 +302,8 @@ def compile_verification_gate_node(
     ]
 
     if enabled_layers is not None:
-        enabled_repr = repr(set(enabled_layers))
+        # written in the order the flow names them: the repr of a set differs between runs
+        enabled_repr = "{" + ", ".join(map(repr, dict.fromkeys(enabled_layers))) + "}" if enabled_layers else "set()"
         lines += [
             f"_enabled_layers = {enabled_repr}",
             "_filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]",
