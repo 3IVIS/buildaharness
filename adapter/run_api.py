@@ -556,7 +556,8 @@ def _stream_graph(
                         t0 = node_start_times.get(node_name, datetime.now(UTC))
                         ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
                         written = payload.get("result") or {}
-                        failure = dict(written).get((fail_keys or {}).get(node_name, ""))
+                        # a node that raised has a result too, with the error in it (LangGraph 1.2.24)
+                        failure = payload.get("error") or dict(written).get((fail_keys or {}).get(node_name, ""))
                         if failure is None:
                             emit_cb(node_name, "done", ms, None)
                         else:
