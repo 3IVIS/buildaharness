@@ -12,6 +12,7 @@ import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
 import * as harness from './harness-nodes.js'
+import * as wiring from './harness-wiring.js'
 import { conditionalEdgesAsNodes, uniqueNames, warnUnwiredRoutes } from './mastra.js'
 import { get, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
@@ -253,6 +254,7 @@ except ImportError:
 # Harness node compilers emit code using _make_llm / _invoke_with_trace /
 # HumanMessage — originally written for the LangGraph adapter. These shims
 # make those calls work inside the MAF-generated exec() namespace.
+import json, re
 from langchain_openai import ChatOpenAI as _ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -292,19 +294,19 @@ def _invoke_with_trace(node_id: str, model: str, llm, messages: list):
 `
 
 /** The harness node types, with the variables each one's code works on. */
-const HARNESS: Record<string, (node: Dict) => string> = {
+const HARNESS: Record<string, (node: Dict, model: any) => string> = {
   gather_evidence: (node) => harness.gatherEvidence(node, 'evidence_store'),
   apply_tool_reliability: (node) => harness.applyToolReliability(node, 'evidence_store', 'diagnostics'),
-  update_world_model: (node) => harness.updateWorldModel(node, 'world_model', 'evidence_store'),
+  update_world_model: (node, model) => harness.updateWorldModel(node, 'world_model', 'evidence_store', model),
   world_model: (node) => harness.worldModelNode(node, 'world_model'),
   hypothesis_set: (node) => harness.hypothesisSet(node, 'world_model', 'evidence_store', 'hypothesis_set'),
   control_state: (node) => harness.controlState(node, 'diagnostics', 'world_model'),
   task_graph_node: (node) => harness.taskGraph(node, 'task_graph'),
-  verification_gate: (node) => harness.verificationGate(node, 'result', 'tool_manifest'),
+  verification_gate: wiring.verificationGate,
   recovery_node: (node) => harness.recovery(node, 'strategy_state'),
   evidence_store_node: (node) => harness.evidenceStore(node, 'evidence_store', 'tool_manifest'),
   experience_store_node: (node) => harness.experienceStore(node, '_harness_state.experience_store', 'strategy_state'),
-  reviewer_pass: (node) => harness.reviewerPass(node, 'world_model', 'task_graph', 'hypothesis_set'),
+  reviewer_pass: wiring.reviewerPass,
   process_concept: (node) => harness.processConcept(node, '_harness_state'),
 }
 // these write fixed code and never read the node's settings
@@ -317,33 +319,11 @@ function checkHarnessSettings(node: Dict): void {
   for (const layer of listOr(config['enabled_layers'], 'enabled_layers')) hashable(layer, 'an enabled layer')
 }
 
-function harnessStep(node: Dict): string {
+function harnessStep(node: Dict, spec: RawSpec, model: unknown): string {
   checkHarnessSettings(node)
-  const preamble = `    # Harness node — shared state from _harness_state
-    world_model = _harness_state.world_model
-    evidence_store = _harness_state.evidence_store
-    hypothesis_set = _harness_state.hypothesis_set
-    diagnostics = _harness_state.diagnostics
-    task_graph = _harness_state.task_graph
-    strategy_state = _harness_state.strategy_state
-    tool_manifest = _harness_state.tool_manifest
-    tool_output = state.get('tool_output', '')
-    result = state.get('result', {})
-    success_criteria = []
-    assumptions = []
-    task_risk = None
-`
-  const core = `${indentLines(splitLines((HARNESS[node['type']] as (n: Dict) => string)(node)))}\n`
-  const postamble = `    # Write back mutated harness structures
-    _harness_state.evidence_store = evidence_store
-    _harness_state.hypothesis_set = hypothesis_set
-    _harness_state.strategy_state = strategy_state
-    _harness_state.world_model = world_model
-    _harness_state.task_graph = task_graph
-    _harness_state.diagnostics = diagnostics
-    return {}
-`
-  return preamble + core + postamble
+  const core = (HARNESS[node['type']] as (n: Dict, model: unknown) => string)(node, model)
+  const inputKey = get<unknown>(dictOr(spec['harness_meta'], 'harness_meta'), 'input_key', 'input')
+  return `${indentLines(splitLines(wiring.harnessBody(node, { core, inputKey, appends: false, repr })))}\n`
 }
 
 // ─── Code sections ───────────────────────────────────────────────────────────
@@ -1192,7 +1172,7 @@ raise NotImplementedError(${pyStr(notWired)})
 
   if (hasOwn(HARNESS, ntype)) {
     const body = `${ctx}# harness node: ${str(ntype)}
-` + harnessStep(node)
+` + harnessStep(node, spec, modelDefault)
     return asyncFn(`Harness: ${str(label)} (${str(ntype)})`, vid, body)
   }
 
@@ -1394,7 +1374,8 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
 
   const sorted = topoSort(nodes, edges)
   const contextMap = buildContextMap(edges)
-  const harnessEnabled = truthy(dictOr(spec['harness_meta'], 'harness_meta')['enabled'])
+  // any harness node needs the harness state, whatever harness_meta says
+  const harnessEnabled = truthy(dictOr(spec['harness_meta'], 'harness_meta')['enabled']) || nodes.some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
 
   const parts = [
     header(spec),

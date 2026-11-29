@@ -51,11 +51,12 @@ def run_langgraph(spec: dict) -> dict:
 
     code, _ = compile_langgraph(spec)
     namespace: dict = {}
-    exec(compile(fill_stubs("langgraph", code), "<langgraph_generated>", "exec"), namespace)
+    generated = compile(fill_stubs("langgraph", code), "<langgraph_generated>", "exec", dont_inherit=True)
+    exec(generated, namespace)
     for node in spec["nodes"]:
         if node["type"] == "subgraph" and (sub := find_flow(node["flow_ref"])):
             sub_ns: dict = {}
-            exec(compile(compile_langgraph(sub)[0], "<langgraph_sub>", "exec"), sub_ns)
+            exec(compile(compile_langgraph(sub)[0], "<langgraph_sub>", "exec", dont_inherit=True), sub_ns)
             namespace[safe_id(node["flow_ref"]) + "_compiled"] = sub_ns["compiled"]
     config = {"configurable": {"thread_id": "export-baseline"}, "recursion_limit": 150}
     state = namespace["compiled"].invoke(initial_state(spec), config=config)
@@ -89,7 +90,8 @@ def run_maf(spec: dict) -> dict:
 
     code, _ = compile_maf(spec)
     namespace: dict = {}
-    exec(compile(fill_stubs("microsoft_agent_framework", code), "<maf_generated>", "exec"), namespace)
+    generated = compile(fill_stubs("microsoft_agent_framework", code), "<maf_generated>", "exec", dont_inherit=True)
+    exec(generated, namespace)
 
     async def go(**resume: dict) -> dict:
         return await namespace["_run_flow_async"](initial_state(spec), **resume)

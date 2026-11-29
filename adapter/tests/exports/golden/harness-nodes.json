@@ -149,7 +149,7 @@
    "man"
   ],
   "model": null,
-  "code": "from harness.verification import verify as _verify\nfrom harness.verification import VerificationResult as _VerificationResult\n_full_vr = _verify(\n    res, success_criteria, assumptions,\n    man, task_risk,\n)\n_enabled_layers = set()\n_filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]\nverify_result = _VerificationResult(\n    layer_results=_filtered,\n    has_critical_failure=any(lr.status == 'FAIL' for lr in _filtered),\n    adversarial_passed=_full_vr.adversarial_passed,\n)\n"
+  "code": "from harness.verification import verify as _verify\nfrom harness.verification import VerificationResult as _VerificationResult\nfrom harness.verification import LAYER_TIER as _LAYER_TIER\n_full_vr = _verify(\n    res, success_criteria, assumptions,\n    man, task_risk,\n)\n_enabled_layers = set()\n_filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]\nverify_result = _VerificationResult(\n    layer_results=_filtered,\n    has_critical_failure=any(lr.status == 'FAIL' for lr in _filtered),\n    adversarial_passed=_full_vr.adversarial_passed,\n    critical_failure_tiers={_LAYER_TIER.get(lr.layer, 'mechanical') for lr in _filtered if lr.status == 'FAIL'},\n)\n"
  },
  {
   "type": "verification_gate",
@@ -165,7 +165,7 @@
    "man"
   ],
   "model": null,
-  "code": "from harness.verification import verify as _verify\nfrom harness.verification import VerificationResult as _VerificationResult\n_full_vr = _verify(\n    res, success_criteria, assumptions,\n    man, task_risk,\n)\n_enabled_layers = {'unit', 'syntax'}\n_filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]\nverify_result = _VerificationResult(\n    layer_results=_filtered,\n    has_critical_failure=any(lr.status == 'FAIL' for lr in _filtered),\n    adversarial_passed=_full_vr.adversarial_passed,\n)\n"
+  "code": "from harness.verification import verify as _verify\nfrom harness.verification import VerificationResult as _VerificationResult\nfrom harness.verification import LAYER_TIER as _LAYER_TIER\n_full_vr = _verify(\n    res, success_criteria, assumptions,\n    man, task_risk,\n)\n_enabled_layers = {'unit', 'syntax'}\n_filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]\nverify_result = _VerificationResult(\n    layer_results=_filtered,\n    has_critical_failure=any(lr.status == 'FAIL' for lr in _filtered),\n    adversarial_passed=_full_vr.adversarial_passed,\n    critical_failure_tiers={_LAYER_TIER.get(lr.layer, 'mechanical') for lr in _filtered if lr.status == 'FAIL'},\n)\n"
  },
  {
   "type": "recovery_node",
@@ -220,6 +220,57 @@
   "args": [],
   "model": null,
   "code": "from harness.belief_graph import BeliefDepGraph as _BeliefDepGraph\nfrom harness.belief_graph import DepGraphBudget as _DepGraphBudget\nfrom harness.diagnostics import Diagnostics as _Diagnostics\nfrom harness.evidence import EvidenceStore as _EvidenceStore\nfrom harness.failure_modes import FailureDiagnostics as _FailureDiagnostics\nfrom harness.reviewer import PropagationQueue as _PropagationQueue\nfrom harness.reviewer import reviewer_pass as _reviewer_pass\nreviewer_result = _reviewer_pass(\n    world_model,\n    [],\n    _FailureDiagnostics(),\n    _BeliefDepGraph(),\n    _DepGraphBudget(),\n    hypothesis_set,\n    task_graph,\n    _Diagnostics(),\n    _EvidenceStore(),\n    _PropagationQueue(),\n)\n_tasks_reopened = bool(reviewer_result.reopened_task_ids)\n"
+ },
+ {
+  "type": "reviewer_pass",
+  "config": {},
+  "args": [
+   "wm",
+   "tg",
+   "hs",
+   "out",
+   "fd",
+   "diag",
+   "es"
+  ],
+  "model": null,
+  "code": "from harness.belief_graph import BeliefDepGraph as _BeliefDepGraph\nfrom harness.belief_graph import DepGraphBudget as _DepGraphBudget\nfrom harness.diagnostics import Diagnostics as _Diagnostics\nfrom harness.evidence import EvidenceStore as _EvidenceStore\nfrom harness.failure_modes import FailureDiagnostics as _FailureDiagnostics\nfrom harness.reviewer import PropagationQueue as _PropagationQueue\nfrom harness.reviewer import reviewer_pass as _reviewer_pass\nout = _reviewer_pass(\n    wm,\n    [],\n    fd,\n    _BeliefDepGraph(),\n    _DepGraphBudget(),\n    hs,\n    tg,\n    diag,\n    es,\n    _PropagationQueue(),\n)\n_tasks_reopened = bool(out.reopened_task_ids)\n"
+ },
+ {
+  "type": "verification_gate",
+  "config": {},
+  "args": [
+   "res",
+   "man",
+   "crit",
+   "assume",
+   "risk",
+   "out",
+   "es",
+   "wm"
+  ],
+  "model": null,
+  "code": "from harness.verification import verify as _verify\nfrom harness.verification import VerificationResult as _VerificationResult\n_full_vr = _verify(\n    res, crit, assume,\n    man, risk,\n    evidence_store=es,\n    world_model=wm,\n)\nout = _full_vr\n"
+ },
+ {
+  "type": "verification_gate",
+  "config": {
+   "enabled_layers": [
+    "unit"
+   ]
+  },
+  "args": [
+   "r",
+   "man",
+   "c",
+   "a",
+   "risk",
+   "out",
+   "es",
+   "wm"
+  ],
+  "model": null,
+  "code": "from harness.verification import verify as _verify\nfrom harness.verification import VerificationResult as _VerificationResult\nfrom harness.verification import LAYER_TIER as _LAYER_TIER\n_full_vr = _verify(\n    r, c, a,\n    man, risk,\n    evidence_store=es,\n    world_model=wm,\n)\n_enabled_layers = {'unit'}\n_filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]\nout = _VerificationResult(\n    layer_results=_filtered,\n    has_critical_failure=any(lr.status == 'FAIL' for lr in _filtered),\n    adversarial_passed=_full_vr.adversarial_passed,\n    critical_failure_tiers={_LAYER_TIER.get(lr.layer, 'mechanical') for lr in _filtered if lr.status == 'FAIL'},\n)\n"
  },
  {
   "type": "process_concept",

@@ -190,14 +190,15 @@ ${out} = {
 `
 }
 
-export function verificationGate(node: Node, result: string, manifest: string, criteria = 'success_criteria', assumptions = 'assumptions', risk = 'task_risk', out = 'verify_result'): string {
+export function verificationGate(node: Node, result: string, manifest: string, criteria = 'success_criteria', assumptions = 'assumptions', risk = 'task_risk', out = 'verify_result', store?: string, worldModel?: string): string {
+  const inputs = `${store ? `    evidence_store=${store},\n` : ''}${worldModel ? `    world_model=${worldModel},\n` : ''}`
   const enabled = get<unknown[] | null>(configOf(node), 'enabled_layers', null)
   if (enabled === null) return `from harness.verification import verify as _verify
 from harness.verification import VerificationResult as _VerificationResult
 _full_vr = _verify(
     ${result}, ${criteria}, ${assumptions},
     ${manifest}, ${risk},
-)
+${inputs})
 ${out} = _full_vr
 `
   // Python takes whatever it can iterate: a list, the characters of a string; a falsy value gives the empty set
@@ -206,16 +207,18 @@ ${out} = _full_vr
   const layers = listed.length ? `{${[...new Set(listed)].map(repr).join(', ')}}` : 'set()'
   return `from harness.verification import verify as _verify
 from harness.verification import VerificationResult as _VerificationResult
+from harness.verification import LAYER_TIER as _LAYER_TIER
 _full_vr = _verify(
     ${result}, ${criteria}, ${assumptions},
     ${manifest}, ${risk},
-)
+${inputs})
 _enabled_layers = ${layers}
 _filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]
 ${out} = _VerificationResult(
     layer_results=_filtered,
     has_critical_failure=any(lr.status == 'FAIL' for lr in _filtered),
     adversarial_passed=_full_vr.adversarial_passed,
+    critical_failure_tiers={_LAYER_TIER.get(lr.layer, 'mechanical') for lr in _filtered if lr.status == 'FAIL'},
 )
 `
 }
@@ -275,7 +278,7 @@ else:
 `
 }
 
-export function reviewerPass(_node: Node, worldModel = 'world_model', graph = 'task_graph', hypotheses = 'hypothesis_set', out = 'reviewer_result'): string {
+export function reviewerPass(_node: Node, worldModel = 'world_model', graph = 'task_graph', hypotheses = 'hypothesis_set', out = 'reviewer_result', failures = '_FailureDiagnostics()', diagnostics = '_Diagnostics()', store = '_EvidenceStore()'): string {
   return `from harness.belief_graph import BeliefDepGraph as _BeliefDepGraph
 from harness.belief_graph import DepGraphBudget as _DepGraphBudget
 from harness.diagnostics import Diagnostics as _Diagnostics
@@ -286,13 +289,13 @@ from harness.reviewer import reviewer_pass as _reviewer_pass
 ${out} = _reviewer_pass(
     ${worldModel},
     [],
-    _FailureDiagnostics(),
+    ${failures},
     _BeliefDepGraph(),
     _DepGraphBudget(),
     ${hypotheses},
     ${graph},
-    _Diagnostics(),
-    _EvidenceStore(),
+    ${diagnostics},
+    ${store},
     _PropagationQueue(),
 )
 _tasks_reopened = bool(${out}.reopened_task_ids)

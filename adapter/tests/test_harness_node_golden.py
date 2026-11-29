@@ -40,6 +40,9 @@ CASES: list[tuple[str, dict, list[str], dict]] = [
     ("evidence_store_node", {}, [], {}),
     ("experience_store_node", {}, [], {}),
     ("reviewer_pass", {}, [], {}),
+    ("reviewer_pass", {}, ["wm", "tg", "hs", "out", "fd", "diag", "es"], {}),
+    ("verification_gate", {}, ["res", "man", "crit", "assume", "risk", "out", "es", "wm"], {}),
+    ("verification_gate", {"enabled_layers": ["unit"]}, ["r", "man", "c", "a", "risk", "out", "es", "wm"], {}),
     ("process_concept", {}, ["meta"], {}),
     ("process_concept", {"concept_id": "review"}, ["meta"], {}),
 ]

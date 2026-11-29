@@ -1,0 +1,253 @@
+"""
+The harness node types in the LangGraph and Microsoft Agent Framework exports: the generated code is run, and what
+each node did to the harness state and added to the flow state is checked. No model is called.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from itertools import pairwise
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from compiler import compile_langgraph, compile_maf
+from harness.evidence import Evidence
+from harness.world_model import Belief, Contradiction
+from tests.exports.baseline import HARNESS_TYPES
+
+RUNTIMES = ("langgraph", "microsoft_agent_framework")
+_MODULE = {"langgraph": "langgraph", "microsoft_agent_framework": "semantic_kernel"}
+
+
+def _flow(*nodes: tuple[str, dict | None], meta: dict | None = None, **extra: Any) -> dict:
+    """input -> the harness nodes in order -> output."""
+    ids = [f"h{i}" for i in range(len(nodes))]
+    chain = ["start", *ids, "done"]
+    return {
+        "spec_version": "0.2.0",
+        "id": "harness-export",
+        "name": "harness-export",
+        "state_schema": {"type": "object", "properties": {"message": {"type": "string"}}},
+        "harness_meta": {"enabled": True, "input_key": "message"} if meta is None else meta,
+        "nodes": [
+            {"id": "start", "type": "input"},
+            *(
+                {"id": i, "type": kind, **({"harness_config": config} if config is not None else {})}
+                for i, (kind, config) in zip(ids, nodes, strict=True)
+            ),
+            {"id": "done", "type": "output"},
+        ],
+        "edges": [{"type": "direct", "from": a, "to": b} for a, b in pairwise(chain)],
+        **extra,
+    }
+
+
+class Export:
+    def __init__(self, runtime: str, spec: dict) -> None:
+        pytest.importorskip(_MODULE[runtime])
+        self.runtime = runtime
+        code, self.warnings = (compile_langgraph if runtime == "langgraph" else compile_maf)(spec)
+        self.code = code
+        self.ns: dict[str, Any] = {}
+        exec(compile(code, "<generated>", "exec", dont_inherit=True), self.ns)
+
+    @property
+    def harness(self) -> Any:
+        return self.ns["_harness_state"]
+
+    def run(self, **inputs: Any) -> dict:
+        state = {"message": "hello", **inputs}
+        if self.runtime == "langgraph":
+            return self.ns["compiled"].invoke(state)
+        return asyncio.run(self.ns["_run_flow_async"](state))
+
+
+def _contradiction(severity: Any, description: str = "two beliefs disagree") -> Contradiction:
+    return Contradiction(id="c1", type="pairwise", severity=severity, scope="global", description=description)
+
+
+def _evidence(source: str, reliability: Any, kind: Any = "INFERENCE") -> Evidence:
+    return Evidence(id="e1", obs="seen", reliability=reliability, source=source, evidence_type=kind)
+
+
+GATHER = ("gather_evidence", {"source_tool": "echo"})
+GATE = ("verification_gate", {"enabled_layers": ["consistency", "evidence_sufficiency"]})
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+@pytest.mark.parametrize("kind", HARNESS_TYPES)
+@pytest.mark.parametrize("meta", [{}, {"enabled": True}], ids=["without-harness-meta", "with-harness-meta"])
+def test_every_harness_node_runs(runtime: str, kind: str, meta: dict) -> None:
+    config = {"gather_evidence": {"source_tool": "echo"}, "process_concept": {"concept_id": "no-such"}}.get(kind)
+    Export(runtime, _flow((kind, config), meta=meta)).run()
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_gather_evidence_stores_the_input_named_by_harness_meta(runtime: str) -> None:
+    export = Export(runtime, _flow(GATHER))
+    export.run()
+    assert [(e.obs, e.source) for e in export.harness.evidence_store.observations] == [("hello", "echo")]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_gather_evidence_prefers_tool_output(runtime: str) -> None:
+    export = Export(runtime, _flow(GATHER))
+    export.run(tool_output="from the tool")
+    assert [e.obs for e in export.harness.evidence_store.observations] == ["from the tool"]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_apply_tool_reliability_caps_evidence(runtime: str) -> None:
+    export = Export(runtime, _flow(("apply_tool_reliability", None)))
+    export.harness.evidence_store.append(_evidence("grep", "HIGH"))
+    export.run()
+    assert [e.reliability for e in export.harness.evidence_store.observations] == ["LOW"]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_update_world_model_writes_the_world_model_its_health_and_the_flow_state(runtime: str) -> None:
+    export = Export(runtime, _flow(GATHER, ("update_world_model", None)))
+    export.harness.diagnostics.belief_health.consistency = 0.0
+    state = export.run()
+    assert [o.content for o in export.harness.world_model.observations] == ["hello"]
+    assert export.harness.diagnostics.belief_health.consistency == 1.0
+    assert [o["content"] for o in state["observations"]] == ["hello"]
+    assert [o["content"] for o in state["world_model_state"]["observations"]] == ["hello"]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_a_saved_world_model_is_restored(runtime: str) -> None:
+    first = Export(runtime, _flow(GATHER, ("update_world_model", None))).run()
+    export = Export(runtime, _flow(("update_world_model", None)))
+    export.run(world_model_state=first["world_model_state"])
+    assert [o.content for o in export.harness.world_model.observations] == ["hello"]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_update_world_model_infers_beliefs_with_the_default_model(runtime: str) -> None:
+    node = ("update_world_model", {"integration_mode": "infer_beliefs"})
+    export = Export(runtime, _flow(GATHER, node, model_defaults={"model": "my-model"}))
+    asked: list[str] = []
+
+    def answer(_node_id: str, model: str, _llm: Any, _messages: list) -> Any:
+        asked.append(model)
+        evidence_id = export.harness.world_model.observations[0].id
+        return SimpleNamespace(
+            content=f'{{"beliefs": [{{"statement": "greeted", "derived_from": ["{evidence_id}"]}}]}}'
+        )
+
+    export.ns["_make_llm"] = lambda *a, **kw: None
+    export.ns["_invoke_with_trace"] = answer
+    export.run()
+    assert asked == ["my-model"]
+    assert [b.statement for b in export.harness.world_model.beliefs] == ["greeted"]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_world_model_and_task_graph_nodes_only_read(runtime: str) -> None:
+    export = Export(runtime, _flow(("world_model", None), ("task_graph_node", None)))
+    export.harness.world_model.add_belief(Belief(id="b", statement="s", confidence=0.5, derived_from=["e"]))
+    before = export.harness.world_model.to_dict(), export.harness.task_graph.to_dict()
+    export.run()
+    assert (export.harness.world_model.to_dict(), export.harness.task_graph.to_dict()) == before
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_hypothesis_set_adds_hypotheses_from_the_evidence(runtime: str) -> None:
+    export = Export(runtime, _flow(GATHER, ("hypothesis_set", None)))
+    export.run()
+    assert any("hello" in h.explanation for h in export.harness.hypothesis_set.active)
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_control_state_reports_what_was_resolved(runtime: str) -> None:
+    export = Export(runtime, _flow(("control_state", None)))
+    export.harness.world_model.add_contradiction(_contradiction("SYSTEM_BREAKING"))
+    state = export.run()
+    assert state["control_state"] == "BLOCKED"
+    assert export.harness.control_state.permission == "DENY"
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_verification_gate_fails_without_enough_evidence(runtime: str) -> None:
+    state = Export(runtime, _flow(GATE)).run()
+    assert state["verification_result"]["failed_layers"] == ["evidence_sufficiency"]
+    assert state["verification_result"]["passed"] is False
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_verification_gate_passes_with_evidence_and_fails_on_a_contradiction(runtime: str) -> None:
+    export = Export(runtime, _flow(GATHER, GATHER, GATE))
+    assert export.run()["verification_result"]["passed"] is True
+    export.harness.world_model.add_contradiction(_contradiction("HIGH"))
+    assert export.run()["verification_result"]["failed_layers"] == ["consistency"]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_recovery_switches_strategy_when_the_gate_failed(runtime: str) -> None:
+    export = Export(runtime, _flow(GATE, ("recovery_node", None)))
+    state = export.run()
+    assert export.harness.strategy_state.current_strategy == "TRACE_EXEC"
+    assert export.harness.strategy_state.switch_count == 1
+    assert "evidence_sufficiency" in state["loop_break_hint"]
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_a_read_only_recovery_node_changes_nothing(runtime: str) -> None:
+    export = Export(runtime, _flow(GATE, ("recovery_node", {"read_only": True})))
+    state = export.run()
+    assert export.harness.strategy_state.switch_count == 0
+    assert "loop_break_hint" not in state
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_evidence_store_node_keeps_the_tool_manifest(runtime: str) -> None:
+    export = Export(runtime, _flow(("evidence_store_node", None)))
+    export.run()
+    assert "ruff" in export.harness.tool_manifest.all_tools()
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_reviewer_findings_reach_the_next_control_state(runtime: str) -> None:
+    export = Export(runtime, _flow(GATHER, ("reviewer_pass", None)))
+    export.harness.world_model.add_contradiction(_contradiction("HIGH", "task t1 was not done"))
+    task = SimpleNamespace(id="t1", status="COMPLETE", abstraction_level=0, description="t", depends_on=[])
+    export.harness.task_graph.tasks.append(task)
+    export.run()
+    assert export.harness.pending_reviewer_verdict.severity in ("MEDIUM", "HIGH")
+    assert task.status == "PENDING"
+    assert any("hello" in h.explanation for h in export.harness.hypothesis_set.active)
+
+    after = Export(runtime, _flow(("reviewer_pass", None), ("control_state", None)))
+    after.harness.world_model.add_contradiction(_contradiction("HIGH"))
+    assert after.run()["control_state"] == "CAUTIOUS"
+    assert after.harness.pending_reviewer_verdict is None
+    assert any("reviewer verdict" in note for note in after.harness.control_state.notes)
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_process_concept_seeds_the_task_graph_once(runtime: str) -> None:
+    node = ("process_concept", {"concept_id": "debug_test_failure"})
+    export = Export(runtime, _flow(node, node))
+    export.run()
+    ids = [t.id for t in export.harness.task_graph.tasks]
+    assert ids and len(ids) == len(set(ids)) and all(i.startswith("debug_test_failure:") for i in ids)
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_an_unregistered_process_concept_adds_nothing(runtime: str) -> None:
+    export = Export(runtime, _flow(("process_concept", {"concept_id": "no_such_concept"})))
+    export.run()
+    assert export.harness.task_graph.tasks == []
+
+
+def test_a_node_named_like_a_harness_state_key_still_builds() -> None:
+    spec = _flow(("control_state", None))
+    spec["nodes"][1]["id"] = "control_state"
+    for edge in spec["edges"]:
+        edge.update({k: "control_state" for k in ("from", "to") if edge[k] == "h0"})
+    export = Export("langgraph", spec)
+    export.run()
+    assert any("control_state" in w for w in export.warnings)
