@@ -287,12 +287,13 @@ task_a = _StateTask(
     async_execution=True,  # parallel_fork branch
 )
 
+_agent_for_b = _executor.copy()
 task_b = _StateTask(
     node_id='b',
     state_key='other',
     description='Answer briefly.\n\nB',
     expected_output='LLM-generated text. Stored in state.other',
-    agent=_executor,
+    agent=_agent_for_b,
     async_execution=True,  # parallel_fork branch
 )
 
@@ -309,7 +310,7 @@ task_join = _StateTask(
 # ─── Crew ───────────────────────────────────────────────────────────────────
 
 crew = Crew(
-    agents=[_executor],
+    agents=[_executor, _agent_for_b],
     tasks=[task_bridged, task_bare, task_inline, task_a, task_b, task_join],
     process=Process.sequential,
     before_kickoff_callbacks=[_before_kickoff],

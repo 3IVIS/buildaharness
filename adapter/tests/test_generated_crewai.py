@@ -340,3 +340,22 @@ def test_a_hierarchical_crew_runs(model, tmp_path: Path, manager: str | None) ->
     )
     result = _execute(spec, model, tmp_path)
     assert result["status"] == "done", result.get("error")
+
+
+@pytest.mark.parametrize("kind", ["llm_call", "agent_role"])
+def test_fork_branches_that_share_an_agent_run_together(model, tmp_path: Path, kind: str) -> None:
+    def branch(node: str, prompt: str) -> dict:
+        if kind == "llm_call":
+            return _ask(node, prompt)
+        return {"id": node, "type": "agent_role", "config": {"agent_ref": "a", "task_description": prompt}}
+
+    spec = _graph(
+        [{"id": "fork", "type": "parallel_fork"}, branch("one", "ONE"), branch("two", "TWO"), _ask("after", "AFTER")],
+        "in>fork fork>one fork>two one>after two>after",
+        agents=[{"id": "a", "role": "r", "goal": "g", "backstory": "b"}],
+    )
+    result = _execute(spec, model, tmp_path)
+    assert result["status"] == "done", result.get("error")
+    assert _prompted(result, "ONE")
+    assert _prompted(result, "TWO")
+    assert _prompted(result, "AFTER")

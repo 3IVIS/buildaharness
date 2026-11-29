@@ -1033,10 +1033,10 @@ function lastSegment(expression: unknown, where: string): unknown {
 }
 
 /**
- * `crewTasks` collects the variables of the tasks, in order, and `deferred` the hybrid steps that have to run after the
+ * `crewTasks` collects the variables of the tasks, in order, `copies` those of copied agents, and `deferred` the hybrid steps that have to run after the
  * Crew, for postCrew(). `graph` is given for a flow whose code nodes are carried out by Python.
  */
-function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: boolean, graph: Routing | null, crewTasks: string[], deferred: string[]): string {
+function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: boolean, graph: Routing | null, crewTasks: string[], copies: string[], deferred: string[]): string {
   const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
   // CrewAI's manager runs every task of a hierarchical crew, and one agent cannot run two tasks at once
   const hierarchical = get(dictOrEmpty(get(spec, 'flow_config', null), 'spec.flow_config'), 'process_type', null) === 'hierarchical'
@@ -1049,6 +1049,18 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
   /** Ids of the nodes that have a task so far: only these can be another task's context. */
   const emitted = new Set<unknown>()
   const taskClass = graph ? '_StateTask' : 'Task'
+  /** Agents already given an async task: an agent cannot run two at once, so the next such task gets a copy. */
+  const busy = new Set<string>()
+  const asyncAgent = (name: string, vid: string) => {
+    if (!busy.has(name)) {
+      busy.add(name)
+      return name
+    }
+    const copy = `_agent_for_${vid}`
+    lines.push(`${copy} = ${name}.copy()`)
+    copies.push(copy)
+    return copy
+  }
 
   const lines: string[] = ['# ─── Tasks ──────────────────────────────────────────────────────────────────', '# Ordered by execution sequence (topological sort of spec edges).', '']
 
@@ -1113,10 +1125,11 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const desc = harness(nid)
       const expected = `Harness ${ntype} node executed; state updated in _harness_state.`
       const merged = mergedContext()
+      const agent = isParallel ? asyncAgent('_executor', vid) : '_executor'
       open(taskClass)
       lines.push(`    description=${repr(desc)},`)
       lines.push(`    expected_output=${repr(expected)},`)
-      lines.push('    agent=_executor,')
+      lines.push(`    agent=${agent},`)
       lines.push('    # harness node — executed via Python harness middleware')
       if (isParallel) lines.push('    async_execution=True,  # parallel_fork branch')
       if (merged.length) lines.push(contextLine(merged))
@@ -1144,6 +1157,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
     /** `template` and `stateKey`: the text to fill in from the state and where the answer goes (Python-step flows). */
     const emitTask = (description: unknown, expected_output: unknown, agentVar: string, extra: string[] = [], template: unknown = '', stateKey: unknown = '') => {
+      const agent = isParallel && !hybrid ? asyncAgent(agentVar, vid) : agentVar
       open(taskClass)
       if (graph && typeof template === 'string' && template.includes('{')) lines.push(`    template=${repr(template)},`)
       if (graph && truthy(stateKey)) lines.push(`    state_key=${repr(text(stateKey, 'an output key'))},`)
@@ -1152,7 +1166,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const desc_expr = contains(description, '{', 'a task description') ? `${subFn}(${repr(description)})` : repr(description)
       lines.push(`    description=${desc_expr},`)
       lines.push(`    expected_output=${repr(expected_output)},`)
-      lines.push(`    agent=${agentVar},`)
+      lines.push(`    agent=${agent},`)
       if (isParallel && !hybrid) lines.push('    async_execution=True,  # parallel_fork branch')
       lines.push(...extra.map((ln) => `    ${ln}`))
       // in hybrid mode dependencies are threaded through _flow_state, not Task.context
@@ -1375,7 +1389,7 @@ const PROCESSES = new Map<unknown, string>([
   ['consensual', 'Process.sequential'], // no direct equivalent
 ])
 
-function crewAndKickoff(spec: RawSpec, crewTasks: string[], hybrid: boolean, stepped: boolean, post: string): string {
+function crewAndKickoff(spec: RawSpec, crewTasks: string[], copies: string[], hybrid: boolean, stepped: boolean, post: string): string {
   const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
   const flowConfig = dict(get(spec, 'flow_config', {}), 'spec.flow_config')
   const processType = get<unknown>(flowConfig, 'process_type', 'sequential')
@@ -1386,7 +1400,7 @@ function crewAndKickoff(spec: RawSpec, crewTasks: string[], hybrid: boolean, ste
 
   const manager = processType === 'hierarchical' && agentIds.has(key(managerRef, 'flow_config.manager_agent_ref')) ? varName(managerRef) : null
   // CrewAI refuses a manager that is also one of the agents
-  const agentVars = [...get<Node[]>(spec, 'agents', []).map((a) => varName(a.id)), '_executor'].filter((a) => a !== manager)
+  const agentVars = [...get<Node[]>(spec, 'agents', []).map((a) => varName(a.id)), '_executor', ...copies].filter((a) => a !== manager)
 
   const lines: string[] = ['', '# ─── Crew ───────────────────────────────────────────────────────────────────', '', 'crew = Crew(', `    agents=[${agentVars.join(', ')}],`, `    tasks=[${crewTasks.join(', ')}],`, `    process=${process_val},`]
   if (manager) lines.push(`    manager_agent=${manager},`)
@@ -1486,9 +1500,10 @@ export function compileCrewAI(input: RawSpec): CompileResult {
   const graph = stepped ? routing(spec, warnings) : null
   if (graph) sortedNodes = graph.order
   const crewTasks: string[] = []
+  const copies: string[] = []
   const deferred: string[] = []
-  const taskSection = tasks(spec, sortedNodes, warnings, hybrid, graph, crewTasks, deferred)
-  const crewSection = crewAndKickoff(spec, crewTasks, hybrid, stepped, postCrew(sortedNodes, deferred))
+  const taskSection = tasks(spec, sortedNodes, warnings, hybrid, graph, crewTasks, copies, deferred)
+  const crewSection = crewAndKickoff(spec, crewTasks, copies, hybrid, stepped, postCrew(sortedNodes, deferred))
   const stateHeader = hybrid ? STATE_HEADER : graph ? stepHeader(spec, graph) : ''
 
   const code = [head, harnessEnabled ? HARNESS_PREAMBLE : '', stateHeader, toolSection, agentSection, taskSection, crewSection]

@@ -326,24 +326,26 @@ task_research_a = _StateTask(
     context=[task_plan_queries],
 )
 
+_agent_for_research_b = researcher.copy()
 task_research_b = _StateTask(
     node_id='research_b',
     template='Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[1]}}\nOverall goal: {{$.state.goal}}',
     state_key='raw_findings',
     description=_sub('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {research_queries[1]}\nOverall goal: {goal}'),
     expected_output='At least 3 key findings with source URLs. One finding per paragraph.',
-    agent=researcher,
+    agent=_agent_for_research_b,
     async_execution=True,  # parallel_fork branch
     context=[task_plan_queries],
 )
 
+_agent_for_research_c = researcher.copy()
 task_research_c = _StateTask(
     node_id='research_c',
     template='Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {{$.state.research_queries[2]}}\nOverall goal: {{$.state.goal}}',
     state_key='raw_findings',
     description=_sub('Research this sub-topic thoroughly using web search and URL fetching.\n\nSub-topic: {research_queries[2]}\nOverall goal: {goal}'),
     expected_output='At least 3 key findings with source URLs. One finding per paragraph.',
-    agent=researcher,
+    agent=_agent_for_research_c,
     async_execution=True,  # parallel_fork branch
     context=[task_plan_queries],
 )
@@ -418,7 +420,7 @@ task_revise_document = _StateTask(
 # ─── Crew ───────────────────────────────────────────────────────────────────
 
 crew = Crew(
-    agents=[researcher, synthesiser, writer, _executor],
+    agents=[researcher, synthesiser, writer, _executor, _agent_for_research_b, _agent_for_research_c],
     tasks=[task_clarify, task_plan_queries, task_research_a, task_research_b, task_research_c, task_join_research, task_synthesise, task_draft_document, task_quality_review, task_route_review, task_revise_document],
     process=Process.sequential,
     memory=True,  # checkpoint.backend=postgres
