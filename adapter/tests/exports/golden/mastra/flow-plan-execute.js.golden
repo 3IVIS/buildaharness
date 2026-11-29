@@ -321,32 +321,12 @@ Respond with JSON: { "passed": true/false, "verdict": "one sentence", "missing":
   },
 })
 
-// ─── Routing ──────────────────────────────────────────────────────────────────
-// Steps are chained in dependency order; one that the taken path does not reach only passes the state on.
+// ─── Loops ────────────────────────────────────────────────────────────────────
+// This flow goes back to earlier steps, so the workflow is one step repeated by .dowhile(): each pass runs one step.
+
 const _holds = (test) => {
   try { return Boolean(test()) } catch { return false }
 }
-const _ran = (getStepResult, id) => Boolean(getStepResult({ id }))
-// a condition's step returns the state it saw, which its choice is made from
-const _took = (getStepResult, id, pick, target) => {
-  const seen = getStepResult({ id })
-  return Boolean(seen) && pick(seen) === target
-}
-const _passOn = (id) => createStep({
-  id,
-  description: "Not on the taken path",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => inputData ?? {},
-})
-// .branch() and .parallel() deliver { [step id]: output }
-const _merge = (id) => createStep({
-  id,
-  description: "Merge the state",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
-})
 
 const routePlanStep = createStep({
   id: "route_plan",
@@ -361,21 +341,6 @@ const _pick_routePlan = (inputData) => {
   return "execute_tasks"
 }
 
-const _runs_routePlan = ({ getStepResult }) => _took(getStepResult, "route_plan", _pick_routePlan, "plan_goal")
-const _skip_routePlanStep = _passOn("_skip_routePlan")
-
-const _bf_routePlanStep = _merge("_bf_routePlan")
-
-const _runs_executeTasks = ({ getStepResult }) => _took(getStepResult, "route_plan", _pick_routePlan, "execute_tasks")
-const _skip_executeTasksStep = _passOn("_skip_executeTasks")
-
-const _bf_executeTasksStep = _merge("_bf_executeTasks")
-
-const _runs_detectHumanSteps = ({ getStepResult }) => _ran(getStepResult, "execute_tasks")
-const _skip_detectHumanStepsStep = _passOn("_skip_detectHumanSteps")
-
-const _bf_detectHumanStepsStep = _merge("_bf_detectHumanSteps")
-
 const routeHumanStepsStep = createStep({
   id: "route_human_steps",
   description: "Any human steps?",
@@ -388,26 +353,6 @@ const _pick_routeHumanSteps = (inputData) => {
   if (_holds(() => inputData?.pending_human_steps?.has_human_steps == true)) return "human_action"
   return "synthesise_output"
 }
-
-const _runs_routeHumanSteps = ({ getStepResult }) => _ran(getStepResult, "detect_human_steps")
-const _skip_routeHumanStepsStep = _passOn("_skip_routeHumanSteps")
-
-const _bf_routeHumanStepsStep = _merge("_bf_routeHumanSteps")
-
-const _runs_humanAction = ({ getStepResult }) => _took(getStepResult, "route_human_steps", _pick_routeHumanSteps, "human_action")
-const _skip_humanActionStep = _passOn("_skip_humanAction")
-
-const _bf_humanActionStep = _merge("_bf_humanAction")
-
-const _runs_synthesiseOutput = ({ getStepResult }) => _ran(getStepResult, "human_action") || _took(getStepResult, "route_human_steps", _pick_routeHumanSteps, "synthesise_output")
-const _skip_synthesiseOutputStep = _passOn("_skip_synthesiseOutput")
-
-const _bf_synthesiseOutputStep = _merge("_bf_synthesiseOutput")
-
-const _runs_finalQualityGate = ({ getStepResult }) => _ran(getStepResult, "synthesise_output")
-const _skip_finalQualityGateStep = _passOn("_skip_finalQualityGate")
-
-const _bf_finalQualityGateStep = _merge("_bf_finalQualityGate")
 
 const routeFinalStep = createStep({
   id: "route_final",
@@ -422,15 +367,79 @@ const _pick_routeFinal = (inputData) => {
   return "done"
 }
 
-const _runs_routeFinal = ({ getStepResult }) => _ran(getStepResult, "final_quality_gate")
-const _skip_routeFinalStep = _passOn("_skip_routeFinal")
+const _MAX_RUNS_OF_A_STEP = 25
+// the steps in dependency order; next() names the ones a step makes due
+const _flow = [
+  { id: "clarify", step: clarifyStep, next: () => ["plan_goal"] },
+  { id: "plan_goal", step: planGoalStep, next: () => ["verify_plan"] },
+  { id: "verify_plan", step: verifyPlanStep, next: () => ["route_plan"] },
+  { id: "route_plan", step: routePlanStep, next: (state) => new Map([["plan_goal", ["plan_goal"]], ["execute_tasks", ["execute_tasks"]]]).get(_pick_routePlan(state)) ?? [] },
+  { id: "execute_tasks", step: executeTasksStep, next: () => ["detect_human_steps"] },
+  { id: "detect_human_steps", step: detectHumanStepsStep, next: () => ["route_human_steps"] },
+  { id: "route_human_steps", step: routeHumanStepsStep, next: (state) => new Map([["human_action", ["human_action"]], ["synthesise_output", ["synthesise_output"]]]).get(_pick_routeHumanSteps(state)) ?? [] },
+  { id: "human_action", step: humanActionStep, next: () => ["synthesise_output"] },
+  { id: "synthesise_output", step: synthesiseOutputStep, next: () => ["final_quality_gate"] },
+  { id: "final_quality_gate", step: finalQualityGateStep, next: () => ["route_final"] },
+  { id: "route_final", step: routeFinalStep, next: (state) => new Map([["synthesise_output", ["synthesise_output"]], ["done", []]]).get(_pick_routeFinal(state)) ?? [] },
+]
+const _entry = ["clarify"]
 
-const _bf_routeFinalStep = _merge("_bf_routeFinal")
-
-const _runs_routeFinal_2 = ({ getStepResult }) => _took(getStepResult, "route_final", _pick_routeFinal, "synthesise_output")
-const _skip_routeFinal_2Step = _passOn("_skip_routeFinal_2")
-
-const _bf_routeFinal_2Step = _merge("_bf_routeFinal_2")
+// What a run has come to is kept here by run id, not handed from pass to pass: Mastra gives a step that resumes the
+// input the loop began with, and gives the answer to the later passes too.
+const _runs = new Map()
+const _flowStep = createStep({
+  id: "_flow",
+  description: "Run the next step of the flow",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async (ctx) => {
+    const run = _runs.get(ctx.runId) ??
+      { state: ctx.inputData ?? {}, due: new Set(_entry), counts: new Map(), results: new Map(), paused: null }
+    _runs.set(ctx.runId, run)
+    const resumed = run.paused !== null
+    const current = resumed ? run.paused : _flow.find((entry) => run.due.has(entry.id))
+    run.paused = null
+    // the first steps of a fork's branches run side by side
+    const batch = current.fork ? _flow.filter((entry) => entry.fork === current.fork && run.due.has(entry.id)) : [current]
+    for (const entry of resumed ? [] : batch) {
+      const count = (run.counts.get(entry.id) ?? 0) + 1
+      if (count > _MAX_RUNS_OF_A_STEP) {
+        _runs.delete(ctx.runId)
+        throw new Error(`step ${entry.id} ran ${_MAX_RUNS_OF_A_STEP} times: the flow loops without end`)
+      }
+      run.counts.set(entry.id, count)
+    }
+    let paused = false
+    const before = run.state
+    const outputs = await Promise.all(batch.map((entry) => entry.step.execute({
+      ...ctx,
+      // a join takes the results of branches, keyed by name
+      inputData: entry.join ? { state: before } : before,
+      resumeData: resumed ? ctx.resumeData : undefined,
+      getStepResult: (step) => run.results.get(step.id) ?? null,
+      suspend: async (payload) => {
+        paused = true
+        await ctx.suspend({ ...payload, node_id: entry.id })
+      },
+    })))
+    if (paused) {
+      run.paused = current
+      return run.state
+    }
+    // every step returns the whole state: of steps run side by side, what each of them changed is kept
+    run.state = batch.length === 1 ? outputs[0] ?? {} : outputs.reduce((state, output) => ({
+      ...state,
+      ...Object.fromEntries(Object.entries(output ?? {}).filter(([name, value]) => before[name] !== value)),
+    }), before)
+    batch.forEach((entry, i) => {
+      run.due.delete(entry.id)
+      run.results.set(entry.id, outputs[i] ?? {})
+    })
+    for (const entry of batch) for (const id of entry.next(run.state)) run.due.add(id)
+    if (run.due.size === 0) _runs.delete(ctx.runId)
+    return run.state
+  },
+})
 
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
@@ -452,53 +461,5 @@ export const toddlyPlanExecuteWorkflow = createWorkflow({
 })
 
 toddlyPlanExecuteWorkflow
-  .then(clarifyStep)
-  .then(planGoalStep)
-  .then(verifyPlanStep)
-  .then(routePlanStep)
-  .branch([
-    [async (ctx) => _runs_routePlan(ctx), planGoalStep],
-    [async (ctx) => !_runs_routePlan(ctx), _skip_routePlanStep],
-  ])
-  .then(_bf_routePlanStep)
-  .branch([
-    [async (ctx) => _runs_executeTasks(ctx), executeTasksStep],
-    [async (ctx) => !_runs_executeTasks(ctx), _skip_executeTasksStep],
-  ])
-  .then(_bf_executeTasksStep)
-  .branch([
-    [async (ctx) => _runs_detectHumanSteps(ctx), detectHumanStepsStep],
-    [async (ctx) => !_runs_detectHumanSteps(ctx), _skip_detectHumanStepsStep],
-  ])
-  .then(_bf_detectHumanStepsStep)
-  .branch([
-    [async (ctx) => _runs_routeHumanSteps(ctx), routeHumanStepsStep],
-    [async (ctx) => !_runs_routeHumanSteps(ctx), _skip_routeHumanStepsStep],
-  ])
-  .then(_bf_routeHumanStepsStep)
-  .branch([
-    [async (ctx) => _runs_humanAction(ctx), humanActionStep],
-    [async (ctx) => !_runs_humanAction(ctx), _skip_humanActionStep],
-  ])
-  .then(_bf_humanActionStep)
-  .branch([
-    [async (ctx) => _runs_synthesiseOutput(ctx), synthesiseOutputStep],
-    [async (ctx) => !_runs_synthesiseOutput(ctx), _skip_synthesiseOutputStep],
-  ])
-  .then(_bf_synthesiseOutputStep)
-  .branch([
-    [async (ctx) => _runs_finalQualityGate(ctx), finalQualityGateStep],
-    [async (ctx) => !_runs_finalQualityGate(ctx), _skip_finalQualityGateStep],
-  ])
-  .then(_bf_finalQualityGateStep)
-  .branch([
-    [async (ctx) => _runs_routeFinal(ctx), routeFinalStep],
-    [async (ctx) => !_runs_routeFinal(ctx), _skip_routeFinalStep],
-  ])
-  .then(_bf_routeFinalStep)
-  .branch([
-    [async (ctx) => _runs_routeFinal_2(ctx), synthesiseOutputStep],
-    [async (ctx) => !_runs_routeFinal_2(ctx), _skip_routeFinal_2Step],
-  ])
-  .then(_bf_routeFinal_2Step)
+  .dowhile(_flowStep, async ({ runId }) => _runs.has(runId))
   .commit()

@@ -29,7 +29,7 @@
 
 import express, { Request, Response, NextFunction } from "express";
 import crypto from "node:crypto";
-import { executeWorkflow } from "./executor.js";
+import { executeWorkflow, resumeWorkflow, type RunHandle } from "./executor.js";
 import { jobStore } from "./job-store.js";
 
 const PORT         = parseInt(process.env.MASTRA_RUNNER_PORT  ?? "8001", 10);
@@ -122,8 +122,8 @@ app.get("/jobs/:job_id", requireAuth, (req: Request, res: Response): void => {
     res.status(404).json({ error: "Job not found" });
     return;
   }
-  // Omit the raw code from the response — it can be megabytes.
-  const { ...safe } = job;
+  // The run kept for resume is not part of the response.
+  const { _run, ...safe } = job;
   res.json(safe);
 });
 
@@ -201,7 +201,7 @@ app.post("/jobs/:job_id/resume", requireAuth, async (req: Request, res: Response
     return;
   }
 
-  const runHandle = job._run as { run: { resume(opts: { step: string; resumeData: unknown }): Promise<any> }; stepId: string } | undefined;
+  const runHandle = job._run as RunHandle | undefined;
   if (!runHandle?.run) {
     res.status(500).json({ error: "Run object not available for resume" });
     return;
@@ -215,24 +215,9 @@ app.post("/jobs/:job_id/resume", requireAuth, async (req: Request, res: Response
   res.status(202).json({ job_id: job.job_id, status: "running" });
 
   // Resume in background using the stored run object and the suspended step id
-  try {
-    const runResult = await runHandle.run.resume({ step: runHandle.stepId, resumeData: resume_data }) as any;
-    if (runResult?.status === "suspended") {
-      const suspendedSteps = runResult.suspended ?? [];
-      const firstSuspendedId = suspendedSteps[0]?.[0] ?? "unknown";
-      const stepInfo = (runResult.steps ?? {})[firstSuspendedId] as Record<string, unknown> | undefined;
-      const suspendPayload = (stepInfo?.suspendPayload ?? {}) as Record<string, unknown>;
-      const prompt = (suspendPayload.prompt as string) ?? "Human input required";
-      const resumeSchemaFields = Array.isArray(suspendPayload.resume_schema_fields)
-        ? suspendPayload.resume_schema_fields as string[]
-        : [];
-      jobStore.suspend(job.job_id, { node_id: firstSuspendedId, prompt, suspend_payload: suspendPayload, resume_schema_fields: resumeSchemaFields }, { run: runHandle.run, stepId: firstSuspendedId });
-    } else {
-      jobStore.complete(job.job_id, JSON.stringify(runResult?.results ?? runResult, null, 2));
-    }
-  } catch (err) {
+  resumeWorkflow(job.job_id, runHandle, resume_data).catch((err: unknown) => {
     jobStore.fail(job.job_id, String(err));
-  }
+  });
 });
 
 // ── Start ─────────────────────────────────────────────────────────────────────

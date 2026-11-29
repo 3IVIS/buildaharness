@@ -314,32 +314,12 @@ const finaliseStep = createStep({
   },
 })
 
-// ─── Routing ──────────────────────────────────────────────────────────────────
-// Steps are chained in dependency order; one that the taken path does not reach only passes the state on.
+// ─── Loops ────────────────────────────────────────────────────────────────────
+// This flow goes back to earlier steps, so the workflow is one step repeated by .dowhile(): each pass runs one step.
+
 const _holds = (test) => {
   try { return Boolean(test()) } catch { return false }
 }
-const _ran = (getStepResult, id) => Boolean(getStepResult({ id }))
-// a condition's step returns the state it saw, which its choice is made from
-const _took = (getStepResult, id, pick, target) => {
-  const seen = getStepResult({ id })
-  return Boolean(seen) && pick(seen) === target
-}
-const _passOn = (id) => createStep({
-  id,
-  description: "Not on the taken path",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => inputData ?? {},
-})
-// .branch() and .parallel() deliver { [step id]: output }
-const _merge = (id) => createStep({
-  id,
-  description: "Merge the state",
-  inputSchema: z.record(z.unknown()),
-  outputSchema: z.record(z.unknown()),
-  execute: async ({ inputData }) => Object.assign({}, ...Object.values(inputData ?? {})),
-})
 
 const routeReviewStep = createStep({
   id: "route_review",
@@ -355,15 +335,80 @@ const _pick_routeReview = (inputData) => {
   return "finalise"
 }
 
-const _runs_reviseDocument = ({ getStepResult }) => _took(getStepResult, "route_review", _pick_routeReview, "revise_document")
-const _skip_reviseDocumentStep = _passOn("_skip_reviseDocument")
+const _MAX_RUNS_OF_A_STEP = 25
+// the steps in dependency order; next() names the ones a step makes due
+const _flow = [
+  { id: "clarify", step: clarifyStep, next: () => ["plan_queries"] },
+  { id: "plan_queries", step: planQueriesStep, next: () => ["research_a", "research_b", "research_c"] },
+  { id: "research_a", step: researchAStep, fork: "fork_research", next: () => ["join_research"] },
+  { id: "research_b", step: researchBStep, fork: "fork_research", next: () => ["join_research"] },
+  { id: "research_c", step: researchCStep, fork: "fork_research", next: () => ["join_research"] },
+  { id: "join_research", step: joinResearchStep, join: true, next: () => ["synthesise"] },
+  { id: "synthesise", step: synthesiseStep, next: () => ["draft_document"] },
+  { id: "draft_document", step: draftDocumentStep, next: () => ["quality_review"] },
+  { id: "quality_review", step: qualityReviewStep, next: () => ["route_review"] },
+  { id: "route_review", step: routeReviewStep, next: (state) => new Map([["revise_document", ["revise_document"]], ["start", ["clarify"]], ["finalise", ["finalise"]]]).get(_pick_routeReview(state)) ?? [] },
+  { id: "revise_document", step: reviseDocumentStep, next: () => ["quality_review"] },
+  { id: "finalise", step: finaliseStep, next: () => [] },
+]
+const _entry = ["clarify"]
 
-const _bf_reviseDocumentStep = _merge("_bf_reviseDocument")
-
-const _runs_finalise = ({ getStepResult }) => _took(getStepResult, "route_review", _pick_routeReview, "finalise")
-const _skip_finaliseStep = _passOn("_skip_finalise")
-
-const _bf_finaliseStep = _merge("_bf_finalise")
+// What a run has come to is kept here by run id, not handed from pass to pass: Mastra gives a step that resumes the
+// input the loop began with, and gives the answer to the later passes too.
+const _runs = new Map()
+const _flowStep = createStep({
+  id: "_flow",
+  description: "Run the next step of the flow",
+  inputSchema: z.record(z.unknown()),
+  outputSchema: z.record(z.unknown()),
+  execute: async (ctx) => {
+    const run = _runs.get(ctx.runId) ??
+      { state: ctx.inputData ?? {}, due: new Set(_entry), counts: new Map(), results: new Map(), paused: null }
+    _runs.set(ctx.runId, run)
+    const resumed = run.paused !== null
+    const current = resumed ? run.paused : _flow.find((entry) => run.due.has(entry.id))
+    run.paused = null
+    // the first steps of a fork's branches run side by side
+    const batch = current.fork ? _flow.filter((entry) => entry.fork === current.fork && run.due.has(entry.id)) : [current]
+    for (const entry of resumed ? [] : batch) {
+      const count = (run.counts.get(entry.id) ?? 0) + 1
+      if (count > _MAX_RUNS_OF_A_STEP) {
+        _runs.delete(ctx.runId)
+        throw new Error(`step ${entry.id} ran ${_MAX_RUNS_OF_A_STEP} times: the flow loops without end`)
+      }
+      run.counts.set(entry.id, count)
+    }
+    let paused = false
+    const before = run.state
+    const outputs = await Promise.all(batch.map((entry) => entry.step.execute({
+      ...ctx,
+      // a join takes the results of branches, keyed by name
+      inputData: entry.join ? { state: before } : before,
+      resumeData: resumed ? ctx.resumeData : undefined,
+      getStepResult: (step) => run.results.get(step.id) ?? null,
+      suspend: async (payload) => {
+        paused = true
+        await ctx.suspend({ ...payload, node_id: entry.id })
+      },
+    })))
+    if (paused) {
+      run.paused = current
+      return run.state
+    }
+    // every step returns the whole state: of steps run side by side, what each of them changed is kept
+    run.state = batch.length === 1 ? outputs[0] ?? {} : outputs.reduce((state, output) => ({
+      ...state,
+      ...Object.fromEntries(Object.entries(output ?? {}).filter(([name, value]) => before[name] !== value)),
+    }), before)
+    batch.forEach((entry, i) => {
+      run.due.delete(entry.id)
+      run.results.set(entry.id, outputs[i] ?? {})
+    })
+    for (const entry of batch) for (const id of entry.next(run.state)) run.due.add(id)
+    if (run.due.size === 0) _runs.delete(ctx.runId)
+    return run.state
+  },
+})
 
 
 // ─── Workflow ─────────────────────────────────────────────────────────────────
@@ -383,22 +428,5 @@ export const toddlyResearchWriteWorkflow = createWorkflow({
 })
 
 toddlyResearchWriteWorkflow
-  .then(clarifyStep)
-  .then(planQueriesStep)
-  .parallel([researchAStep, researchBStep, researchCStep])
-  .then(joinResearchStep)
-  .then(synthesiseStep)
-  .then(draftDocumentStep)
-  .then(qualityReviewStep)
-  .then(routeReviewStep)
-  .branch([
-    [async (ctx) => _runs_reviseDocument(ctx), reviseDocumentStep],
-    [async (ctx) => !_runs_reviseDocument(ctx), _skip_reviseDocumentStep],
-  ])
-  .then(_bf_reviseDocumentStep)
-  .branch([
-    [async (ctx) => _runs_finalise(ctx), finaliseStep],
-    [async (ctx) => !_runs_finalise(ctx), _skip_finaliseStep],
-  ])
-  .then(_bf_finaliseStep)
+  .dowhile(_flowStep, async ({ runId }) => _runs.has(runId))
   .commit()

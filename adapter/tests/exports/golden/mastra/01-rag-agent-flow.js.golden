@@ -48,10 +48,10 @@ const retrieveStep = createStep({
                                 score_threshold: 0.72, with_payload: true }) },
     )
     const _srchData = await _srchResp.json()
-    const retrieved_chunks = (_srchData?.result || []).map((h) => ({
+    const _found = (_srchData?.result || []).map((h) => ({
       text: h.payload?.text || '', source: h.payload?.source || '', score: h.score,
     }))
-    return { ..._state, retrieved_chunks }
+    return { ..._state, retrieved_chunks: _found }
   },
 })
 
