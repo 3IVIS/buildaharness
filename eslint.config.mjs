@@ -11,6 +11,7 @@ import tsPlugin     from '@typescript-eslint/eslint-plugin'
 import tsParser     from '@typescript-eslint/parser'
 import reactHooks   from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
+import layers       from './scripts/eslint-layers.mjs'
 
 /** @type {import("eslint").Linter.Config[]} */
 export default [
@@ -67,5 +68,16 @@ export default [
     // The proxy and the local bridge are servers and the harness scripts are CLIs: console output there is the product, not leftover debugging.
     files: ['packages/proxy/**/*.ts', 'packages/local-claude-bridge/**/*.ts', 'packages/*/scripts/**/*.ts'],
     rules: { 'no-console': 'off' },
+  },
+  {
+    // The dependency direction between packages (spec < harness < runtime < nodes < aielia < chat-ui). An upward
+    // import is an error; the table is in scripts/eslint-layers.mjs.
+    files: ['src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', 'packages/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', 'spec/**/*.{ts,mts,cts,js,mjs,cjs}'],
+    plugins: { layers },
+    rules: { 'layers/direction': 'error' },
+  },
+  {
+    files: ['packages/**/*.{ts,tsx,mts,cts}', 'spec/**/*.{ts,mts,cts}'],
+    languageOptions: { parser: tsParser },
   },
 ]

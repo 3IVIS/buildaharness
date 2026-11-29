@@ -1,0 +1,103 @@
+/**
+ * The dependency direction between packages, enforced by lint:
+ *
+ *   spec < harness < runtime < nodes < aielia < chat-ui
+ *
+ * `LAYERS` says, for every part of the repository, which other parts it may import. A lower layer never imports a higher
+ * one. eslint.config.mjs applies the rule below; scripts/eslint-layers.test.mjs checks that the package.json files agree
+ * and that a new package cannot appear without a place here.
+ */
+import { isBuiltin } from 'node:module'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+// Not new URL('..', import.meta.url): the root vitest run uses jsdom, whose URL global node:fs rejects.
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+export const LAYERS = {
+  // The stack, lowest first.
+  spec: { name: '@buildaharness/flow-spec', mayImport: [] },
+  'packages/harness': { name: '@buildaharness/harness', mayImport: ['spec'], shared: true },
+  'packages/runtime': { name: '@buildaharness/runtime', mayImport: ['spec', 'packages/harness'], shared: true },
+  'packages/nodes': { name: '@buildaharness/nodes', mayImport: ['spec', 'packages/harness', 'packages/runtime'], shared: true },
+  'packages/aielia': {
+    name: '@buildaharness/aielia',
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes'],
+  },
+  'packages/chat-ui': {
+    name: '@buildaharness/chat-ui',
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/aielia'],
+  },
+  // Beside the stack. Nothing in the stack imports these.
+  'packages/react': { name: '@buildaharness/react', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
+  'packages/canvas': { name: '@buildaharness/canvas', mayImport: ['spec', 'packages/nodes'] },
+  'packages/compiler': { name: '@buildaharness/compiler', mayImport: ['spec', 'packages/nodes'] },
+  'packages/proxy': { name: '@buildaharness/proxy', mayImport: [] },
+  'packages/desktop': { name: '@buildaharness/desktop', mayImport: [] },
+  // The canvas app at the repository root.
+  src: { name: null, mayImport: ['spec', 'packages/nodes'] },
+}
+
+const SCOPE = '@buildaharness/'
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/
+
+const toPosix = (path) => path.split(sep).join('/')
+const unitOfPath = (path) => Object.keys(LAYERS).find((unit) => path === unit || path.startsWith(`${unit}/`))
+const unitOfPackage = (specifier) =>
+  Object.keys(LAYERS).find((unit) => {
+    const { name } = LAYERS[unit]
+    return name !== null && (specifier === name || specifier.startsWith(`${name}/`))
+  })
+
+/** What is wrong with `file` (relative to the repository root) importing `specifier`, or null. */
+export function importProblem(file, specifier) {
+  const from = unitOfPath(file)
+  if (!from) return null
+
+  // Shared code runs in the browser bundle, so its sources take platform services as arguments instead of importing them.
+  if (LAYERS[from].shared && file.startsWith(`${from}/src/`) && !TEST_FILE.test(file) && isBuiltin(specifier)) {
+    return `${from} is shared with the browser and must not import "${specifier}"; take the platform service as an argument.`
+  }
+
+  let to
+  if (specifier.startsWith('.')) {
+    to = unitOfPath(toPosix(relative(ROOT, resolve(ROOT, dirname(file), specifier))))
+  } else if (specifier.startsWith(SCOPE)) {
+    to = unitOfPackage(specifier)
+    if (!to) return `"${specifier}" has no place in the dependency direction; add it to scripts/eslint-layers.mjs.`
+  }
+  if (!to || to === from || LAYERS[from].mayImport.includes(to)) return null
+  return `${from} must not import ${to} ("${specifier}"): dependencies point one way (scripts/eslint-layers.mjs).`
+}
+
+const literal = (node) => {
+  if (node?.type === 'Literal' && typeof node.value === 'string') return node.value
+  if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0].value.cooked
+  return null
+}
+
+const rule = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    const file = toPosix(relative(ROOT, context.filename))
+    const check = (source) => {
+      const specifier = literal(source)
+      if (specifier === null) return
+      const message = importProblem(file, specifier)
+      if (message) context.report({ node: source, message })
+    }
+    return {
+      ImportDeclaration: (node) => check(node.source),
+      ExportAllDeclaration: (node) => check(node.source),
+      ExportNamedDeclaration: (node) => check(node.source),
+      ImportExpression: (node) => check(node.source),
+      // `type X = import('...').X`
+      // `source` is the parser's current name for it; the older `argument` is deprecated.
+      TSImportType: (node) => check(node.source ?? node.argument?.literal),
+      TSExternalModuleReference: (node) => check(node.expression),
+      "CallExpression[callee.name='require']": (node) => check(node.arguments[0]),
+    }
+  },
+}
+
+export default { rules: { direction: rule } }
