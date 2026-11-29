@@ -932,7 +932,7 @@ def _maf_node_names(spec: dict) -> dict[str, str]:
 
 def _maf_resume_key(spec: dict, node_id: str) -> str:
     """The state key the generated code reads the answer to the pause at `node_id` from."""
-    node = next((n for n in spec.get("nodes", []) if n.get("id") == node_id), {})
+    node: dict = next((n for n in spec.get("nodes", []) if n.get("id") == node_id), {})
     return node.get("output_key") or f"{_maf_node_names(spec).get(node_id, safe_id(node_id))}_resume"
 
 
