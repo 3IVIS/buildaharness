@@ -1590,6 +1590,9 @@ async def _resume_mastra(job_id: str, resume_payload: dict, org_id: str | None =
         "resume_data": resume_payload,
     }
     async with _httpx.AsyncClient(timeout=30) as client:
+        # The runner keeps a job's events across a pause: the ones already there are stored.
+        before = await client.get(f"{MASTRA_RUNNER_URL}/jobs/{job_id}", headers=_mastra_headers())
+        sent_events = len(before.json().get("node_events", [])) if before.status_code == 200 else 0
         resp = await client.post(
             f"{MASTRA_RUNNER_URL}/jobs/{job_id}/resume",
             json=payload,
@@ -1609,7 +1612,7 @@ async def _resume_mastra(job_id: str, resume_payload: dict, org_id: str | None =
     # Re-enter the poll loop to track the resumed run
     from asyncio import sleep as _sleep
 
-    sent_events = 0  # events already stored; runner resets its own counter
+    failure = f"Mastra job exceeded the runner timeout ({MASTRA_RUNNER_TIMEOUT:.0f}s) without completing."
     for _ in range(int(MASTRA_RUNNER_TIMEOUT / MASTRA_POLL_INTERVAL)):
         await _sleep(MASTRA_POLL_INTERVAL)
         async with _httpx.AsyncClient(timeout=10) as client:
@@ -1618,6 +1621,7 @@ async def _resume_mastra(job_id: str, resume_payload: dict, org_id: str | None =
                 headers=_mastra_headers(),
             )
         if poll.status_code != 200:
+            failure = f"Mastra runner poll error: HTTP {poll.status_code}"
             break
         data = poll.json()
         runner_events = data.get("node_events", [])
@@ -1647,6 +1651,10 @@ async def _resume_mastra(job_id: str, resume_payload: dict, org_id: str | None =
                 await _mark_error_nodes(job_id, db, error_message=error)
                 await _job_update(job_id, db, status="error", error=error, ended_at=datetime.now(UTC))
             return
+
+    async with _job_session() as db:
+        await _mark_error_nodes(job_id, db, error_message=failure)
+        await _job_update(job_id, db, status="error", error=failure, ended_at=datetime.now(UTC))
 
 
 @router.post("/{job_id}/resume", status_code=202)
