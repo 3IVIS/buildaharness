@@ -477,8 +477,11 @@ export function createCanvasStore(_opts: CreateCanvasStoreOpts = {}) {
           return m ? Math.max(max, parseInt(m[0], 10)) : max
         }, 0)
 
+        // A flow written by hand often has no positions: lay it out, or every node is drawn on the same spot.
+        const placed = spec.nodes.some((n) => (n as { position?: unknown }).position !== undefined) ? nodes : computeLayout(nodes, edges)
+
         set({
-          nodes, edges,
+          nodes: placed, edges,
           flowMeta: {
             id: spec.id, name: spec.name ?? spec.id, description: spec.description ?? '',
             runtimeHints: { preferred_adapter: spec.runtime_hints?.preferred_adapter, compatible: spec.runtime_hints?.compatible },

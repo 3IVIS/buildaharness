@@ -154,6 +154,22 @@ describe('undo / redo', () => {
 // ─── loadFlow / exportSpec round-trip ────────────────────────────────────────
 
 describe('loadFlow / exportSpec', () => {
+  const spots = (store: ReturnType<typeof makeStore>) => store.getState().nodes.map((n) => `${n.position.x},${n.position.y}`)
+
+  it('lays out a flow that has no positions', () => {
+    const store = makeStore()
+    const bare = { ...MINIMAL_SPEC, nodes: MINIMAL_SPEC.nodes.map(({ position: _drop, ...n }) => n) }
+    store.getState().loadFlow(bare as unknown as FlowSpec)
+    expect(new Set(spots(store)).size).toBe(2)
+  })
+
+  it('keeps the positions a flow has', () => {
+    const store = makeStore()
+    const placed = { ...MINIMAL_SPEC, nodes: MINIMAL_SPEC.nodes.map((n, i) => ({ ...n, position: { x: 10 * i, y: 7 } })) }
+    store.getState().loadFlow(placed as unknown as FlowSpec)
+    expect(spots(store)).toEqual(['0,7', '10,7'])
+  })
+
   it('round-trips a minimal spec', () => {
     const store = makeStore()
     store.getState().loadFlow(MINIMAL_SPEC as FlowSpec)
