@@ -1,7 +1,7 @@
 # Behaviour gate scenarios
 
 The fixed scenario set of Aielia's behaviour gate (see `CONTRIBUTING.md`). **Proposed:** the set and its pass rule are
-not yet confirmed, and there is no real-model baseline yet.
+not yet confirmed.
 
 One file per scenario in `scenarios/`:
 
@@ -29,21 +29,20 @@ It uses `createScriptedLLMClient`, so it costs nothing. It shows that the assist
 **not** show how a real model behaves: for `stated-constraint` and `missing-file` the scripted model is told what to
 say, so only a judged real run tests them.
 
-## Real-model run (not built, never run)
+## Real-model run (spends money)
 
-What is needed:
+```bash
+cd packages/aielia && npx tsx gate/real-run.ts --out <dir> --only plain-answer,write-approved   # pilot first
+cd packages/aielia && npx tsx gate/real-run.ts --out <dir> --max-usd 1.5
+```
 
-- A runner that calls `runScenario(scenario, makeClient)` with a real client, then asks a separate judge model each
-  scenario's `judge` question. The judge is a model call; do not replace it with pattern matching.
-- An API backend (Anthropic, OpenAI-compatible or the proxy) and a key. The scenarios use an in-memory workspace, which
-  the `claude-cli` backend cannot see: its tools run in a subprocess on the real file system.
-- A record per run of each scenario's result, model, judge model, calls, tokens, cost and time. The baseline is at
-  least two such runs, after a pilot of one or two scenarios read turn by turn.
+It uses the developer-only `claude-cli` backend on a real temporary folder, then asks a separate judge model each
+scenario's `judge` question. The judge is a model call; do not replace it with pattern matching. It writes a
+`results.json` (problems, verdict, calls, tokens, reported cost, time) and one transcript per scenario. Read the pilot
+turn by turn before a full run. A model may ask whether to go ahead before it stages anything; a scenario that expects a
+staged action answers yes to that.
 
-Cost, estimated rather than measured: the free run makes 29 model calls and sends about 230,000 characters of prompt
-(roughly 60,000 tokens). A real run adds the reply audit (about one call per turn), the judge (8 calls) and whatever
-extra tool steps the model takes. At list prices for a Sonnet-class model ($3 / $15 per million tokens) that is under
-$1 per run, so a pilot plus a two-run baseline should stay under $5.
+A baseline is at least two full runs. One full run was about 70 calls and $0.20 to $0.30 as reported by the CLI.
 
 ## Adding a scenario
 

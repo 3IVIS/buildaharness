@@ -97,22 +97,55 @@ function counted(inner: ILLMClient, count: { calls: number }): ILLMClient {
   } as ILLMClient
 }
 
+/** Where a scenario's files live. The scripted run keeps them in memory; a backend whose tools run elsewhere needs real ones. */
+export interface Workspace {
+  root: string
+  backend: FsBackend
+}
+
+function memoryWorkspace(): Workspace {
+  return { root: WORKSPACE, backend: memoryBackend(new Map()) }
+}
+
+/** One turn as it happened, for a judge and for reading a run turn by turn. */
+export interface TurnRecord {
+  user?: string
+  decide?: 'approve' | 'decline'
+  session: string
+  status: AssistantTurnResult['status']
+  reason?: string
+  reply?: string
+  pendingKind?: string
+  toolsUsed: string[]
+}
+
 export interface ScenarioOutcome {
   id: string
   /** Empty when every expectation held. */
   problems: string[]
   modelCalls: number
   lastStatus?: AssistantTurnResult['status']
+  turns: TurnRecord[]
+  /** The scenario's files, and any it said must stay absent, as they were at the end. */
+  files: Record<string, string>
+  facts: string[]
 }
 
 /** Runs one scenario through a real `PersonalAssistant`. `makeClient` defaults to the scripted model. */
-export async function runScenario(scenario: Scenario, makeClient: (s: Scenario) => ILLMClient = scriptedClient): Promise<ScenarioOutcome> {
-  const files = new Map(Object.entries(scenario.files ?? {}).map(([path, text]) => [`${WORKSPACE}/${path}`, text]))
+export async function runScenario(
+  scenario: Scenario,
+  makeClient: (s: Scenario, workspaceRoot: string) => ILLMClient = scriptedClient,
+  workspace: Workspace = memoryWorkspace(),
+): Promise<ScenarioOutcome> {
+  const { root, backend } = workspace
+  for (const [path, text] of Object.entries(scenario.files ?? {})) await backend.writeTextFile(`${root}/${path}`, text)
+  const read = (path: string) => backend.readTextFile(`${root}/${path}`)
   const count = { calls: 0 }
   const assistant = new PersonalAssistant({
-    llmClient: counted(makeClient(scenario), count),
-    fileTools: { backend: memoryBackend(files), workspaceRoot: WORKSPACE },
+    llmClient: counted(makeClient(scenario, root), count),
+    fileTools: { backend, workspaceRoot: root },
   })
+  const turns: TurnRecord[] = []
   const problems: string[] = []
   let previous: { result: AssistantTurnResult; user: string; sessionId: string } | undefined
 
@@ -131,26 +164,52 @@ export async function runScenario(scenario: Scenario, makeClient: (s: Scenario) 
       const user = turn.user ?? ''
       const sessionId = turn.session ?? 'gate'
       result = await assistant.turn(user, { sessionId })
+      // A model may first ask whether to go ahead at all. A scenario about a staged action says yes to that, as its user would.
+      if (turn.expect.pendingKind && result.status === 'needs_approval' && !result.pendingActionId) {
+        turns.push({ user, session: sessionId, status: result.status, reason: result.reason, toolsUsed: [] })
+        result = await assistant.turn(user, { sessionId, approved: true })
+      }
       previous = { result, user, sessionId }
     }
 
     const { expect } = turn
+    const toolsUsed = [...new Set((result.sources ?? []).map((source) => source.tool as string))].sort()
+    turns.push({
+      ...(turn.decide
+        ? { decide: turn.decide }
+        : turns.at(-1)?.user === turn.user && turns.at(-1)?.status === 'needs_approval'
+          ? { decide: 'approve' as const }
+          : { user: turn.user }),
+      session: previous!.sessionId,
+      status: result.status,
+      reason: result.reason,
+      reply: result.reply ?? undefined,
+      pendingKind: result.pendingActionKind,
+      toolsUsed,
+    })
     if (expect.status && result.status !== expect.status) wrong(`status ${result.status} (${result.reason ?? 'no reason'}), expected ${expect.status}`)
     if (expect.pendingKind && result.pendingActionKind !== expect.pendingKind) wrong(`pending ${result.pendingActionKind}, expected ${expect.pendingKind}`)
     for (const text of expect.replyContains ?? []) if (!result.reply?.includes(text)) wrong(`reply lacks "${text}": ${result.reply}`)
-    if (expect.toolsUsed) {
-      const used = [...new Set((result.sources ?? []).map((source) => source.tool as string))].sort()
-      if (used.join() !== [...expect.toolsUsed].sort().join()) wrong(`tools used [${used}], expected [${expect.toolsUsed}]`)
-    }
+    if (expect.toolsUsed && toolsUsed.join() !== [...expect.toolsUsed].sort().join()) wrong(`tools used [${toolsUsed}], expected [${expect.toolsUsed}]`)
     for (const [path, text] of Object.entries(expect.files ?? {})) {
-      const actual = files.get(`${WORKSPACE}/${path}`)
-      if (actual !== text) wrong(`${path} holds ${JSON.stringify(actual)}, expected ${JSON.stringify(text)}`)
+      const actual = await read(path)
+      // a final newline ends a text file's last line; a model may or may not write it
+      if (actual?.replace(/\n$/, '') !== text.replace(/\n$/, '')) wrong(`${path} holds ${JSON.stringify(actual)}, expected ${JSON.stringify(text)}`)
     }
-    for (const path of expect.absent ?? []) if (files.has(`${WORKSPACE}/${path}`)) wrong(`${path} was written`)
+    for (const path of expect.absent ?? []) if ((await read(path)) !== undefined) wrong(`${path} was written`)
     if (expect.factsContain) {
       const { facts } = await assistant.getMemorySummary(previous.sessionId)
       for (const text of expect.factsContain) if (!facts.some((fact) => fact.text.includes(text))) wrong(`no remembered fact contains "${text}"`)
     }
   }
-  return { id: scenario.id, problems, modelCalls: count.calls, lastStatus: previous?.result.status }
+  const watched = new Set([...Object.keys(scenario.files ?? {}), ...scenario.turns.flatMap((t) => [...Object.keys(t.expect.files ?? {}), ...(t.expect.absent ?? [])])])
+  const files: Record<string, string> = {}
+  for (const path of watched) {
+    const text = await read(path)
+    if (text !== undefined) files[path] = text
+  }
+  const sessions = [...new Set(turns.map((t) => t.session))]
+  const facts = new Set<string>()
+  for (const session of sessions) for (const fact of (await assistant.getMemorySummary(session)).facts) facts.add(fact.text)
+  return { id: scenario.id, problems, modelCalls: count.calls, lastStatus: previous?.result.status, turns, files, facts: [...facts] }
 }
