@@ -23,7 +23,7 @@ export interface Budget {
   tokens?: number
   /** Longest one run may take, not counting a wait for approval. */
   timeMs: number
-  /** Hedging policy for small calls: send a second request after this long. Declared only; not applied yet. */
+  /** Hedging of the node's structured calls: send a second request after this long (runtime hedging.ts). */
   hedgeAfterMs?: number
 }
 

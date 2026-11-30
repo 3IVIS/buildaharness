@@ -1,7 +1,7 @@
 // defineNode: turns a declaration and a body into the one function that both direct callers and flows call. Input and
 // output validation, approval, budget and failure behaviour are applied here, so no caller can leave them out.
 import { z } from 'zod'
-import { BudgetMeter, meteredModel, type BudgetDimension } from '@buildaharness/runtime'
+import { BudgetMeter, meteredModel, withSideCallPolicy, type BudgetDimension } from '@buildaharness/runtime'
 import type { NodeContext, NodeEnv, NodeFunction, NodePorts, NodeSpec, ObjectSchema, PortName } from './contract'
 import { slotMarker, renderPrompt } from './prompts'
 import { resolveSettings, settingProblem } from './settings'
@@ -118,12 +118,14 @@ export function defineNode<
     const ports = Object.fromEntries(spec.ports.map((port) => [port, env.ports![port]])) as Pick<NodePorts, P>
     const withModel = ports as Partial<NodePorts>
     if (withModel.model) {
-      const { modelCalls, tokens } = spec.budget
+      const { modelCalls, tokens, hedgeAfterMs } = spec.budget
       const used = (dimension: BudgetDimension, limit: number) =>
         new NodeError('budget', ref, `its budget of ${limit} ${dimension === 'tokens' ? 'tokens' : 'model call(s)'} is used up`)
       // time is the timer above, so that it also stops a node that makes no model call
       const meter = new BudgetMeter({ scope: ref, limits: { modelCalls, tokens }, parent: env.budget, error: used })
-      withModel.model = meteredModel(withModel.model, meter, { signal: controller.signal })
+      // hedged inside the meter: a call asked twice is one call of the budget, and both attempts' tokens count
+      const model = hedgeAfterMs === undefined ? withModel.model : withSideCallPolicy(withModel.model, { hedgeAfterMs })
+      withModel.model = meteredModel(model, meter, { signal: controller.signal })
     }
 
     const context: NodeContext<z.output<C>, P> = {

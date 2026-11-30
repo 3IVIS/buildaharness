@@ -25,8 +25,7 @@ import {
 import type { ShellToolsContext } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
 import { mergeStandingConstraints } from './constraint-check.js'
-import { withCostEstimate } from './turn-cost.js'
-import { checkSpendCap, EMPTY_SPEND_STATE, type SpendCapConfig, type SpendState } from './spend-cap.js'
+import { addTurnToSpend, checkSpendCap, EMPTY_SPEND_STATE, type SpendCapConfig, type SpendState } from './spend-cap.js'
 import { AUDIT_NUDGE_PREFIX } from './reply-audit.js'
 
 
@@ -300,13 +299,7 @@ export class AssistantSession {
 
   private async recordSpendNow(sessionId: string, usage: TokenUsage | undefined): Promise<void> {
     const state = await this.getSpendState(sessionId)
-    const costUsd = (usage ? withCostEstimate(usage, { model: this.model() }).costUsd : undefined) ?? 0
-    await this.memory.set(`spend:${sessionId}`, {
-      cumulativeCostUsd: state.cumulativeCostUsd + costUsd,
-      cumulativeCalls: state.cumulativeCalls + 1,
-      cumulativeInputTokens: state.cumulativeInputTokens + (usage?.inputTokens ?? 0),
-      cumulativeOutputTokens: state.cumulativeOutputTokens + (usage?.outputTokens ?? 0),
-    } satisfies SpendState)
+    await this.memory.set(`spend:${sessionId}`, addTurnToSpend(state, usage, { model: this.model() }))
   }
 
   /** Read-only — null means plan mode has never been entered (or was already exited/cancelled) for this session (or this `threadId`, once Phase 5's per-thread rescoping applies — see `planModeKey`). */

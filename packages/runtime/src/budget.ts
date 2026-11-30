@@ -4,12 +4,15 @@
 import { Budget, type BudgetData } from '@buildaharness/harness'
 import { FlowExecutionError } from './errors'
 import type { ChatOptions, ILLMClient, TokenUsage } from './llm-client'
+import { costOfUsage, type ModelPricing } from './pricing'
 
 export interface BudgetLimits {
   /** Model calls. A hedged call (see hedging.ts) is one call, whatever it sends. */
   modelCalls?: number
   /** Input plus output tokens, where the backend reports them; no further call is made once reached. */
   tokens?: number
+  /** Dollars, as the backend reports them or as priced from the table; no further call is made once reached. */
+  costUsd?: number
   /** Active time: from the first use of the meter, not counting pauses. */
   timeMs?: number
 }
@@ -19,6 +22,7 @@ export type BudgetDimension = keyof BudgetLimits
 const WHAT: Record<BudgetDimension, (limit: number) => string> = {
   modelCalls: (limit) => `budget of ${limit} model call(s) is used up`,
   tokens: (limit) => `budget of ${limit} tokens is used up`,
+  costUsd: (limit) => `budget of $${limit} is used up`,
   timeMs: (limit) => `budget of ${limit} ms is used up`,
 }
 
@@ -40,6 +44,7 @@ export interface ModelCallRecord {
   inputTokens: number
   outputTokens: number
   cachedInputTokens?: number
+  costUsd?: number
 }
 
 export interface BudgetMeterOptions {
@@ -50,6 +55,8 @@ export interface BudgetMeterOptions {
   /** What was already spent, as `toJSON` gave it, so a resumed run goes on from there. */
   used?: Partial<BudgetData>
   clock?: () => number
+  /** Prices calls that report tokens only; a child without its own uses its parent's. */
+  pricing?: ModelPricing
   /** The error to throw when one of this meter's own limits is reached. */
   error?: (dimension: BudgetDimension, limit: number) => Error
   /** Told of every call charged here, including those charged by a child. The record fills in as usage arrives. */
@@ -62,6 +69,7 @@ export class BudgetMeter {
   readonly scope: string
   readonly parent?: BudgetMeter
   private budget: Budget
+  private readonly pricing: ModelPricing
   private readonly clock: () => number
   private readonly makeError: (dimension: BudgetDimension, limit: number) => Error
   private readonly onCall?: (record: ModelCallRecord) => void
@@ -70,9 +78,10 @@ export class BudgetMeter {
   private pauses = 0
   private pausedMs = 0
 
-  constructor({ scope, limits = {}, parent, used, clock = Date.now, error, onCall }: BudgetMeterOptions) {
+  constructor({ scope, limits = {}, parent, used, clock = Date.now, pricing, error, onCall }: BudgetMeterOptions) {
     this.scope = scope
     this.parent = parent
+    this.pricing = pricing ?? parent?.pricing ?? {}
     this.clock = clock
     this.makeError = error ?? ((dimension, limit) => new BudgetExceededError(scope, dimension, limit))
     this.onCall = onCall
@@ -84,6 +93,7 @@ export class BudgetMeter {
       maxCalls: limits.modelCalls,
       maxTokens: limits.tokens,
       maxTime: limits.timeMs,
+      maxCost: limits.costUsd,
     })
   }
 
@@ -123,6 +133,7 @@ export class BudgetMeter {
   private reached(): Error | undefined {
     if (this.budget.remaining('calls') <= 0) return this.makeError('modelCalls', this.budget.maxCalls)
     if (this.budget.remaining('tokens') <= 0) return this.makeError('tokens', this.budget.maxTokens)
+    if (this.budget.remaining('cost') <= 0) return this.makeError('costUsd', this.budget.maxCost)
     if (this.elapsed() >= this.budget.maxTime) return this.makeError('timeMs', this.budget.maxTime)
     return undefined
   }
@@ -152,7 +163,9 @@ export class BudgetMeter {
     record.inputTokens += usage.inputTokens
     record.outputTokens += usage.outputTokens
     if (usage.cachedInputTokens !== undefined) record.cachedInputTokens = (record.cachedInputTokens ?? 0) + usage.cachedInputTokens
-    for (const meter of this.chain()) meter.budget = meter.budget.consume({ tokens: usage.inputTokens + usage.outputTokens })
+    const cost = costOfUsage(usage, this.pricing, record.model)
+    record.costUsd = (record.costUsd ?? 0) + cost
+    for (const meter of this.chain()) meter.budget = meter.budget.consume({ tokens: usage.inputTokens + usage.outputTokens, cost })
   }
 
   /** The least time left on the chain; Infinity when no meter limits time. */

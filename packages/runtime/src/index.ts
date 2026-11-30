@@ -10,6 +10,17 @@ export type { NodeHost, NodeCall, NodeEvent } from './node-host'
 export { BudgetMeter, BudgetExceededError, meteredModel } from './budget'
 export type { BudgetLimits, BudgetDimension, BudgetMeterOptions, ModelCallRecord } from './budget'
 export type { BudgetData } from '@buildaharness/harness'
+export { createModelClient, createModelServices } from './model-services'
+export type { ModelBackend, ModelBackendConfig, ModelClientPlatform, ModelServiceOptions } from './model-services'
+export { estimateCostUsd, withCostEstimate, costOfUsage } from './pricing'
+export type { ModelPriceUsd, ModelPricing } from './pricing'
+export { withSideCallPolicy, isTransientFailure, SIDE_CALL_HEDGE_AFTER_MS, SIDE_CALL_TIMEOUT_MS } from './hedging'
+export type { SideCallPolicyOptions } from './hedging'
+export {
+  createSpendMeter, withSpendCap, SpendCapReachedError, estimateInputTokens, withEstimatedInput,
+  checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE,
+} from './spend'
+export type { SpendMeter, SpendSnapshot, SpendStore, SpendStoreKeys, CountedUsage, SpendCapOptions, SpendCapConfig, SpendState, SpendCapCheck, SpendCapHints } from './spend'
 export { EventBus } from './events'
 export type { RuntimeEvent, NodeStartEvent, NodeCompleteEvent, NodeErrorEvent, NodeEventEvent, TokenChunkEvent, FlowPausedEvent, FlowCompleteEvent, FlowErrorEvent } from './events'
 export { FlowGraph } from './graph'

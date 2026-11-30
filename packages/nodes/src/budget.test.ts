@@ -61,6 +61,27 @@ describe('a registered node under a budget', () => {
     await expect(run(new BudgetMeter({ scope: 'run' }), scriptedModel(['a', 'b']), { step: { modelCalls: 1 } })).rejects.toMatchObject({ scope: 'node "step"' })
   })
 
+  it('hedges a slow structured call as the node declares, and counts it as one call', async () => {
+    let requests = 0
+    const slowFirst: ILLMClient = {
+      ...scriptedModel([]),
+      callChatStructured: async () => {
+        if (requests++ === 0) await new Promise((resolve) => setTimeout(resolve, 200))
+        return { content: 'ok' }
+      },
+    }
+    const judge = defineNode({
+      ...ask.spec,
+      id: 'test.hedged',
+      budget: { modelCalls: 1, timeMs: 1000, hedgeAfterMs: 5 },
+      run: async (_input, { ports }) => ({ text: (await ports.model.callChatStructured([], undefined, { structuredOutput: { schema: {} } })).content }),
+    })
+    const budget = new BudgetMeter({ scope: 'run' })
+    await judge({}, { ports: { model: slowFirst }, budget })
+    expect(requests).toBe(2)
+    expect(budget.toJSON().callsUsed).toBe(1)
+  })
+
   it('does not count the wait for approval against the run time', async () => {
     let now = 0
     const budget = new BudgetMeter({ scope: 'run', limits: { timeMs: 100 }, clock: () => now })
