@@ -17,6 +17,7 @@ import { InMemorySenderStore, SENDER_KINDS, SENDER_KIND_LABEL, buildSenderProfil
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import { filingSummary, suggestFiling, type FilingView } from './filing-suggestions.js'
 import { parseModelJson } from '../model-json.js'
+import type { CountProgress } from '../list-map.js'
 
 /**
  * The Email capabilities as one object a screen can drive (plans/aielia_email_capabilities_plan.html): catch up on a window, judge spam, propose
@@ -33,7 +34,7 @@ export type ModelFn = (system: string, user: string) => Promise<string>
 export type WorkbenchEvent =
   | { kind: 'step' | 'result' | 'error' | 'progress'; text: string }
   /** A running count for the chat ("Reviewing mail: 120 of 266"): replaced by each newer one, shown while the task runs. */
-  | { kind: 'count'; label: string; done: number; total: number }
+  | CountProgress
   | { kind: 'model_start'; n: number; label: string; userChars: number }
   | { kind: 'model_end'; n: number; label: string; ms: number; system: string; prompt: string; response: string }
   | { kind: 'model_error'; n: number; label: string; error: string }

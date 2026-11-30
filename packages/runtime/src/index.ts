@@ -56,3 +56,14 @@ export { loadFlowRun, deleteFlowRun, pendingNodes, FlowResumeError, FlowInterrup
 export type { FlowCheckpointing, FlowRunRecord, FlowRunStatus, InterruptedDecision, InterruptedNode, NodePhase } from './checkpoint'
 // Policy
 export type { PolicyDecision, ToolPolicy, ToolRequest } from './policy'
+// Running work under control: map over a list
+export { mapList, mapLimit } from './map-list'
+export type { ItemOutcome, MapListStatus, MapItemContext, MapBudget, MapListOptions, MapListResult } from './map-list'
+// Stop, and messages sent while a task runs
+export { TurnAbortedError, gateLlmClient, raceAbort, stoppableLlmClient } from './stop'
+export type { AbortGate } from './stop'
+export { MessageInbox, createInboxReconciler } from './inbox'
+export type { InboxMessage, Delivery, InboxReconciler } from './inbox'
+// Progress a surface can render inline
+export { progressText, progressNodeEvent, progressOf } from './progress'
+export type { ProgressEvent, CountProgress, StageProgress, ProgressListener } from './progress'

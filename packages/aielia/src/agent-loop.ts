@@ -16,6 +16,7 @@ import type {
   ToolDefinition,
   ReminderStore,
 } from '@buildaharness/runtime'
+import { mapList } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
 import type { DebugLogEntry } from './debug-log.js'
 import type { TraceEvent } from './trace-events.js'
@@ -1561,19 +1562,27 @@ export class AgentLoop {
     // shape as adapter/harness/recovery.py's RecoveryBudget. Only the `calls` dimension is used
     // here; cost/time/parallelism stay at their default-unbounded value since batch-research
     // doesn't track those today.
-    let turnBudget = new Budget({ maxCalls: BATCH_ABSOLUTE_TURN_CEILING }).consume({
+    const turnBudget = new Budget({ maxCalls: BATCH_ABSOLUTE_TURN_CEILING }).consume({
       calls: budgetState.callsPerItemHistory.reduce((sum, c) => sum + c, 0),
     })
     const allItems = [...probedResults.map((r) => r.item), ...remainingItems]
 
-    for (const item of remainingItems) {
-      if (turnBudget.isExhausted()) break
-      const budget = Math.max(1, Math.min(nextItemBudget(budgetState), turnBudget.remaining('calls')))
-      const resolution = await this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState)
-      resolutions.push(resolution)
-      budgetState.callsPerItemHistory.push(resolution.callsUsed)
-      turnBudget = turnBudget.consume({ calls: resolution.callsUsed })
-    }
+    // One item at a time (each item's allowance is calibrated on the ones before it); an item that throws fails the turn.
+    // Nothing is reserved up front: what an item really spent is charged when it finishes.
+    await mapList<string, BatchItemResolution>(
+      remainingItems,
+      {
+        onItemError: 'throw',
+        budget: { budget: turnBudget, reserve: () => ({}), charge: (o) => ({ calls: o.status === 'done' ? o.value.callsUsed : 0 }) },
+      },
+      async (item, _index, context) => {
+        const budget = Math.max(1, Math.min(nextItemBudget(budgetState), context.budget!.remaining('calls')))
+        const resolution = await this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState)
+        resolutions.push(resolution)
+        budgetState.callsPerItemHistory.push(resolution.callsUsed)
+        return resolution
+      },
+    )
 
     const notAttempted = remainingItems.slice(resolutions.length - probedResults.length)
     return { resolutions, notAttempted }
