@@ -7,7 +7,7 @@ import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
 import * as wiring from './harness-wiring.js'
-import { parseExpression, toPython, type Expression } from './expression.js'
+import { parseExpression, toPython, type Expression, terminationKeyword } from './expression.js'
 import { dumps, get, isName, replaceAll, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -1370,8 +1370,7 @@ return {${repr(outField)}: _final}
     if (truthy(termCond)) {
       let wanted = 'DONE'
       if (contains(termCond, ' contains ', 'termination_condition.expr')) {
-        const parts = text(termCond, 'termination_condition.expr').split(' contains ')
-        wanted = parts[parts.length - 1] as string
+        wanted = terminationKeyword(text(termCond, 'termination_condition.expr'))
       }
       termSnippet = `if ${repr(wanted)} in _last:
             break`

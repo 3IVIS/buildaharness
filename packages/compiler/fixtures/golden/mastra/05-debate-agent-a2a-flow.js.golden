@@ -75,7 +75,7 @@ const debateStep = createStep({
         })
         transcript.push(`[${role}]: ${text}`)
         lastMessage = text
-        if (lastMessage.includes("'VERDICT'")) break
+        if (lastMessage.includes("VERDICT")) break
       }
     }
     return { ...inputData, ["debate_transcript"]: transcript.join("\n") }

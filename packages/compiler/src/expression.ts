@@ -147,3 +147,11 @@ export function toJavaScript(e: Expression, path: (p: string) => string): string
   }
   return write(e)
 }
+
+/** The word a `... contains 'X'` termination condition looks for, without the quotes written around it. */
+export function terminationKeyword(expression: string): string {
+  let word = (expression.split(' contains ').pop() ?? '').trim()
+  while (word.startsWith("'") || word.startsWith('"')) word = word.slice(1)
+  while (word.endsWith("'") || word.endsWith('"')) word = word.slice(0, -1)
+  return word
+}

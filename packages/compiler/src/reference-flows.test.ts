@@ -148,10 +148,7 @@ describe.each(Object.entries(FLOWS))('%s', (flow, runtimes) => {
   })
 })
 
-// Bug, in the LangGraph and Mastra outputs: the quotes of "$.last_message contains 'VERDICT'" stay part of the text
-// searched for, so a debate only ends early if a speaker writes VERDICT with the quotes around it. The CrewAI and
-// Microsoft Agent Framework outputs strip them. The Python test only checked that VERDICT reached the transcript,
-// which it does with or without the early exit.
+// A debate ends early on the word itself, not on the word with the condition's quotes around it.
 describe('debate termination keyword (reference flow 05)', () => {
   const spec = JSON.parse(readFileSync(join(ROOT, 'flows/05-debate-agent-a2a-flow.json'), 'utf8')) as RawSpec
 
@@ -163,11 +160,11 @@ describe('debate termination keyword (reference flow 05)', () => {
     expect(compileMaf(spec).code).toContain("termination_keyword='VERDICT'")
   })
 
-  it.fails('LangGraph searches for the bare word', () => {
+  it('LangGraph searches for the bare word', () => {
     expect(compileLangGraph(spec).code).toContain("if 'VERDICT' in _last:")
   })
 
-  it.fails('Mastra searches for the bare word', () => {
+  it('Mastra searches for the bare word', () => {
     expect(compileMastra(spec).code).toContain('lastMessage.includes("VERDICT")')
   })
 })

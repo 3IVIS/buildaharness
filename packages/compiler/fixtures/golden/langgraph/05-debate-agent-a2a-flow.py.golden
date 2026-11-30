@@ -298,7 +298,7 @@ def node_debate(state: FlowState) -> dict:
             _resp = _llm.invoke([HumanMessage(content=f'You are {_role}. {_last}')])
             _last = _resp.content
             _log.append(f'[{_role}]: {_last}')
-            if "'VERDICT'" in _last:
+            if 'VERDICT' in _last:
                 break
     return {'debate_transcript': chr(10).join(_log)}
 

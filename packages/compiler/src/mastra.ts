@@ -5,7 +5,7 @@
 // different things to the generated code, so the compiler reads it the way the Python did.
 import { checkShape } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
-import { parseExpression, toJavaScript } from './expression.js'
+import { parseExpression, toJavaScript, terminationKeyword } from './expression.js'
 import { acts, hasControlState } from './harness-wiring.js'
 import { dumps, get, isName, lookup, replaceAll, repr, splitOnce, str, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
@@ -812,7 +812,7 @@ ${merge}
     const declared = [...new Map(members.map((m) => [m.ref, m])).values()]
     const agent_inits = declared.map((m) => `    const ${agentName(m.ref)}Model = _openaiProvider(${dumps(m.model)}) // ${note(m.role)}`).join('\n')
     warnings.push(`agent_debate '${nid}': multi-agent loop synthesised — consider using Mastra's Agent API with custom turn management for production`)
-    const keyword = term_cond.includes(' contains ') ? (term_cond.split(' contains ').pop() as string) : 'VERDICT'
+    const keyword = term_cond.includes(' contains ') ? terminationKeyword(term_cond) : 'VERDICT'
     const _break_cond = term_cond ? `if (lastMessage.includes(${dumps(keyword)})) break` : ''
     const termination = term_cond ? dumps(term_cond) : 'max_rounds reached'
     const model_map = declared.map((m) => `      [${dumps(`${agentName(m.ref)}Model`)}]: ${agentName(m.ref)}Model,`).join('\n')
