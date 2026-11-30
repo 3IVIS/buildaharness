@@ -301,3 +301,19 @@ async def test_langgraph_reports_a_blocked_control_state_as_a_failed_run(client,
     assert job["status"] == "error" and "blocked_state" in job["error"], job
     assert _events(job)["last"][-1] == "done"  # moving values is not an action
     assert _events(job)["save"][-1] == "error"
+
+
+@pytest.mark.parametrize("runtime", ["crewai", MAF])
+async def test_a_blocked_control_state_is_reported_as_a_failed_run(client, auth_headers, request, runtime) -> None:
+    request.getfixturevalue("maf" if runtime == MAF else "crewai")
+    broken = {"id": "c1", "type": "pairwise", "severity": "SYSTEM_BREAKING", "scope": "global", "description": "d"}
+    spec = _flow(
+        {"id": "gate", "type": "control_state"},
+        {"id": "save", "type": "memory_write", "store_id": "s", "key_expr": "$.state.message", "value_expr": "1"},
+        state_schema={"type": "object", "properties": {"message": {}, "world_model_state": {}}},
+        harness_meta={"enabled": True},
+    )
+    inputs = {"message": "hello", "world_model_state": {"observations": [], "contradictions": [broken]}}
+    job = await _status(client, auth_headers, await _start(client, auth_headers, runtime, spec, inputs))
+    assert job["status"] == "error" and "blocked_state" in job["error"], job
+    assert _events(job)["save"][-1] == "error"

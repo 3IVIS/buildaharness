@@ -56,12 +56,13 @@ const PYTHON = [
   },
   {
     runtime: 'CrewAI', compile: compileCrewAI, unit: ['task_wm_1', 'Task('],
-    setup: '_harness_state = _build_harness_run_state(',
-    nodeMark: (type: string) => `Harness ${type} node executed`,
+    setup: '_harness_latest = _build_harness_run_state(',
+    // control_state is carried out in Python; the other harness nodes are tasks for a model
+    nodeMark: (type: string) => (type === 'control_state' ? '# Write back mutated harness structures' : `Harness ${type} node executed`),
   },
   {
     runtime: 'Microsoft Agent Framework', compile: compileMaf, unit: ['wm_1'],
-    setup: '_harness_state = _build_harness_run_state(',
+    setup: '_harness_state = harness_state()',
     nodeMark: (_type: string) => '# Write back mutated harness structures',
   },
 ]

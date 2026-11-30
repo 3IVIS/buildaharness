@@ -334,34 +334,7 @@ _HARNESS_RUNS_KEPT: int | None = ${checkpointed(spec) ? 'None' : '1000'}
 `
 
 /** In a flow with a control_state node, what a node that acts calls first. */
-const ACTION_GATE = `# ─── Action gate ─────────────────────────────────────────────────────────────
-from harness.escalation import EscalationHalt as _EscalationHalt, SurfaceBlocker as _SurfaceBlocker
-from harness.gates import action_gate as _action_gate
-
-
-def _check_action(state: dict, node_id: str) -> None:
-    """The harness's action gate: while the control state is BLOCKED nothing is done, and the run halts."""
-    run = harness_state(state.get('_harness_run', ''))
-    control = run.control_state
-    verdict = _action_gate(None, control_state=control, world_model=run.world_model,
-                           diagnostics=run.diagnostics, failure_diagnostics=run.failure_diagnostics)
-    if verdict == 'PASS':
-        return
-    raise _EscalationHalt(_SurfaceBlocker(
-        reason='blocked_state',
-        missing_info=[f'{b.recovery_action_class} ({b.dimension})' for b in control.block_mask]
-        or ['human clarification required'],
-        current_task_summary=f'node {node_id!r} was not run: the control state is BLOCKED',
-    ))
-
-`
-
-/** The node types that call a model, a tool, a store or other code. */
-const ACTING_TYPES = new Set(['llm_call', 'tool_invoke', 'memory_read', 'memory_write', 'agent_role', 'agent_debate', 'subgraph'])
-const acts = (node: Node): boolean =>
-  ACTING_TYPES.has(node.type) ||
-  (node.type === 'transform' && get<unknown>(node, 'mode', 'mapping') === 'fn_ref' && truthy(get(node, 'fn_ref', ''))) ||
-  (node.type === 'parallel_join' && get<unknown>(node, 'join_reducer', 'merge') === 'fn_ref' && truthy(get(node, 'join_fn_ref', '')))
+const ACTION_GATE = wiring.actionGate('state: dict, node_id: str', "harness_state(state.get('_harness_run', ''))")
 
 
 const QDRANT_HELPER = `def _qdrant_search(
@@ -655,7 +628,7 @@ const usesHarness = (spec: RawSpec): boolean =>
   truthy(get(harnessMetaOf(spec), 'enabled', null)) || get<Node[]>(spec, 'nodes', []).some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
 const nodesOf = (spec: RawSpec) => get<Node[]>(spec, 'nodes', [])
 const hasHarnessNodes = (spec: RawSpec): boolean => nodesOf(spec).some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
-const hasControlState = (spec: RawSpec): boolean => nodesOf(spec).some((n) => n.type === 'control_state')
+const hasControlState = (spec: RawSpec): boolean => wiring.hasControlState(nodesOf(spec))
 /** An agent whose tool calls a person approves pauses too. */
 const approvesTools = (n: Node): boolean => n.type === 'agent_role' && dictOrEmpty(get(n, 'config', null), 'config')['tool_approval'] === 'human'
 const pauses = (spec: RawSpec): boolean => nodesOf(spec).some((n) => n.type === 'hitl_breakpoint' || approvesTools(n))
@@ -1022,7 +995,7 @@ function nodeCode(node: Node, { spec, failRoutes, contexts, outputKeys, warnings
     }
   }
   // the gate goes first: before a pause for approval, and outside a retry that would swallow it
-  const gate = hasControlState(spec) && acts(node) ? `_check_action(state, ${repr(nid)})\n` : ''
+  const gate = hasControlState(spec) && wiring.acts(node) ? `_check_action(state, ${repr(nid)})\n` : ''
   const ctx = (ctxLines.length ? `${ctxLines.join('\n')}\n` : '') + gate
   // the state as data, without the harness run's id
   const hidden = hasHarnessNodes(spec)

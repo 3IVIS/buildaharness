@@ -7,6 +7,8 @@
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
+import * as harnessNodes from './harness-nodes.js'
+import * as wiring from './harness-wiring.js'
 import { get, isName, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -116,7 +118,7 @@ export function safeId(id: unknown): string {
 
 /** Names the generated module uses itself; a variable of the same name would replace them. */
 const TAKEN = new Set(
-  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks _debate _ends bool dict float int list str type'.split(' '),
+  'Agent Task Crew Process LLM BaseTool TaskOutput Future Callable os crew _executor _executor_model _inputs _sub _make_llm _flow_state _routes _fixed _stored _runs _took _again _loop _subflows _subflow_depth _subflow _output_tasks _debate _ends harness_state load_process list_processes get_current_step complete_step _check_action _new_harness_state _start_run _GatedTask _ACTS bool dict float int list str type'.split(' '),
 )
 
 /** The variable an agent or tool is held in: its id, with `_` added when Python or the module already uses the word. */
@@ -674,13 +676,22 @@ function routing(spec: RawSpec, warnings: string[]): Routing {
 }
 
 /** What the steps need before the tasks: the runtime, the graph, and the memory functions the flow uses. */
+/** The step runtime; in a gated flow a task that is to run passes the action gate first. */
+const stepRuntime = (gated: boolean): string =>
+  gated
+    ? STEP_HEADER.replace(
+        '        if not _runs(self.node_id):\n            return False\n',
+        '        if not _runs(self.node_id):\n            return False\n        if self.node_id in _ACTS:\n            _check_action(self.node_id)\n',
+      )
+    : STEP_HEADER
+
 function stepHeader(spec: RawSpec, graph: Routing): string {
   const memory = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'memory_read' || n.type === 'memory_write')
   const subgraphs = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'subgraph')
   const debates = get<Node[]>(spec, 'nodes', []).some((n) => n.type === 'agent_debate')
   const table = (map: Map<string, string[]>) => repr(Object.fromEntries(map))
   return [
-    STEP_HEADER,
+    stepRuntime(wiring.hasControlState(get<Node[]>(spec, 'nodes', []))),
     `_BEFORE: dict = ${table(graph.before)}\n_CHOICES: dict = ${table(graph.choices)}\n`,
     graph.loops.length ? `_BACK: list = [${graph.back.map(([from, to]) => `(${repr(from)}, ${repr(to)})`).join(', ')}]\n${LOOP_HELPERS}` : '',
     memory ? MEMORY_HELPERS : '',
@@ -892,8 +903,28 @@ _sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).reso
                         if globals().get('__file__') else _os.getcwd()))
 from harness.runtime import build_harness_run_state as _build_harness_run_state
 
-# HarnessRunState, seeded the way the TS initializeHarness seeds a run
-_harness_state = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID", "run-1"))
+import contextvars as _contextvars, uuid as _uuid_run
+
+# One HarnessRunState per run: a kickoff makes its own.
+_harness_var = _contextvars.ContextVar('_harness_state', default=None)
+_harness_latest = None
+
+
+def _new_harness_state():
+    global _harness_latest
+    # seeded the way the TS initializeHarness seeds a run
+    _harness_latest = _build_harness_run_state(_os.environ.get("HARNESS_RUN_ID") or _uuid_run.uuid4().hex)
+    _harness_var.set(_harness_latest)
+    return _harness_latest
+
+
+def harness_state():
+    """The HarnessRunState of the run in progress; outside one, that of the latest run."""
+    run = _harness_var.get()
+    if run is None:
+        run = _harness_latest
+    return run if run is not None else _new_harness_state()
+
 
 try:
     from harness.process_tools import list_processes as _list_processes
@@ -902,13 +933,76 @@ try:
     from harness.process_tools import complete_step as _complete_step
     from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
     def list_processes(): return _list_processes(_concept_registry)
-    def load_process(concept_id): return _load_process(concept_id, _harness_state.task_graph, _concept_registry)
-    def get_current_step(): return _get_current_step(_harness_state.task_graph)
-    def complete_step(step_id): return _complete_step(step_id, _harness_state.task_graph)
+    def load_process(concept_id): return _load_process(concept_id, harness_state().task_graph, _concept_registry)
+    def get_current_step(): return _get_current_step(harness_state().task_graph)
+    def complete_step(step_id): return _complete_step(step_id, harness_state().task_graph)
 except ImportError:
     pass
 
 `
+
+/** The before_kickoff callback that gives a run its harness state. */
+const START_RUN = `def _start_run(inputs):
+    _new_harness_state()
+    return inputs
+
+`
+
+/** As START_RUN, in hybrid mode, whose first Python steps run when the module is loaded. */
+const START_HYBRID_RUN = `_harness_kicked = False
+
+
+def _start_run(inputs):
+    global _harness_kicked
+    # the Python steps that ran when this module was loaded belong to the first run
+    if _harness_kicked:
+        _new_harness_state()
+    else:
+        _harness_var.set(harness_state())
+    _harness_kicked = True
+    return inputs
+
+`
+
+/** In hybrid mode, where the other tasks are plain Tasks: one that passes the action gate before it asks a model. */
+const GATED_TASK = `class _GatedTask(Task):
+    gate_node: str = ''
+
+    def execute_sync(self, agent=None, context=None, tools=None):
+        _check_action(self.gate_node)
+        return super().execute_sync(agent, context, tools)
+
+    def execute_async(self, agent=None, context=None, tools=None):
+        _check_action(self.gate_node)
+        return super().execute_async(agent, context, tools)
+
+`
+
+/** The harness state of a run, and in a flow with a control_state node the gate its tasks and steps pass. */
+function harnessSection(nodes: Node[], hybrid: boolean): string {
+  const parts = [HARNESS_PREAMBLE, hybrid ? START_HYBRID_RUN : START_RUN]
+  if (wiring.hasControlState(nodes)) {
+    parts.push(wiring.actionGate('node_id: str', 'harness_state()'))
+    if (hybrid) parts.push(GATED_TASK)
+    else {
+      // every task asks a model or acts, apart from the Python steps that only move or read values
+      const free = (n: Node) => ['input', 'output', 'annotation', 'parallel_fork', 'condition', 'control_state'].includes(n.type) || (n.type === 'transform' && !isFnRefTransform(n))
+      parts.push(`# the nodes whose task passes the gate\n_ACTS = frozenset(${repr(nodes.filter((n) => !free(n)).map((n) => n.id))})\n`)
+    }
+  }
+  return parts.join('')
+}
+
+/** A control_state node, carried out in Python as in the other exports: a function of the state, over the run's harness. */
+function controlStateFunction(spec: RawSpec, node: Node): string[] {
+  dictOrEmpty(get(node, 'harness_config', null), 'node.harness_config')
+  const inputKey = get<unknown>(dictOrEmpty(get(spec, 'harness_meta', null), 'spec.harness_meta'), 'input_key', 'input')
+  const core = harnessNodes.controlState(node, 'diagnostics', 'world_model')
+  const body = wiring.harnessBody(node, { core, inputKey, appends: false, repr })
+  const lines = body.split('\n').map((line) => (line ? `    ${line}` : ''))
+  while (lines[lines.length - 1] === '') lines.pop()
+  return [`def _harness_node_${safeId(node.id)}(state: dict) -> dict:`, '    _harness_state = harness_state()', ...lines, '']
+}
 
 function header(spec: RawSpec): string {
   const name = str(get(spec, 'name', get(spec, 'id', 'unknown')))
@@ -1241,7 +1335,8 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
   const answers = new Map<string, string>()
   /** Ids of the nodes that have a task so far: only these can be another task's context. */
   const emitted = new Set<unknown>()
-  const taskClass = graph ? '_StateTask' : 'Task'
+  const gated = wiring.hasControlState(get<Node[]>(spec, 'nodes', []))
+  const taskClass = graph ? '_StateTask' : gated ? '_GatedTask' : 'Task'
   /** Agents already given an async task: an agent cannot run two at once, so the next such task gets a copy. */
   const busy = new Set<string>()
   const asyncAgent = (name: string, vid: string) => {
@@ -1291,6 +1386,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     const open = (kind: string) => {
       lines.push(`task_${vid} = ${kind}(`)
       if (graph) lines.push(`    node_id=${repr(nid)},`)
+      if (kind === '_GatedTask') lines.push(`    gate_node=${repr(nid)},`)
       crewTasks.push(`task_${vid}`)
       emitted.add(nid)
     }
@@ -1318,6 +1414,27 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
     const contextLine = (ids: unknown[]) => {
       const ctx_vars = ids.map((c) => `task_${safeId(c)}`).join(', ')
       return `    context=[${ctx_vars}],`
+    }
+
+    // a hybrid Python step that acts passes the gate first
+    const gate = (out: string[]) => {
+      if (gated) out.push(`_check_action(${repr(nid)})`)
+    }
+
+    // ── control_state: carried out in Python, so that a BLOCKED run stops ─
+    if (ntype === 'control_state') {
+      lines.push(...controlStateFunction(spec, node))
+      if (hybrid) {
+        python(ntype).push(`_flow_state.update(_harness_node_${vid}(_flow_state))`, '')
+        continue
+      }
+      lines.push(`def _step_${vid}() -> str:`, `    return _set(_harness_node_${vid}(_flow_state))`, '')
+      open('_CodeTask')
+      lines.push(`    description=${repr(`${ntype} '${nid}' (Python)`)},`, "    expected_output='Python step.',", '    agent=_executor,', `    step=_step_${vid},`)
+      const sources = mergedContext()
+      if (sources.length) lines.push(contextLine(sources))
+      lines.push(')', '')
+      continue
     }
 
     // ── harness node types ───────────────────────────────────────────────
@@ -1488,6 +1605,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
 
       // read in Python, so that _flow_state is filled before the Crew runs
       const qkey = lastSegment(queryExpr, 'node.query_expr')
+      gate(lines)
       if (retrieval_mode === 'semantic' && backend === 'qdrant') {
         const inst_name = `${safeId(store_id)}_search_tool`
         lines.push(`# memory_read: ${nid} → ${str(store_id)} (qdrant, semantic) [hybrid Python]`, 'try:', `    _q_${vid} = str(_flow_state.get(${repr(qkey)}, '') or '') if ${repr(qkey)} else ''`, `    if _q_${vid}:`, `        _flow_state[${repr(out_key)}] = ${inst_name}._run(_q_${vid})`, '    else:', `        _flow_state.setdefault(${repr(out_key)}, None)`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_read:${nid} -> {type(_me).__name__}: {_me}')`, `    _flow_state.setdefault(${repr(out_key)}, None)`, '')
@@ -1512,6 +1630,7 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       const kkey = lastSegment(key_expr, 'node.key_expr')
       const vkey = lastSegment(val_expr, 'node.value_expr')
       const out = python(ntype)
+      gate(out)
       if (backend === 'redis') {
         out.push(`# memory_write: ${nid} → ${str(store_id)} (redis, ${str(write_mode)}) [hybrid Python]`, 'try:', '    import redis as _redis_mod, json as _wjson', "    _redis_w = _redis_mod.from_url(os.environ.get('REDIS_URL', 'redis://localhost:6379'))", `    _wkey_${vid} = str(_flow_state.get(${repr(kkey)}, '') or '') if ${repr(kkey)} else ''`, `    _wval_${vid} = _flow_state.get(${repr(vkey)})`, `    if _wkey_${vid} and _wval_${vid} is not None:`, `        _redis_w.set(f'profile:{_wkey_${vid}}', _wjson.dumps(_wval_${vid}, default=str))`, "        _flow_state.setdefault('_memory_write_log', []).append(", `            {'store': ${repr(store_id)}, 'key': _wkey_${vid}, 'status': 'written'})`, 'except Exception as _me:', "    _flow_state.setdefault('_fn_ref_errors', []).append(", `        f'memory_write:${nid} -> {type(_me).__name__}: {_me}')`, '')
       } else {
@@ -1529,7 +1648,9 @@ function tasks(spec: RawSpec, sortedNodes: Node[], warnings: string[], hybrid: b
       if (hybrid && isFnRef) {
         // Python, not an LLM task: it runs at exec() time, before the tasks resolve their placeholders
         const parts = fnRefParts(fn_ref)
-        python(ntype).push(`# transform fn_ref: ${str(fn_ref)} (Python, hybrid mode)`, `_fn_ref(${repr(parts[0])}, ${repr(parts[1])})`, '')
+        const out = python(ntype)
+        gate(out)
+        out.push(`# transform fn_ref: ${str(fn_ref)} (Python, hybrid mode)`, `_fn_ref(${repr(parts[0])}, ${repr(parts[1])})`, '')
         continue
       }
       let desc: string
@@ -1600,7 +1721,7 @@ const PROCESSES = new Map<unknown, string>([
   ['consensual', 'Process.sequential'], // no direct equivalent
 ])
 
-function crewAndKickoff(spec: RawSpec, crewTasks: string[], copies: string[], hybrid: boolean, stepped: boolean, post: string): string {
+function crewAndKickoff(spec: RawSpec, crewTasks: string[], copies: string[], hybrid: boolean, stepped: boolean, harnessed: boolean, post: string): string {
   const agentIds = new Set<unknown>(get<Node[]>(spec, 'agents', []).map((a) => key(a.id, 'agent.id')))
   const flowConfig = dict(get(spec, 'flow_config', {}), 'spec.flow_config')
   const processType = get<unknown>(flowConfig, 'process_type', 'sequential')
@@ -1637,7 +1758,9 @@ function crewAndKickoff(spec: RawSpec, crewTasks: string[], copies: string[], hy
     lines.push('    # memory/tracing disabled in hybrid mode (state via _flow_state; Langfuse via adapter)')
   }
 
-  if (stepped) lines.push('    before_kickoff_callbacks=[_before_kickoff],', '    after_kickoff_callbacks=[_after_kickoff],')
+  const before = [...(harnessed ? ['_start_run'] : []), ...(stepped ? ['_before_kickoff'] : [])]
+  if (before.length) lines.push(`    before_kickoff_callbacks=[${before.join(', ')}],`)
+  if (stepped) lines.push('    after_kickoff_callbacks=[_after_kickoff],')
   lines.push('    verbose=True,', ')', '')
 
   // example kickoff inputs from state_schema.required
@@ -1704,7 +1827,10 @@ export function compileCrewAI(input: RawSpec): CompileResult {
   const harnessEnabled = harnessMetaEnabled(spec)
   // Hybrid mode (fn_ref transforms run as Python beside the CrewAI tasks) only for harness flows that have them.
   const hybrid = harnessEnabled && hasFnRefs(spec)
-  const stepped = !hybrid && nodes.some((n) => CODE_NODES.has(n.type))
+  // a control_state node is a Python step too, and a flow that has one needs the harness state whatever harness_meta says
+  const gated = wiring.hasControlState(nodes)
+  const harnessed = harnessEnabled || gated
+  const stepped = !hybrid && (gated || nodes.some((n) => CODE_NODES.has(n.type)))
   let sortedNodes = topoSort(nodes, edges)
 
   // built in the Python's order, so that bad input fails at the same place
@@ -1717,10 +1843,10 @@ export function compileCrewAI(input: RawSpec): CompileResult {
   const copies: string[] = []
   const deferred: string[] = []
   const taskSection = tasks(spec, sortedNodes, warnings, hybrid, graph, crewTasks, copies, deferred)
-  const crewSection = crewAndKickoff(spec, crewTasks, copies, hybrid, stepped, postCrew(sortedNodes, deferred))
+  const crewSection = crewAndKickoff(spec, crewTasks, copies, hybrid, stepped, harnessed, postCrew(sortedNodes, deferred))
   const stateHeader = hybrid ? STATE_HEADER : graph ? stepHeader(spec, graph) : ''
 
-  const code = [head, harnessEnabled ? HARNESS_PREAMBLE : '', stateHeader, toolSection, agentSection, taskSection, crewSection]
+  const code = [head, harnessed ? harnessSection(nodes, hybrid) : '', stateHeader, toolSection, agentSection, taskSection, crewSection]
     .filter(Boolean)
     .join('\n\n')
   return { code, warnings }

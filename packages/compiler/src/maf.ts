@@ -233,8 +233,24 @@ _sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).reso
                         if globals().get('__file__') else _os.getcwd()))
 from harness.runtime import build_harness_run_state as _build_harness_run_state
 
-# HarnessRunState, seeded the way the TS initializeHarness seeds a run
-_harness_state = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID", "run-1"))
+import uuid as _uuid_run
+
+# One HarnessRunState per run. A resume runs the flow again from the start, so it builds its state again too.
+_HARNESS: ContextVar[Any] = ContextVar('_harness_state', default=None)
+
+
+def _new_harness_state() -> None:
+    # seeded the way the TS initializeHarness seeds a run
+    _HARNESS.set(_build_harness_run_state(_os.environ.get("HARNESS_RUN_ID") or _uuid_run.uuid4().hex))
+
+
+def harness_state() -> Any:
+    """The HarnessRunState of the run in progress."""
+    run = _HARNESS.get()
+    if run is None:
+        raise RuntimeError('no flow is running: each run has a harness state of its own')
+    return run
+
 
 try:
     from harness.process_tools import list_processes as _list_processes
@@ -243,9 +259,9 @@ try:
     from harness.process_tools import complete_step as _complete_step
     from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
     def list_processes(): return _list_processes(_concept_registry)
-    def load_process(concept_id): return _load_process(concept_id, _harness_state.task_graph, _concept_registry)
-    def get_current_step(): return _get_current_step(_harness_state.task_graph)
-    def complete_step(step_id): return _complete_step(step_id, _harness_state.task_graph)
+    def load_process(concept_id): return _load_process(concept_id, harness_state().task_graph, _concept_registry)
+    def get_current_step(): return _get_current_step(harness_state().task_graph)
+    def complete_step(step_id): return _complete_step(step_id, harness_state().task_graph)
 except ImportError:
     pass
 
@@ -322,7 +338,8 @@ function harnessStep(node: Dict, spec: RawSpec, model: unknown): string {
   checkHarnessSettings(node)
   const core = (HARNESS[node['type']] as (n: Dict, model: unknown) => string)(node, model)
   const inputKey = get<unknown>(dictOr(spec['harness_meta'], 'harness_meta'), 'input_key', 'input')
-  return `${indentLines(splitLines(wiring.harnessBody(node, { core, inputKey, appends: false, repr })))}\n`
+  const body = `_harness_state = harness_state()\n${wiring.harnessBody(node, { core, inputKey, appends: false, repr })}`
+  return `${indentLines(splitLines(body))}\n`
 }
 
 // ─── Code sections ───────────────────────────────────────────────────────────
@@ -735,6 +752,14 @@ function failBranch(node: Node) {
   return { fb_target, fb_retry }
 }
 
+/** Any harness node needs the harness state, whatever harness_meta says. */
+const usesHarness = (spec: RawSpec): boolean =>
+  truthy(dictOr(spec['harness_meta'], 'harness_meta')['enabled']) || get<Node[]>(spec, 'nodes', []).some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
+
+/** The gate call of a node that acts, in a flow with a control_state node; '' for any other. */
+const gateCall = (node: Node, spec: RawSpec): string =>
+  wiring.hasControlState(get<Node[]>(spec, 'nodes', [])) && wiring.acts(node) ? `_check_action(${repr(node.id)})\n` : ''
+
 const NO_FUNCTION = new Set(['input', 'output', 'annotation', 'condition', 'parallel_fork', 'parallel_join'])
 
 /** The async function for one node; null for the nodes the flow runner handles itself. */
@@ -749,7 +774,8 @@ function nodeFunction(node: Node, spec: RawSpec, contextMap: Map<unknown, unknow
   const tools = dictOr(spec['tools'], 'tools')
 
   const ctx_sources = contextMap.get(nid) ?? []
-  const ctx = ctx_sources.length ? `${`# context_from: ${str(ctx_sources)}  (ADR-001 — shared state)`}\n` : ''
+  // the gate goes first: before a pause for approval, and outside a retry that would swallow it
+  const ctx = (ctx_sources.length ? `${`# context_from: ${str(ctx_sources)}  (ADR-001 — shared state)`}\n` : '') + gateCall(node, spec)
 
   if (NO_FUNCTION.has(ntype)) return null
 
@@ -1274,7 +1300,7 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     if (join !== undefined) forkToJoin.set(fork, join)
   }
 
-  const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', '    on_node_error: Optional[Callable] = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', "    # _hitl_resume: a pause node's id to the list of a person's answers, one for each time it asked.", '    if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):', '        raise TypeError("_hitl_resume maps a pause node\'s id to the list of its answers")', "    _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})", '']
+  const lines: string[] = ['# ─── Flow runner ─────────────────────────────────────────────────────────────', '', 'async def _run_flow_async(', '    inputs:        dict,', '    on_node_start: Optional[Callable] = None,', '    on_node_done:  Optional[Callable] = None,', '    _hitl_resume:  Optional[dict]     = None,', '    on_node_error: Optional[Callable] = None,', ') -> dict:', '    """Execute all flow nodes in topological order, emitting timing callbacks."""', '    state = dict(inputs)', "    # _hitl_resume: a pause node's id to the list of a person's answers, one for each time it asked.", '    if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):', '        raise TypeError("_hitl_resume maps a pause node\'s id to the list of its answers")', "    _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})", ...(usesHarness(spec) ? ['    _new_harness_state()'] : []), '']
   const nodeName = nodeNames(spec)
   const visited = new Set<unknown>()
 
@@ -1286,6 +1312,8 @@ function flowRunner(spec: RawSpec, warnings: string[], routes: Map<string, strin
     let merged: string
     if (reducer === 'fn_ref' && truthy(join_fn_ref)) {
       const [module, fn] = refParts(join_fn_ref, 'join')
+      const gate = gateCall(node, spec)
+      if (gate) out.push(`    ${gate.trimEnd()}`)
       out.push('    import importlib as _ilib', `    _join_fn = _ilib.import_module(${repr(module)}).__dict__[${repr(fn)}]`)
       merged = '_join_fn(list(state.values()))'
     } else if (reducer === 'append') merged = '[v for v in state.values() if v is not None]'
@@ -1510,9 +1538,6 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
 
   const sorted = topoSort(nodes, edges)
   const contextMap = buildContextMap(edges)
-  // any harness node needs the harness state, whatever harness_meta says
-  const harnessEnabled = truthy(dictOr(spec['harness_meta'], 'harness_meta')['enabled']) || nodes.some((n) => wiring.HARNESS_NODE_TYPES.has(n.type))
-
   const parts = [
     header(spec),
     imports(spec),
@@ -1523,7 +1548,8 @@ export function compileMaf(input: RawSpec, extraToolImpls: Record<string, MafToo
     memoryStores(spec),
     toolStubs(graphSpec, extraToolImpls),
     hasOutputMap(spec) ? toolFieldHelper : '',
-    harnessEnabled ? harnessPreamble() : '',
+    usesHarness(graphSpec) ? harnessPreamble() : '',
+    wiring.hasControlState(nodes) ? wiring.actionGate('node_id: str', 'harness_state()') : '',
   ]
 
   const nodeFunctions: string[] = ['# ─── Node functions ──────────────────────────────────────────────────────────', '']
