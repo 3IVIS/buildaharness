@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process'
-import { readFileSync, existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
@@ -13,6 +13,19 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 async function lint(file, code) {
   const [result] = await new ESLint({ cwd: ROOT }).lintText(code, { filePath: join(ROOT, file) })
   return result.messages.filter((m) => m.ruleId === 'layers/direction').map((m) => m.message)
+}
+
+/** The package folders that are part of the repository: other folders on a developer's disk are not. */
+function repositoryPackages() {
+  const has = (dir) => existsSync(join(ROOT, 'packages', dir, 'package.json'))
+  try {
+    const tracked = execFileSync('git', ['ls-files', 'packages'], { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' })
+    const files = new Set(tracked.split('\n'))
+    return readdirSync(join(ROOT, 'packages')).filter((dir) => files.has(`packages/${dir}/package.json`))
+  } catch {
+    // a copy without .git (the documented counts are computed in one) holds only repository files
+    return readdirSync(join(ROOT, 'packages')).filter(has)
+  }
 }
 
 describe('dependency direction lint', () => {
@@ -55,14 +68,8 @@ describe('dependency direction lint', () => {
   })
 
   it('has a place for every workspace package', () => {
-    // tracked packages only: other folders on a developer's disk are not part of the repository
-    const tracked = execFileSync('git', ['ls-files', 'packages/*/package.json'], { cwd: ROOT, encoding: 'utf8' })
-    const missing = tracked
-      .split('\n')
-      .filter((file) => file.split('/').length === 3)
-      .map((file) => file.split('/')[1])
-      .filter((dir) => !LAYERS[`packages/${dir}`])
-    expect(tracked).toContain('packages/aielia/package.json')
+    const missing = repositoryPackages().filter((dir) => !LAYERS[`packages/${dir}`])
+    expect(repositoryPackages()).toContain('aielia')
     expect(missing).toEqual([])
   })
 
