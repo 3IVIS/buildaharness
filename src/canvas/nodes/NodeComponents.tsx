@@ -164,6 +164,15 @@ export function TransformNode({ id, selected, data }: NodeProps & { data: NodeDa
   )
 }
 
+// ─── registered_node ───────────────────────────────────────────────────────
+
+export function RegisteredNodeView({ id, selected, data }: NodeProps & { data: NodeData }) {
+  const ref = `${(data.node_id as string) || '(none)'}@${(data.node_version as number) ?? '?'}`
+  return (
+    <BaseNode id={id} type="registered_node" selected={selected} data={data} preview={trunc(ref)} />
+  )
+}
+
 // ─── agent_role ────────────────────────────────────────────────────────────
 
 export function AgentRoleNode({ id, selected, data }: NodeProps & { data: NodeData }) {

@@ -20,10 +20,12 @@ export function nodeLevel(claim, result) {
 }
 
 export function matrixModule(support) {
-  const rows = Object.entries(support.nodes).map(([type, { claim, result }]) => {
-    const cells = support.runtimes.map((r) => `${r}: '${nodeLevel(claim[r], result[r])}'`).join(', ')
-    return `  ${`${type}:`.padEnd(25)}{ ${cells} },`
-  })
+  const row = (type, level) => `  ${`${type}:`.padEnd(25)}{ ${support.runtimes.map((r) => `${r}: '${level(r)}'`).join(', ')} },`
+  const rows = [
+    ...Object.entries(support.nodes).map(([type, { claim, result }]) => row(type, (r) => nodeLevel(claim[r], result[r]))),
+    // node types no export implements: there is nothing to run, so nothing is claimed
+    ...Object.keys(support.not_exported ?? {}).map((type) => row(type, () => 'missing')),
+  ]
   return [
     '// Generated from spec/support.json by spec/gen-support.mjs: do not edit by hand.',
     "import type { AdapterName, AnyNodeType, SupportLevel } from './editor-types.js'",

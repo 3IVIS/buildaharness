@@ -29,4 +29,5 @@ export const NODE_SUPPORT_MATRIX: Record<AnyNodeType, Record<AdapterName, Suppor
   experience_store_node:   { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' },
   reviewer_pass:           { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' },
   process_concept:         { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' },
+  registered_node:         { langgraph: 'missing', crewai: 'missing', mastra: 'missing', microsoft_agent_framework: 'missing' },
 }

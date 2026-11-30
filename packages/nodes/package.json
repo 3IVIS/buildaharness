@@ -1,0 +1,42 @@
+{
+  "name": "@buildaharness/nodes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Node contract, registry, manifest, flow builder and test kit for Build A Harness registered nodes",
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": [
+    "dist",
+    "manifest.json"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testkit": {
+      "types": "./dist/testkit.d.ts",
+      "import": "./dist/testkit.js"
+    },
+    "./manifest.json": "./manifest.json"
+  },
+  "scripts": {
+    "build": "vite build --config vite.config.lib.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "gen:manifest": "npm run build && node scripts/gen-manifest.mjs"
+  },
+  "dependencies": {
+    "@buildaharness/flow-spec": "^1.1.0",
+    "@buildaharness/runtime": "^0.3.4",
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5",
+    "vite": "^5.3.4",
+    "vite-plugin-dts": "^4.5.4",
+    "vitest": "^1.6.0"
+  }
+}

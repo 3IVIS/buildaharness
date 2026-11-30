@@ -19,6 +19,10 @@ describe('support tables', () => {
     expect(matrixModule(support)).toContain("llm_call:                { langgraph: 'partial' },")
   })
 
+  it('writes a node type no export implements as missing', () => {
+    expect(matrixModule({ ...support, not_exported: { registered_node: 'why' } })).toContain("registered_node:         { langgraph: 'missing' },")
+  })
+
   it('names every file it generates', () => {
     expect(outputs().map(([path]) => path)).toEqual(['spec/support-matrix.ts', 'adapter/_support_generated.py', 'packages/compiler/src/support-generated.ts'])
   })

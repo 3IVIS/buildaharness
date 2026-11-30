@@ -8,6 +8,12 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Added — `registered_node`
+
+- One node type for every node of the node registry (`@buildaharness/nodes`): `node_id`, `node_version`, and optional
+  `config`, `input_map`, `output_map`. A new registered node needs no schema change. The browser runtime runs it; no
+  export implements it yet, so the support matrix says `missing` and every compiler refuses a flow that has one.
+
 ### Changed — one definition, two entry points (package 1.1.0, not yet published)
 
 - The shapes are defined once in `define.ts`. `@buildaharness/flow-spec` stays the strict published contract;
