@@ -38,6 +38,7 @@ function checkDeclaration(spec: NodeSpec<ObjectSchema, ObjectSchema, ObjectSchem
     if (!Object.keys(spec.prompts ?? {}).length) fail('a model node declares its prompts')
     if (spec.effects.level !== 'none') fail('a model node has no effects; make it a code node')
   }
+  if (spec.effects.level === 'irreversible' && spec.approval !== 'required') fail('irreversible effects need approval: "required"')
   if (spec.budget.modelCalls > 0 && !spec.ports.includes('model')) fail('a model call budget needs the model port')
   if (!(spec.budget.timeMs > 0)) fail('budget.timeMs must be above zero')
   for (const [name, prompt] of Object.entries(spec.prompts ?? {})) {
@@ -122,8 +123,13 @@ export function defineNode<
     if (missing.length) throw new NodeError('port', ref, `needs port(s) ${missing.join(', ')}, which were not supplied`)
     env.signal?.throwIfAborted()
 
-    if (spec.approval === 'required') {
-      const approved = await env.approve?.({ node: ref, input, effects: spec.effects })
+    const request = { node: ref, input, effects: spec.effects }
+    // no tick passes without a policy: a stop sent right after the call must not fall between here and the listener below
+    const decision = env.policy ? await env.policy(request) : 'allow'
+    env.signal?.throwIfAborted()
+    if (decision === 'deny') throw new NodeError('approval', ref, 'denied by policy')
+    if (spec.approval === 'required' || decision !== 'allow') {
+      const approved = await env.approve?.(request)
       if (approved !== true) throw new NodeError('approval', ref, env.approve ? 'not approved' : 'needs approval, and nothing here can give it')
       env.signal?.throwIfAborted()
     }

@@ -1,4 +1,4 @@
-export { FlowExecutionError, NodeExecutionError, GraphCycleError, UnknownNodeTypeError, AbortedError, UnknownToolError, HITLTimeoutError } from './errors'
+export { FlowExecutionError, NodeExecutionError, GraphCycleError, UnknownNodeTypeError, AbortedError, UnknownToolError, HITLTimeoutError, ToolRefusedError } from './errors'
 export { LLMClient } from './llm-client'
 export type { ILLMClient, ChatMessage, ChatOptions, ToolCallResult, LLMStructuredResponse, ToolDefinition, ToolStepEvent, ToolProposalDecision, TokenUsage } from './llm-client'
 export { AnthropicLLMClient } from './anthropic-client'
@@ -38,3 +38,5 @@ export { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, with
 // Durable runs
 export { loadFlowRun, deleteFlowRun, pendingNodes, FlowResumeError, FlowInterruptedError } from './checkpoint'
 export type { FlowCheckpointing, FlowRunRecord, FlowRunStatus, InterruptedDecision, InterruptedNode, NodePhase } from './checkpoint'
+// Policy
+export type { PolicyDecision, ToolPolicy, ToolRequest } from './policy'

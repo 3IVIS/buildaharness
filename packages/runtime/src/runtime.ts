@@ -385,7 +385,8 @@ export class FlowRuntime {
         const firstPhase: NodePhase =
           node.type === 'hitl_breakpoint'
             ? 'awaiting_approval'
-            : node.type === 'subgraph' || (node.type === 'registered_node' && context.nodes?.reportsPhases)
+            : // these say when their work begins
+              node.type === 'subgraph' || node.type === 'tool_invoke' || (node.type === 'registered_node' && context.nodes?.reportsPhases)
               ? 'starting'
               : 'running'
         frame.at = { phase: firstPhase, since }

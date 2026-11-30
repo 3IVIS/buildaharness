@@ -1,5 +1,6 @@
 import type { ILLMClient } from './llm-client'
 import type { NodeHost } from './node-host'
+import type { ToolPolicy } from './policy'
 import type { FlowCheckpointing, Frame, NodePhase } from './checkpoint'
 import type { FlowState } from './state'  // used in branchResults map type
 import { EventBus } from './events'
@@ -52,6 +53,8 @@ export interface ExecutionContext {
   readonly nodes?: NodeHost
   /** Makes the run durable: `FlowRuntime.resumeRun` can carry it on, also in another process. */
   readonly checkpoint?: FlowCheckpointing
+  /** Asked before a flow's tool calls; the surface's, and nothing in a flow changes it. */
+  readonly toolPolicy?: ToolPolicy
   /** Set by FlowRuntime on the context it gives an executor; not for callers. */
   readonly run?: RunScope
 }
@@ -79,6 +82,7 @@ export function createExecutionContext(opts: {
   harnessMeta?: Partial<HarnessMeta>
   nodes?: NodeHost
   checkpoint?: FlowCheckpointing
+  toolPolicy?: ToolPolicy
 }): ExecutionContext & { abortController: AbortController } {
   const abortController = opts.abortController ?? new AbortController()
   const retryConfig: RetryConfig = {
@@ -109,5 +113,6 @@ export function createExecutionContext(opts: {
     harnessMeta: { process_concept_id: null, ...opts.harnessMeta },
     nodes: opts.nodes,
     checkpoint: opts.checkpoint,
+    toolPolicy: opts.toolPolicy,
   }
 }

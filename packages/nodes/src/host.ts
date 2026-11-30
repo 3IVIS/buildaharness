@@ -4,7 +4,7 @@ import type { NodeEnv, SettingSources } from './contract'
 import { buildManifest, createRegistry, type NodeRegistry } from './registry'
 import { validateFlow } from './wiring'
 
-export interface NodeHostOptions extends Pick<NodeEnv, 'ports' | 'approve' | 'ask'> {
+export interface NodeHostOptions extends Pick<NodeEnv, 'ports' | 'approve' | 'ask' | 'policy'> {
   /** Setting values by node id. */
   settings?: Record<string, SettingSources>
   /** Prompt slot fragments by node id. */
@@ -12,6 +12,8 @@ export interface NodeHostOptions extends Pick<NodeEnv, 'ports' | 'approve' | 'as
 }
 
 export function createNodeHost(registry: NodeRegistry, options: NodeHostOptions = {}): NodeHost {
+  // A flow picks the version it runs, so an approval any registered version of a node requires is required of all.
+  const approvalRequired = (id: string) => registry.versions(id).some((v) => registry.get(id, v)!.spec.approval === 'required')
   return {
     reportsPhases: true,
     describe(nodeId, version) {
@@ -45,6 +47,10 @@ export function createNodeHost(registry: NodeRegistry, options: NodeHostOptions 
           }),
         starting: onPhase && (() => onPhase('running')),
         ask: options.ask,
+        policy: async (request) => {
+          const decision = options.policy ? await options.policy(request) : 'allow'
+          return decision === 'allow' && approvalRequired(nodeId) ? 'require_approval' : decision
+        },
         settings: options.settings?.[nodeId],
         fragments: options.fragments?.[nodeId],
         config,

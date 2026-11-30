@@ -63,3 +63,13 @@ export class HITLTimeoutError extends FlowExecutionError {
     this.timeoutSeconds = timeoutSeconds
   }
 }
+
+export class ToolRefusedError extends FlowExecutionError {
+  readonly toolName: string
+
+  constructor({ nodeId, toolName, reason }: { nodeId: string; toolName: string; reason: string }) {
+    super({ nodeId, message: `Tool "${toolName}" was not run at node "${nodeId}": ${reason}` })
+    this.name = 'ToolRefusedError'
+    this.toolName = toolName
+  }
+}
