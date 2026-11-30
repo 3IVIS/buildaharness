@@ -9,7 +9,9 @@ const context = (toolPolicy?: ToolPolicy): ExecutionContext => createExecutionCo
 const call = (args: Record<string, unknown>, policy?: ToolPolicy) => callTool(context(policy), 'n', 'fetch', { url: 'https://example.test/', ...args })
 
 describe('built-in fetch', () => {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
   const stub = () => {
     const fetchMock = vi.fn(async () => new Response('ok'))
     vi.stubGlobal('fetch', fetchMock)

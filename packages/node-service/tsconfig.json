@@ -7,7 +7,12 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@buildaharness/nodes": ["../nodes/src/index.ts"],
+      "@buildaharness/runtime": ["../runtime/src/index.ts"],
+      "@buildaharness/harness": ["../harness/src/index.ts"]
+    }
   },
   "include": ["src"]
 }
