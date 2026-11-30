@@ -6,6 +6,7 @@
 import { checkShape } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toJavaScript } from './expression.js'
+import { acts, hasControlState } from './harness-wiring.js'
 import { dumps, get, isName, lookup, replaceAll, repr, splitOnce, str, truthy } from './python.js'
 import type { CompileResult, RawSpec } from './types.js'
 
@@ -414,6 +415,18 @@ const _memory = new Map()
 const _memoryKey = (store, key) => JSON.stringify([store, String(key)])
 `
 
+// Mastra has no harness runtime: the control state is the one the flow's own state holds.
+const ACTION_GATE = `// ─── Action gate ─────────────────────────────────────────────────────────────
+// While the state's control_state is BLOCKED, a step that calls a model, a tool, a store or other code does not run
+// and the run fails.
+const _isBlocked = (state) => state?.control_state === 'BLOCKED'
+// states that are merged into one stay BLOCKED when one of them is
+const _keepBlocked = (states, merged) => (states.some(_isBlocked) ? { ...merged, control_state: 'BLOCKED' } : merged)
+const _checkAction = (state, nodeId) => {
+  if (_isBlocked(state)) throw new Error(\`Escalation halt: blocked_state (node '\${nodeId}' was not run: the control state is BLOCKED)\`)
+}
+`
+
 const PASSTHROUGH = 'z.object({}).passthrough()'
 const RECORD = 'z.record(z.unknown())'
 
@@ -454,13 +467,21 @@ function stepForNode(node: Node, spec: RawSpec, warnings: string[], contextFrom:
   const stateSchema = get<any>(spec, 'state_schema', {})
   const modelDefault = get(get<any>(spec, 'model_defaults', {}), 'model', 'gpt-4o')
 
+  // the gate goes first: outside a retry that would swallow it. A join is given its branches' states by step id.
+  const gated = hasControlState(get<Node[]>(spec, 'nodes', []))
+  const gate = !gated || !acts(node)
+    ? ''
+    : ntype === 'parallel_join'
+      ? `    for (const _branch of Object.values(inputData ?? {})) _checkAction(_branch, ${dumps(nid)})\n`
+      : `    _checkAction(inputData, ${dumps(nid)})\n`
+
   const wrap = (input_schema: string, output_schema: string, body: string): string => `const ${vid}Step = createStep({
   id: ${dumps(nid)},
   description: ${dumps(label)},
   inputSchema: ${input_schema},
   outputSchema: ${output_schema},
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
-${body}
+${gate}${body}
   },
 })
 `
@@ -868,7 +889,7 @@ ${speakers}
     const _flat = Object.values(_raw)
       .filter(v => v !== null && v !== undefined && typeof v === 'object' && !Array.isArray(v))
       .reduce((acc, v) => ({ ...acc, ...v }), {})
-    return { ..._flat }`
+    return ${gated ? '_keepBlocked(Object.values(_raw), { ..._flat })' : '{ ..._flat }'}`
     return wrap(RECORD, RECORD, body)
   }
 
@@ -1118,7 +1139,8 @@ function routedChain(spec: RawSpec, warnings: string[], routes: Map<string, stri
   const graph = buildGraph(nodes, edges)
   const nodeName = nodeNames(spec)
   const lines = workflowHead(spec)
-  const definitions = [ROUTING]
+  const merged = 'Object.assign({}, ...Object.values(inputData ?? {}))'
+  const definitions = [hasControlState(nodes) ? ROUTING.replace(merged, `_keepBlocked(Object.values(inputData ?? {}), ${merged})`) : ROUTING]
   const typeOf = (id: string): string => graph.byId.get(id).type
 
   // a condition's links are its targets; any other edge out of it is taken once it has decided
@@ -1328,6 +1350,8 @@ export function compileMastra(input: RawSpec): CompileResult {
     ? routedChain(graphSpec, warnings, routes)
     : ['', plainChain(graphSpec, warnings, routes)]
   const memory = nodes.some((n) => isLocalMemory(spec, n)) ? LOCAL_MEMORY : ''
-  const code = [header(spec), tools(graphSpec), memory, "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), routing, chain].filter(Boolean).join('\n')
+  const gate = hasControlState(nodes) ? ACTION_GATE : ''
+  if (gate) warnings.push("control_state: the Mastra export has no harness and resolves no control state; it stops only when the flow's own state holds control_state 'BLOCKED'")
+  const code = [header(spec), tools(graphSpec), memory, gate, "// ─── Steps ──────────────────────────────────────────────────────────────────\n", steps.join('\n'), routing, chain].filter(Boolean).join('\n')
   return { code, warnings }
 }

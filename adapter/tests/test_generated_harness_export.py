@@ -6,18 +6,27 @@ each node did to the harness state and added to the flow state is checked. No mo
 from __future__ import annotations
 
 import asyncio
+import json
+import os
+import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from compiler import compile_langgraph, compile_maf
+from compiler import compile_crewai, compile_langgraph, compile_maf, compile_mastra
 from harness.escalation import EscalationHalt
 from harness.evidence import Evidence
 from harness.world_model import Belief, Contradiction
 from tests.exports.baseline import HARNESS_TYPES
+from tests.test_generated_crewai import _execute, model
+from tests.test_generated_mastra_maf import RUNNER_BUILT, TESTS
+
+__all__ = ["model"]  # the fixture
 
 RUNTIMES = ("langgraph", "microsoft_agent_framework")
 _MODULE = {"langgraph": "langgraph", "microsoft_agent_framework": "semantic_kernel"}
@@ -54,15 +63,11 @@ class Export:
         self.code = code
         self.ns: dict[str, Any] = {}
         exec(compile(code, "<generated>", "exec", dont_inherit=True), self.ns)
-        # LangGraph builds a harness state per run: give every run of this export one object, to seed and inspect
-        self.pinned: Any = None
-        if runtime == "langgraph" and "_build_harness_run_state" in self.ns:
-            self.pinned = self.ns["_build_harness_run_state"]("pinned")
-            self.ns["_build_harness_run_state"] = lambda _run_id: self.pinned
-
-    @property
-    def harness(self) -> Any:
-        return self.pinned if self.runtime == "langgraph" else self.ns["_harness_state"]
+        # an export builds a harness state per run: give every run of this one a single object, to seed and inspect
+        self.harness: Any = None
+        if "_build_harness_run_state" in self.ns:
+            self.harness = self.ns["_build_harness_run_state"]("pinned")
+            self.ns["_build_harness_run_state"] = lambda _run_id: self.harness
 
     def run(self, **inputs: Any) -> dict:
         state = {"message": "hello", **inputs}
@@ -348,7 +353,72 @@ def test_a_join_does_not_collect_the_harness_run_id() -> None:
     assert state["joined"] == ["m"]
 
 
-# ── LangGraph: a BLOCKED control state stops the flow's actions ───────────────
+# ── Microsoft: one harness state per run ──────────────────────────────────────
+
+
+def _maf(spec: dict) -> tuple[dict[str, Any], list[Any]]:
+    """The exec'd Microsoft export as a user gets it, and the harness states it builds, in the order they are built."""
+    pytest.importorskip("semantic_kernel")
+    ns: dict[str, Any] = {}
+    exec(compile(compile_maf(spec)[0], "<generated>", "exec", dont_inherit=True), ns)
+    built: list[Any] = []
+    build = ns["_build_harness_run_state"]
+
+    def record(run_id: str) -> Any:
+        built.append(build(run_id))
+        return built[-1]
+
+    ns["_build_harness_run_state"] = record
+    return ns, built
+
+
+def _evidence_of(run: Any) -> list[str]:
+    return [e.obs for e in run.evidence_store.observations]
+
+
+def test_maf_each_run_starts_with_a_clean_harness_state() -> None:
+    ns, built = _maf(_flow(GATHER))
+    for message in ("one", "two"):
+        asyncio.run(ns["_run_flow_async"]({"message": message}))
+    assert [_evidence_of(run) for run in built] == [["one"], ["two"]]
+
+
+def test_maf_a_resume_sees_the_harness_state_of_its_own_run() -> None:
+    ns, _ = _maf(_paused_flow())
+
+    async def go(message: str, **resume: Any) -> list[str]:
+        try:
+            await ns["_run_flow_async"]({"message": message}, **resume)
+        except ns["_HitlPause"]:
+            pass
+        return _evidence_of(ns["harness_state"]())
+
+    async def both() -> list[list[str]]:
+        for message in ("a", "b"):  # both paused before either goes on
+            assert await go(message) == [message]
+        return [await go(m, _hitl_resume={"h1": [{"ok": m}]}) for m in ("a", "b")]
+
+    # a resume runs the flow again from the start, so what came before the pause is there once, not twice
+    assert asyncio.run(both()) == [["a", "a"], ["b", "b"]]
+
+
+def test_maf_runs_at_the_same_time_do_not_share_harness_state() -> None:
+    ns, _ = _maf(_flow(GATHER, GATHER, GATHER))
+
+    async def one(message: str) -> list[str]:
+        async def let_others_run(_node_id: str) -> None:
+            await asyncio.sleep(0)
+
+        await ns["_run_flow_async"]({"message": message}, on_node_start=let_others_run)
+        return _evidence_of(ns["harness_state"]())
+
+    async def many() -> list[list[str]]:
+        return await asyncio.gather(*(one(f"m{i}") for i in range(10)))
+
+    assert asyncio.run(many()) == [[f"m{i}"] * 3 for i in range(10)]
+
+
+# ── a BLOCKED control state stops the flow's actions ──────────────────────────
 
 ACTIONS: dict[str, dict] = {
     "llm_call": {"prompt_template": "hi", "output_key": "out"},
@@ -379,31 +449,53 @@ def _blocked(export: Export) -> None:
     export.harness.world_model.add_contradiction(_contradiction("SYSTEM_BREAKING"))
 
 
+@pytest.mark.parametrize("runtime", RUNTIMES)
 @pytest.mark.parametrize("kind", ACTIONS)
-def test_a_blocked_control_state_stops_the_flow_before_it_acts(kind: str) -> None:
-    export = Export("langgraph", _guarded(kind))
+def test_a_blocked_control_state_stops_the_flow_before_it_acts(runtime: str, kind: str) -> None:
+    export = Export(runtime, _guarded(kind))
     _blocked(export)
     # a node that ran would fail on one of these instead
-    export.ns["_make_llm"] = export.ns["_store_get"] = export.ns["_store_set"] = export.ns["echo"] = None
+    for name in ("_make_llm", "_make_kernel", "_store_get", "_store_set", "echo", "_TOOL_STUBS"):
+        export.ns[name] = None
     with pytest.raises(EscalationHalt) as halt:
         export.run()
     assert halt.value.blocker.reason == "blocked_state"
     assert "'h1'" in halt.value.blocker.current_task_summary
 
 
-def test_a_blocked_flow_is_not_retried_or_sent_to_the_fail_branch() -> None:
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_a_blocked_flow_is_not_retried_or_sent_to_the_fail_branch(runtime: str) -> None:
     spec = _guarded("tool_invoke", fail_branch={"target": "h2"})
     spec["nodes"].insert(3, {"id": "h2", "type": "world_model"})
     spec["edges"].append({"type": "direct", "from": "h2", "to": "done"})
-    export = Export("langgraph", spec)
+    export = Export(runtime, spec)
     _blocked(export)
     with pytest.raises(EscalationHalt):
         export.run()
 
 
+@pytest.mark.parametrize("runtime", RUNTIMES)
+def test_a_model_call_on_a_branch_routed_on_blocked_does_not_run(runtime: str) -> None:
+    spec = _flow(("control_state", None), ("condition", None), ("llm_call", None))
+    spec["nodes"][2].update(
+        branches=[{"condition": {"expr": "$.state.control_state == 'BLOCKED'"}, "target": "h2"}],
+        default_target="done",
+    )
+    spec["nodes"][3].update(ACTIONS["llm_call"])
+    spec["edges"] = [e for e in spec["edges"] if e["from"] != "h1"]
+    spec["state_schema"]["properties"].update(control_state={"type": "string"}, out={"type": "string"})
+    export = Export(runtime, spec)
+    _blocked(export)
+    export.ns["_make_llm"] = export.ns["_make_kernel"] = None
+    with pytest.raises(EscalationHalt) as halt:
+        export.run()
+    assert "'h2'" in halt.value.blocker.current_task_summary
+
+
+@pytest.mark.parametrize("runtime", RUNTIMES)
 @pytest.mark.parametrize("severity", [None, "HIGH"])
-def test_a_control_state_that_is_not_blocked_lets_the_flow_act(severity: str | None) -> None:
-    export = Export("langgraph", _guarded("memory_write"))
+def test_a_control_state_that_is_not_blocked_lets_the_flow_act(runtime: str, severity: str | None) -> None:
+    export = Export(runtime, _guarded("memory_write"))
     if severity:
         export.harness.world_model.add_contradiction(_contradiction(severity))
     export.run()
@@ -436,6 +528,226 @@ def test_a_block_that_the_world_model_no_longer_supports_is_resolved_again_befor
 
     graph.invoke(Command(resume="done"), config=_thread("t"))
     assert export.ns["_store_get"]("s", "hello") == "hello"
+
+
+# ── CrewAI: one harness state per run ─────────────────────────────────────────
+
+
+def _crew(spec: dict, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The exec'd CrewAI export of a flow whose steps are all Python: no model is called."""
+    pytest.importorskip("crewai")
+    for name, value in {
+        "OPENAI_BASE_URL": "http://127.0.0.1:9/v1",
+        "OPENAI_API_KEY": "unused",
+        "CREWAI_DISABLE_TELEMETRY": "true",
+        "CREWAI_TRACING_ENABLED": "false",
+        "OTEL_SDK_DISABLED": "true",
+    }.items():
+        monkeypatch.setenv(name, value)
+    ns: dict[str, Any] = {}
+    exec(compile(compile_crewai(spec)[0], "<generated>", "exec", dont_inherit=True), ns)
+    return ns
+
+
+BROKEN = {"observations": [], "contradictions": [{**vars(_contradiction("SYSTEM_BREAKING"))}]}
+
+
+def test_crewai_each_kickoff_starts_with_a_clean_harness_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    ns = _crew(_flow(("control_state", None)), monkeypatch)
+    runs = []
+    for inputs in ({"world_model_state": BROKEN}, {"message": "two"}):
+        ns["crew"].kickoff(inputs=inputs)
+        runs.append((ns["harness_state"](), ns["_flow_state"]["control_state"]))
+    assert [reading for _, reading in runs] == ["BLOCKED", "NORMAL"]
+    assert runs[0][0] is not runs[1][0]
+    assert runs[1][0].world_model.contradictions == []
+
+
+def test_crewai_runs_at_the_same_time_do_not_share_harness_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    ns = _crew(_flow(("control_state", None)), monkeypatch)
+    both_started = threading.Barrier(2)
+
+    def run(concept: str) -> list[str]:
+        for callback in ns["crew"].before_kickoff_callbacks[:1]:  # what a kickoff does first
+            callback({})
+        both_started.wait(timeout=10)
+        ns["harness_state"]().task_graph.tasks.append(concept)
+        both_started.wait(timeout=10)
+        return list(ns["harness_state"]().task_graph.tasks)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(run, ["a", "b"])) == [["a"], ["b"]]
+
+
+# ── CrewAI: a BLOCKED control state stops the flow's actions ──────────────────
+
+_CREW_STEPS = """
+def mark(state):
+    import pathlib
+    pathlib.Path(state['mark']).write_text('ran')
+    return {}
+"""
+
+
+def _assert_halted(result: dict, node_id: str) -> None:
+    assert result["status"] == "error", result
+    assert "blocked_state" in result["error"], result
+    assert result["asked"] == [], f"{node_id}: a model was called"
+
+
+CREW_ACTIONS = ["llm_call", "tool_invoke", "memory_read", "memory_write", "agent_role", "agent_debate", "subgraph"]
+
+
+@pytest.mark.parametrize("kind", [*CREW_ACTIONS, "transform", "hitl_breakpoint", "world_model"])
+def test_crewai_a_blocked_control_state_stops_the_flow_before_it_acts(kind: str, model, tmp_path: Path) -> None:
+    actions_and_standins = {**ACTIONS, "hitl_breakpoint": {"prompt": "?"}, "world_model": {}}
+    spec = _flow(("control_state", None), (kind, None), tools={"echo": {"tool_ref": "echo"}})
+    spec["agents"] = [{"id": "w", "role": "Writer", "goal": "g", "backstory": "b"}]
+    spec["nodes"][2].update(actions_and_standins[kind])
+    if kind == "transform":
+        spec["nodes"][2]["fn_ref"] = "steps:mark"
+    mark = tmp_path / "mark"
+    inputs = {"message": "m", "mark": str(mark), "world_model_state": BROKEN}
+    _assert_halted(_execute(spec, model, tmp_path, inputs, steps=_CREW_STEPS), kind)
+    assert not mark.exists()
+
+
+def test_crewai_a_model_call_on_a_branch_routed_on_blocked_does_not_run(model, tmp_path: Path) -> None:
+    spec = _flow(("control_state", None), ("condition", None), ("llm_call", None))
+    spec["nodes"][2].update(
+        branches=[{"condition": {"expr": "$.state.control_state == 'BLOCKED'"}, "target": "h2"}],
+        default_target="done",
+    )
+    spec["nodes"][3].update(ACTIONS["llm_call"])
+    spec["edges"] = [e for e in spec["edges"] if e["from"] != "h1"]
+    result = _execute(spec, model, tmp_path, {"message": "m", "world_model_state": BROKEN})
+    _assert_halted(result, "h2")
+
+
+@pytest.mark.parametrize("kind", ["llm_call", "transform"])
+def test_crewai_hybrid_a_blocked_control_state_stops_the_flow(kind: str, model, tmp_path: Path) -> None:
+    """With harness_meta and a fn_ref the Python steps run when the module is loaded, and the rest are plain tasks."""
+    spec = _flow(("control_state", None), (kind, None), ("transform", None))
+    spec["nodes"][2].update(ACTIONS[kind])
+    spec["nodes"][3].update(mode="fn_ref", fn_ref="steps:mark")
+    if kind == "transform":
+        spec["nodes"][2]["fn_ref"] = "steps:mark"
+    mark = tmp_path / "mark"
+    inputs = {"message": "m", "mark": str(mark), "world_model_state": BROKEN}
+    _assert_halted(_execute(spec, model, tmp_path, inputs, steps=_CREW_STEPS), kind)
+    assert not mark.exists()
+
+
+@pytest.mark.parametrize("hybrid", [False, True], ids=["steps", "hybrid"])
+def test_crewai_a_control_state_that_is_not_blocked_lets_the_flow_act(hybrid: bool, model, tmp_path: Path) -> None:
+    spec = _flow(("control_state", None), ("llm_call", None), meta={"enabled": True} if hybrid else {})
+    spec["nodes"][2].update(ACTIONS["llm_call"])
+    if hybrid:
+        spec["nodes"].insert(3, {"id": "after", "type": "transform", "mode": "fn_ref", "fn_ref": "steps:mark"})
+        spec["edges"] = [e for e in spec["edges"] if e["from"] != "h1"]
+        spec["edges"] += [{"from": "h1", "to": "after"}, {"from": "after", "to": "done"}]
+    mark = tmp_path / "mark"
+    result = _execute(spec, model, tmp_path, {"message": "m", "mark": str(mark)}, steps=_CREW_STEPS)
+    assert result["status"] == "done", result.get("error")
+    assert len(result["asked"]) == 1
+    assert mark.exists() is hybrid
+
+
+# ── Mastra: a BLOCKED control state in the flow's state stops its actions ─────
+
+
+def _mastra(spec: dict, inputs: dict, model: tuple, tmp_path: Path) -> dict:
+    """Run the export through the real runner; "asked" holds the model requests it made."""
+    if not RUNNER_BUILT:
+        pytest.skip("mastra-runner is not built")
+    code, warnings = compile_mastra(spec)
+    file = tmp_path / "workflow.js"
+    file.write_text(code)
+    base_url, requests = model
+    before = len(requests)
+    done = subprocess.run(
+        ["node", "--experimental-vm-modules", str(TESTS / "exports" / "run_mastra.mjs"), str(file), json.dumps(inputs)],
+        capture_output=True,
+        text=True,
+        timeout=90,
+        env={"PATH": os.environ["PATH"], "OPENAI_BASE_URL": base_url, "OPENAI_API_KEY": "scripted"},
+        check=False,
+    )
+    lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
+    assert lines, done.stderr[-2000:]
+    return {**json.loads(lines[-1][7:]), "asked": requests[before:], "warnings": warnings}
+
+
+def _mastra_flow(*nodes: tuple[str, dict], **extra: Any) -> dict:
+    """input -> a step that sets control_state from `verdict` -> control_state -> the nodes -> output."""
+    mapping = {"mapping": [{"from": "$.state.verdict", "to": "$.state.control_state"}]}
+    spec = _flow(("transform", None), ("control_state", None), *((kind, None) for kind, _ in nodes), **extra)
+    spec["nodes"][1].update(mapping)
+    for node, (_, fields) in zip(spec["nodes"][3:], nodes, strict=False):
+        node.update(fields)
+    return spec
+
+
+MASTRA_ACTIONS = {k: v for k, v in ACTIONS.items() if k != "parallel_join"}
+
+
+@pytest.mark.parametrize("kind", MASTRA_ACTIONS)
+def test_mastra_a_blocked_control_state_stops_the_flow_before_it_acts(kind: str, model, tmp_path: Path) -> None:
+    spec = _mastra_flow(
+        (kind, MASTRA_ACTIONS[kind]), tools={"echo": {"tool_ref": "echo"}}, agents=[{"id": "w", "role": "Writer"}]
+    )
+    result = _mastra(spec, {"message": "m", "verdict": "BLOCKED"}, model, tmp_path)
+    assert result["status"] == "error", result
+    assert "Escalation halt: blocked_state (node 'h2'" in result["error"], result
+    assert result["asked"] == []
+
+
+def test_mastra_a_blocked_flow_is_not_retried_or_sent_to_the_fail_branch(model, tmp_path: Path) -> None:
+    node = {**ACTIONS["llm_call"], "fail_branch": {"target": "done"}}
+    result = _mastra(_mastra_flow(("llm_call", node)), {"verdict": "BLOCKED"}, model, tmp_path)
+    assert result["status"] == "error" and "blocked_state" in result["error"], result
+    assert result["asked"] == []
+
+
+def test_mastra_a_model_call_on_a_branch_routed_on_blocked_does_not_run(model, tmp_path: Path) -> None:
+    route = {
+        "branches": [{"condition": {"expr": "$.state.control_state == 'BLOCKED'"}, "target": "h3"}],
+        "default_target": "done",
+    }
+    spec = _mastra_flow(("condition", route), ("llm_call", ACTIONS["llm_call"]))
+    spec["edges"] = [e for e in spec["edges"] if e["from"] != "h2"]
+    result = _mastra(spec, {"verdict": "BLOCKED"}, model, tmp_path)
+    assert result["status"] == "error" and "node 'h3'" in result["error"], result
+    assert result["asked"] == []
+
+
+def test_mastra_a_control_state_that_is_not_blocked_lets_the_flow_act(model, tmp_path: Path) -> None:
+    result = _mastra(_mastra_flow(("llm_call", ACTIONS["llm_call"])), {"verdict": "CAUTIOUS"}, model, tmp_path)
+    assert result["status"] == "done", result
+    assert len(result["asked"]) == 1
+    assert any("resolves no control state" in warning for warning in result["warnings"])
+
+
+def test_mastra_a_join_keeps_a_branchs_blocked_state(model, tmp_path: Path) -> None:
+    ids = ["start", "fork", "block", "other", "join", "gate", "ask", "done"]
+    nodes: dict[str, dict[str, Any]] = {
+        "fork": {"type": "parallel_fork", "targets": ["block", "other"]},
+        "block": {"type": "transform", "mapping": [{"from": "$.state.verdict", "to": "control_state"}]},
+        "other": {"type": "transform", "mapping": [{"from": "$.state.message", "to": "copy"}]},
+        "join": {"type": "parallel_join"},
+        "gate": {"type": "control_state"},
+        "ask": {"type": "llm_call", **ACTIONS["llm_call"]},
+    }
+    pairs = ["start fork", "fork block", "fork other", "block join", "other join", "join gate", "gate ask", "ask done"]
+    spec = {
+        **_flow(),
+        "nodes": [{"id": i, "type": {"start": "input", "done": "output"}.get(i, ""), **nodes.get(i, {})} for i in ids],
+        "edges": [dict(zip(("from", "to"), pair.split(), strict=True)) for pair in pairs],
+    }
+    inputs = {"message": "m", "verdict": "BLOCKED", "control_state": "NORMAL"}
+    result = _mastra(spec, inputs, model, tmp_path)
+    assert result["status"] == "error" and "node 'ask'" in result["error"], result
+    assert result["asked"] == []
 
 
 # ── state_schema types ────────────────────────────────────────────────────────

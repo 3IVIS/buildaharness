@@ -32,21 +32,21 @@ const CASES: { name: string; spec: RawSpec; sha256: string; warnings: string[]; 
   {
     name: "hybrid mode: fn_refs, memory, conditions, joins, breakpoints and the post-crew transforms",
     spec: {"id": "h", "harness_meta": {"enabled": true}, "memory_stores": {"kb-1": {"backend": "qdrant", "embedding_model": "embed", "top_k": 3}, "pg": {"backend": "postgres"}, "rd": {"backend": "redis"}, "mem": {"backend": "memory"}}, "agents": [{"id": "Senior Writer"}], "nodes": [{"id": "load", "type": "transform", "mode": "fn_ref", "fn_ref": "pkg.mod:load"}, {"id": "fork", "type": "parallel_fork", "targets": ["read-q", "read-p"]}, {"id": "read-q", "type": "memory_read", "store_id": "kb-1", "retrieval_mode": "semantic", "query_expr": "$.state.question", "output_key": "chunks"}, {"id": "read-p", "type": "memory_read", "store_id": "pg", "query_expr": "session"}, {"id": "read-r", "type": "memory_read", "store_id": "rd", "output_key": "profile"}, {"id": "read-m", "type": "memory_read", "store_id": "mem", "query_expr": "$.state.k"}, {"id": "join", "type": "parallel_join"}, {"id": "world", "type": "world_model"}, {"id": "route", "type": "condition", "branches": [{"condition": {"expr": "$.state.a == 'x' && true"}, "target": "ask"}, {"target": "agent"}], "default_target": "agent"}, {"id": "ask", "type": "hitl_breakpoint", "prompt": "Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 Approve\u00a0this? 🎉 it's \"done\"\n"}, {"id": "agent", "type": "agent_role", "config": {"agent_ref": "Senior Writer", "task_description": "Use {{$.state.chunks}}", "output_field": "draft"}}, {"id": "after", "type": "transform", "mode": "fn_ref", "fn_ref": "post"}, {"id": "save-r", "type": "memory_write", "store_id": "rd", "key_expr": "$.state.user", "value_expr": "$.state.profile"}, {"id": "save-p", "type": "memory_write", "store_id": "pg", "key_expr": "session", "tier": "long"}, {"id": "llm", "type": "llm_call", "prompt_template": "Sum up {{$.state.draft}}"}], "edges": [{"from": "load", "to": "fork"}, {"from": "fork", "to": "read-q"}, {"from": "read-q", "to": "read-p"}, {"from": "read-p", "to": "read-r"}, {"from": "read-r", "to": "read-m"}, {"from": "read-m", "to": "join"}, {"from": "join", "to": "world"}, {"from": "world", "to": "route"}, {"from": "route", "to": "ask"}, {"from": "ask", "to": "agent"}, {"from": "agent", "to": "after"}, {"from": "after", "to": "save-r"}, {"from": "save-r", "to": "save-p"}, {"from": "save-p", "to": "llm"}]},
-    sha256: "fc2e91a26a572ae2e0275f5cebca13945809ddb1bd8427580971efc7c7ce6ee5",
+    sha256: "3a3a8fabee7f75eaae84be9a3e2307325633fe62195f064c0cd59ee2203efc4d",
     warnings: [],
     snippets: ["def _post_crew(crew_response: str) -> None:", "_fn_ref('post', 'transform')", "    # transform fn_ref: post (Python, hybrid mode)", "_flow_state['_route_route'] = 'ask'", "[hybrid stub]", "(redis, upsert) [hybrid Python]", "_q_read_q", "tasks=[task_agent, task_llm],"],
   },
   {
     name: "hybrid mode without an agent has no post-crew function",
     spec: {"harness_meta": {"enabled": true}, "nodes": [{"id": "t", "type": "transform", "mode": "fn_ref", "fn_ref": "a:b"}]},
-    sha256: "2e2dad788a90e376ad4598a92bbeba8c1ef97c4f55e4318d02f65311fc7b60cf",
+    sha256: "bf9e624b95979ec279e30dc0d8ffde74839cfee4ed5a02eecc18d9fb0ea61b35",
     warnings: [],
     snippets: ["_fn_ref('a', 'b')", "tasks=[],"],
   },
   {
     name: "hybrid mode with no fn_ref after the agent has no post-crew function",
     spec: {"harness_meta": {"enabled": true}, "nodes": [{"id": "t", "type": "transform", "mode": "fn_ref", "fn_ref": "a:b:c"}, {"id": "r", "type": "agent_role", "config": {}}], "edges": [{"from": "t", "to": "r"}]},
-    sha256: "3a148815ffdc2508bd66818963eb9694345a5211ed685839210c88583bd0fdb7",
+    sha256: "f9387861f17d7e0eee7902bea6451cd998ec4394302184bdc74aa338ba996362",
     warnings: [],
     snippets: ["_fn_ref('a:b', 'c')"],
   },
@@ -67,7 +67,7 @@ const CASES: { name: string; spec: RawSpec; sha256: string; warnings: string[]; 
   {
     name: "a harness flow without fn_refs keeps every step in the crew",
     spec: {"harness_meta": {"enabled": true}, "nodes": [{"id": "ask", "type": "hitl_breakpoint"}, {"id": "w", "type": "memory_write"}, {"id": "j", "type": "parallel_join"}, {"id": "c", "type": "condition"}, {"id": "g", "type": "control_state"}, {"id": "l", "type": "llm_call"}]},
-    sha256: "0faab9c8d7ac65e4c4b5b9c9c00f575d7029e1fb7ce4ab3eb207944b8daa90f4",
+    sha256: "c6d1fc0bfc52076c9c59efe01e80f91186e0ca5b93aed875348abf91864c5e78",
     warnings: ["condition 'c': CrewAI has no router of its own; the generated code evaluates it and skips the tasks of the branches not taken"],
     snippets: ["task_ask = _StateTask(", "task_w = _CodeTask("],
   },

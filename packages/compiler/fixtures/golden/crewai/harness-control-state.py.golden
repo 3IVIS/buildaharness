@@ -41,6 +41,251 @@ def _sub(s: str) -> str:
     return s
 
 
+# ─── Harness state ───────────────────────────────────────────────────────────
+import sys as _sys, pathlib as _pl, os as _os
+# __file__ is undefined when code is exec()'d — fall back to cwd (/app in container)
+_sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).resolve().parent
+                        if globals().get('__file__') else _os.getcwd()))
+from harness.runtime import build_harness_run_state as _build_harness_run_state
+
+import contextvars as _contextvars, uuid as _uuid_run
+
+# One HarnessRunState per run: a kickoff makes its own.
+_harness_var = _contextvars.ContextVar('_harness_state', default=None)
+_harness_latest = None
+
+
+def _new_harness_state():
+    global _harness_latest
+    # seeded the way the TS initializeHarness seeds a run
+    _harness_latest = _build_harness_run_state(_os.environ.get("HARNESS_RUN_ID") or _uuid_run.uuid4().hex)
+    _harness_var.set(_harness_latest)
+    return _harness_latest
+
+
+def harness_state():
+    """The HarnessRunState of the run in progress; outside one, that of the latest run."""
+    run = _harness_var.get()
+    if run is None:
+        run = _harness_latest
+    return run if run is not None else _new_harness_state()
+
+
+try:
+    from harness.process_tools import list_processes as _list_processes
+    from harness.process_tools import load_process as _load_process
+    from harness.process_tools import get_current_step as _get_current_step
+    from harness.process_tools import complete_step as _complete_step
+    from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
+    def list_processes(): return _list_processes(_concept_registry)
+    def load_process(concept_id): return _load_process(concept_id, harness_state().task_graph, _concept_registry)
+    def get_current_step(): return _get_current_step(harness_state().task_graph)
+    def complete_step(step_id): return _complete_step(step_id, harness_state().task_graph)
+except ImportError:
+    pass
+
+def _start_run(inputs):
+    _new_harness_state()
+    return inputs
+
+# ─── Action gate ─────────────────────────────────────────────────────────────
+from harness.escalation import EscalationHalt as _EscalationHalt, SurfaceBlocker as _SurfaceBlocker
+from harness.gates import action_gate as _action_gate
+
+
+def _check_action(node_id: str) -> None:
+    """The harness's action gate: while the control state is BLOCKED nothing is done, and the run halts."""
+    run = harness_state()
+    control = run.control_state
+    verdict = _action_gate(None, control_state=control, world_model=run.world_model,
+                           diagnostics=run.diagnostics, failure_diagnostics=run.failure_diagnostics)
+    if verdict == 'PASS':
+        return
+    raise _EscalationHalt(_SurfaceBlocker(
+        reason='blocked_state',
+        missing_info=[f'{b.recovery_action_class} ({b.dimension})' for b in control.block_mask]
+        or ['human clarification required'],
+        current_task_summary=f'node {node_id!r} was not run: the control state is BLOCKED',
+    ))
+
+# the nodes whose task passes the gate
+_ACTS = frozenset(['ask'])
+
+
+# ─── Flow state and routing ──────────────────────────────────────────────────
+# CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
+# description from the state when its turn comes, _CodeTask runs Python instead of a model. Both are skipped when the
+# conditions before them chose another branch.
+import importlib as _imp
+import json as _js
+import re as _re_s
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from crewai.tasks.task_output import TaskOutput
+
+_flow_state: dict = dict(_inputs)
+_routes: dict = {}    # condition → the step it chose
+_fixed: dict = {}     # step of a loop that has run on → whether it ran
+_stored: set = set()  # tasks whose answer is already in the state
+
+
+def _parsed(text: str):
+    """A model's JSON answer, with or without a code fence; None when it is not JSON."""
+    text = _re_s.sub(r'^\x60{3}\w*\s*|\s*\x60{3}$', '', text.strip())
+    try:
+        return _js.loads(text)
+    except ValueError:
+        return None
+
+
+def _resolve(path: str, state: dict | None = None):
+    value = _flow_state if state is None else state
+    for part in path.strip().removeprefix('$.state.').removeprefix('$.').split('.'):
+        if isinstance(value, str):
+            value = _parsed(value)
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
+def _value(expr: str):
+    """A $. path is looked up in the state; any other text stands for itself."""
+    return _resolve(expr) if expr.startswith('$') else expr
+
+
+def _text(value) -> str:
+    if value is None:
+        return ''
+    return value if isinstance(value, str) else _js.dumps(value, default=str, ensure_ascii=False)
+
+
+def _render(template: str) -> str:
+    def _one(match):
+        return _text(_resolve(match[1]) if match[1] else _flow_state.get(match[2]))
+    return _re_s.sub(r'\{\{\s*\$\.state\.([^}]+?)\s*\}\}|\{([A-Za-z_]\w*)\}', _one, template)
+
+
+def _set(updates: dict) -> str:
+    """Write into the state. Returns what was written, which is what later tasks get as context."""
+    _flow_state.update(updates)
+    written = {k: v for k, v in updates.items() if v is not None}
+    return _text(written) if written else ''
+
+
+def _call(module: str, fn: str) -> str:
+    result = _imp.import_module(module).__dict__[fn](dict(_flow_state))
+    if not isinstance(result, dict):
+        return ''
+    # a function may hand back the whole state; only what it changed is worth passing on
+    return _set({k: v for k, v in result.items() if k not in _flow_state or _flow_state[k] != v})
+
+
+def _eval_cond(expr: str) -> bool:
+    """Evaluate a condition, written out as Python by the compiler, against _flow_state."""
+    try:
+        return bool(eval(expr, {"__builtins__": {}, "_resolve": _resolve}))
+    except Exception as error:
+        _flow_state.setdefault('_condition_errors', []).append(f'{expr} -> {type(error).__name__}: {error}')
+        return False
+
+
+def _choose(condition: str, target: str | None) -> str:
+    _routes[condition] = target
+    return ''
+
+
+def _took(source: str, node: str) -> bool:
+    """A condition goes on only to the step it chose, any other step to all that follow it."""
+    return node not in _CHOICES.get(source, ()) or _routes.get(source) == node
+
+
+def _runs(node: str, seen: dict | None = None) -> bool:
+    """A step runs when a step before it ran and went on to it."""
+    seen = dict(_fixed) if seen is None else seen
+    if node not in seen:
+        sources = _BEFORE.get(node, ())
+        seen[node] = not sources or any(_took(source, node) and _runs(source, seen) for source in sources)
+    return seen[node]
+
+
+def _sync_state() -> None:
+    """Put the answers of finished tasks into the state, in task order."""
+    for task in crew.tasks:
+        answered = task.output is not None and task.output.raw and task.output.agent != 'skipped'
+        if task.state_key and task.id not in _stored and answered:
+            _flow_state[task.state_key] = task.output.raw
+            _stored.add(task.id)
+
+
+def _or_done(task: Task, raw: str) -> str:
+    """CrewAI fails a run in which no task answered; when that would happen, the last one says it is done."""
+    if raw or task is not crew.tasks[-1] or any(t.output and t.output.raw for t in crew.tasks[:-1]):
+        return raw
+    return 'Done.'
+
+
+class _StateTask(Task):
+    node_id: str = ''
+    template: str = ''
+    state_key: str = ''
+
+    def _prepare(self) -> bool:
+        _sync_state()
+        if not _runs(self.node_id):
+            return False
+        if self.node_id in _ACTS:
+            _check_action(self.node_id)
+        if self.template:
+            self.description = _render(self.template)
+        return True
+
+    def _skipped(self) -> TaskOutput:
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, ''), agent='skipped')
+        return self.output
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        return super().execute_sync(agent, context, tools) if self._prepare() else self._skipped()
+
+    def execute_async(self, agent=None, context=None, tools=None) -> Future:
+        if self._prepare():
+            return super().execute_async(agent, context, tools)
+        done: Future = Future()
+        done.set_result(self._skipped())
+        return done
+
+
+class _CodeTask(_StateTask):
+    step: Callable[[], str]
+
+    def execute_sync(self, agent=None, context=None, tools=None) -> TaskOutput:
+        if not self._prepare():
+            return self._skipped()
+        self.output = TaskOutput(description=self.description, raw=_or_done(self, self.step()), agent='python')
+        if self.callback:
+            self.callback(self.output)
+        return self.output
+
+
+def _before_kickoff(inputs: dict | None) -> dict:
+    _flow_state.clear()
+    _flow_state.update(_inputs)
+    _flow_state.update(inputs or {})
+    _routes.clear()
+    _fixed.clear()
+    _stored.clear()
+    for task in crew.tasks:
+        task.output = None
+    return inputs or {}
+
+
+def _after_kickoff(result):
+    _sync_state()
+    return result
+
+_BEFORE: dict = {'h': ['start'], 'ask': ['h'], 'done': ['ask']}
+_CHOICES: dict = {}
+
+
 # (no tools defined)
 
 
@@ -64,24 +309,67 @@ _executor = Agent(
 # Ordered by execution sequence (topological sort of spec edges).
 
 # 'start' (input) — no Task needed
-task_h = Task(
-    description="Execute control_state harness node 'h': resolve control state from diagnostics.",
-    expected_output='Harness control_state node executed; state updated in _harness_state.',
+def _harness_node_h(state: dict) -> dict:
+    _harness_state = harness_state()
+    # Harness node — shared state from _harness_state
+    world_model = _harness_state.world_model
+    # Seed world model from persisted state snapshot on turn 2+
+    _wm_snap = state.get('world_model_state')
+    if (_wm_snap and isinstance(_wm_snap, dict)
+            and 'observations' in _wm_snap
+            and not world_model.observations and not world_model.beliefs):
+        from harness.world_model import WorldModel as _WorldModel
+        _harness_state.world_model = _WorldModel.from_dict(_wm_snap)
+        world_model = _harness_state.world_model
+    evidence_store = _harness_state.evidence_store
+    hypothesis_set = _harness_state.hypothesis_set
+    diagnostics = _harness_state.diagnostics
+    task_graph = _harness_state.task_graph
+    strategy_state = _harness_state.strategy_state
+    tool_manifest = _harness_state.tool_manifest
+    tool_output = (state.get('tool_output') or state.get('input', ''))
+    result = state.get('result', {})
+    success_criteria = []
+    assumptions = list(world_model.assumptions)
+    task_risk = None
+    from harness.control_state import resolve_control_state as _resolve_control_state
+    control_state = _resolve_control_state(diagnostics, world_model)
+    control_state = _resolve_control_state(diagnostics, world_model, _harness_state.failure_diagnostics,
+                                           None, _harness_state.pending_reviewer_verdict)
+    _harness_state.pending_reviewer_verdict = None
+    _harness_state.control_state = control_state
+    # Write back mutated harness structures
+    _harness_state.evidence_store = evidence_store
+    _harness_state.hypothesis_set = hypothesis_set
+    _harness_state.strategy_state = strategy_state
+    _harness_state.world_model = world_model
+    _harness_state.task_graph = task_graph
+    _harness_state.diagnostics = diagnostics
+    _harness_state.tool_manifest = tool_manifest
+    from harness.control_state import risk_summary as _risk_summary
+    return {'control_state': _risk_summary(control_state)}
+
+def _step_h() -> str:
+    return _set(_harness_node_h(_flow_state))
+
+task_h = _CodeTask(
+    node_id='h',
+    description="control_state 'h' (Python)",
+    expected_output='Python step.',
     agent=_executor,
-    # harness node — executed via Python harness middleware
+    step=_step_h,
 )
 
-task_ask = Task(
+task_ask = _StateTask(
+    node_id='ask',
+    template='Answer briefly.\n\nASK {{$.state.message}}',
+    state_key='answer',
     description=_sub('Answer briefly.\n\nASK {message}'),
     expected_output='LLM-generated text. Stored in state.answer',
     agent=_executor,
 )
 
 # 'done' (output) — no Task needed
-
-# state key → its task: read by a flow that runs this one as a subgraph
-_output_tasks = {'answer': task_ask}
-
 
 
 # ─── Crew ───────────────────────────────────────────────────────────────────
@@ -90,6 +378,8 @@ crew = Crew(
     agents=[_executor],
     tasks=[task_h, task_ask],
     process=Process.sequential,
+    before_kickoff_callbacks=[_start_run, _before_kickoff],
+    after_kickoff_callbacks=[_after_kickoff],
     verbose=True,
 )
 

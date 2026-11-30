@@ -17,6 +17,16 @@ const _openaiProvider = createOpenAI({
   apiKey: process.env.OPENAI_API_KEY || 'ollama',
 })
 
+// ─── Action gate ─────────────────────────────────────────────────────────────
+// While the state's control_state is BLOCKED, a step that calls a model, a tool, a store or other code does not run
+// and the run fails.
+const _isBlocked = (state) => state?.control_state === 'BLOCKED'
+// states that are merged into one stay BLOCKED when one of them is
+const _keepBlocked = (states, merged) => (states.some(_isBlocked) ? { ...merged, control_state: 'BLOCKED' } : merged)
+const _checkAction = (state, nodeId) => {
+  if (_isBlocked(state)) throw new Error(`Escalation halt: blocked_state (node '${nodeId}' was not run: the control state is BLOCKED)`)
+}
+
 // ─── Steps ──────────────────────────────────────────────────────────────────
 
 // Harness node: control_state — resolve control state from diagnostics
@@ -43,6 +53,7 @@ const askStep = createStep({
 }).passthrough(),
   outputSchema: z.record(z.unknown()),
   execute: async ({ inputData, resumeData, suspend, getStepResult, mastra }) => {
+    _checkAction(inputData, "ask")
     const _state = { ...inputData }
     const { text } = await generateText({
       model: _openaiProvider("gpt-4o"),

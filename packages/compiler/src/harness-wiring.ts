@@ -21,6 +21,39 @@ export const reviewerPass = (node: Node): string =>
 
 const configOf = (node: Node): Node => (truthy(node['harness_config']) ? node['harness_config'] : {})
 
+/** The node types that call a model, a tool, a store or other code. */
+const ACTING_TYPES = new Set(['llm_call', 'tool_invoke', 'memory_read', 'memory_write', 'agent_role', 'agent_debate', 'subgraph'])
+export const acts = (node: Node): boolean =>
+  ACTING_TYPES.has(node['type']) ||
+  (node['type'] === 'transform' && get<unknown>(node, 'mode', 'mapping') === 'fn_ref' && truthy(get(node, 'fn_ref', ''))) ||
+  (node['type'] === 'parallel_join' && get<unknown>(node, 'join_reducer', 'merge') === 'fn_ref' && truthy(get(node, 'join_fn_ref', '')))
+
+/** Only a flow with a control_state node is gated. */
+export const hasControlState = (nodes: Node[]): boolean => nodes.some((n) => n['type'] === 'control_state')
+
+/** The Python of what a gated node calls first. `run` is the expression that gives the run's harness state. */
+export const actionGate = (parameters: string, run: string): string => `# ─── Action gate ─────────────────────────────────────────────────────────────
+from harness.escalation import EscalationHalt as _EscalationHalt, SurfaceBlocker as _SurfaceBlocker
+from harness.gates import action_gate as _action_gate
+
+
+def _check_action(${parameters}) -> None:
+    """The harness's action gate: while the control state is BLOCKED nothing is done, and the run halts."""
+    run = ${run}
+    control = run.control_state
+    verdict = _action_gate(None, control_state=control, world_model=run.world_model,
+                           diagnostics=run.diagnostics, failure_diagnostics=run.failure_diagnostics)
+    if verdict == 'PASS':
+        return
+    raise _EscalationHalt(_SurfaceBlocker(
+        reason='blocked_state',
+        missing_info=[f'{b.recovery_action_class} ({b.dimension})' for b in control.block_mask]
+        or ['human clarification required'],
+        current_task_summary=f'node {node_id!r} was not run: the control state is BLOCKED',
+    ))
+
+`
+
 export const isReadOnly = (node: Node): boolean => truthy(configOf(node)['read_only'])
 
 /** What the node's code leaves to be done to the harness state. */

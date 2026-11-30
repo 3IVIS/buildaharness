@@ -61,6 +61,8 @@ Each changes generated code, and the golden files with it.
   `fail_branch` did not run its target, and parallel branches lost steps. CrewAI: loops, `subgraph` and `agent_debate`
   were not carried out. LangGraph: a pause needed a checkpoint setting, runs shared harness state, and a BLOCKED control
   state did not stop the flow.
+- Microsoft and CrewAI: runs of a loaded module shared harness state. Microsoft, CrewAI and Mastra: a BLOCKED control
+  state did not stop the flow, and CrewAI only asked a model to act out the `control_state` node.
 
 Open:
 
@@ -70,8 +72,14 @@ Open:
 - CrewAI loops use private `Crew` methods, tested on crewai 1.15.8 only.
 - Microsoft: resume runs the flow again from the start, so steps before a pause repeat; approval is asked once per agent
   run, not before each tool call.
-- Microsoft and CrewAI: harness state is shared between runs of a loaded module.
-- Microsoft, CrewAI and Mastra: a BLOCKED control state does not stop the flow.
+- Mastra: there is no harness. A `control_state` node resolves nothing; the flow stops only when its own state holds
+  `control_state: 'BLOCKED'`, which something in the flow (an input, a mapping, a function) has to write.
+- CrewAI: of the harness nodes only `control_state` is carried out; the others are tasks for a model. A flow can so
+  become BLOCKED only through a `world_model_state` input or code that changes `harness_state()`.
+- CrewAI: a `hitl_breakpoint` asks a model before it asks the person, so a BLOCKED run halts instead of pausing.
+- CrewAI: two kickoffs of one loaded module at once still share the crew, its tasks and the flow state.
+- LangGraph and Microsoft: a harness node that calls a model (`update_world_model` with `infer_beliefs`) does not pass
+  the action gate.
 - LangGraph: in an exported module, a flow whose only pause is inside a subflow needs `checkpoint.enabled` to resume.
   An `agent_role` without `config.output_field` loses its result.
 - A paused run does not survive a restart of the process that holds it.

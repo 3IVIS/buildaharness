@@ -143,8 +143,24 @@ _sys.path.insert(0, str(_pl.Path(globals().get('__file__') or _os.getcwd()).reso
                         if globals().get('__file__') else _os.getcwd()))
 from harness.runtime import build_harness_run_state as _build_harness_run_state
 
-# HarnessRunState, seeded the way the TS initializeHarness seeds a run
-_harness_state = _build_harness_run_state(os.environ.get("HARNESS_RUN_ID", "run-1"))
+import uuid as _uuid_run
+
+# One HarnessRunState per run. A resume runs the flow again from the start, so it builds its state again too.
+_HARNESS: ContextVar[Any] = ContextVar('_harness_state', default=None)
+
+
+def _new_harness_state() -> None:
+    # seeded the way the TS initializeHarness seeds a run
+    _HARNESS.set(_build_harness_run_state(_os.environ.get("HARNESS_RUN_ID") or _uuid_run.uuid4().hex))
+
+
+def harness_state() -> Any:
+    """The HarnessRunState of the run in progress."""
+    run = _HARNESS.get()
+    if run is None:
+        raise RuntimeError('no flow is running: each run has a harness state of its own')
+    return run
+
 
 try:
     from harness.process_tools import list_processes as _list_processes
@@ -153,9 +169,9 @@ try:
     from harness.process_tools import complete_step as _complete_step
     from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
     def list_processes(): return _list_processes(_concept_registry)
-    def load_process(concept_id): return _load_process(concept_id, _harness_state.task_graph, _concept_registry)
-    def get_current_step(): return _get_current_step(_harness_state.task_graph)
-    def complete_step(step_id): return _complete_step(step_id, _harness_state.task_graph)
+    def load_process(concept_id): return _load_process(concept_id, harness_state().task_graph, _concept_registry)
+    def get_current_step(): return _get_current_step(harness_state().task_graph)
+    def complete_step(step_id): return _complete_step(step_id, harness_state().task_graph)
 except ImportError:
     pass
 
@@ -206,6 +222,7 @@ def _invoke_with_trace(node_id: str, model: str, llm, messages: list):
 # Harness: h (world_model)
 async def node_h(state: dict) -> dict:
     # harness node: world_model
+        _harness_state = harness_state()
         # Harness node — shared state from _harness_state
         world_model = _harness_state.world_model
         # Seed world model from persisted state snapshot on turn 2+
@@ -277,6 +294,7 @@ async def _run_flow_async(
     if any(not isinstance(a, list) for a in (_hitl_resume or {}).values()):
         raise TypeError("_hitl_resume maps a pause node's id to the list of its answers")
     _HITL.set({'answers': _hitl_resume or {}, 'asked': {}})
+    _new_harness_state()
 
     state = {**state, **(await _exec_node('h', node_h, state, on_node_start, on_node_done))}
     state = {**state, **(await _exec_node('ask', node_ask, state, on_node_start, on_node_done))}
