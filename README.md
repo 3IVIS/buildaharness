@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/version-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
 [![Status](https://img.shields.io/badge/status-public%20alpha-orange.svg)](https://github.com/3IVIS/buildaharness)
-[![Tests](https://img.shields.io/badge/tests-10%2C279%20passing-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/tests-10%2C294%20passing-brightgreen.svg)](#)
 [![GitHub Stars](https://img.shields.io/github/stars/3IVIS/buildaharness?style=social)](https://github.com/3IVIS/buildaharness/stargazers)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -65,14 +65,14 @@ Canvas  →  flow.json  →  LangGraph · CrewAI · Mastra · MS Agent Framework
 | Output | **Recovery** + **Memory** — 6 strategies · compression |
 | | **Learning** — experience store · warm start *(optional)* |
 | | **Output & Reviewer Pass** — contract · 3-lens review |
-| *prompt in → answer out* | *28 nodes · 11 layers* |
+| *prompt in → answer out* | *29 nodes · 11 layers* |
 
 <table>
 <tr valign="top">
 <td width="50%">
 
 **Canvas & execution layer**
-- ✅ Canvas with 28 node types (15 execution + 13 harness)
+- ✅ Canvas with 29 node types (16 execution + 13 harness)
 - ✅ 4 framework adapters — LangGraph, CrewAI, Mastra, MAF
 - ✅ Langfuse observability — harness traces across all runtimes
 - ✅ HITL pause/resume · REST / MCP / A2A deploy
@@ -302,7 +302,7 @@ Full props reference: [`packages/canvas/README.md`](packages/canvas/README.md)
 |:--|:--|
 | [docs/getting-started.md](docs/getting-started.md) | Fresh clone → secrets → LLM → first run |
 | [docs/nodes.md](docs/nodes.md) | The 27-node palette + schema-sync mechanics |
-| [docs/flowspec.md](docs/flowspec.md) | FlowSpec v1.0.0 — all 28 node types, edges, fields |
+| [docs/flowspec.md](docs/flowspec.md) | FlowSpec v1.0.0 — all 29 node types, edges, fields |
 | [docs/architecture.md](docs/architecture.md) | System design, service interactions, data flows — the 11 layers as implementations of 5 primitives (State, Evidence, Policy, Effect, Recovery) |
 | [docs/api.md](docs/api.md) | REST API reference — compile, execute, deploy, HITL resume |
 | [docs/llm-setup.md](docs/llm-setup.md) | LLM provider setup — OpenAI, Anthropic, Ollama, custom |

@@ -1,6 +1,6 @@
 # Node palette
 
-Harnesses are built from **15 core nodes** and **13 harness-layer nodes** (27
+Harnesses are built from **16 core nodes** and **13 harness-layer nodes** (27
 node types in all). Four runtime adapters compile them (LangGraph, CrewAI, Mastra,
 MS Agent Framework), but not every node works in every one: the support level
 per node (`full` / `partial` / `missing`) is recorded in
