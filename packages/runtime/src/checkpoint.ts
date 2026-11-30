@@ -24,6 +24,8 @@ export type NodePhase = 'starting' | 'awaiting_approval' | 'running'
 
 export interface NodeMark {
   phase: NodePhase
+  /** The node's work has begun at some time, even if a later attempt has not got that far. */
+  ran?: boolean
   /** When the node was first entered; a breakpoint's timeout counts from here across restarts. */
   since: number
 }
@@ -170,6 +172,7 @@ export function framesInProgress<F extends Walkable<F>>(frame: F, prefix = ''): 
 /** Writes a run's record, one write at a time and in order. */
 export class Recorder {
   private queue: Promise<unknown> = Promise.resolve()
+  private closed = false
 
   private constructor(
     private readonly checkpoint: FlowCheckpointing,
@@ -195,7 +198,13 @@ export class Recorder {
     return new Recorder(checkpoint, record, thawFrame(root, schema), slot.seq)
   }
 
+  /** The run is over here. A branch still working must not write over what a later resume stores. */
+  close(): void {
+    this.closed = true
+  }
+
   save(): Promise<void> {
+    if (this.closed) return Promise.reject(new FlowResumeError(`Run "${this.checkpoint.runId}" has ended here; nothing more is stored for it`))
     // taken now: a branch running alongside may move on before the write happens
     const record: FlowRunRecord = { ...this.record, root: freezeFrame(this.root) }
     const seq = ++this.seq

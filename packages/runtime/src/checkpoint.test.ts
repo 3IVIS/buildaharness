@@ -247,4 +247,54 @@ describe('durable runs', () => {
     const state = await new FlowRuntime().execute(spec, {}, context())
     expect(state.toJSON()).toMatchObject({ a: 'a done', b: 'b done', c: 'c done' })
   })
+
+  it('stores nothing more once a run has failed, so a branch finishing late stays "may have run"', async () => {
+    const { store, context } = setup()
+    let finish!: () => void
+    const slow = new Promise<void>((resolve) => (finish = resolve))
+    const ctx = context()
+    ctx.toolRegistry.register('b', { name: 'b', execute: () => slow })
+    ctx.toolRegistry.register('a', {
+      name: 'a',
+      execute: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        throw new Error('a broke')
+      },
+    })
+    const spec = {
+      spec_version: '1.0.0',
+      id: 'ff',
+      nodes: [{ id: 'input', type: 'input' }, { id: 'fork', type: 'parallel_fork', targets: ['a', 'b'] }, toolStep('a'), toolStep('b'), { id: 'join', type: 'parallel_join' }, { id: 'output', type: 'output' }],
+      edges: [...chain('input', 'fork', 'a', 'join', 'output'), ...chain('fork', 'b', 'join')],
+    }
+    await expect(new FlowRuntime().execute(spec, {}, ctx)).rejects.toThrow('node "a"')
+    const stored = await loadFlowRun(store, 'r')
+    finish()
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(await loadFlowRun(store, 'r')).toEqual(stored)
+    expect(pendingNodes(stored!).map((n) => n.path).sort()).toEqual(['a', 'b'])
+  })
+
+  it('keeps asking about a node that may have run, also after a rerun that stopped before it', async () => {
+    const store = disk()
+    const tools = new ToolRegistry()
+    let answer = true
+    let broken = true
+    const send = vi.fn(async () => {
+      if (broken) throw new Error('connection lost')
+      return 'sent'
+    })
+    tools.register('send', { name: 'send', approval: 'required', execute: send })
+    const context = () =>
+      createExecutionContext({ llmClient: llm, toolRegistry: tools, toolPolicy: { approve: async () => answer }, checkpoint: { store, runId: 'r' } })
+    const spec = flow([toolStep('send')])
+    await expect(new FlowRuntime().execute(spec, {}, context())).rejects.toThrow()
+
+    answer = false
+    await expect(new FlowRuntime().resumeRun(spec, context(), { interrupted: { send: { action: 'rerun' } } })).rejects.toThrow()
+    await expect(new FlowRuntime().resumeRun(spec, context())).rejects.toThrow(FlowInterruptedError)
+    const state = await new FlowRuntime().resumeRun(spec, context(), { interrupted: { send: { action: 'completed', stateUpdate: { send: 'by hand' } } } })
+    expect(state.get('send')).toBe('by hand')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
 })

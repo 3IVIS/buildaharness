@@ -275,7 +275,7 @@ export class FlowRuntime {
     const used = new Set<string>()
     for (const { path, prefix, frame } of framesInProgress(root)) {
       const node = nodesOf(specAt(prefix)).find((n) => n.id === frame.next)
-      if (!node || frame.at!.phase !== 'running' || this._rerunSafe(node, context)) continue
+      if (!node || !frame.at!.ran || this._rerunSafe(node, context)) continue
       const decision = decisions[path]
       if (!decision) undecided.push({ path, phase: frame.at!.phase, since: frame.at!.since })
       else {
@@ -311,6 +311,7 @@ export class FlowRuntime {
       }
       throw error
     } finally {
+      recorder?.close()
       this._activeContext = null
     }
   }
@@ -389,7 +390,10 @@ export class FlowRuntime {
               node.type === 'subgraph' || node.type === 'tool_invoke' || (node.type === 'registered_node' && context.nodes?.reportsPhases)
               ? 'starting'
               : 'running'
-        frame.at = { phase: firstPhase, since }
+        const mark = (phase: NodePhase) => {
+          frame.at = { phase, since, ran: frame.at?.ran || phase === 'running' }
+        }
+        mark(firstPhase)
         // stored before the node runs: a process that dies in it leaves word that it had started
         await save()
         if (frame.joinInputs) {
@@ -400,7 +404,7 @@ export class FlowRuntime {
           prefix,
           save,
           setPhase: async (phase) => {
-            frame.at = { phase, since }
+            mark(phase)
             await save()
           },
         }
