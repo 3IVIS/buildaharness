@@ -315,8 +315,8 @@ accepted only if Aielia still behaves.
 
 The first three must pass. For the real run, the proposed rule is: a scenario that passed in every baseline run and
 fails twice in a row with the change blocks it; record the result and cost in the pull request. It spends money, so ask a
-maintainer first. **Not in force yet:** there is no real-model runner and no baseline
-(`packages/aielia/gate/README.md` says what setting them up takes).
+maintainer first. The runner is `packages/aielia/gate/real-run.ts` (see its README); the baseline records are kept by
+the maintainers. **The pass rule is not confirmed yet.**
 
 ---
 
