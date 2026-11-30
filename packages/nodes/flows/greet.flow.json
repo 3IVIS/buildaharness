@@ -1,0 +1,37 @@
+{
+  "spec_version": "1.0.0",
+  "id": "greet-flow",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" },
+      "message": { "type": "string" }
+    }
+  },
+  "nodes": [
+    {
+      "id": "input",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": { "name": { "type": "string" } },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "hello",
+      "type": "registered_node",
+      "node_id": "example.greet",
+      "node_version": 1,
+      "config": { "greeting": "Hello" },
+      "input_map": { "name": "$.state.name" },
+      "output_map": { "message": "message" }
+    },
+    { "id": "output", "type": "output" }
+  ],
+  "edges": [
+    { "type": "direct", "from": "input", "to": "hello" },
+    { "type": "direct", "from": "hello", "to": "output" }
+  ]
+}

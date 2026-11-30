@@ -299,8 +299,34 @@ jobs:
         working-directory: packages/react
         run: npm run build
 
+  nodes-package:
+    name: '@buildaharness/nodes — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # also checks the type errors the flow builder is meant to give (@ts-expect-error lines)
+      - name: Type-check
+        working-directory: packages/nodes
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/nodes
+        run: npm test
+
+      - name: Build
+        working-directory: packages/nodes
+        run: npm run build
+
   harness-package:
-    name: '@buildaharness/harness — typecheck, build'
+    name:'@buildaharness/harness — typecheck, build'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

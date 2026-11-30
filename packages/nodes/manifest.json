@@ -1,0 +1,69 @@
+{
+  "manifestVersion": 1,
+  "nodes": [
+    {
+      "id": "example.greet",
+      "version": 1,
+      "description": "Greets someone by name.",
+      "kind": "code",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "config": {
+        "type": "object",
+        "properties": {
+          "greeting": {
+            "type": "string",
+            "default": "Hello"
+          }
+        },
+        "additionalProperties": false
+      },
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "failure": "closed",
+      "budget": {
+        "modelCalls": 0,
+        "timeMs": 1000
+      },
+      "events": [
+        "progress"
+      ],
+      "ports": [],
+      "prompts": {},
+      "settings": {},
+      "trust": {},
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      }
+    }
+  ]
+}
