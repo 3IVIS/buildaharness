@@ -1786,7 +1786,6 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     const command = parseEmailCommand(args)
     if (command.kind !== 'run') return printSafe(`\n${formatEmailCommand(command, true).join('\n')}\n`)
     offlineEmail ??= new OfflineEmailSession()
-    offlineEmail.catchUpFlow = config.mailCatchUpFlow === true
     printSafe(`\n(sample mailbox)\n${(await offlineEmail.run(args)).join('\n')}\n`)
   }
 

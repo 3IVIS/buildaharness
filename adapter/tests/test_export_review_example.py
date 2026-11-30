@@ -1,6 +1,6 @@
-"""The Aielia mail catch-up flow, exported to each of the four frameworks and run on the synthetic mailbox.
+"""A batch review (packages/node-service/src/review-example), exported to each of the four frameworks.
 
-Code steps run in the real node service, the triage step is generated code, and the model is scripted. Each export must
+Code steps run in the real node service, the judging step is generated code, and the model is scripted. Each export must
 send the model what the buildaharness runtime sends and end with the same reviews, including for answers it has to
 recover, trim or refuse.
 
@@ -28,60 +28,59 @@ ROOT = Path(__file__).resolve().parents[2]
 EXPORTS = Path(__file__).resolve().parent / "exports"
 SERVICE = ROOT / "packages" / "node-service" / "dist" / "service.mjs"
 CLIENT = ROOT / "packages" / "node-service" / "python"
-MAIL = ROOT / "packages" / "aielia" / "src" / "mail-flow"
+EXAMPLE = ROOT / "packages" / "node-service" / "src" / "review-example"
 INPUTS = {"batchSize": 2}
 
 
-def _entry(thread: str) -> dict:
+def _entry(document: str) -> dict:
     return {
-        "threadId": thread,
-        "category": "person",
-        "needsReply": True,
-        "priority": "normal",
+        "documentId": document,
+        "kind": "request",
+        "needsAction": True,
         "urgency": "soon",
-        "reason": "asks a question",
-        "waitingOn": {"address": "a@example.com", "extra": "dropped"},
+        "reason": "asks for a check",
+        "owner": {"name": "Alex", "extra": "dropped"},
         "confidence": 0.9,
     }
 
 
-class Triage:
-    """A scripted triage answer per batch; the same batch always gets the same one."""
+class Judge:
+    """A scripted answer per batch; the same batch always gets the same one."""
 
     def __init__(self) -> None:
         self.seen: dict[str, int] = {}
 
     def __call__(self, body: dict) -> str:
         user = body["messages"][-1]["content"]
-        threads = [json.loads(match) for match in re.findall(r'^Thread ("(?:[^"\\]|\\.)*") \(', user, re.MULTILINE)]
+        documents = [json.loads(match) for match in re.findall(r'^Document ("(?:[^"\\]|\\.)*")$', user, re.MULTILINE)]
         kind = self.seen.setdefault(user, len(self.seen)) % 4
-        entries = [_entry(thread) for thread in threads]
+        entries = [_entry(document) for document in documents]
         if kind == 1:  # recovered from prose and a fence, with entries to drop
-            bad = {**_entry(threads[0]), "category": "urgent"}
-            text = json.dumps({"triage": [bad, {"threadId": "x"}, "text", *entries, _entry("not-in-the-batch")]})
+            bad = {**_entry(documents[0]), "kind": "urgent"}
+            text = json.dumps({"judged": [bad, {"documentId": "x"}, "text", *entries, _entry("not-in-the-batch")]})
             return f"Here you go:\n```json\n{text}\n```\nDone."
         if kind == 2:
             return "I cannot answer that."
         if kind == 3:  # nothing fits the schema
-            return json.dumps({"triage": [{**entry, "needsReply": "yes"} for entry in entries]})
-        return json.dumps({"triage": entries})
+            return json.dumps({"judged": [{**entry, "needsAction": "yes"} for entry in entries]})
+        return json.dumps({"judged": entries})
 
 
 @pytest.fixture(scope="module")
 def host(tmp_path_factory) -> Path:
-    out = tmp_path_factory.mktemp("mail-host") / "host.mjs"
+    out = tmp_path_factory.mktemp("review-host") / "host.mjs"
     esbuild = ROOT / "node_modules" / ".bin" / "esbuild"
     subprocess.run(
-        [str(esbuild), str(MAIL / "export-host.ts"), "--bundle", "--platform=node", "--format=esm", f"--outfile={out}"],
+        [str(esbuild), str(EXAMPLE / "host.ts"), "--bundle", "--platform=node", "--format=esm", f"--outfile={out}"],
         check=True,
-        cwd=ROOT / "packages" / "aielia",
+        cwd=ROOT / "packages" / "node-service",
     )
     return out
 
 
 @pytest.fixture(scope="module")
 def model():
-    with scripted_model(Triage()) as endpoint:
+    with scripted_model(Judge()) as endpoint:
         yield endpoint
 
 
@@ -130,7 +129,7 @@ def _export(runtime: str, host: Path, tmp_path: Path, base_url: str, *, service:
         text=True,
         check=True,
     ).stdout
-    spec = json.loads((MAIL / "catch-up.flow.json").read_text())
+    spec = json.loads((EXAMPLE / "flow.json").read_text())
     request = {"spec": spec, "runtime": runtime, "node_manifest": json.loads(manifest)}
     compiler = ROOT / "packages" / "compiler" / "dist" / "buildaharness-compile.mjs"
     reply = json.loads(

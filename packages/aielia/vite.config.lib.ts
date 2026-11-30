@@ -12,9 +12,6 @@ export default defineConfig({
     }),
   ],
 
-  // the node package is private, so its code is built into this one; resolving its source needs no build order
-  resolve: { alias: { '@buildaharness/nodes': resolve(__dirname, '../nodes/src/index.ts') } },
-
   build: {
     lib: {
       entry: {

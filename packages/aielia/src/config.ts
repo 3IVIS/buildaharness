@@ -219,8 +219,6 @@ export interface AssistantConfig {
    * environment wins and renders pinned. Edited with the CLI's `/layers` and the Settings screen's Layers section, not `/config set`.
    */
   layers?: Record<string, boolean>
-  /** Trial: review mail (catch-up) as a flow of registered nodes instead of the built-in loop. Off by default while the two are compared. */
-  mailCatchUpFlow?: boolean
 }
 
 /** Every AssistantConfig key, in the order every surface's settings UI/listing renders them. */
@@ -264,7 +262,6 @@ export const CONFIG_KEYS: readonly (keyof AssistantConfig)[] = [
   'layerPolicyMode',
   'goalGraphSuggestMode',
   'layers',
-  'mailCatchUpFlow',
 ]
 
 /** Matches today's actual hardcoded defaults (proxy backend, web/shell off) — this plan changes nothing for a caller that never touches config. */

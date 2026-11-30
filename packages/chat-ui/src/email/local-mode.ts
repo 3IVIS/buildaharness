@@ -24,8 +24,6 @@ export interface LocalMailboxOptions {
   llm?: ILLMClient
   /** Everything the capabilities do (model calls with their prompts, tool calls, results), for the activity panel. */
   onEvent?: (e: WorkbenchEvent) => void
-  /** Review mail as a flow of registered nodes (the `mailCatchUpFlow` setting). */
-  catchUpFlow?: boolean
 }
 
 const modelOf = (llm: ILLMClient) => async (system: string, user: string): Promise<string> =>
@@ -58,5 +56,5 @@ export async function createLocalMailbox(o: LocalMailboxOptions): Promise<Sample
     await syncForWindow(provider, cache, settings, o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
     parts.push({ provider, cache, suffix: o.accountIds.length > 1 ? ` (${i + 1})` : '' })
   }
-  return assembleMailbox(parts, { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, ...(o.actions ? { canMove: () => true } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}), ...(o.catchUpFlow ? { catchUpFlow: true } : {}) })
+  return assembleMailbox(parts, { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, ...(o.actions ? { canMove: () => true } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
 }

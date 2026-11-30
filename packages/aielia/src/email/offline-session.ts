@@ -77,8 +77,6 @@ export interface OfflineEmailSessionOptions {
   /** Text in, text out, for `mail_summarise`. The default is a fixed sample answer that reads no mail. */
   summariser?: (system: string, user: string) => Promise<string>
   now?: () => string
-  /** Review mail as a flow of registered nodes; see `CatchUpDeps.viaFlow`. */
-  catchUpFlow?: boolean
 }
 
 export class OfflineEmailSession {
@@ -96,8 +94,6 @@ export class OfflineEmailSession {
   private readonly now: () => string
   private readonly staged = new Map<string, StagedSend>()
   private synced = false
-  /** Mutable so a surface can follow a setting changed while it runs. */
-  catchUpFlow: boolean
 
   constructor(opts: OfflineEmailSessionOptions = {}) {
     const mailbox = opts.mailbox ?? generateSyntheticMailbox()
@@ -108,7 +104,6 @@ export class OfflineEmailSession {
     this.junkModel = opts.junkModel ?? sampleJunkModel(mailbox.categoryByThread)
     this.summariser = opts.summariser ?? (async () => 'Sample mailbox: no model is called, so this is a fixed summary.')
     this.now = opts.now ?? (() => new Date().toISOString())
-    this.catchUpFlow = opts.catchUpFlow === true
   }
 
   /** Staged sends still waiting for a decision. */
@@ -144,7 +139,7 @@ export class OfflineEmailSession {
     if (window === undefined) return { lines: [`Unknown window "${arg}". Use one of: ${REVIEW_WINDOWS.join(', ')}.`], needsResponse: 0 }
     await this.threads()
     const since = windowSince(window, new Date(this.now()))
-    const deps = { account: this.provider.account, cache: this.cache, store: this.store, model: this.triageModel, ...(since ? { since } : {}), now: this.now, viaFlow: this.catchUpFlow }
+    const deps = { account: this.provider.account, cache: this.cache, store: this.store, model: this.triageModel, ...(since ? { since } : {}), now: this.now }
     const est = await estimateCatchUp(deps)
     const r = await runCatchUp(deps)
     return { lines: [`${reviewWindowLabel(window)}: ${est.inWindow} thread(s), ${est.toReview} to review in ${est.calls} model call(s).`, ...catchUpSummary(r, reviewWindowLabel(window))], needsResponse: r.needsResponse.length }
@@ -186,7 +181,7 @@ export class OfflineEmailSession {
       catchUp: async (w) => {
         const window = (w === undefined ? 30 : REVIEW_WINDOWS.find((x) => String(x) === w)) as ReviewWindow
         const since = windowSince(window, new Date(this.now()))
-        const r = await runCatchUp({ account, cache: this.cache, store: this.store, model: this.triageModel, ...(since ? { since } : {}), now: this.now, viaFlow: this.catchUpFlow })
+        const r = await runCatchUp({ account, cache: this.cache, store: this.store, model: this.triageModel, ...(since ? { since } : {}), now: this.now })
         const p = catchUpParts(r, reviewWindowLabel(window))
         return { summary: [...p.summary, ...p.closing], details: p.details, needsResponse: r.needsResponse.map((n) => ({ threadId: n.threadId, subject: n.subject })) }
       },

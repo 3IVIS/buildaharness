@@ -1,4 +1,4 @@
-// Runs the mail catch-up flow in the buildaharness runtime against the scripted model, to compare an export with.
+// Runs the review example in the buildaharness runtime against the scripted model, to compare an export with.
 //
 //   node run_here.mjs <bundled export host> <model base url> <inputs json>
 import { pathToFileURL } from 'node:url'

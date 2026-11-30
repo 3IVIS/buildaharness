@@ -21,8 +21,6 @@ export interface RemoteMailboxOptions {
   onEvent?: (e: WorkbenchEvent) => void
   /** Called as the first sync runs, so the screen can show it is working. */
   onProgress?: (done: number, total: number) => void
-  /** Review mail as a flow of registered nodes (the `mailCatchUpFlow` setting). */
-  catchUpFlow?: boolean
 }
 
 const modelOf = (llm: ILLMClient) => async (system: string, user: string): Promise<string> =>
@@ -37,5 +35,5 @@ export async function createRemoteMailbox(o: RemoteMailboxOptions): Promise<Samp
   const cache = new InMemoryEmailCache()
   await syncForWindow(o.provider, cache, sessionSettings(), o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
   const model = o.llm && o.provider.account.aieliaMayRead ? modelOf(o.llm) : undefined
-  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.canMove ? { canMove: o.canMove } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}), ...(o.catchUpFlow ? { catchUpFlow: true } : {}) })
+  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.canMove ? { canMove: o.canMove } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
 }

@@ -51,8 +51,6 @@ export interface WorkbenchOptions {
   window?: ReviewWindow
   now?: () => string
   onEvent?: (e: WorkbenchEvent) => void
-  /** Review mail as a flow of registered nodes; see `CatchUpDeps.viaFlow`. */
-  catchUpFlow?: boolean
 }
 
 export interface SpamRow { threadId: string; subject: string; sender: string; reason: string; basis: JunkVerdict['basis'] }
@@ -145,9 +143,9 @@ export class EmailWorkbench {
   async catchUp(days: ReviewWindow | 1 = 7): Promise<CatchUpView> {
     this.label = `catch-up ${days}`
     const since = windowSince(days, new Date(this.now()))
-    const deps = { account: this.account, cache: this.o.cache, store: this.triage, model: this.model, ...(since ? { since } : {}), batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, viaFlow: this.o.catchUpFlow === true, onProgress: (p: { done: number; total: number }) => this.emit({ kind: 'count', label: 'Reviewing mail', done: p.done, total: p.total }) }
+    const deps = { account: this.account, cache: this.o.cache, store: this.triage, model: this.model, ...(since ? { since } : {}), batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: (p: { done: number; total: number }) => this.emit({ kind: 'count', label: 'Reviewing mail', done: p.done, total: p.total }) }
     const est = await estimateCatchUp(deps)
-    this.emit({ kind: 'step', text: `${reviewWindowLabel(days)}: ${est.inWindow} thread(s) in the window, ${est.toReview} to review in ${est.calls} model call(s)${deps.viaFlow ? ' (new flow, on trial)' : ''}` })
+    this.emit({ kind: 'step', text: `${reviewWindowLabel(days)}: ${est.inWindow} thread(s) in the window, ${est.toReview} to review in ${est.calls} model call(s)` })
     if (est.inWindow === 0) {
       const note = `There is no inbox mail in the ${reviewWindowLabel(days).toLowerCase()} in this account, so there is nothing to review. Try a wider window, or another account.`
       this.emit({ kind: 'result', text: note })

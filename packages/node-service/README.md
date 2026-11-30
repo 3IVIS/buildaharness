@@ -51,8 +51,8 @@ a model node without `answer`, with a config, or with a schema the generated che
 runtime, a step that fails leaves its item as an error and the loop goes on. A service that cannot be reached, an
 unreadable answer from it or a step waiting for approval fails the whole flow.
 
-The Aielia mail catch-up flow runs this way on the synthetic mailbox
-(`packages/aielia/src/mail-flow/export-host.ts`, `adapter/tests/test_export_mail_catch_up.py`).
+A small batch review runs this way in all four frameworks (`src/review-example/`,
+`adapter/tests/test_export_review_example.py`).
 
 ## What an export needs
 

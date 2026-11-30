@@ -108,7 +108,7 @@ export interface NodeContext<Config, Port extends PortName> {
  * A model node an export can generate as code of its own, said as data: the prompt `system` and the input field `user`
  * are sent, the JSON answer's list under `list` is read, entries that do not fit the output's item schema are dropped,
  * and the rest become the output field `output`. No entry left is a failure. The node's own code must do the same
- * (adapter/tests/test_export_mail_catch_up.py compares them).
+ * (adapter/tests/test_export_review_example.py compares them).
  */
 export interface ModelAnswer {
   system: string

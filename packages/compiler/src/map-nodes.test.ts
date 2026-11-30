@@ -1,6 +1,6 @@
 // @vitest-environment node
 // What the exports accept of a map_nodes step, and what each of them generates for it. The generated code is run by
-// adapter/tests/test_export_mail_catch_up.py.
+// adapter/tests/test_export_review_example.py.
 import { describe, it, expect } from 'vitest'
 import { compileSpec, CompileError, RUNTIMES } from './compile'
 import type { CatalogueNode, NodeCatalogue } from './registered-nodes'

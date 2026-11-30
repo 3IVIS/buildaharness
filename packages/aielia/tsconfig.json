@@ -9,8 +9,7 @@
     "skipLibCheck": true,
     "noEmit": true,
     "resolveJsonModule": true,
-    "types": ["vitest/globals", "node"],
-    "paths": { "@buildaharness/nodes": ["../nodes/src/index.ts"] }
+    "types": ["vitest/globals", "node"]
   },
   "include": ["src", "scripts", "eval", "gate", "*.ts"],
   "exclude": ["node_modules", "dist"]

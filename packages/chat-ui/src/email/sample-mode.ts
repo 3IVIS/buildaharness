@@ -45,10 +45,10 @@ export interface SampleMailbox {
  * The sample mailbox: the invented synthetic mailbox over the in-memory fake provider (no network, nothing stored in this browser), where reading
  * works and everything that would call a model says it is a sample.
  */
-export async function createSampleMailbox(o: { catchUpFlow?: boolean } = {}): Promise<SampleMailbox> {
+export async function createSampleMailbox(): Promise<SampleMailbox> {
   const mailbox = generateSyntheticMailbox()
   const provider = new FakeEmailProvider(mailbox)
-  const session = new OfflineEmailSession({ mailbox, now: () => '2026-11-02T00:00:00.000Z', ...(o.catchUpFlow ? { catchUpFlow: true } : {}) })
+  const session = new OfflineEmailSession({ mailbox, now: () => '2026-11-02T00:00:00.000Z' })
   await session.catchUp('all')
   const todo = (await session.todo()).items
   const likely = (await session.spam()).likely
