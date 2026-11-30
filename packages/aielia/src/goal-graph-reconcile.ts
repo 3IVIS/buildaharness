@@ -1,5 +1,5 @@
-import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
-import { AsyncFnUpdateChannel, type UpdateChannel } from '@buildaharness/harness'
+import { createInboxReconciler, type Delivery, type ILLMClient, type MemoryAdapter, type TokenUsage } from '@buildaharness/runtime'
+import { AsyncFnUpdateChannel, type CallerUpdate, type UpdateChannel } from '@buildaharness/harness'
 import { LiveSteeringChannel, type SteeringEvent } from './live-steering-channel.js'
 import { classifyScopeUrgency } from './scope-urgency-classifier.js'
 import {
@@ -66,11 +66,8 @@ export function createSteeringReconcileChannel(params: {
   fsPersistence?: GoalGraphFsPersistence
 }): SteeringReconcileChannel {
   const { steeringChannel, sessionId, memory, llmClient, model, onUsage, fsPersistence } = params
-  let buffer: SteeringEvent[] = []
-  let pendingNotes: SteeringEvent[] = []
-  const deferred: SteeringEvent[] = []
 
-  const reconcile = async (next: SteeringEvent) => {
+  const decide = async (next: SteeringEvent): Promise<Delivery<CallerUpdate>> => {
     const goalGraph = (await loadGoalGraphRecord(memory, sessionId, fsPersistence)) ?? createEmptyGoalGraphRecord()
     const activeThread = getActiveThread(goalGraph)
 
@@ -86,15 +83,12 @@ export function createSteeringReconcileChannel(params: {
       case 'SAME_TASK':
         // Corrects/refines what's in flight (always IMMEDIATE — see scope-urgency-classifier.ts):
         // the proposer applies it to this turn's own answer.
-        pendingNotes.push(next)
-        return null
+        return { to: 'note' }
 
       case 'SAME_GOAL_NEW_TASK':
         // IMMEDIATE: fold into the answer being produced now. DEFERRED (also the INV-41 fail-safe
         // default): wait for the current task to finish, then run as its own turn.
-        if (classification.urgency === 'IMMEDIATE') pendingNotes.push(next)
-        else deferred.push(next)
-        return null
+        return { to: classification.urgency === 'IMMEDIATE' ? 'note' : 'later' }
 
       case 'NEW_GOAL': {
         // Tier-1 never writes the ACTIVE pointer itself (INV-39): both urgencies pause the current
@@ -107,8 +101,7 @@ export function createSteeringReconcileChannel(params: {
         const newThreadId = minted.threads.find((t) => !goalGraph.threads.some((old) => old.id === t.id))?.id
         const updated = classification.urgency === 'IMMEDIATE' && newThreadId ? forceActivateThread(minted, newThreadId).record : minted
         await saveGoalGraphRecord(memory, sessionId, updated, fsPersistence)
-        deferred.push(next)
-        return null
+        return { to: 'later' }
       }
 
       case 'CANCEL_CURRENT': {
@@ -118,39 +111,16 @@ export function createSteeringReconcileChannel(params: {
         }
         // The message usually also carries what the user wants instead ("never mind — just tell me
         // the title"), so it runs as the next turn once the cancelled one stops.
-        deferred.push(next)
-        return { pending_update: { cancel_current: true }, constraints_changed: true }
+        return { to: 'later', update: { pending_update: { cancel_current: true }, constraints_changed: true } }
       }
     }
   }
 
-  const channel = new AsyncFnUpdateChannel(async () => {
-    buffer.push(...steeringChannel.poll())
-    const next = buffer.shift()
-    if (!next) return null
-    try {
-      return (await reconcile(next)) ?? null
-    } catch (error) {
-      // The harness carries on past a failed poll, so a message already taken off the queue must not vanish with it:
-      // it runs as a follow-up turn.
-      deferred.push(next)
-      throw error
-    }
-  })
-
+  // One message per poll, nothing dropped (the runtime's inbox.ts); what each message is for is decided above.
+  const inbox = createInboxReconciler<CallerUpdate>({ inbox: steeringChannel, decide })
   return {
-    channel,
-    takeNotes: () => {
-      const taken = pendingNotes
-      pendingNotes = []
-      return taken.map((e) => e.message)
-    },
-    drainUnconsumed: () => {
-      const remaining = [...pendingNotes, ...deferred, ...buffer].sort((a, b) => a.enqueuedAt - b.enqueuedAt)
-      pendingNotes = []
-      deferred.length = 0
-      buffer = []
-      return remaining
-    },
+    channel: new AsyncFnUpdateChannel(inbox.poll),
+    takeNotes: inbox.takeNotes,
+    drainUnconsumed: inbox.drainUnconsumed,
   }
 }

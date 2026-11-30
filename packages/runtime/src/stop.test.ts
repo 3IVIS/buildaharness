@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest'
+import type { ChatOptions, ILLMClient } from './llm-client'
+import { gateLlmClient, raceAbort, stoppableLlmClient, TurnAbortedError, type AbortGate } from './stop'
+
+/** A client whose calls never finish unless the test lets them; records the signal each call was given. */
+function client(answer: Promise<string> = Promise.resolve('ok')) {
+  const signals: (AbortSignal | undefined)[] = []
+  const note = (o?: ChatOptions) => { signals.push(o?.signal) }
+  const c: ILLMClient = {
+    async *callChat(_m, o) { note(o); yield await answer },
+    callChatSync: async (_m, o) => { note(o); return answer },
+    callChatStructured: async (_m, _t, o) => { note(o); return { content: await answer, toolCalls: [] } as never },
+  }
+  return { c, signals }
+}
+
+describe('gateLlmClient', () => {
+  it('passes through with no signal armed', () => {
+    const { c } = client()
+    const out = gateLlmClient(c, {}).callChatSync([])
+    return expect(out).resolves.toBe('ok')
+  })
+
+  it('refuses a call once aborted, and discards a result that arrives after', async () => {
+    const ac = new AbortController()
+    const gate: AbortGate = { signal: ac.signal }
+    let release!: (v: string) => void
+    const { c, signals } = client(new Promise((r) => { release = r }))
+    const running = gateLlmClient(c, gate).callChatSync([])
+    ac.abort()
+    release('late')
+    await expect(running).rejects.toBeInstanceOf(TurnAbortedError)
+    await expect(gateLlmClient(c, gate).callChatSync([])).rejects.toBeInstanceOf(TurnAbortedError)
+    expect(signals).toHaveLength(1)
+  })
+})
+
+describe('raceAbort and stoppableLlmClient', () => {
+  it('stops waiting at once, also for a signal already aborted', async () => {
+    const ac = new AbortController()
+    const hung = raceAbort(new Promise(() => {}), ac.signal)
+    ac.abort()
+    await expect(hung).rejects.toBeInstanceOf(TurnAbortedError)
+    await expect(raceAbort(Promise.resolve(1), ac.signal)).rejects.toBeInstanceOf(TurnAbortedError)
+  })
+
+  it('hands every call the signal and ends it on a backend that ignores it', async () => {
+    const ac = new AbortController()
+    const { c, signals } = client(new Promise(() => {}))
+    const running = stoppableLlmClient(c, ac.signal).callChatSync([])
+    ac.abort()
+    await expect(running).rejects.toBeInstanceOf(TurnAbortedError)
+    expect(signals).toEqual([ac.signal])
+  })
+
+  it('returns the client itself with no signal', () => {
+    const { c } = client()
+    expect(stoppableLlmClient(c)).toBe(c)
+  })
+})

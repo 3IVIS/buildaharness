@@ -38,3 +38,8 @@ export { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, with
 // Running work under control: map over a list
 export { mapList, mapLimit } from './map-list'
 export type { ItemOutcome, MapListStatus, MapItemContext, MapBudget, MapListOptions, MapListResult } from './map-list'
+// Stop, and messages sent while a task runs
+export { TurnAbortedError, gateLlmClient, raceAbort, stoppableLlmClient } from './stop'
+export type { AbortGate } from './stop'
+export { MessageInbox, createInboxReconciler } from './inbox'
+export type { InboxMessage, Delivery, InboxReconciler } from './inbox'
