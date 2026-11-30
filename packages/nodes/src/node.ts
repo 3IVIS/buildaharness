@@ -56,6 +56,7 @@ function checkDeclaration(spec: NodeSpec<ObjectSchema, ObjectSchema, ObjectSchem
 function unlessAborted<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const stop = () => reject(signal.reason)
+    if (signal.aborted) return stop()
     signal.addEventListener('abort', stop, { once: true })
     work()
       .then(resolve, reject)
@@ -108,7 +109,8 @@ export function defineNode<
       env.budget?.pause()
       let approved: boolean | undefined
       try {
-        approved = await env.approve?.(request)
+        const answer = async () => env.approve?.(request)
+        approved = await (env.signal ? unlessAborted(answer, env.signal) : answer())
       } finally {
         env.budget?.resume()
       }

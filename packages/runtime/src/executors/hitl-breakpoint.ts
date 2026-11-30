@@ -4,6 +4,7 @@ import type { ExecutionContext } from '../context'
 import type { ExecutorOutput } from './index'
 import { resolveTemplate } from '../template'
 import { FlowExecutionError, HITLTimeoutError } from '../errors'
+import { untilStopped } from '../until-stopped'
 
 function _validateResumePayload(payload: unknown, schema: object, nodeId: string): void {
   const s = schema as Record<string, unknown>
@@ -68,9 +69,9 @@ export async function hitlBreakpointExecutor(node: Node, state: FlowState, conte
         }, remainingMs)
       )
 
-      payload = await Promise.race([resumePromise, timeoutPromise])
+      payload = await untilStopped(Promise.race([resumePromise, timeoutPromise]), context.signal, path)
     } else {
-      payload = await resumePromise
+      payload = await untilStopped(resumePromise, context.signal, path)
     }
   } finally {
     if (timer !== undefined) clearTimeout(timer)

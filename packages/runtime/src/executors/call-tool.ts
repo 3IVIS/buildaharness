@@ -1,6 +1,7 @@
 // The one way a flow reaches a tool (tool_invoke and agent_role): policy and approval first.
 import type { ExecutionContext } from '../context'
 import { ToolRefusedError } from '../errors'
+import { untilStopped } from '../until-stopped'
 
 export async function callTool(context: ExecutionContext, nodeId: string, tool: string, args: Record<string, unknown>, hooks: ToolHooks = {}): Promise<unknown> {
   const request = { nodeId: `${context.run?.prefix ?? ''}${nodeId}`, tool, args }
@@ -11,7 +12,7 @@ export async function callTool(context: ExecutionContext, nodeId: string, tool: 
     const approve = context.toolPolicy?.approve
     if (!approve) throw new ToolRefusedError({ nodeId, toolName: tool, reason: 'needs approval, and nothing here can give it' })
     await hooks.asking?.()
-    if ((await approve(request)) !== true) throw new ToolRefusedError({ nodeId, toolName: tool, reason: 'not approved' })
+    if ((await untilStopped(approve(request), context.signal, request.nodeId)) !== true) throw new ToolRefusedError({ nodeId, toolName: tool, reason: 'not approved' })
     context.signal.throwIfAborted()
   }
   await hooks.starting?.()
