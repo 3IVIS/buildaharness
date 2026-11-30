@@ -11,7 +11,7 @@ import pytest
 
 from compiler import compile_crewai, compile_langgraph, compile_maf
 
-GOLDEN = Path(__file__).resolve().parent / "exports" / "golden"
+GOLDEN = Path(__file__).resolve().parents[2] / "packages" / "compiler" / "fixtures" / "golden"
 COMPILERS = {"langgraph": compile_langgraph, "crewai": compile_crewai, "microsoft_agent_framework": compile_maf}
 
 

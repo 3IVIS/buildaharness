@@ -13,14 +13,15 @@ import pytest
 
 from tests.exports.baseline import RUNTIMES, compile_flow
 
-HERE = Path(__file__).resolve().parent / "exports"
-FLOWS = sorted((HERE / "flows").glob("*.json")) + sorted((HERE.parents[2] / "flows").glob("*.json"))
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = ROOT / "packages" / "compiler" / "fixtures"
+FLOWS = sorted((FIXTURES / "flows").glob("*.json")) + sorted((ROOT / "flows").glob("*.json"))
 EXTENSION = {"mastra": "js"}
 
 
 def golden_path(runtime: str, flow: Path) -> Path:
     # ".golden" keeps linters, type checkers and test collectors away from generated code.
-    return HERE / "golden" / runtime / f"{flow.stem}.{EXTENSION.get(runtime, 'py')}.golden"
+    return FIXTURES / "golden" / runtime / f"{flow.stem}.{EXTENSION.get(runtime, 'py')}.golden"
 
 
 @pytest.mark.parametrize("flow", FLOWS, ids=lambda p: p.stem)
@@ -37,4 +38,4 @@ def test_generated_code_is_unchanged(runtime: str, flow: Path) -> None:
 
 def test_no_golden_file_is_left_behind() -> None:
     expected = {golden_path(r, f) for r in RUNTIMES for f in FLOWS}
-    assert sorted(p.name for p in (HERE / "golden").rglob("*.golden") if p not in expected) == []
+    assert sorted(p.name for p in (FIXTURES / "golden").rglob("*.golden") if p not in expected) == []

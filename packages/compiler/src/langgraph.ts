@@ -1,5 +1,5 @@
 // Compiles a FlowSpec to LangGraph Python code.
-// The golden files in adapter/tests/exports/golden/langgraph/ hold its output for every test flow.
+// The golden files in packages/compiler/fixtures/golden/langgraph/ hold its output for every test flow.
 //
 // The input is the spec as written, not as a schema would normalise it. Where the Python raised on a value of the wrong
 // kind (a number where it iterates, a string where it calls .get), this raises SpecError rather than write other code.

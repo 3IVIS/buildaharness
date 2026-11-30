@@ -10,7 +10,7 @@ from pathlib import Path
 
 from harness import node_compilers as compilers
 
-GOLDEN = Path(__file__).resolve().parent / "exports" / "golden" / "harness-nodes.json"
+GOLDEN = Path(__file__).resolve().parents[2] / "packages" / "compiler" / "fixtures" / "golden" / "harness-nodes.json"
 
 # (compiler, harness_config, positional variable names, keyword arguments)
 CASES: list[tuple[str, dict, list[str], dict]] = [

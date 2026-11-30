@@ -1,16 +1,12 @@
-// S2 of the internal plan.
-//
-// The coercion + fail-open contract of the driveMainLoop wiring lives in
-// resolveSupervisorDirective() (tested exhaustively in supervisor.test.ts, since
-// forcing HarnessRuntime.run() into a real failed-task-under-stall state from a unit
-// test is impractical — the control-state resolver BLOCKs a run that can verify
-// nothing long before enough execution failures accumulate to trip a stall proxy;
-// that path is exercised for real by S7's benchmark corpus). These two tests only
-// assert the wiring is present and inert-by-default, and never destabilises a run.
+// S2 of the internal plan: the driveMainLoop wiring of the trajectory supervisor. The coercion and fail-open contract
+// lives in resolveSupervisorDirective() (supervisor.test.ts), and what each directive does in
+// supervisor-stall-edge.test.ts. Here: inert by default, and a throwing onSupervisorDirective changes nothing.
+// A run that only fails tasks is BLOCKED before it trips a stall proxy, so the stall is seeded by the tool.
 
 import { describe, it, expect, vi } from 'vitest'
-import { HarnessRuntime } from './harness-runtime.js'
+import { HarnessRuntime, type HarnessRunOptions } from './harness-runtime.js'
 import type { Task } from './state/task-graph.js'
+import type { ToolExecutorContext } from './nodes/execute.js'
 import { EscalationHalt } from './nodes/escalate.js'
 
 function makeTask(id: string): Task {
@@ -26,6 +22,33 @@ function makeTask(id: string): Task {
   }
 }
 
+/** Records three failures of one class on its first call and always fails: a real stall on iteration one. */
+function stallingTool(ctx: ToolExecutorContext): unknown {
+  const history = ctx.failureDiagnostics!.failure_history
+  if (history.length === 0) {
+    for (let k = 0; k < 3; k++) {
+      history.push({ id: `inj-${k}`, timestamp: new Date().toISOString(), failure_class: 'injected', description: 'x', context: {} })
+    }
+  }
+  return { __harnessExecutionStatus: 'failed', error: 'boom' }
+}
+
+/** Runs a seeded stall and returns the escalation it ends in; anything else (a crash, no halt) fails the test. */
+async function haltOfStalledRun(options: HarnessRunOptions): Promise<EscalationHalt> {
+  const run = new HarnessRuntime().run('failing objective', ['done'], {
+    initialTasks: [makeTask('t1')],
+    max_steps: 12,
+    toolExecutors: { default: stallingTool },
+    ...options,
+  })
+  const error = await run.then(
+    () => { throw new Error('the run did not halt') },
+    (e: unknown) => e,
+  )
+  expect(error).toBeInstanceOf(EscalationHalt)
+  return error as EscalationHalt
+}
+
 describe('driveMainLoop — trajectory supervisor wiring', () => {
   it('is never consulted when no supervisorDecider is supplied', async () => {
     const onSupervisorDirective = vi.fn()
@@ -39,85 +62,45 @@ describe('driveMainLoop — trajectory supervisor wiring', () => {
     expect(onSupervisorDirective).not.toHaveBeenCalled()
   })
 
-  it('a supplied decider + a throwing onSupervisorDirective never surface as an unexpected error', async () => {
-    let sawUnexpected: unknown = null
-    let halt: EscalationHalt | null = null
-    try {
-      await new HarnessRuntime().run('failing objective', ['done'], {
-        initialTasks: [makeTask('t1'), makeTask('t2'), makeTask('t3')],
-        max_steps: 12,
-        toolExecutors: { default: () => ({ __harnessExecutionStatus: 'failed', error: 'boom' }) },
-        supervisorDecider: async () => ({ action: 'ABORT', rationale: 'give up' }),
-        onSupervisorDirective: () => {
-          throw new Error('handler bug')
-        },
-      })
-    } catch (e) {
-      if (e instanceof EscalationHalt) halt = e
-      else sawUnexpected = e
-    }
-    expect(sawUnexpected).toBeNull()
-    // If the run stalled and the ABORT fired, it must halt as a cannot_make_progress
-    // escalation carrying the supervisor's rationale — never a raw crash (S6).
-    if (halt && halt.blocker.current_task_summary.includes('supervisor ABORT')) {
-      expect(halt.blocker.reason).toBe('cannot_make_progress')
-      expect(halt.blocker.current_task_summary).toContain('give up')
-    }
+  it('a throwing onSupervisorDirective does not replace the ABORT halt (S6)', async () => {
+    const onSupervisorDirective = vi.fn(() => {
+      throw new Error('handler bug')
+    })
+    const halt = await haltOfStalledRun({
+      supervisorDecider: async () => ({ action: 'ABORT', rationale: 'give up' }),
+      onSupervisorDirective,
+    })
+    expect(onSupervisorDirective).toHaveBeenCalledTimes(1)
+    expect(halt.blocker.reason).toBe('cannot_make_progress')
+    expect(halt.blocker.current_task_summary).toContain('supervisor ABORT: give up')
   })
 
   it('an ASK_USER directive with a host askUser capability halts as a structured supervisor_question (S3)', async () => {
-    let sawUnexpected: unknown = null
-    let halt: EscalationHalt | null = null
     const asked: Array<{ question: string; options: string[] }> = []
-    try {
-      await new HarnessRuntime().run('failing objective', ['done'], {
-        initialTasks: [makeTask('t1'), makeTask('t2'), makeTask('t3')],
-        max_steps: 12,
-        toolExecutors: { default: () => ({ __harnessExecutionStatus: 'failed', error: 'boom' }) },
-        supervisorDecider: async () => ({
-          action: 'ASK_USER',
-          rationale: 'need a decision',
-          question: { question: 'which environment?', options: ['staging', 'production'] },
-        }),
-        askUser: q => asked.push(q),
-      })
-    } catch (e) {
-      if (e instanceof EscalationHalt) halt = e
-      else sawUnexpected = e
-    }
-    expect(sawUnexpected).toBeNull()
-    // If the run stalled and ASK_USER fired, it halts as a structured supervisor_question
-    // carrying the question + options — and the askUser hook saw it once.
-    if (halt && halt.blocker.current_task_summary.includes('supervisor question')) {
-      expect(halt.blocker.reason).toBe('supervisor_question')
-      expect(halt.blocker.question).toBe('which environment?')
-      expect(halt.blocker.options).toEqual(['staging', 'production'])
-      expect(asked).toEqual([{ question: 'which environment?', options: ['staging', 'production'] }])
-    }
+    const halt = await haltOfStalledRun({
+      supervisorDecider: async () => ({
+        action: 'ASK_USER',
+        rationale: 'need a decision',
+        question: { question: 'which environment?', options: ['staging', 'production'] },
+      }),
+      askUser: q => { asked.push(q) },
+    })
+    expect(halt.blocker.reason).toBe('supervisor_question')
+    expect(halt.blocker.question).toBe('which environment?')
+    expect(halt.blocker.options).toEqual(['staging', 'production'])
+    expect(asked).toEqual([{ question: 'which environment?', options: ['staging', 'production'] }])
   })
 
   it('an ASK_USER directive with no host askUser capability degrades to a plain escalation (S3)', async () => {
-    let sawUnexpected: unknown = null
-    let halt: EscalationHalt | null = null
-    try {
-      await new HarnessRuntime().run('failing objective', ['done'], {
-        initialTasks: [makeTask('t1'), makeTask('t2'), makeTask('t3')],
-        max_steps: 12,
-        toolExecutors: { default: () => ({ __harnessExecutionStatus: 'failed', error: 'boom' }) },
-        supervisorDecider: async () => ({
-          action: 'ASK_USER',
-          rationale: 'need a decision',
-          question: { question: 'which environment?', options: [] },
-        }),
-      })
-    } catch (e) {
-      if (e instanceof EscalationHalt) halt = e
-      else sawUnexpected = e
-    }
-    expect(sawUnexpected).toBeNull()
-    if (halt && halt.blocker.current_task_summary.includes('ASK_USER (no host)')) {
-      expect(halt.blocker.reason).toBe('cannot_make_progress')
-      expect(halt.blocker.question).toBeUndefined()
-    }
+    const halt = await haltOfStalledRun({
+      supervisorDecider: async () => ({
+        action: 'ASK_USER',
+        rationale: 'need a decision',
+        question: { question: 'which environment?', options: [] },
+      }),
+    })
+    expect(halt.blocker.current_task_summary).toContain('supervisor ASK_USER (no host)')
+    expect(halt.blocker.reason).toBe('cannot_make_progress')
+    expect(halt.blocker.question).toBeUndefined()
   })
 })

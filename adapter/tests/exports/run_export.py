@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = HERE.parents[1]
-FLOW_DIRS = [HERE / "flows", ADAPTER.parent / "flows"]
+FLOW_DIRS = [ADAPTER.parent / "packages" / "compiler" / "fixtures" / "flows", ADAPTER.parent / "flows"]
 INPUTS: dict = {}
 RESUME: list = []  # non-empty: answer the first pause and carry on
 

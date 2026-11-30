@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = HERE.parents[1]
-FLOWS = HERE / "flows"
+FLOWS = HERE.parents[2] / "packages" / "compiler" / "fixtures" / "flows"
 RUNTIMES = ("langgraph", "crewai", "mastra", "microsoft_agent_framework")
 REPLY = "SCRIPTED-REPLY"
 

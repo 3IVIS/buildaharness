@@ -1,5 +1,5 @@
 // How the Python adapters turn values into text. The compilers are checked byte for byte against what those adapters
-// generated (adapter/tests/exports/golden/), so these follow Python, not JavaScript, wherever the two differ.
+// generated (packages/compiler/fixtures/golden/), so these follow Python, not JavaScript, wherever the two differ.
 //
 // One difference cannot be reproduced: JSON `1.0` and `1` are the same number here, so a whole-number float written
 // in a flow prints as `1` where Python printed `1.0`. Both mean the same in the generated code.

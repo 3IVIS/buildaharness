@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { compileMaf } from './maf'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
-const flows = ['flows', 'adapter/tests/exports/flows'].flatMap((dir) =>
+const flows = ['flows', 'packages/compiler/fixtures/flows'].flatMap((dir) =>
   readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.json')).map((f) => ({ name: f.replace(/\.json$/, ''), path: join(ROOT, dir, f) })),
 )
-const GOLDEN = join(ROOT, 'adapter/tests/exports/golden/microsoft_agent_framework')
+const GOLDEN = join(ROOT, 'packages/compiler/fixtures/golden/microsoft_agent_framework')
 
 describe('Microsoft Agent Framework output matches the golden files', () => {
   it('has a flow for every golden file', () => {

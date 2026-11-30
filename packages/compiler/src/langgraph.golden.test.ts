@@ -9,13 +9,13 @@ import { SpecError } from './check-shape'
 import type { RawSpec } from './types'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
-const flows = ['flows', 'adapter/tests/exports/flows'].flatMap((dir) =>
+const flows = ['flows', 'packages/compiler/fixtures/flows'].flatMap((dir) =>
   readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.json')).map((f) => ({ name: f.replace(/\.json$/, ''), path: join(ROOT, dir, f) })),
 )
 
 describe('LangGraph output matches the golden files', () => {
   it.each(flows)('$name', ({ name, path }) => {
-    const golden = readFileSync(join(ROOT, 'adapter/tests/exports/golden/langgraph', `${name}.py.golden`), 'utf8')
+    const golden = readFileSync(join(ROOT, 'packages/compiler/fixtures/golden/langgraph', `${name}.py.golden`), 'utf8')
     expect(compileLangGraph(JSON.parse(readFileSync(path, 'utf8'))).code).toBe(golden)
   })
 })

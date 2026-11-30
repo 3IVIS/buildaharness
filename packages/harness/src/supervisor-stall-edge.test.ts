@@ -1,6 +1,6 @@
 // Ported from adapter/tests/test_harness_supervisor_s0/s1/s3/s4/s6/s8.py: what each directive does at a stall edge.
 // The stall is seeded (three recorded failures of one class on the first call), so every run here really reaches the
-// supervisor — unlike supervisor-runtime.test.ts, whose assertions only apply if a halt happens to occur.
+// supervisor — supervisor-runtime.test.ts covers the wiring itself.
 import { describe, it, expect } from 'vitest'
 import { HarnessRuntime, type HarnessRunOptions } from './harness-runtime.js'
 import { EscalationHalt } from './nodes/escalate.js'

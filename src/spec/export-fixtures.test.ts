@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { FlowSpec, Node, HarnessNode } from './schema'
 
 const ROOT = join(__dirname, '../..')
-const dirs = ['flows', 'adapter/tests/exports/flows']
+const dirs = ['flows', 'packages/compiler/fixtures/flows']
 const flows = dirs.flatMap((d) => readdirSync(join(ROOT, d)).filter((f) => f.endsWith('.json')).map((f) => join(d, f)))
 const read = (f: string) => JSON.parse(readFileSync(join(ROOT, f), 'utf8'))
 
