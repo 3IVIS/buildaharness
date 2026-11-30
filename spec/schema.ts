@@ -64,6 +64,7 @@ export const {
   SubgraphNode,
   TransformNode,
   RegisteredNode,
+  MapNodes,
   MemoryConfig,
   AgentDef,
   AgentRoleNodeConfig,
@@ -128,6 +129,7 @@ export type MemoryWriteNode = z.infer<typeof MemoryWriteNode>
 export type SubgraphNode = z.infer<typeof SubgraphNode>
 export type TransformNode = z.infer<typeof TransformNode>
 export type RegisteredNode = z.infer<typeof RegisteredNode>
+export type MapNodes = z.infer<typeof MapNodes>
 export type MemoryConfig = z.infer<typeof MemoryConfig>
 export type AgentDef = z.infer<typeof AgentDef>
 export type AgentRoleNode = z.infer<typeof AgentRoleNode>

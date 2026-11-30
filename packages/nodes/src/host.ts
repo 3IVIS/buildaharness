@@ -25,12 +25,15 @@ export function createNodeHost(registry: NodeRegistry, options: NodeHostOptions 
     },
     check(spec) {
       const problems = validateFlow(spec, registry)
-      const nodes = (spec as { nodes?: { id: string; type: string; node_id?: string; node_version?: number }[] }).nodes ?? []
-      for (const node of nodes) {
-        if (node.type !== 'registered_node') continue
-        const registered = registry.get(node.node_id!, node.node_version!)
+      type Use = { id: string; node_id?: string; node_version?: number }
+      const nodes = (spec as { nodes?: (Use & { type: string; steps?: Use[] })[] }).nodes ?? []
+      const uses = nodes.flatMap((node) =>
+        node.type === 'registered_node' ? [{ at: node.id, ...node }] : node.type === 'map_nodes' ? (node.steps ?? []).map((step) => ({ ...step, at: `${node.id}/${step.id}` })) : [],
+      )
+      for (const use of uses) {
+        const registered = registry.get(use.node_id!, use.node_version!)
         const missing = registered?.spec.ports.filter((port) => options.ports?.[port] === undefined) ?? []
-        if (missing.length) problems.push(`node "${node.id}": ${registered!.ref} needs port(s) ${missing.join(', ')}, which this run does not supply`)
+        if (missing.length) problems.push(`node "${use.at}": ${registered!.ref} needs port(s) ${missing.join(', ')}, which this run does not supply`)
       }
       return problems
     },

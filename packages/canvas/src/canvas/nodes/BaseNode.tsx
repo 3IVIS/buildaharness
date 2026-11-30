@@ -37,6 +37,7 @@ export const NODE_HEX: Record<AnyNodeType, string> = {
   agent_role:             '#ec4899',
   agent_debate:           '#ec4899',
   registered_node:        '#64748b',
+  map_nodes:              '#64748b',
   // Harness nodes
   world_model:            '#fb7185',
   hypothesis_set:         '#c084fc',
@@ -59,6 +60,7 @@ export const NODE_ICONS: Record<AnyNodeType, LucideIcon> = {
   hitl_breakpoint: UserCheck, memory_read: BookOpen, memory_write: BookMarked,
   subgraph: Layers, transform: Shuffle, agent_role: Bot, agent_debate: Users,
   registered_node: Package,
+  map_nodes: Package,
   // Harness nodes
   world_model: Brain, hypothesis_set: Lightbulb,
   gather_evidence: Database, apply_tool_reliability: Wrench,
@@ -84,6 +86,7 @@ export const NODE_TYPE_LABELS: Record<AnyNodeType, string> = {
   hitl_breakpoint: 'hitl', memory_read: 'memory_read', memory_write: 'memory_write',
   subgraph: 'subgraph', transform: 'transform', agent_role: 'agent_role', agent_debate: 'agent_debate',
   registered_node: 'node',
+  map_nodes: 'each',
   // Harness nodes
   world_model: 'world_model', hypothesis_set: 'hypothesis_set',
   gather_evidence: 'gather_evidence', apply_tool_reliability: 'apply_tool_rel',

@@ -2066,6 +2066,141 @@
                       "node_version"
                     ],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-_]*$"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                      },
+                      "runtime_support": {
+                        "type": "object",
+                        "properties": {
+                          "langgraph": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "crewai": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "mastra": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "microsoft_agent_framework": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "map_nodes"
+                      },
+                      "over": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A state reference to the list, e.g. $.state.batches."
+                      },
+                      "steps": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "node_id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "node_version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
+                            },
+                            "config": {
+                              "type": "object",
+                              "additionalProperties": {}
+                            },
+                            "input_map": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "Maps node input fields to $.item…, $.steps.<earlier step id>… or $.state.<key>."
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "node_id",
+                            "node_version"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      },
+                      "output_key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Receives, in item order, {status:\"ok\", outputs:{<step id>: …}} or {status:\"error\", error}."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type",
+                      "over",
+                      "steps",
+                      "output_key"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
               },

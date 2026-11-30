@@ -16,6 +16,7 @@ import { agentRoleExecutor } from './agent-role'
 import { agentDebateExecutor } from './agent-debate'
 import { subgraphExecutor } from './subgraph'
 import { registeredNodeExecutor } from './registered-node'
+import { mapNodesExecutor } from './map-nodes'
 import { processConceptExecutor } from './process-concept'
 
 export interface ExecutorOutput {
@@ -57,6 +58,7 @@ const REGISTRY = new Map<string, ExecutorFn>([
   ['agent_debate', agentDebateExecutor],
   ['subgraph', subgraphExecutor],
   ['registered_node', registeredNodeExecutor],
+  ['map_nodes', mapNodesExecutor],
   // P-PC executor
   ['process_concept', processConceptExecutor],
   // Harness node types — executed server-side by the Python adapter; the runtime

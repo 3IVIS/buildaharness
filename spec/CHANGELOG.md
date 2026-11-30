@@ -8,6 +8,12 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Added — `map_nodes`
+
+- Runs a chain of registered nodes once for each item of a list: `over`, `steps` (each a node with `input_map` from
+  `$.item`, `$.steps.<id>` or `$.state`), optional `concurrency`, and `output_key`, which receives one entry per item in
+  order. A failing item is recorded and the others carry on. The browser runtime runs it; no export implements it yet.
+
 ### Added — `registered_node`
 
 - One node type for every node of the node registry (`@buildaharness/nodes`): `node_id`, `node_version`, and optional

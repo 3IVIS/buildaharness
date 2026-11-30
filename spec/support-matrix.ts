@@ -30,4 +30,5 @@ export const NODE_SUPPORT_MATRIX: Record<AnyNodeType, Record<AdapterName, Suppor
   reviewer_pass:           { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' },
   process_concept:         { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' },
   registered_node:         { langgraph: 'missing', crewai: 'missing', mastra: 'missing', microsoft_agent_framework: 'missing' },
+  map_nodes:               { langgraph: 'missing', crewai: 'missing', mastra: 'missing', microsoft_agent_framework: 'missing' },
 }

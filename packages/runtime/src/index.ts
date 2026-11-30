@@ -23,6 +23,7 @@ export {
   checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE,
 } from './spend'
 export type { SpendMeter, SpendSnapshot, SpendStore, SpendStoreKeys, CountedUsage, SpendCapOptions, SpendCapConfig, SpendState, SpendCapCheck, SpendCapHints } from './spend'
+export type { MappedItem } from './executors/map-nodes'
 export { EventBus } from './events'
 export type { RuntimeEvent, NodeStartEvent, NodeCompleteEvent, NodeErrorEvent, NodeEventEvent, TokenChunkEvent, FlowPausedEvent, FlowCompleteEvent, FlowErrorEvent } from './events'
 export { FlowGraph } from './graph'

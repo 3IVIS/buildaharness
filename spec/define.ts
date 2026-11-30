@@ -308,6 +308,26 @@ export function defineSchemas({ strict }: { strict: boolean }) {
       .describe('Maps node output fields to state keys. Without it the whole output is stored under the flow node id.'),
   })
 
+  // Runs a short chain of registered nodes once for each item of a list, so that a step can read the one before it for
+  // the same item. One item failing is recorded for that item; the others carry on.
+  const MapStep = z.object({
+    id:           z.string().min(1),
+    node_id:      z.string().min(1),
+    node_version: z.number().int().positive(),
+    config:       z.record(z.unknown()).optional(),
+    input_map:    InputMapping.optional()
+      .describe('Maps node input fields to $.item…, $.steps.<earlier step id>… or $.state.<key>.'),
+  })
+
+  const MapNodes = NodeBase.extend({
+    type:        z.literal('map_nodes'),
+    over:        z.string().min(1).describe('A state reference to the list, e.g. $.state.batches.'),
+    steps:       z.array(MapStep).min(1),
+    concurrency: z.number().int().min(1).max(32).optional(),
+    output_key:  z.string().min(1)
+      .describe('Receives, in item order, {status:"ok", outputs:{<step id>: …}} or {status:"error", error}.'),
+  })
+
   // ---------------------------------------------------------------------------
   // AgentDef — top-level agents[] registry entry
   // ---------------------------------------------------------------------------
@@ -562,6 +582,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     AgentRoleNode,
     AgentDebateNode,
     RegisteredNode,
+    MapNodes,
   ] as const
   // A discriminated union gives better errors; the strict members carry rules, which it cannot hold.
   const Node = (strict
@@ -831,6 +852,7 @@ export function defineSchemas({ strict }: { strict: boolean }) {
     SubgraphNode,
     TransformNode,
     RegisteredNode,
+    MapNodes,
     MemoryConfig,
     AgentDef,
     AgentRoleNodeConfig,

@@ -58,7 +58,7 @@ export class FlowRuntime {
 
   /** Refuses a mis-wired flow before any of its nodes runs. */
   private _checkRegisteredNodes(spec: RuntimeFlowSpec, context: ExecutionContext): void {
-    const first = spec.nodes.find((n) => n.type === 'registered_node')
+    const first = spec.nodes.find((n) => registeredRefs(n as unknown as AnyNode).length > 0)
     if (!first) return
     const problems = context.nodes ? context.nodes.check(spec) : ['it uses registered nodes, but no node registry was supplied to this run']
     if (problems.length) {
@@ -212,7 +212,7 @@ export class FlowRuntime {
           )
         }
       }
-      const registered = nodesOf(spec).find((node) => node.type === 'registered_node')
+      const registered = nodesOf(spec).find((node) => registeredRefs(node).length > 0)
       if (registered && context.nodes && !context.nodes.describe) {
         throw new FlowResumeError('A durable run needs a node host that can describe its nodes', registered.id)
       }
@@ -224,9 +224,7 @@ export class FlowRuntime {
     const nodes: Record<string, string> = {}
     for (const spec of [flow, ...subflows.values()]) {
       for (const node of nodesOf(spec)) {
-        if (node.type !== 'registered_node') continue
-        const [id, version] = [node.node_id as string, node.node_version as number]
-        nodes[`${id}@${version}`] = context.nodes?.describe?.(id, version)?.fingerprint ?? ''
+        for (const [id, version] of registeredRefs(node)) nodes[`${id}@${version}`] = context.nodes?.describe?.(id, version)?.fingerprint ?? ''
       }
     }
     return {
@@ -258,7 +256,8 @@ export class FlowRuntime {
         return !agent?.tools?.length
       }
       case 'registered_node':
-        return context.nodes?.describe?.(node.node_id as string, node.node_version as number)?.rerunSafe === true
+      case 'map_nodes':
+        return registeredRefs(node).every(([id, version]) => context.nodes?.describe?.(id, version)?.rerunSafe === true)
       default:
         return false
     }
@@ -481,7 +480,7 @@ export class FlowRuntime {
     const { retryOn, delayBaseMs } = context.retryConfig
     // A registered node may have effects: running it again is not the runtime's call. The same goes for a subgraph,
     // which may hold one; the nodes inside it have their own retries.
-    const maxRetries = node.type === 'registered_node' || node.type === 'subgraph' ? 0 : context.retryConfig.maxRetries
+    const maxRetries = node.type === 'registered_node' || node.type === 'map_nodes' || node.type === 'subgraph' ? 0 : context.retryConfig.maxRetries
     let attempt = 0
 
     while (true) {
@@ -584,6 +583,14 @@ interface Walk {
   recorder?: Recorder
   /** Inside a subgraph: saving is the outer run's. */
   save?: () => Promise<void>
+}
+
+type AnyNode = { type: string; [key: string]: unknown }
+
+/** The registered nodes a flow node runs, as [id, version]. */
+function registeredRefs(node: AnyNode): [string, number][] {
+  const steps = node.type === 'registered_node' ? [node] : node.type === 'map_nodes' ? ((node.steps as AnyNode[] | undefined) ?? []) : []
+  return steps.map((step) => [step.node_id as string, step.node_version as number])
 }
 
 const nodesOf = (spec: unknown): { id: string; type: string; [key: string]: unknown }[] =>

@@ -173,6 +173,16 @@ export function RegisteredNodeView({ id, selected, data }: NodeProps & { data: N
   )
 }
 
+// ─── map_nodes ─────────────────────────────────────────────────────────────
+
+export function MapNodesView({ id, selected, data }: NodeProps & { data: NodeData }) {
+  const steps = (data.steps as { node_id?: string }[] | undefined) ?? []
+  const preview = `for each of ${(data.over as string) || '(none)'}: ${steps.map((s) => s.node_id ?? '?').join(' → ') || '(no steps)'}`
+  return (
+    <BaseNode id={id} type="map_nodes" selected={selected} data={data} preview={trunc(preview)} />
+  )
+}
+
 // ─── agent_role ────────────────────────────────────────────────────────────
 
 export function AgentRoleNode({ id, selected, data }: NodeProps & { data: NodeData }) {

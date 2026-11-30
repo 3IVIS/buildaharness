@@ -4,7 +4,7 @@ import {
   ConditionNode, ParallelForkNode, ParallelJoinNode,
   HitlBreakpointNode, MemoryReadNode, MemoryWriteNode,
   SubgraphNode, TransformNode, AgentRoleNode, AgentDebateNode,
-  RegisteredNodeView,
+  RegisteredNodeView, MapNodesView,
   GatherEvidenceNode, ApplyToolReliabilityNode, UpdateWorldModelNode,
 } from './NodeComponents'
 import { AnnotationNode } from './AnnotationNode'
@@ -32,6 +32,7 @@ export const nodeTypes: NodeTypes = {
   agent_role:       AgentRoleNode,
   agent_debate:     AgentDebateNode,
   registered_node:  RegisteredNodeView,
+  map_nodes:        MapNodesView,
   annotation:       AnnotationNode,
   // Phase 1 harness nodes
   gather_evidence:         GatherEvidenceNode,

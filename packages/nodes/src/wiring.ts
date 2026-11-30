@@ -107,18 +107,24 @@ export function validateFlow(spec: unknown, registry: NodeRegistry): string[] {
     })
 
   const before = ancestors(Array.isArray(spec.edges) ? spec.edges.filter(isObject) : [])
+  const maps = nodes.filter((n) => n.type === 'map_nodes')
+  /** The state keys known where `id` runs, with what they hold when that is said. */
+  const knownAt = (id: string) => {
+    const earlier = before(id)
+    const written = new Map<string, JsonSchema | undefined>()
+    for (const other of found) {
+      if (!earlier.has(other.node.id) || other.node.id === id) continue
+      for (const [key, , schema] of writes(other.node, other.output)) written.set(key, schema)
+    }
+    for (const map of maps) if (earlier.has(map.id) && map.id !== id) written.set(map.output_key, { type: 'array' })
+    return { written, has: (key: string) => written.has(key) || declared.has(key) || triggered.has(key) }
+  }
 
   for (const { node, at, ref, declaration, input, output } of found) {
     const config = (declaration.config ?? z.object({})).safeParse(node.config ?? {})
     if (!config.success) problems.push(`${at}: config does not fit ${ref} (${describeZodError(config.error)})`)
 
-    const earlier = before(node.id)
-    const written = new Map<string, JsonSchema | undefined>()
-    for (const other of found) {
-      if (!earlier.has(other.node.id) || other.node.id === node.id) continue
-      for (const [key, , schema] of writes(other.node, other.output)) written.set(key, schema)
-    }
-    const known = (key: string) => written.has(key) || declared.has(key) || triggered.has(key)
+    const { written, has: known } = knownAt(node.id)
 
     const fields = input.properties ?? {}
     const map: Obj = isObject(node.input_map) ? node.input_map : {}
@@ -153,6 +159,58 @@ export function validateFlow(spec: unknown, registry: NodeRegistry): string[] {
         problems.push(`${at}: writes ${named(schema)} to "${key}", which state_schema declares as ${named(declared.get(key))}`)
       }
     }
+  }
+  for (const map of maps) problems.push(...mapProblems(map, registry, knownAt(map.id).has, declared.get(map.output_key)))
+  return problems
+}
+
+/** A map_nodes node: the list it reads, each step's node and wiring, and where the results go. */
+function mapProblems(map: Obj, registry: NodeRegistry, known: (key: string) => boolean, target: JsonSchema | undefined): string[] {
+  const problems: string[] = []
+  const at = `node "${map.id}"`
+  const stateKey = (expr: string) => withoutPrefix(expr, ['$.state.', '$.']).split('.')[0]!
+  if (typeof map.over !== 'string' || !map.over.startsWith('$.') || !known(stateKey(map.over))) {
+    problems.push(`${at}: over must be a state reference to a list that is known there`)
+  }
+  if (typeof map.output_key !== 'string' || !map.output_key) problems.push(`${at}: needs an output_key`)
+  else if (!fits({ type: 'array' }, target)) problems.push(`${at}: writes a list to "${map.output_key}", which state_schema declares as ${named(target)}`)
+  if (!Array.isArray(map.steps) || !map.steps.length || !map.steps.every(isObject)) return [...problems, `${at}: needs at least one step`]
+
+  const done = new Map<string, JsonSchema>()
+  for (const step of map.steps as Obj[]) {
+    const here = `node "${map.id}/${step.id}"`
+    const registered = typeof step.node_id === 'string' ? registry.get(step.node_id, step.node_version) : undefined
+    if (typeof step.id !== 'string' || !step.id || step.id.includes('.') || done.has(step.id)) {
+      problems.push(`${here}: each step needs an id of its own, without dots`)
+      continue
+    }
+    if (!registered) {
+      problems.push(`${here}: there is no node "${step.node_id}" version ${step.node_version}`)
+      continue
+    }
+    const input = jsonSchemaOf(registered.spec.input)
+    const fields = input.properties ?? {}
+    const config = (registered.spec.config ?? z.object({})).safeParse(step.config ?? {})
+    if (!config.success) problems.push(`${here}: config does not fit ${registered.ref} (${describeZodError(config.error)})`)
+    const wiring: Obj = isObject(step.input_map) ? step.input_map : {}
+    for (const field of input.required ?? []) if (!(field in wiring)) problems.push(`${here}: ${registered.ref} requires input "${field}", which input_map does not supply`)
+    for (const [field, expr] of Object.entries(wiring)) {
+      if (!(field in fields)) {
+        problems.push(`${here}: ${registered.ref} has no input "${field}"`)
+        continue
+      }
+      if (typeof expr !== 'string' || !expr.startsWith('$.')) {
+        problems.push(`${here}: input "${field}" must be a reference ($.item…, $.steps.<id>… or $.state.<key>)`)
+      } else if (expr.startsWith('$.steps.')) {
+        const [, , id, ...path] = expr.split('.')
+        const source = done.get(id ?? '')
+        if (!source) problems.push(`${here}: input "${field}" reads ${expr}, but "${id}" is not an earlier step`)
+        else if (path.length === 1 && !(path[0]! in (source.properties ?? {}))) problems.push(`${here}: input "${field}" reads ${expr}, which that step does not give`)
+      } else if (expr !== '$.item' && !expr.startsWith('$.item.') && !known(stateKey(expr))) {
+        problems.push(`${here}: input "${field}" reads ${expr}, which is not known there`)
+      }
+    }
+    done.set(step.id, jsonSchemaOf(registered.spec.output))
   }
   return problems
 }
