@@ -43,3 +43,6 @@ export { TurnAbortedError, gateLlmClient, raceAbort, stoppableLlmClient } from '
 export type { AbortGate } from './stop'
 export { MessageInbox, createInboxReconciler } from './inbox'
 export type { InboxMessage, Delivery, InboxReconciler } from './inbox'
+// Progress a surface can render inline
+export { progressText, progressNodeEvent, progressOf } from './progress'
+export type { ProgressEvent, CountProgress, StageProgress, ProgressListener } from './progress'

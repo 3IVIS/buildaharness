@@ -1,5 +1,6 @@
 // Map over a list with bounded concurrency, per-item failure and partial results. Browser-safe: no node:* imports.
 import type { Budget, BudgetConsumption } from '@buildaharness/harness'
+import type { ProgressListener } from './progress'
 
 /** done/failed: the item's function returned/threw. abandoned: still running when the signal aborted. not_started: never called. */
 export type ItemOutcome<R> =
@@ -44,6 +45,8 @@ export interface MapListOptions<T, R> {
   budget?: MapBudget<T, R>
   /** After each item that finished (not for abandoned or never-started ones). */
   onSettled?: (progress: { done: number; failed: number; total: number; index: number; outcome: ItemOutcome<R> }) => void
+  /** Count events for a surface to render inline: 0 of n before the first item, then one per item that finished. */
+  progress?: { label: string; emit: ProgressListener }
 }
 
 export interface MapListResult<R> {
@@ -92,6 +95,10 @@ export async function mapList<T, R>(
       })
     : undefined
 
+  const report = (): void => {
+    options.progress?.emit({ kind: 'count', label: options.progress.label, done: done + failed, total: items.length, ...(failed ? { failed } : {}) })
+  }
+
   const run = async (index: number, context: MapItemContext): Promise<void> => {
     const item = items[index] as T
     let outcome: { status: 'done'; value: R } | { status: 'failed'; error: unknown }
@@ -110,9 +117,11 @@ export async function mapList<T, R>(
       if (onItemError === 'throw') return fail(outcome.error)
     } else done++
     onSettled?.({ done, failed, total: items.length, index, outcome })
+    report()
   }
 
   try {
+    if (items.length > 0) report()
     for (;;) {
       while (!ended.fatal && !halted && next < items.length && running.size < limit) {
         if (signal?.aborted) halted = 'aborted'
