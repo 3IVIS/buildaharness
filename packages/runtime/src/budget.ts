@@ -39,7 +39,7 @@ export class BudgetExceededError extends FlowExecutionError {
 
 /** One model call as the meters saw it. The token fields stay at 0 when the backend reports no usage. */
 export interface ModelCallRecord {
-  /** The model the call asked for; absent when it left the choice to the client. */
+  /** The model the call asked for, else the one the meter's pricing names; absent when neither says. */
   model?: string
   inputTokens: number
   outputTokens: number
@@ -150,7 +150,8 @@ export class BudgetMeter {
   startCall(model?: string): ModelCallRecord {
     this.start()
     this.assertWithin()
-    const record: ModelCallRecord = { ...(model ? { model } : {}), inputTokens: 0, outputTokens: 0 }
+    const asked = model ?? this.pricing.model
+    const record: ModelCallRecord = { ...(asked ? { model: asked } : {}), inputTokens: 0, outputTokens: 0 }
     for (const meter of this.chain()) {
       meter.budget = meter.budget.consume({ calls: 1 })
       meter.onCall?.(record)

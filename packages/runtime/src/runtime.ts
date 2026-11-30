@@ -159,8 +159,8 @@ export class FlowRuntime {
     state: FlowState,
     context: ExecutionContext,
   ): Promise<ExecutorOutput & { retryCount: number }> {
-    // one scope (budget) per node run, whatever the number of attempts
-    return runNodeInScope(node, context, (scoped) => this._attemptNode(node, state, scoped))
+    // one scope (budget and trace) per node run, whatever the number of attempts
+    return runNodeInScope(node, state, context, (scoped) => this._attemptNode(node, state, scoped))
   }
 
   async _attemptNode(
