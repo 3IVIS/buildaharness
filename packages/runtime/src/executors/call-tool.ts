@@ -5,7 +5,8 @@ import { untilStopped } from '../until-stopped'
 
 export async function callTool(context: ExecutionContext, nodeId: string, tool: string, args: Record<string, unknown>, hooks: ToolHooks = {}): Promise<unknown> {
   const request = { nodeId: `${context.run?.prefix ?? ''}${nodeId}`, tool, args }
-  const declared = context.toolRegistry.get(tool)?.approval === 'required'
+  const approval = context.toolRegistry.get(tool)?.approval
+  const declared = typeof approval === 'function' ? approval(args) : approval === 'required'
   const decision = context.toolPolicy?.check ? await context.toolPolicy.check(request) : 'allow'
   if (decision === 'deny') throw new ToolRefusedError({ nodeId, toolName: tool, reason: 'denied by policy' })
   if (declared || decision !== 'allow') {

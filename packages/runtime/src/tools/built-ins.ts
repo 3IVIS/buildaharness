@@ -1,8 +1,18 @@
 import type { ToolDef } from './registry'
 
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** Anything but a plain read needs a person: another method, or a header asking the server to treat it as one. */
+function changesSomething(args: Record<string, unknown>): boolean {
+  const method = String(args['method'] ?? 'GET').toUpperCase()
+  const headers = Object.keys((args['headers'] as Record<string, unknown> | undefined) ?? {})
+  return !READ_METHODS.has(method) || headers.some((name) => /^x-(http-)?method(-override)?$/i.test(name))
+}
+
 const fetchTool: ToolDef = {
   name: 'fetch',
   description: 'Make an HTTP request. Returns { status, data } where data is parsed JSON or raw text.',
+  approval: changesSomething,
   async execute(args: Record<string, unknown>): Promise<unknown> {
     const url = args['url'] as string
     const method = (args['method'] as string | undefined) ?? 'GET'
