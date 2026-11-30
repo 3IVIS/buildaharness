@@ -22,7 +22,7 @@ export const reviewerPass = (node: Node): string =>
 const configOf = (node: Node): Node => (truthy(node['harness_config']) ? node['harness_config'] : {})
 
 /** The node types that call a model, a tool, a store or other code. */
-const ACTING_TYPES = new Set(['llm_call', 'tool_invoke', 'memory_read', 'memory_write', 'agent_role', 'agent_debate', 'subgraph'])
+const ACTING_TYPES = new Set(['llm_call', 'tool_invoke', 'memory_read', 'memory_write', 'agent_role', 'agent_debate', 'subgraph', 'registered_node'])
 export const acts = (node: Node): boolean =>
   ACTING_TYPES.has(node['type']) ||
   (node['type'] === 'transform' && get<unknown>(node, 'mode', 'mapping') === 'fn_ref' && truthy(get(node, 'fn_ref', ''))) ||

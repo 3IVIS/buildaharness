@@ -4,7 +4,9 @@ import { compileCrewAI } from './crewai.js'
 import { compileLangGraph } from './langgraph.js'
 import { compileMaf, type MafToolImpl } from './maf.js'
 import { compileMastra } from './mastra.js'
+import shipped from '@buildaharness/nodes/manifest.json' with { type: 'json' }
 import { get, repr, str, truthy } from './python.js'
+import { checkRegisteredNodes, type NodeCatalogue } from './registered-nodes.js'
 import { RUNTIME_CAPABILITIES } from './support-generated.js'
 import type { CompileResult, RawSpec } from './types.js'
 import { validateSpec } from './validate.js'
@@ -52,10 +54,11 @@ const atLevel = (spec: RawSpec, runtime: string, level: 'partial' | 'missing') =
  * Code generation alone, for a caller that has already validated the spec: the guards inside each compiler still run.
  * `extraToolImpls` comes from the server's own plugins, never from a spec; only Microsoft Agent Framework uses it.
  */
-export function generateCode(spec: unknown, runtime: string, extraToolImpls: ExtraToolImpls = {}): CompileResult {
+export function generateCode(spec: unknown, runtime: string, extraToolImpls: ExtraToolImpls = {}, catalogue: NodeCatalogue = shipped): CompileResult {
   const target = Object.prototype.hasOwnProperty.call(COMPILERS, runtime) ? COMPILERS[runtime] : undefined
   if (!target) throw new CompileError(400, `Unknown runtime '${runtime}'. Supported: ${repr(RUNTIMES)}`)
   try {
+    checkRegisteredNodes(spec as RawSpec, runtime, catalogue)
     return target.compile(spec as RawSpec, extraToolImpls)
   } catch (error) {
     throw new CompileError(422, error instanceof Error ? error.message : String(error))
@@ -63,7 +66,7 @@ export function generateCode(spec: unknown, runtime: string, extraToolImpls: Ext
 }
 
 /** Validates, checks the runtime can do what the spec needs, and compiles. */
-export function compileSpec(spec: unknown, requested?: string | null): CompileResult & { runtime: string } {
+export function compileSpec(spec: unknown, requested?: string | null, catalogue: NodeCatalogue = shipped): CompileResult & { runtime: string } {
   validateSpec(spec)
   const hints: any = get(spec, 'runtime_hints', {})
   const runtime = str(requested || get(hints, 'preferred_adapter', 'langgraph')).toLowerCase()
@@ -80,6 +83,7 @@ export function compileSpec(spec: unknown, requested?: string | null): CompileRe
     (c) => `Runtime '${runtime}' only partially supports required capability '${c}' — see capability_manifest.py's RUNTIME_CAPABILITIES for specifics.`,
   )
   try {
+    checkRegisteredNodes(spec as RawSpec, runtime, catalogue)
     const result = target.compile(spec)
     return { runtime, code: result.code, warnings: [...warnings, ...result.warnings] }
   } catch (error) {

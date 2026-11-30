@@ -1,0 +1,152 @@
+// The node service: runs registered code nodes for exported flows. A request names a node and version from the registry
+// the operator started the service with, never code or a function. Protocol version 1: POST /v1/run.
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { join } from 'node:path'
+import type { NodeFunction, NodePorts, NodeRegistry } from '@buildaharness/nodes'
+import { approvalStore } from './approvals'
+import { fileStorage } from './store'
+
+export const PROTOCOL = 1
+export const MIN_SECRET_LENGTH = 16
+export const MAX_BODY_BYTES = 1_000_000
+
+export interface NodeServiceOptions {
+  registry: NodeRegistry
+  /** Every request must carry it as `Authorization: Bearer`. */
+  secret: string
+  /** Where node storage and approvals live. */
+  dataDir: string
+  /** Ports beyond storage, clock and http, e.g. a model client the operator configured. */
+  ports?: Partial<NodePorts>
+}
+
+export interface Reply {
+  status: number
+  body: Record<string, unknown>
+}
+
+const failure = (status: number, code: string, message: string): Reply => ({ status, body: { status: 'error', code, message } })
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+const shortText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200
+
+const FIELDS = new Set(['protocol', 'node', 'version', 'input', 'config', 'run_id', 'step'])
+
+export function createNodeService({ registry, secret, dataDir, ports = {} }: NodeServiceOptions) {
+  if (secret.length < MIN_SECRET_LENGTH) throw new Error(`the node service needs a secret of at least ${MIN_SECRET_LENGTH} characters`)
+  const digest = (text: string) => createHash('sha256').update(text).digest()
+  const expected = digest(`Bearer ${secret}`)
+  const approvals = approvalStore(join(dataDir, 'approvals'))
+  // one run of a node id at a time, so that a node which reads then writes its storage is not run over itself
+  const queues = new Map<string, Promise<unknown>>()
+
+  function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const next = (queues.get(id) ?? Promise.resolve()).then(work, work)
+    queues.set(id, next.catch(() => {}))
+    return next
+  }
+
+  const authorised = (header: string | undefined) => timingSafeEqual(digest(header ?? ''), expected)
+
+  async function run(body: unknown): Promise<Reply> {
+    if (!isObject(body)) return failure(400, 'bad_request', 'the body must be a JSON object')
+    if (body['protocol'] !== PROTOCOL) return failure(400, 'protocol', `this service speaks protocol ${PROTOCOL}`)
+    const unknown = Object.keys(body).filter((key) => !FIELDS.has(key))
+    if (unknown.length) return failure(400, 'bad_request', `unknown field(s): ${unknown.join(', ')}`)
+    const { node: id, version, input, config = {}, run_id: runId, step } = body
+    if (!shortText(id) || !Number.isInteger(version) || !isObject(input) || !isObject(config) || !shortText(runId) || !shortText(step)) {
+      return failure(400, 'bad_request', 'needs node, version, input, run_id and step, and an object as config if given')
+    }
+    const node = registry.get(id, version as number)
+    if (!node) return failure(404, 'unknown_node', `there is no node "${id}" version ${version}`)
+    if (node.spec.kind !== 'code') return failure(400, 'not_a_code_node', `${node.ref} is exported as code of its own, not run here`)
+    return inTurn(id, () => call(node, input, config, runId, step))
+  }
+
+  async function call(node: NodeFunction, input: object, config: object, runId: string, step: string): Promise<Reply> {
+    const available: Partial<NodePorts> = {
+      storage: fileStorage(join(dataDir, 'nodes', createHash('sha256').update(node.spec.id).digest('hex'))),
+      clock: { now: () => Date.now() },
+      http: fetch,
+      ...ports,
+    }
+    const absent = node.spec.ports.filter((port) => available[port] === undefined)
+    if (absent.length) return failure(501, 'port', `${node.ref} needs port(s) ${absent.join(', ')}, which this service does not have`)
+    let asked: { id: string; answer: string } | undefined
+    try {
+      const output = await node(input, {
+        ports: available,
+        config,
+        approve: async (request) => {
+          asked = await approvals.take({ node: node.ref, runId, step, input: request.input, config })
+          return asked.answer === 'approved'
+        },
+      })
+      return { status: 200, body: { status: 'ok', output } }
+    } catch (error) {
+      // by name and code: a registry the operator loads may carry its own copy of the nodes package
+      const code = (error as { name?: string }).name === 'NodeError' ? String((error as { code?: unknown }).code) : 'failed'
+      if (code === 'approval' && asked?.answer === 'pending') return { status: 200, body: { status: 'approval_required', approval_id: asked.id } }
+      const message = error instanceof Error ? error.message : String(error)
+      const status = code === 'input' || code === 'config' ? 400 : code === 'approval' ? 403 : 500
+      return failure(status, code, message)
+    }
+  }
+
+  async function handle(method: string, path: string, authorization: string | undefined, text: () => Promise<string | undefined>): Promise<Reply> {
+    // nothing is said about the service to a caller without the secret
+    if (!authorised(authorization)) return failure(401, 'unauthorised', 'missing or wrong secret')
+    if (method !== 'POST' || path !== '/v1/run') return failure(404, 'not_found', 'there is only POST /v1/run')
+    const raw = await text()
+    if (raw === undefined) return failure(413, 'too_large', `a request may hold ${MAX_BODY_BYTES} bytes`)
+    let body: unknown
+    try {
+      body = JSON.parse(raw)
+    } catch {
+      return failure(400, 'bad_request', 'the body is not JSON')
+    }
+    return run(body)
+  }
+
+  return { handle, approvals }
+}
+
+/** The body, or undefined once it is longer than allowed (the rest is read and dropped, so the reply can be sent). */
+async function readBody(request: IncomingMessage): Promise<string | undefined> {
+  const chunks: Buffer[] = []
+  let length = 0
+  for await (const chunk of request) {
+    length += (chunk as Buffer).length
+    if (length <= MAX_BODY_BYTES) chunks.push(chunk as Buffer)
+  }
+  return length > MAX_BODY_BYTES ? undefined : Buffer.concat(chunks).toString('utf8')
+}
+
+export interface ListenOptions {
+  port?: number
+  /** Loopback unless `allowRemote` says otherwise (a private container network). */
+  host?: string
+  allowRemote?: boolean
+}
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
+
+export async function listen(options: NodeServiceOptions, { port = 0, host = '127.0.0.1', allowRemote = false }: ListenOptions = {}): Promise<{ server: Server; url: string }> {
+  if (!allowRemote && !LOOPBACK.has(host)) throw new Error(`"${host}" is reachable from other machines; pass --allow-remote if that is meant`)
+  const service = createNodeService(options)
+  const server = createServer((request, response) => {
+    service
+      .handle(request.method ?? '', request.url ?? '', request.headers.authorization, () => readBody(request))
+      .catch((error: unknown) => failure(500, 'failed', error instanceof Error ? error.message : String(error)))
+      .then(({ status, body }) => {
+        response.writeHead(status, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify(body))
+      })
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(port, host, resolve)
+  })
+  const address = server.address() as { port: number }
+  return { server, url: `http://${host.includes(':') ? `[${host}]` : host}:${address.port}` }
+}

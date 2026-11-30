@@ -1,6 +1,8 @@
 """Compile one flow for one Python runtime and run it once, the way run_api.py does, in a process of its own.
 
-    python run_export.py <langgraph|crewai|microsoft_agent_framework> <flow.json> <inputs json>
+    python run_export.py <langgraph|crewai|microsoft_agent_framework> <flow.json> [--code <file>] <inputs json>
+
+--code runs code that was compiled elsewhere instead of compiling the flow here.
 
 Prints one line starting with RESULT and holding {"status": "done"|"paused"|"asked-console"|"error", ...}.
 Tool stubs are filled in the way a user would, so that each returns "TOOL:" and the query it was given.
@@ -19,6 +21,7 @@ ADAPTER = HERE.parents[1]
 FLOW_DIRS = [ADAPTER.parent / "packages" / "compiler" / "fixtures" / "flows", ADAPTER.parent / "flows"]
 INPUTS: dict = {}
 RESUME: list = []  # non-empty: answer the first pause and carry on
+CODE: list = []  # non-empty: the exported code to run
 
 STUBS = {
     "langgraph": r"raise NotImplementedError\('Implement \w+'\)",
@@ -49,7 +52,7 @@ def initial_state(spec: dict) -> dict:
 def run_langgraph(spec: dict) -> dict:
     from compiler import compile_langgraph, safe_id
 
-    code, _ = compile_langgraph(spec)
+    code = CODE[0] if CODE else compile_langgraph(spec)[0]
     namespace: dict = {}
     generated = compile(fill_stubs("langgraph", code), "<langgraph_generated>", "exec", dont_inherit=True)
     exec(generated, namespace)
@@ -72,7 +75,7 @@ def run_langgraph(spec: dict) -> dict:
 def run_crewai(spec: dict) -> dict:
     from compiler import compile_crewai
 
-    code, _ = compile_crewai(spec)
+    code = CODE[0] if CODE else compile_crewai(spec)[0]
     subflows: dict = {}
     pending = [spec]
     while pending:
@@ -96,7 +99,7 @@ def run_crewai(spec: dict) -> dict:
 def run_maf(spec: dict) -> dict:
     from compiler import compile_maf
 
-    code, _ = compile_maf(spec)
+    code = CODE[0] if CODE else compile_maf(spec)[0]
     namespace: dict = {}
     generated = compile(fill_stubs("microsoft_agent_framework", code), "<maf_generated>", "exec", dont_inherit=True)
     exec(generated, namespace)
@@ -122,6 +125,9 @@ RUNNERS = {"langgraph": run_langgraph, "crewai": run_crewai, "microsoft_agent_fr
 
 def main() -> None:
     sys.path.insert(0, str(ADAPTER))
+    if len(sys.argv) > 3 and sys.argv[3] == "--code":
+        CODE.append(Path(sys.argv.pop(4)).read_text())
+        sys.argv.pop(3)
     runtime, flow_path = sys.argv[1], sys.argv[2]
     try:
         spec = json.loads(Path(flow_path).read_text())

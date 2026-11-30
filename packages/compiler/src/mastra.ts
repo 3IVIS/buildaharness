@@ -3,6 +3,7 @@
 //
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did.
+import { mastraNodeStep } from './registered-nodes.js'
 import { checkShape } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toJavaScript, terminationKeyword } from './expression.js'
@@ -564,6 +565,10 @@ ${merge}
     const result = await ${tool_var}.execute({ context: ${context} })
     return ${returned}`
     return wrap(PASSTHROUGH, RECORD, body)
+  }
+
+  if (ntype === 'registered_node') {
+    return wrap(PASSTHROUGH, RECORD, mastraNodeStep(node as Record<string, any>, (path) => jsValue(path, 'state')))
   }
 
   if (ntype === 'transform') {

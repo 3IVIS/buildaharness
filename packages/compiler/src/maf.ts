@@ -7,6 +7,7 @@
 // Intended differences from Python:
 // * every pause takes its own answer, and a fail_branch and every step of a parallel branch are run;
 // * extra tool implementations are an argument; Python loads them from plugin modules.
+import { pythonNodeStep } from './registered-nodes.js'
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
@@ -886,6 +887,16 @@ return {}
 return ${out_expr}
 `
     return asyncFn(label, vid, body)
+  }
+
+  if (ntype === 'registered_node') {
+    const lines = pythonNodeStep(
+      node as Record<string, any>,
+      (path) => `_resolve(state, ${repr(path)})`,
+      (updates) => `return ${updates}`,
+      (args) => `await asyncio.to_thread(call_node, ${args})`,
+    )
+    return asyncFn(label, vid, `${ctx}import asyncio\n${lines.join('\n')}\n`)
   }
 
   if (ntype === 'transform') {

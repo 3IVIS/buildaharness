@@ -3,6 +3,7 @@
 //
 // The input is the spec as written, not as a schema would normalise it. Where the Python raised on a value of the wrong
 // kind (a number where it iterates, a string where it calls .get), this raises SpecError rather than write other code.
+import { pythonNodeStep } from './registered-nodes.js'
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
@@ -1112,6 +1113,11 @@ return _spread`
 return ${outExpr}
 `
     return nodeFunction(label, vid, body)
+  }
+
+  if (ntype === 'registered_node') {
+    const lines = pythonNodeStep(node as Record<string, any>, (path) => `_resolve(state, ${repr(path)})`, (updates) => `return ${updates}`)
+    return nodeFunction(label, vid, `${ctx}${lines.join('\n')}\n`)
   }
 
   if (ntype === 'transform') {

@@ -8,6 +8,8 @@ WORKDIR /build
 RUN npm install -g esbuild@0.21.5
 COPY packages/compiler/package.json packages/compiler/tsconfig.json ./
 COPY packages/compiler/src ./src
+# the compiler knows the shipped registered nodes from their manifest
+COPY packages/nodes/package.json packages/nodes/manifest.json ./node_modules/@buildaharness/nodes/
 RUN npm run bundle
 
 FROM python:3.12-slim

@@ -1,0 +1,47 @@
+# @buildaharness/node-service
+
+Runs registered **code** nodes for exported flows (LangGraph, CrewAI, Mastra, Microsoft Agent Framework). The nodes are
+written once, in TypeScript; the exported code calls this service. Not published.
+
+```bash
+npm run build -w packages/nodes && npm run build -w packages/node-service
+
+# one machine: starts the service, then your command, then stops both
+PYTHONPATH=packages/node-service/python node packages/node-service/dist/service.mjs run -- python my_flow.py
+
+# or on its own, e.g. beside a container
+NODE_SERVICE_SECRET=<at least 16 characters> node packages/node-service/dist/service.mjs serve --port 4100
+```
+
+The exported code reads `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET` (`run` sets both, with a new secret each time).
+Python exports also need `python/buildaharness_nodes.py` importable. `--registry file.mjs` serves a module's `registry`
+instead of the nodes that ship; compile such a flow with that registry's manifest (`node_manifest` in a compiler
+request).
+
+## Rules
+
+- Listens on loopback unless `--host` and `--allow-remote` say otherwise (a private container network, no published
+  port).
+- Every request needs the secret. A request names a node and version from the registry; it cannot carry code or a
+  function name. Unknown fields, bodies over 1 MB and model nodes are refused.
+- Node storage and approvals are files under `--data` (default `.buildaharness-nodes`).
+- If a step cannot run (no service, refusal, error, approval wanted) the flow fails. Nothing falls back.
+
+## Approval
+
+A node that requires approval fails the flow the first time and records what is waiting:
+
+```bash
+node packages/node-service/dist/service.mjs approvals          # what is waiting, with its input
+node packages/node-service/dist/service.mjs approve <id>       # or deny <id>
+BUILDAHARNESS_RUN_ID=<id from the error> ... python my_flow.py  # run again
+```
+
+An approval is for one run, step, node version, input and settings, and is used up by one run of the node. It is given
+only from the command line, never over the network. Running a flow again runs its earlier steps again; the framework's
+own resume rules apply to them.
+
+## What an export needs
+
+`input_map` values are `$.state.…` paths, and `output_map` names keys declared in `state_schema.properties`. The node
+must declare support for the target. A CrewAI harness flow that also uses `fn_ref` transforms cannot hold one.

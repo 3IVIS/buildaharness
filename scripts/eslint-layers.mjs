@@ -29,6 +29,7 @@ export const LAYERS = {
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/aielia'],
   },
   // Beside the stack. Nothing in the stack imports these.
+  'packages/node-service': { name: '@buildaharness/node-service', mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes'] },
   'packages/react': { name: '@buildaharness/react', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/canvas': { name: '@buildaharness/canvas', mayImport: ['spec', 'packages/nodes'] },
   'packages/compiler': { name: '@buildaharness/compiler', mayImport: ['spec', 'packages/nodes'] },

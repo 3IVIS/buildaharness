@@ -6,12 +6,15 @@
 // message; "extra_tool_impls" then carries the server's plugin tool bodies. {"batch": [request, ...]} answers
 // {"batch": [reply, ...]} from one process, for callers with many specs.
 import { compileSpec, generateCode, type ExtraToolImpls } from './compile.js'
+import type { NodeCatalogue } from './registered-nodes.js'
 
 interface Request {
   spec?: unknown
   runtime?: string | null
   codegen_only?: boolean
   extra_tool_impls?: ExtraToolImpls
+  /** The manifest of the nodes the caller's node service runs, if not the ones that ship. */
+  node_manifest?: NodeCatalogue
 }
 
 function failure(error: unknown) {
@@ -23,9 +26,9 @@ function answer(request: Request): unknown {
   try {
     if (request.codegen_only) {
       const runtime = String(request.runtime)
-      return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls) }
+      return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls, request.node_manifest) }
     }
-    return { ok: true, ...compileSpec(request.spec, request.runtime) }
+    return { ok: true, ...compileSpec(request.spec, request.runtime, request.node_manifest) }
   } catch (error) {
     return failure(error)
   }

@@ -88,3 +88,8 @@ Open:
 `output_map` of a `tool_invoke` or `subgraph` node is {field of the result: state key}, in the compilers and in
 `@buildaharness/runtime` (which read it the other way round until 2026-11-29: a flow written for it needs its entries
 swapped). `transform` is different: {state key: source path}.
+
+## registered_node
+
+Code nodes are exported as calls to the node service (`packages/node-service/README.md`); all four targets, Mastra
+included, since the node package is not published. Model nodes and nodes that declare a target `missing` are refused.

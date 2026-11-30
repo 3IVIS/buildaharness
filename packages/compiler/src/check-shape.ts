@@ -17,11 +17,6 @@ export function checkShape(spec: RawSpec): void {
   }
   for (const node of (spec.nodes ?? []) as Record<string, unknown>[]) {
     if (typeof node['id'] !== 'string' || typeof node['type'] !== 'string') throw new SpecError('every node needs a string id and type')
-    if (node['type'] === 'registered_node') {
-      throw new SpecError(
-        `node '${node['id']}': registered_node cannot be exported yet (no support in LangGraph, CrewAI, Mastra or Microsoft Agent Framework)`,
-      )
-    }
   }
   for (const key of ['state_schema', 'tools', 'memory_stores', 'model_defaults', 'flow_config'] as const) {
     if (spec[key] !== undefined && spec[key] !== null && !isObject(spec[key])) throw new SpecError(`spec.${key} must be an object`)

@@ -26,3 +26,8 @@ What goes where:
 
 Rules for code here: no `node:*` and no DOM imports (it runs in the browser bundle); platform services arrive as
 arguments; nothing from `aielia` or `chat-ui`.
+
+## In exported flows
+
+A code node that declares support for a target is exported as a call to the node service
+(`packages/node-service/README.md`), which runs it. Model nodes are not exported yet.
