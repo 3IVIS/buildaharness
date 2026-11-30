@@ -511,7 +511,7 @@ Thin Hono server that issues short-lived (1-hour) JWTs and forwards LLM requests
 
 ## Further reading
 
-- [flowspec.md](./flowspec.md) — complete FlowSpec v1.0.0 field-by-field reference for all 27 node types
+- [flowspec.md](./flowspec.md) — complete FlowSpec v1.0.0 field-by-field reference for all 28 node types
 - [env-vars.md](./env-vars.md) — all environment variables across all services
 - [qdrant.md](./qdrant.md) — Qdrant vector store setup, seeding, and production deployment
 - [plan-visualization.md](./plan-visualization.md) — the read-only plan graph view (`/plan graph`, chat-ui drawer)
