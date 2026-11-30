@@ -1,6 +1,8 @@
+import { resolve } from 'node:path'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  resolve: { alias: { '@buildaharness/nodes': resolve(__dirname, '../nodes/src/index.ts') } },
   test: {
     environment: 'node',
     globals: true,

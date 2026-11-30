@@ -59,6 +59,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@buildaharness/nodes": "^0.1.0",
     "@types/node": "^20.14.0",
     "@types/nodemailer": "^6.4.15",
     "@types/react": "^19.3.0",

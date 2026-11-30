@@ -1,0 +1,47 @@
+{
+  "spec_version": "1.0.0",
+  "id": "mail-catch-up",
+  "name": "Mail catch-up",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "since": { "type": "string" },
+      "batchSize": { "type": "integer" },
+      "batches": { "type": "array" },
+      "unsent": { "type": "array" },
+      "reviews": { "type": "array" }
+    }
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": { "type": "object", "properties": { "since": { "type": "string" }, "batchSize": { "type": "integer" } } }
+    },
+    {
+      "id": "select",
+      "type": "registered_node",
+      "node_id": "mail.review-select",
+      "node_version": 1,
+      "input_map": { "since": "$.state.since", "batchSize": "$.state.batchSize" },
+      "output_map": { "batches": "batches", "unsent": "unsent" }
+    },
+    {
+      "id": "review",
+      "type": "map_nodes",
+      "over": "$.state.batches",
+      "concurrency": 1,
+      "output_key": "reviews",
+      "steps": [
+        { "id": "triage", "node_id": "mail.triage", "node_version": 1, "input_map": { "text": "$.item.text" } },
+        { "id": "record", "node_id": "mail.review-record", "node_version": 1, "input_map": { "ids": "$.item.ids", "entries": "$.steps.triage.entries" } }
+      ]
+    },
+    { "id": "done", "type": "output" }
+  ],
+  "edges": [
+    { "type": "direct", "from": "start", "to": "select" },
+    { "type": "direct", "from": "select", "to": "review" },
+    { "type": "direct", "from": "review", "to": "done" }
+  ]
+}
