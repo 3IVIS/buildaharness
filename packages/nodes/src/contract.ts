@@ -1,6 +1,6 @@
 // The node contract: what every registered node declares, as data, and what a surface supplies to run one.
 import type { z } from 'zod'
-import type { FsBackend, ILLMClient, MemoryAdapter, NodeEvent } from '@buildaharness/runtime'
+import type { BudgetMeter, FsBackend, ILLMClient, MemoryAdapter, NodeEvent } from '@buildaharness/runtime'
 import type { AdapterName, SupportLevel } from '@buildaharness/flow-spec/editor'
 
 export type { AdapterName, SupportLevel, NodeEvent }
@@ -79,6 +79,8 @@ export interface NodeEnv<Config = Record<string, unknown>> {
   fragments?: Record<string, string>
   signal?: AbortSignal
   emit?: (event: NodeEvent) => void
+  /** The caller's budget (a run, or a flow node). The node's own budget is counted under it. */
+  budget?: BudgetMeter
   /** Asks a person to confirm a node that requires approval. Without it such a node never runs. */
   approve?: (request: ApprovalRequest) => Promise<boolean>
   /** For `failure: 'ask'`: true continues with the node's fallback. Without it the failure is thrown. */

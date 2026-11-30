@@ -26,6 +26,7 @@ export async function registeredNodeExecutor(node: Node, state: FlowState, conte
     input,
     config: node.config ?? {},
     signal: context.signal,
+    budget: context.budget,
     emit: (event) => context.eventBus.emit({ type: 'node:event', nodeId: node.id, event }),
   })
 

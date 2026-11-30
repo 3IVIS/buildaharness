@@ -12,6 +12,7 @@ import {
   AbortedError,
 } from './errors'
 import { InMemoryAdapter } from './memory/in-memory'
+import { runNodeInScope } from './node-scope'
 
 export class FlowRuntime {
   _activeContext: ExecutionContext | null = null
@@ -154,6 +155,15 @@ export class FlowRuntime {
   // ---------------------------------------------------------------------------
 
   async _runNodeWithRetry(
+    node: { id: string; type: string; [key: string]: unknown },
+    state: FlowState,
+    context: ExecutionContext,
+  ): Promise<ExecutorOutput & { retryCount: number }> {
+    // one scope (budget) per node run, whatever the number of attempts
+    return runNodeInScope(node, context, (scoped) => this._attemptNode(node, state, scoped))
+  }
+
+  async _attemptNode(
     node: { id: string; type: string; [key: string]: unknown },
     state: FlowState,
     context: ExecutionContext,

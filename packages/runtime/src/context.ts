@@ -1,5 +1,6 @@
 import type { ILLMClient } from './llm-client'
 import type { NodeHost } from './node-host'
+import type { BudgetLimits, BudgetMeter } from './budget'
 import type { FlowState } from './state'  // used in branchResults map type
 import { EventBus } from './events'
 import { type ToolDef, ToolRegistry } from './tools/registry'
@@ -49,6 +50,10 @@ export interface ExecutionContext {
   readonly subgraphDepth?: number
   /** Runs `registered_node` flow nodes; a flow that has one is refused without it. */
   readonly nodes?: NodeHost
+  /** The run's budget; while a node runs, that node's own meter under it (see node-scope.ts). */
+  readonly budget?: BudgetMeter
+  /** Limits for single flow nodes, by node id. */
+  readonly nodeLimits?: Record<string, BudgetLimits>
 }
 
 export function createExecutionContext(opts: {
@@ -64,6 +69,8 @@ export function createExecutionContext(opts: {
   hitlPersistStore?: MemoryAdapter
   harnessMeta?: Partial<HarnessMeta>
   nodes?: NodeHost
+  budget?: BudgetMeter
+  nodeLimits?: Record<string, BudgetLimits>
 }): ExecutionContext & { abortController: AbortController } {
   const abortController = opts.abortController ?? new AbortController()
   const retryConfig: RetryConfig = {
@@ -93,5 +100,7 @@ export function createExecutionContext(opts: {
     hitlPersistStore: opts.hitlPersistStore ?? new InMemoryAdapter({ scope: 'global', namespace: '__hitl__' }),
     harnessMeta: { process_concept_id: null, ...opts.harnessMeta },
     nodes: opts.nodes,
+    budget: opts.budget,
+    nodeLimits: opts.nodeLimits,
   }
 }

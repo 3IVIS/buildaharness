@@ -1,7 +1,7 @@
 // defineNode: turns a declaration and a body into the one function that both direct callers and flows call. Input and
 // output validation, approval, budget and failure behaviour are applied here, so no caller can leave them out.
 import { z } from 'zod'
-import type { ChatOptions, ILLMClient } from '@buildaharness/runtime'
+import { BudgetMeter, meteredModel, type BudgetDimension } from '@buildaharness/runtime'
 import type { NodeContext, NodeEnv, NodeFunction, NodePorts, NodeSpec, ObjectSchema, PortName } from './contract'
 import { slotMarker, renderPrompt } from './prompts'
 import { resolveSettings, settingProblem } from './settings'
@@ -51,31 +51,6 @@ function checkDeclaration(spec: NodeSpec<ObjectSchema, ObjectSchema, ObjectSchem
   for (const field of Object.keys(spec.trust ?? {})) if (!(field in spec.input.shape)) fail(`trust names "${field}", which is not an input field`)
 }
 
-/** The model port, counting calls and tokens against the node's budget. */
-function metered(model: ILLMClient, node: string, budget: { modelCalls: number; tokens?: number }, signal: AbortSignal): ILLMClient {
-  let calls = 0
-  let tokens = 0
-  const take = (options: ChatOptions = {}): ChatOptions => {
-    if (calls >= budget.modelCalls) throw new NodeError('budget', node, `its budget of ${budget.modelCalls} model call(s) is used up`)
-    if (budget.tokens !== undefined && tokens >= budget.tokens) throw new NodeError('budget', node, `its budget of ${budget.tokens} tokens is used up`)
-    calls++
-    return {
-      ...options,
-      signal: options.signal ?? signal,
-      onUsage: (usage) => {
-        tokens += usage.inputTokens + usage.outputTokens
-        options.onUsage?.(usage)
-      },
-    }
-  }
-  return {
-    nativeToolCalls: model.nativeToolCalls,
-    callChat: (messages, options) => model.callChat(messages, take(options)),
-    callChatSync: async (messages, options) => model.callChatSync(messages, take(options)),
-    callChatStructured: async (messages, tools, options) => model.callChatStructured(messages, tools, take(options)),
-  }
-}
-
 /** Waits for the work, or rejects as soon as the signal aborts and leaves the work behind. */
 function unlessAborted<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -123,7 +98,14 @@ export function defineNode<
     env.signal?.throwIfAborted()
 
     if (spec.approval === 'required') {
-      const approved = await env.approve?.({ node: ref, input, effects: spec.effects })
+      // the wait for a person is not the run's time
+      env.budget?.pause()
+      let approved: boolean | undefined
+      try {
+        approved = await env.approve?.({ node: ref, input, effects: spec.effects })
+      } finally {
+        env.budget?.resume()
+      }
       if (approved !== true) throw new NodeError('approval', ref, env.approve ? 'not approved' : 'needs approval, and nothing here can give it')
       env.signal?.throwIfAborted()
     }
@@ -135,7 +117,14 @@ export function defineNode<
 
     const ports = Object.fromEntries(spec.ports.map((port) => [port, env.ports![port]])) as Pick<NodePorts, P>
     const withModel = ports as Partial<NodePorts>
-    if (withModel.model) withModel.model = metered(withModel.model, ref, spec.budget, controller.signal)
+    if (withModel.model) {
+      const { modelCalls, tokens } = spec.budget
+      const used = (dimension: BudgetDimension, limit: number) =>
+        new NodeError('budget', ref, `its budget of ${limit} ${dimension === 'tokens' ? 'tokens' : 'model call(s)'} is used up`)
+      // time is the timer above, so that it also stops a node that makes no model call
+      const meter = new BudgetMeter({ scope: ref, limits: { modelCalls, tokens }, parent: env.budget, error: used })
+      withModel.model = meteredModel(withModel.model, meter, { signal: controller.signal })
+    }
 
     const context: NodeContext<z.output<C>, P> = {
       config,
