@@ -726,6 +726,16 @@
       "batch": null,
       "rationale": "a machine-written mail header; nothing about message wording is decided",
       "class": "A"
+    },
+    {
+      "id": "trace-state-refs",
+      "file": "packages/runtime/src/trace.ts",
+      "line": 86,
+      "decides": "finds the state references in a flow node definition, for the inputs a trace lists",
+      "inputs": null,
+      "batch": null,
+      "rationale": "formal grammar of FlowSpec, not natural language",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -755,6 +765,7 @@
     "packages/aielia/src/email/providers/imap-wire.ts": 1,
     "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2,
     "packages/aielia/src/email/imap-sign-in.ts": 1,
-    "packages/aielia/src/email/sender-profile.ts": 1
+    "packages/aielia/src/email/sender-profile.ts": 1,
+    "packages/runtime/src/trace.ts": 1
   }
 }

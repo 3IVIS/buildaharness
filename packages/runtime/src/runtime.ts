@@ -13,6 +13,7 @@ import {
   AbortedError,
 } from './errors'
 import { InMemoryAdapter } from './memory/in-memory'
+import { runNodeInScope } from './node-scope'
 import {
   Recorder,
   FlowResumeError,
@@ -131,6 +132,7 @@ export class FlowRuntime {
         )
       }
       if (record.status === 'completed') return this._result(spec, root)
+      if (record.budget) context.budget?.restore(record.budget)
       this._decide(spec, root, context, options.interrupted ?? {})
       ;(context.harnessMeta as { process_concept_id: string | null }).process_concept_id = record.processConceptId
       record.status = 'running'
@@ -341,6 +343,8 @@ export class FlowRuntime {
     if (walk.save) return walk.save()
     if (!walk.recorder) return
     walk.recorder.record.processConceptId = walk.context.harnessMeta.process_concept_id
+    const spent = walk.context.budget?.toJSON()
+    if (spent) walk.recorder.record.budget = spent
     await walk.recorder.save()
   }
 
@@ -456,6 +460,15 @@ export class FlowRuntime {
   // ---------------------------------------------------------------------------
 
   async _runNodeWithRetry(
+    node: { id: string; type: string; [key: string]: unknown },
+    state: FlowState,
+    context: ExecutionContext,
+  ): Promise<ExecutorOutput & { retryCount: number }> {
+    // one scope (budget and trace) per node run, whatever the number of attempts
+    return runNodeInScope(node, state, context, (scoped) => this._attemptNode(node, state, scoped))
+  }
+
+  async _attemptNode(
     node: { id: string; type: string; [key: string]: unknown },
     state: FlowState,
     context: ExecutionContext,

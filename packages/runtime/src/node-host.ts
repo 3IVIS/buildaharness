@@ -1,3 +1,5 @@
+import type { BudgetMeter } from './budget'
+
 // What the runtime needs to run `registered_node` flow nodes. The runtime does not know the nodes themselves: the
 // layer above (@buildaharness/nodes) holds the registry and implements this.
 
@@ -15,6 +17,8 @@ export interface NodeCall {
   emit: (event: NodeEvent) => void
   /** Told before a person is asked and before the node's own code starts; what follows waits for it (durable runs). */
   onPhase?: (phase: 'awaiting_approval' | 'running') => Promise<void>
+  /** The meter of this flow node under the run's; the node's own budget goes under it. */
+  budget?: BudgetMeter
 }
 
 export interface NodeDescription {

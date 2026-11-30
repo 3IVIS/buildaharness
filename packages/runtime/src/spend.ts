@@ -1,0 +1,214 @@
+// Spend: what model calls have cost, and the caps that stop further ones. Two shapes are in use: a meter wrapped around a
+// client (counts and caps call by call) and a per-session ledger checked before each turn.
+import type { ChatMessage, ChatOptions, ILLMClient, TokenUsage, ToolDefinition } from './llm-client'
+import { costOfUsage, withCostEstimate, type ModelPricing } from './pricing'
+
+export interface SpendStore {
+  getSetting(key: string): Promise<unknown>
+  setSetting(key: string, value: unknown): Promise<void>
+}
+
+export class SpendCapReachedError extends Error {
+  constructor(readonly capUsd: number, readonly spentUsd: number) {
+    super(`The spending cap of $${capUsd.toFixed(2)} has been reached ($${spentUsd.toFixed(2)} spent). Raise it in Settings to continue.`)
+    this.name = 'SpendCapReachedError'
+  }
+}
+
+/** Running total of what the model calls cost, persisted so a reload does not reset the cap. */
+export interface SpendMeter {
+  spentUsd(): number
+  /** `model` is the model that made the call; it is priced by that model, falling back to the meter's default. */
+  record(usage: CountedUsage, callType?: string, model?: string): Promise<void>
+  /** Dollars and number of calls so far for each kind of call (the chat, the claim check, ...). Calls made before this was kept are in the total only. */
+  byType(): Record<string, { usd: number; calls: number }>
+  /** Throws SpendCapReachedError when the cap is set and reached. */
+  assertWithinCap(capUsd: number | undefined): void
+  /** Back to nothing spent, after the stored totals were deleted. */
+  reset(): void
+  /** Dollars, tokens and calls counted since the page was opened (the dollars include what earlier visits spent). A caller takes one before and one after a request to know what that request cost. */
+  snapshot(): SpendSnapshot
+  /** Called after every counted call and after a reset, so what is shown follows the real total. Returns the way to stop listening. */
+  subscribe(listener: () => void): () => void
+}
+
+/** `cachedTokens` is the part of the input that came from the provider's cache; absent until some call has reported it (a backend that does not report it is not the same as none cached). */
+/** `estimatedInputTokens` is the part of `inputTokens` that was worked out from the size of the requests because the backend reported far fewer than they held. */
+export interface SpendSnapshot { usd: number; inputTokens: number; outputTokens: number; calls: number; cachedTokens?: number; estimatedInputTokens?: number }
+
+/** Token counts as the meter takes them: `estimated` marks an input count that was worked out from the request, not reported. */
+export type CountedUsage = TokenUsage & { estimated?: boolean }
+
+/** About four characters to a token: a rough size for a request, used only when the backend's own count cannot be believed. */
+export function estimateInputTokens(messages: readonly ChatMessage[]): number {
+  return Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4)
+}
+
+const MIN_ESTIMATED_TOKENS = 200
+
+/**
+ * A backend (a proxy that drops them, say) can report a handful of input tokens for a request that holds thousands. Then the input is counted by the size
+ * of the request, so the cost and the cap are not understated, and the count is marked as estimated. A count that is plausible is left as reported.
+ */
+export function withEstimatedInput(usage: TokenUsage, messages: readonly ChatMessage[]): CountedUsage {
+  const guess = estimateInputTokens(messages)
+  if (guess < MIN_ESTIMATED_TOKENS || usage.inputTokens >= guess / 4) return usage
+  return { ...usage, inputTokens: guess, cachedInputTokens: undefined, cacheWriteTokens: undefined, estimated: true }
+}
+
+/** The two store keys a meter keeps its totals under; a product with its own totals names its own. */
+export interface SpendStoreKeys { total: string; byType: string }
+
+const DEFAULT_KEYS: SpendStoreKeys = { total: 'spend:total-usd', byType: 'spend:by-type' }
+
+export async function createSpendMeter(store: SpendStore, pricing: ModelPricing, keys: SpendStoreKeys = DEFAULT_KEYS): Promise<SpendMeter> {
+  const saved = await store.getSetting(keys.total)
+  let total = typeof saved === 'number' && Number.isFinite(saved) ? saved : 0
+  const savedTypes = await store.getSetting(keys.byType)
+  const types: Record<string, { usd: number; calls: number }> = {}
+  if (savedTypes && typeof savedTypes === 'object') {
+    for (const [k, v] of Object.entries(savedTypes as Record<string, { usd?: unknown; calls?: unknown }>)) {
+      if (typeof v?.usd === 'number' && Number.isFinite(v.usd) && typeof v.calls === 'number') types[k] = { usd: v.usd, calls: v.calls }
+    }
+  }
+  let inputTokens = 0
+  let outputTokens = 0
+  let cachedTokens: number | undefined
+  let estimatedTokens = 0
+  let calls = 0
+  const listeners = new Set<() => void>()
+  const notify = (): void => { for (const l of listeners) { try { l() } catch { /* a listener's failure must not stop the count */ } } }
+  return {
+    spentUsd: () => total,
+    snapshot: () => ({ usd: total, inputTokens, outputTokens, calls, cachedTokens, ...(estimatedTokens > 0 ? { estimatedInputTokens: estimatedTokens } : {}) }),
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    byType: () => ({ ...types }),
+    async record(usage, callType, model) {
+      const cost = costOfUsage(usage, pricing, model)
+      total += cost
+      inputTokens += usage.inputTokens
+      outputTokens += usage.outputTokens
+      if (usage.estimated) estimatedTokens += usage.inputTokens
+      if (usage.cachedInputTokens !== undefined) cachedTokens = (cachedTokens ?? 0) + usage.cachedInputTokens
+      calls += 1
+      notify()
+      if (callType) types[callType] = { usd: (types[callType]?.usd ?? 0) + cost, calls: (types[callType]?.calls ?? 0) + 1 }
+      await store.setSetting(keys.total, total)
+      if (callType) await store.setSetting(keys.byType, types)
+    },
+    assertWithinCap(capUsd) {
+      if (capUsd !== undefined && total >= capUsd) throw new SpendCapReachedError(capUsd, total)
+    },
+    reset() {
+      total = 0
+      for (const k of Object.keys(types)) delete types[k]
+      inputTokens = 0
+      outputTokens = 0
+      cachedTokens = undefined
+      estimatedTokens = 0
+      calls = 0
+      notify()
+    },
+  }
+}
+
+export interface SpendCapOptions {
+  /** Names the kind of call, for the per-kind totals. */
+  classify?: (messages: readonly ChatMessage[]) => string
+  /** Kinds whose conversation is sent again at each step, so the provider is asked to cache it. */
+  cachedTypes?: readonly string[]
+}
+
+/**
+ * Wraps a client so every call is counted, and no call starts once the cap is reached. A caller whose steps fail closed
+ * on an error degrades to "not done", never to a wrong result.
+ */
+export function withSpendCap(inner: ILLMClient, meter: SpendMeter, getCap: () => number | undefined, { classify, cachedTypes = [] }: SpendCapOptions = {}): ILLMClient {
+  const counted = (messages: ChatMessage[], o?: ChatOptions): ChatOptions => {
+    const type = classify?.(messages)
+    // a client that cannot cache the prompt ignores this
+    return { ...(type !== undefined && cachedTypes.includes(type) ? { cachePrompt: true } : {}), ...o, onUsage: (u) => { void meter.record(withEstimatedInput(u, messages), type, o?.model); o?.onUsage?.(u) } }
+  }
+  return {
+    // A client that cannot take tool definitions (the claude CLI) must still say so through the cap, or a caller would call it with tools.
+    ...(inner.nativeToolCalls === false ? { nativeToolCalls: false as const } : {}),
+    async *callChat(messages: ChatMessage[], options?: ChatOptions) {
+      meter.assertWithinCap(getCap())
+      yield* inner.callChat(messages, counted(messages, options))
+    },
+    async callChatSync(messages: ChatMessage[], options?: ChatOptions) {
+      meter.assertWithinCap(getCap())
+      return inner.callChatSync(messages, counted(messages, options))
+    },
+    async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions) {
+      meter.assertWithinCap(getCap())
+      return inner.callChatStructured(messages, tools, counted(messages, options))
+    },
+  }
+}
+
+export interface SpendCapConfig {
+  /** Undefined = unbounded, today's default behavior. */
+  sessionCostLimitUsd?: number
+  /**
+   * Optional secondary ceiling on completed turns this session (not raw internal LLM call
+   * count — a single turn can make several real LLM calls of its own, e.g. decomposition +
+   * tool-loop round trips, and none of those sub-calls can trigger a mid-turn refusal per
+   * checkSpendCap's "pre-turn only" contract, so counting at that finer grain would have
+   * nothing to enforce against). Named sessionCallLimit to match the review's own "dollar/call
+   * ceiling" framing (§11).
+   */
+  sessionCallLimit?: number
+}
+
+export interface SpendState {
+  cumulativeCostUsd: number
+  cumulativeCalls: number
+  /** Tracked alongside cumulativeCostUsd (same cross-turn, cross-session lifetime) so /cost's
+   * token tally and its dollar/ceiling figures always describe the same scope — previously the
+   * token counts lived only in cli.ts's in-process `sessionUsage`, which resets on /new (and on
+   * every fresh process) while this store does not, producing a "0 in / 0 out tokens" line next
+   * to a real nonzero dollar cost once any turn had run before the current /new. */
+  cumulativeInputTokens: number
+  cumulativeOutputTokens: number
+}
+
+export const EMPTY_SPEND_STATE: SpendState = {
+  cumulativeCostUsd: 0,
+  cumulativeCalls: 0,
+  cumulativeInputTokens: 0,
+  cumulativeOutputTokens: 0,
+}
+
+export type SpendCapCheck = { allowed: true } | { allowed: false; reason: string }
+
+/** What a surface tells the user to do about a reached ceiling; appended to the reason. */
+export interface SpendCapHints { cost?: string; calls?: string }
+
+/** Called before a turn's first model call. A turn already in flight is never interrupted. */
+export function checkSpendCap(state: SpendState, config: SpendCapConfig, hints: SpendCapHints = {}): SpendCapCheck {
+  if (config.sessionCostLimitUsd !== undefined && state.cumulativeCostUsd >= config.sessionCostLimitUsd) {
+    return {
+      allowed: false,
+      reason: `Session cost ceiling reached: $${state.cumulativeCostUsd.toFixed(4)} spent, ceiling is $${config.sessionCostLimitUsd.toFixed(4)}.${hints.cost ? ` ${hints.cost}` : ''}`,
+    }
+  }
+  if (config.sessionCallLimit !== undefined && state.cumulativeCalls >= config.sessionCallLimit) {
+    return {
+      allowed: false,
+      reason: `Session turn-count ceiling reached: ${state.cumulativeCalls} turns completed, ceiling is ${config.sessionCallLimit}.${hints.calls ? ` ${hints.calls}` : ''}`,
+    }
+  }
+  return { allowed: true }
+}
+
+/** The ledger after one more completed turn. */
+export function addTurnToSpend(state: SpendState, usage: TokenUsage | undefined, pricing: ModelPricing): SpendState {
+  const costUsd = (usage ? withCostEstimate(usage, pricing).costUsd : undefined) ?? 0
+  return {
+    cumulativeCostUsd: state.cumulativeCostUsd + costUsd,
+    cumulativeCalls: state.cumulativeCalls + 1,
+    cumulativeInputTokens: state.cumulativeInputTokens + (usage?.inputTokens ?? 0),
+    cumulativeOutputTokens: state.cumulativeOutputTokens + (usage?.outputTokens ?? 0),
+  }
+}

@@ -7,6 +7,22 @@ export { OpenAICompatibleLLMClient, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL, OPENR
 export type { OpenAICompatibleLLMClientOptions } from './openai-compatible-client'
 export { ANTHROPIC_DEFAULT_MODEL, defaultModelForBackend } from './model-defaults'
 export type { NodeHost, NodeCall, NodeEvent, NodeDescription } from './node-host'
+export { BudgetMeter, BudgetExceededError, meteredModel } from './budget'
+export type { BudgetLimits, BudgetDimension, BudgetMeterOptions, ModelCallRecord } from './budget'
+export type { BudgetData } from '@buildaharness/harness'
+export { TraceLog, beginNodeTrace, describeInput, flowNodeInputs } from './trace'
+export type { NodeTrace, TraceSink, TraceVerdict, TraceHead, TraceEnd, InputRef } from './trace'
+export { createModelClient, createModelServices } from './model-services'
+export type { ModelBackend, ModelBackendConfig, ModelClientPlatform, ModelServiceOptions } from './model-services'
+export { estimateCostUsd, withCostEstimate, costOfUsage } from './pricing'
+export type { ModelPriceUsd, ModelPricing } from './pricing'
+export { withSideCallPolicy, isTransientFailure, SIDE_CALL_HEDGE_AFTER_MS, SIDE_CALL_TIMEOUT_MS } from './hedging'
+export type { SideCallPolicyOptions } from './hedging'
+export {
+  createSpendMeter, withSpendCap, SpendCapReachedError, estimateInputTokens, withEstimatedInput,
+  checkSpendCap, addTurnToSpend, EMPTY_SPEND_STATE,
+} from './spend'
+export type { SpendMeter, SpendSnapshot, SpendStore, SpendStoreKeys, CountedUsage, SpendCapOptions, SpendCapConfig, SpendState, SpendCapCheck, SpendCapHints } from './spend'
 export { EventBus } from './events'
 export type { RuntimeEvent, NodeStartEvent, NodeCompleteEvent, NodeErrorEvent, NodeEventEvent, TokenChunkEvent, FlowPausedEvent, FlowCompleteEvent, FlowErrorEvent } from './events'
 export { FlowGraph } from './graph'

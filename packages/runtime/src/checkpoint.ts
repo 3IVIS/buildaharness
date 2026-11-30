@@ -5,6 +5,7 @@
 // resume may or may not have had its effects, so unless running it again is harmless the caller has to say what to do.
 //
 // One resumer at a time: the storage adapter has no atomic claim, so two processes resuming one run would both run it.
+import type { BudgetData } from '@buildaharness/harness'
 import type { MemoryAdapter } from './memory/adapter'
 import { FlowExecutionError } from './errors'
 import { FlowState } from './state'
@@ -81,6 +82,8 @@ export interface FlowRunRecord {
   status: FlowRunStatus
   error?: string
   processConceptId: string | null
+  /** What the run's budget had spent when this was stored. */
+  budget?: BudgetData
   root: FrameData
 }
 

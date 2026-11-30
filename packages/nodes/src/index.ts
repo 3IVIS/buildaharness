@@ -7,6 +7,7 @@ export { createRegistry, buildManifest, type NodeRegistry, type Manifest, type M
 export { validateFlow } from './wiring'
 export { createNodeHost, type NodeHostOptions } from './host'
 export { flowBuilder, FlowBuilder, type BuiltFlow } from './builder'
+export { runTraced } from './trace'
 export { renderPrompt } from './prompts'
 export { resolveSettings } from './settings'
 export { greet }

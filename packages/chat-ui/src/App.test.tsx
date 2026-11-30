@@ -5,11 +5,6 @@ import { LLMClient, AnthropicLLMClient, OpenAICompatibleLLMClient } from '@build
 import { PersonalAssistant } from '@buildaharness/aielia'
 import { App } from './App'
 
-vi.mock('@buildaharness/runtime', async () => {
-  const actual = await vi.importActual<typeof import('@buildaharness/runtime')>('@buildaharness/runtime')
-  return { ...actual, LLMClient: vi.fn() }
-})
-
 /** A transcript entry shape close enough to ChatMessage for these tests' purposes. */
 interface FakeTranscriptEntry {
   role: 'user' | 'assistant'

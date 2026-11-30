@@ -2,6 +2,8 @@ import type { ILLMClient } from './llm-client'
 import type { NodeHost } from './node-host'
 import type { ToolPolicy } from './policy'
 import type { FlowCheckpointing, Frame, NodePhase } from './checkpoint'
+import type { BudgetLimits, BudgetMeter } from './budget'
+import type { TraceSink } from './trace'
 import type { FlowState } from './state'  // used in branchResults map type
 import { EventBus } from './events'
 import { type ToolDef, ToolRegistry } from './tools/registry'
@@ -57,6 +59,12 @@ export interface ExecutionContext {
   readonly toolPolicy?: ToolPolicy
   /** Set by FlowRuntime on the context it gives an executor; not for callers. */
   readonly run?: RunScope
+  /** The run's budget; while a node runs, that node's own meter under it (see node-scope.ts). */
+  readonly budget?: BudgetMeter
+  /** Limits for single flow nodes, by node id. */
+  readonly nodeLimits?: Record<string, BudgetLimits>
+  /** Receives one trace per node run (trace.ts). Local: the surface decides where it is kept. */
+  readonly trace?: TraceSink
 }
 
 export interface RunScope {
@@ -83,6 +91,9 @@ export function createExecutionContext(opts: {
   nodes?: NodeHost
   checkpoint?: FlowCheckpointing
   toolPolicy?: ToolPolicy
+  budget?: BudgetMeter
+  nodeLimits?: Record<string, BudgetLimits>
+  trace?: TraceSink
 }): ExecutionContext & { abortController: AbortController } {
   const abortController = opts.abortController ?? new AbortController()
   const retryConfig: RetryConfig = {
@@ -114,5 +125,8 @@ export function createExecutionContext(opts: {
     nodes: opts.nodes,
     checkpoint: opts.checkpoint,
     toolPolicy: opts.toolPolicy,
+    budget: opts.budget,
+    nodeLimits: opts.nodeLimits,
+    trace: opts.trace,
   }
 }

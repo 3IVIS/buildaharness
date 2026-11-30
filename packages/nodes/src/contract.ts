@@ -1,6 +1,6 @@
 // The node contract: what every registered node declares, as data, and what a surface supplies to run one.
 import type { z } from 'zod'
-import type { FsBackend, ILLMClient, MemoryAdapter, NodeEvent, PolicyDecision } from '@buildaharness/runtime'
+import type { BudgetMeter, FsBackend, ILLMClient, MemoryAdapter, NodeEvent, PolicyDecision } from '@buildaharness/runtime'
 import type { AdapterName, SupportLevel } from '@buildaharness/flow-spec/editor'
 
 export type { AdapterName, SupportLevel, NodeEvent, PolicyDecision }
@@ -23,7 +23,7 @@ export interface Budget {
   tokens?: number
   /** Longest one run may take, not counting a wait for approval. */
   timeMs: number
-  /** Hedging policy for small calls: send a second request after this long. Declared only; not applied yet. */
+  /** Hedging of the node's structured calls: send a second request after this long (runtime hedging.ts). */
   hedgeAfterMs?: number
 }
 
@@ -79,6 +79,8 @@ export interface NodeEnv<Config = Record<string, unknown>> {
   fragments?: Record<string, string>
   signal?: AbortSignal
   emit?: (event: NodeEvent) => void
+  /** The caller's budget (a run, or a flow node). The node's own budget is counted under it. */
+  budget?: BudgetMeter
   /** Asks a person to confirm a node that requires approval. Without it such a node never runs. */
   approve?: (request: ApprovalRequest) => Promise<boolean>
   /** The surface's say on this run. It adds to what the node declares: 'allow' does not waive a required approval. */

@@ -34,7 +34,7 @@ export function createNodeHost(registry: NodeRegistry, options: NodeHostOptions 
       }
       return problems
     },
-    async run({ nodeId, version, input, config, signal, emit, onPhase }) {
+    async run({ nodeId, version, input, config, signal, emit, onPhase, budget }) {
       const node = registry.get(nodeId, version)
       if (!node) throw new Error(`there is no node "${nodeId}" version ${version}`)
       return node(input, {
@@ -56,6 +56,7 @@ export function createNodeHost(registry: NodeRegistry, options: NodeHostOptions 
         config,
         signal,
         emit,
+        budget,
       })
     },
   }
