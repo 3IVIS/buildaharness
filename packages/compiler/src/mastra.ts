@@ -1,5 +1,5 @@
 // Compiles a FlowSpec to a Mastra workflow.
-// The golden files in adapter/tests/exports/golden/mastra/ hold its output for every test flow.
+// The golden files in packages/compiler/fixtures/golden/mastra/ hold its output for every test flow.
 //
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did.

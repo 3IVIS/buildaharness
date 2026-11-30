@@ -161,8 +161,8 @@ level is claimed only as far as `adapter/tests/test_export_support.py` shows it:
 
 ### Testing your adapter
 
-Golden files in `adapter/tests/exports/golden/<runtime>/` hold the output for every flow in `flows/` and
-`adapter/tests/exports/flows/`; a `*.golden.test.ts` beside each compiler requires it to stay byte-identical.
+Golden files in `packages/compiler/fixtures/golden/<runtime>/` hold the output for every flow in `flows/` and
+`packages/compiler/fixtures/flows/`; a `*.golden.test.ts` beside each compiler requires it to stay byte-identical.
 
 ```bash
 npm run bundle -w packages/compiler            # the API and the Python tests run this bundle

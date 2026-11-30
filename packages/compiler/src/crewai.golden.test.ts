@@ -10,18 +10,18 @@ import { compileCrewAI } from './crewai'
 import type { RawSpec } from './types'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
-const flows = ['flows', 'adapter/tests/exports/flows'].flatMap((dir) =>
+const flows = ['flows', 'packages/compiler/fixtures/flows'].flatMap((dir) =>
   readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.json')).map((f) => ({ name: f.replace(/\.json$/, ''), path: join(ROOT, dir, f) })),
 )
 
 describe('CrewAI output matches the golden files', () => {
   it('has a flow for every golden file', () => {
-    const goldens = readdirSync(join(ROOT, 'adapter/tests/exports/golden/crewai')).map((f) => f.replace(/\.py\.golden$/, ''))
+    const goldens = readdirSync(join(ROOT, 'packages/compiler/fixtures/golden/crewai')).map((f) => f.replace(/\.py\.golden$/, ''))
     expect(flows.map((f) => f.name).sort()).toEqual(goldens.sort())
   })
 
   it.each(flows)('$name', ({ name, path }) => {
-    const golden = readFileSync(join(ROOT, 'adapter/tests/exports/golden/crewai', `${name}.py.golden`), 'utf8')
+    const golden = readFileSync(join(ROOT, 'packages/compiler/fixtures/golden/crewai', `${name}.py.golden`), 'utf8')
     expect(compileCrewAI(JSON.parse(readFileSync(path, 'utf8'))).code).toBe(golden)
   })
 })

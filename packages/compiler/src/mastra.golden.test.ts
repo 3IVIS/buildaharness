@@ -7,13 +7,13 @@ import { fileURLToPath } from 'node:url'
 import { compileMastra } from './mastra'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
-const flows = ['flows', 'adapter/tests/exports/flows'].flatMap((dir) =>
+const flows = ['flows', 'packages/compiler/fixtures/flows'].flatMap((dir) =>
   readdirSync(join(ROOT, dir)).filter((f) => f.endsWith('.json')).map((f) => ({ name: f.replace(/\.json$/, ''), path: join(ROOT, dir, f) })),
 )
 
 describe('Mastra output matches the golden files', () => {
   it.each(flows)('$name', ({ name, path }) => {
-    const golden = readFileSync(join(ROOT, 'adapter/tests/exports/golden/mastra', `${name}.js.golden`), 'utf8')
+    const golden = readFileSync(join(ROOT, 'packages/compiler/fixtures/golden/mastra', `${name}.js.golden`), 'utf8')
     expect(compileMastra(JSON.parse(readFileSync(path, 'utf8'))).code).toBe(golden)
   })
 })

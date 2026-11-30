@@ -20,7 +20,7 @@ Every compiler first runs `checkShape` and `prepareForCodegen` (`codegen-guard.t
 `adapter/codegen_guard.py`, which the API's validator uses): flow values are written into code that gets executed.
 
 `*.golden.test.ts` requires the output to equal the golden files for every flow in `flows/` and
-`adapter/tests/exports/flows/`. `UPDATE_GOLDENS=1 pytest adapter/tests/test_export_golden.py` rewrites them.
+`packages/compiler/fixtures/flows/`. `UPDATE_GOLDENS=1 pytest adapter/tests/test_export_golden.py` rewrites them.
 
 Differences from the Python compilers this replaced (deleted 2026-11-29), kept on purpose:
 

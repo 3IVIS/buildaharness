@@ -7,7 +7,7 @@ import * as h from './harness-nodes'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..')
 interface Case { type: string; config: Record<string, unknown>; args: string[]; model: string | null; code: string }
-const cases: Case[] = JSON.parse(readFileSync(join(ROOT, 'adapter/tests/exports/golden/harness-nodes.json'), 'utf8'))
+const cases: Case[] = JSON.parse(readFileSync(join(ROOT, 'packages/compiler/fixtures/golden/harness-nodes.json'), 'utf8'))
 
 const compilers: Record<string, (node: Record<string, unknown>, ...args: string[]) => string> = {
   gather_evidence: h.gatherEvidence,
