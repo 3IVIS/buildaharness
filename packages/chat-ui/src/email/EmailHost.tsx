@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AccountStore, AppleMailActions, ImapSignInError, reopenImapAccount, removeImapAccount, signInImap, tauriLocalMailSource, tauriScriptRunner,
   suggestImapSettings, type AccountPermissions, type AccountRecord, type AccountSettings, type ImapSuggestion, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
@@ -72,7 +72,7 @@ async function tauriLocalKit(): Promise<LocalMailKit> {
  */
 export default function EmailHost({ config, onClose, onSwitch, localKit, remoteKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; localKit?: LocalMailKit; remoteKit?: RemoteMailKit }): React.JSX.Element {
   /** Settings → Email → the catch-up trial. Accounts are read once per opening of this screen, so a change shows the next time Email is opened. */
-  const trial = config.mailCatchUpFlow ? { catchUpFlow: true } : {}
+  const trial = useMemo(() => (config.mailCatchUpFlow ? { catchUpFlow: true } : {}), [config.mailCatchUpFlow])
   const [mailbox, setMailbox] = useState<SampleMailbox | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [kit, setKit] = useState<LocalMailKit | undefined>()
@@ -103,7 +103,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       .then((p) => { if (live) setLlm(p.llm); return createSampleMailbox(trial) })
       .then((s) => { if (live) setMailbox(s) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
-  }, [config])
+  }, [config, trial])
 
   const openSetup = useCallback(async () => {
     setNotice(undefined)
