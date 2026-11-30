@@ -2,6 +2,7 @@ import { assertRuntimeFlowSpec } from './spec/schema'
 import type { RuntimeFlowSpec, FlowSpec, Node } from './spec/schema'
 import { FlowGraph } from './graph'
 import { FlowState } from './state'
+import { chooseTarget } from './executors/condition'
 import type { ExecutionContext, RunScope } from './context'
 import { getExecutor, _stubExecutor } from './executors/index'
 import type { ExecutorOutput } from './executors/index'
@@ -25,6 +26,9 @@ import {
   type InterruptedNode,
   type NodePhase,
 } from './checkpoint'
+
+// As the exports: a step of a loop that never leaves is stopped.
+export const MAX_RUNS_OF_A_STEP = 25
 
 export class FlowRuntime {
   _activeContext: ExecutionContext | null = null
@@ -96,7 +100,7 @@ export class FlowRuntime {
             root,
           )
         : undefined
-      return await this._drive({ spec, graph, context, recorder, prefix: '' }, root)
+      return await this._drive({ spec, graph, context, recorder, prefix: '', runs: (root.runs ??= {}) }, root)
     } finally {
       release?.()
     }
@@ -131,7 +135,7 @@ export class FlowRuntime {
       ;(context.harnessMeta as { process_concept_id: string | null }).process_concept_id = record.processConceptId
       record.status = 'running'
       delete record.error
-      return await this._drive({ spec, graph, context, recorder, prefix: '' }, root)
+      return await this._drive({ spec, graph, context, recorder, prefix: '', runs: (root.runs ??= {}) }, root)
     } finally {
       release()
     }
@@ -158,7 +162,7 @@ export class FlowRuntime {
       }
     }
 
-    // harness-enabled flows may contain cycles (retry loops routed by condition nodes)
+    // Loops need a condition that can leave them; harness-enabled flows are taken as they are.
     const harnessEnabled = (spec.harness_meta as Record<string, unknown> | undefined)?.['enabled'] === true
     const graph = new FlowGraph(spec.nodes as unknown as Node[], spec.edges, { allowCycles: harnessEnabled })
     return { spec, graph }
@@ -318,7 +322,7 @@ export class FlowRuntime {
     const frame = (holder.sub ??= this._newFrame(spec, graph, triggerData))
     this._activeContext = context
     try {
-      if (!frame.done) await this._walk({ spec, graph, context: { ...context, run: undefined }, save: outer.save, prefix }, frame, false)
+      if (!frame.done) await this._walk({ spec, graph, context: { ...context, run: undefined }, save: outer.save, prefix, runs: (frame.runs ??= {}) }, frame, false)
       return this._result(spec, frame)
     } finally {
       this._activeContext = null
@@ -369,6 +373,14 @@ export class FlowRuntime {
       if (decision?.action === 'completed') {
         result = { stateUpdate: decision.stateUpdate ?? {} }
       } else if (!(node.type === 'parallel_fork' && frame.branches)) {
+        // a node found already entered (a resumed run) was counted then
+        if (!frame.at) {
+          const runs = walk.runs[nodeId] ?? 0
+          if (runs >= MAX_RUNS_OF_A_STEP) {
+            throw new FlowExecutionError({ nodeId, message: `step "${nodeId}" ran ${MAX_RUNS_OF_A_STEP} times: the flow loops without end` })
+          }
+          walk.runs[nodeId] = runs + 1
+        }
         const since = frame.at?.since ?? Date.now()
         const firstPhase: NodePhase =
           node.type === 'hitl_breakpoint'
@@ -421,8 +433,11 @@ export class FlowRuntime {
       }
 
       // Determine next node
+      const conditional = graph.conditionalEdge(nodeId)
       if (result.routeToNodeId != null) {
         frame.next = result.routeToNodeId
+      } else if (conditional) {
+        frame.next = chooseTarget(conditional.branches, conditional.default_target, frame.state, context)
       } else {
         const successors = graph.successors(nodeId)
         frame.next = successors.length > 0 ? successors[0]! : null
@@ -545,6 +560,8 @@ interface Walk {
   graph: FlowGraph
   context: ExecutionContext
   prefix: string
+  /** How often each node of this graph has run; branches count together. */
+  runs: Record<string, number>
   /** The top-level run's record, when durable. */
   recorder?: Recorder
   /** Inside a subgraph: saving is the outer run's. */

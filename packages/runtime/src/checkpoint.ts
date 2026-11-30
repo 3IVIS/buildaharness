@@ -49,6 +49,8 @@ export interface Frame {
   sub?: Frame
   /** The flow of this frame reached its output. */
   done?: boolean
+  /** How often each node has run, held by the main frame and by each subgraph's. */
+  runs?: Record<string, number>
   /** Not stored: what the caller decided about this interrupted node. */
   decision?: InterruptedDecision
 }
@@ -109,6 +111,7 @@ export function freezeFrame(frame: Frame): FrameData {
   const { state, branches, sub, decision: _, ...rest } = frame
   return {
     ...rest,
+    ...(rest.runs ? { runs: { ...rest.runs } } : {}),
     state: state.toJSON(),
     ...(branches ? { branches: branches.map(freezeFrame) } : {}),
     ...(sub ? { sub: freezeFrame(sub) } : {}),
