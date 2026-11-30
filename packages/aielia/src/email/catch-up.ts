@@ -67,7 +67,7 @@ const URGENCY_RANK: Record<Triage['urgency'], number> = { now: 0, soon: 1, later
 const PRIORITY_RANK: Record<Triage['priority'], number> = { high: 0, normal: 1, low: 2 }
 
 /** The threads of this account that count as mail to review in the window, newest first. */
-async function threadsToReview(deps: Pick<CatchUpDeps, 'account' | 'cache' | 'since'>): Promise<Thread[]> {
+export async function threadsToReview(deps: Pick<CatchUpDeps, 'account' | 'cache' | 'since'>): Promise<Thread[]> {
   const folders = await deps.cache.getFolders(deps.account.id)
   const skipIds = new Set(folders.filter((f) => NOT_REVIEWED_KINDS.has(f.kind)).map((f) => f.id))
   const out: Thread[] = []
@@ -95,7 +95,7 @@ export async function estimateCatchUp(deps: Pick<CatchUpDeps, 'account' | 'cache
   return { inWindow: threads.length, alreadyReviewed: already, toReview, calls: Math.ceil(toReview / Math.max(1, deps.batchSize ?? BATCH)) }
 }
 
-async function load(cache: EmailCache, t: Thread, accountId: string): Promise<TriageThread> {
+export async function loadThread(cache: EmailCache, t: Thread, accountId: string): Promise<TriageThread> {
   const msgs: Message[] = []
   for (let offset = 0; ; offset += PAGE) {
     const page = await cache.queryMessages({ threadId: t.id }, { offset, limit: PAGE })
@@ -116,7 +116,7 @@ export async function runCatchUp(deps: CatchUpDeps): Promise<CatchUpResult> {
   for (let i = 0; i < pending.length; i += size) chunks.push(pending.slice(i, i + size))
   let done = 0
   const run = await mapList(chunks, { concurrency: deps.concurrency ?? 1, onItemError: 'throw', ...(deps.shouldStop ? { shouldStop: deps.shouldStop } : {}) }, async (batch) => {
-    const items = await Promise.all(batch.map((t) => load(deps.cache, t, deps.account.id)))
+    const items = await Promise.all(batch.map((t) => loadThread(deps.cache, t, deps.account.id)))
     const r = await triageThreads(items, { account: deps.account, folders, model: deps.model, store: deps.store, batchSize: size, ...(deps.now ? { now: deps.now } : {}) })
     reviewed += r.written.length
     failedCalls += r.failedCalls
@@ -125,16 +125,21 @@ export async function runCatchUp(deps: CatchUpDeps): Promise<CatchUpResult> {
   })
   const status: CatchUpResult['status'] = run.status === 'stopped' ? 'interrupted' : 'complete'
 
+  return { status, inWindow: threads.length, reviewed, ...(await needsResponse(threads, deps.store)), failedCalls }
+}
+
+/** What the records say about the threads of the window: what needs a response, most pressing first, and what has no record. */
+export async function needsResponse(threads: readonly Thread[], store: TriageStore): Promise<Pick<CatchUpResult, 'needsResponse' | 'urgent' | 'withheld'>> {
   const needs: CatchUpItem[] = []
   let withheld = 0
   for (const t of threads) {
-    const tr = await deps.store.get(t.id)
+    const tr = await store.get(t.id)
     if (!tr) { withheld++; continue }
     if (tr.needsReply) needs.push({ threadId: t.id, subject: t.subject, lastMessageAt: t.lastMessageAt, triage: tr })
   }
   needs.sort((a, b) => URGENCY_RANK[a.triage.urgency] - URGENCY_RANK[b.triage.urgency] || PRIORITY_RANK[a.triage.priority] - PRIORITY_RANK[b.triage.priority] || (a.lastMessageAt < b.lastMessageAt ? 1 : -1))
   const urgent = needs.filter((n) => n.triage.urgency === 'now' || n.triage.dueDate !== undefined).length
-  return { status, inWindow: threads.length, reviewed, needsResponse: needs, urgent, withheld, failedCalls }
+  return { needsResponse: needs, urgent, withheld }
 }
 
 /**

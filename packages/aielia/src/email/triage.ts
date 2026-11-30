@@ -135,38 +135,100 @@ function render(item: TriageThread, account: TriageOptions['account'], folders: 
   return `Thread ${JSON.stringify(item.thread.id)} (${ordered.length} message(s), oldest first):\n${parts.join('\n---\n')}`
 }
 
-/** Triage a set of threads. Never throws for a model failure; returns what was and was not written. */
-export async function triageThreads(items: readonly TriageThread[], opts: TriageOptions): Promise<TriageRunResult> {
-  const now = opts.now ?? (() => new Date().toISOString())
-  const result: TriageRunResult = { written: [], skipped: [], unanswered: [], failedCalls: 0, flags: {} }
-  const sendable: Array<{ id: string; text: string }> = []
+/** One thread ready to be shown to the model: its text is already the choke point's wrapped, untrusted form. */
+export interface SendableThread {
+  id: string
+  text: string
+}
 
+export type TriageSkip = TriageRunResult['skipped'][number]
+
+export interface PreparedTriage {
+  sendable: SendableThread[]
+  skipped: TriageSkip[]
+  flags: Record<string, MailFlag[]>
+}
+
+/** Which threads may and should be sent, and what the model is shown of each. Calls no model and writes nothing. */
+export async function prepareTriage(items: readonly TriageThread[], opts: Pick<TriageOptions, 'account' | 'folders' | 'store' | 'maxBodyChars' | 'maxMessagesPerThread'>): Promise<PreparedTriage> {
+  const out: PreparedTriage = { sendable: [], skipped: [], flags: {} }
   for (const item of items) {
     const existing = await opts.store.get(item.thread.id)
     if (existing?.userOverridden) {
-      result.skipped.push({ threadId: item.thread.id, reason: 'user_overridden' })
+      out.skipped.push({ threadId: item.thread.id, reason: 'user_overridden' })
       continue
     }
     const rendered = render(item, opts.account, opts.folders, opts.maxBodyChars ?? 2000, opts.maxMessagesPerThread ?? 5)
     if (typeof rendered !== 'string') {
-      result.skipped.push({ threadId: item.thread.id, reason: rendered.blocked })
+      out.skipped.push({ threadId: item.thread.id, reason: rendered.blocked })
       continue
     }
     const flags = item.messages.flatMap((m) => structuralMailFlags(m))
-    if (flags.length) result.flags[item.thread.id] = flags
-    sendable.push({ id: item.thread.id, text: rendered })
+    if (flags.length) out.flags[item.thread.id] = flags
+    out.sendable.push({ id: item.thread.id, text: rendered })
   }
+  return out
+}
+
+/** The user message of one batch's call. */
+export const triageUserMessage = (batch: readonly SendableThread[]): string => batch.map((b) => b.text).join('\n\n=====\n\n')
+
+export interface RecordedTriage {
+  written: Triage[]
+  skipped: TriageSkip[]
+  unanswered: string[]
+}
+
+/** Writes what the model said about one batch. Only threads of the batch, only valid entries, never over a user's correction. */
+export async function recordTriage(
+  batchIds: readonly string[],
+  entries: ReturnType<typeof parseTriageAnswer>,
+  store: TriageStore,
+  now: () => string,
+): Promise<RecordedTriage> {
+  const out: RecordedTriage = { written: [], skipped: [], unanswered: [] }
+  const ids = new Set(batchIds)
+  const done = new Set<string>()
+  for (const e of entries) {
+    // Only threads in this batch, once each; an id the model invented or repeated is ignored.
+    if (!ids.has(e.threadId) || done.has(e.threadId)) continue
+    const dueOk = e.dueDate !== undefined && !Number.isNaN(Date.parse(e.dueDate))
+    const record = parseTriage({
+      threadId: e.threadId, category: e.category, needsReply: e.needsReply, priority: e.priority, urgency: e.urgency,
+      ...(dueOk ? { dueDate: new Date(Date.parse(e.dueDate as string)).toISOString() } : {}),
+      reason: e.reason, ...(e.waitingOn ? { waitingOn: e.waitingOn } : {}), userOverridden: false, triagedAt: now(),
+    })
+    if (!record.ok) continue
+    // A correction made while the call was in flight wins.
+    const current = await store.get(e.threadId)
+    if (current?.userOverridden) {
+      out.skipped.push({ threadId: e.threadId, reason: 'user_overridden' })
+      done.add(e.threadId)
+      continue
+    }
+    await store.put(record.value)
+    out.written.push(record.value)
+    done.add(e.threadId)
+  }
+  for (const id of ids) if (!done.has(id)) out.unanswered.push(id)
+  return out
+}
+
+/** Triage a set of threads. Never throws for a model failure; returns what was and was not written. */
+export async function triageThreads(items: readonly TriageThread[], opts: TriageOptions): Promise<TriageRunResult> {
+  const now = opts.now ?? (() => new Date().toISOString())
+  const { sendable, skipped, flags } = await prepareTriage(items, opts)
+  const result: TriageRunResult = { written: [], skipped, unanswered: [], failedCalls: 0, flags }
 
   const size = Math.max(1, opts.batchSize ?? 20)
   const batches: Array<typeof sendable> = []
   for (let i = 0; i < sendable.length; i += size) batches.push(sendable.slice(i, i + size))
   let settled = 0
   await mapLimit(batches, opts.concurrency ?? 1, async (batch) => {
-    const ids = new Set(batch.map((b) => b.id))
     const tick = (): void => { settled += batch.length; opts.onProgress?.(settled, sendable.length) }
     let answer: string
     try {
-      answer = await opts.model(TRIAGE_SYSTEM_PROMPT, batch.map((b) => b.text).join('\n\n=====\n\n'))
+      answer = await opts.model(TRIAGE_SYSTEM_PROMPT, triageUserMessage(batch))
     } catch {
       result.failedCalls++
       tick()
@@ -174,29 +236,10 @@ export async function triageThreads(items: readonly TriageThread[], opts: Triage
     }
     const entries = parseTriageAnswer(answer)
     if (entries.length === 0) result.failedCalls++
-    const done = new Set<string>()
-    for (const e of entries) {
-      // Only threads in this batch, once each; an id the model invented or repeated is ignored.
-      if (!ids.has(e.threadId) || done.has(e.threadId)) continue
-      const dueOk = e.dueDate !== undefined && !Number.isNaN(Date.parse(e.dueDate))
-      const record = parseTriage({
-        threadId: e.threadId, category: e.category, needsReply: e.needsReply, priority: e.priority, urgency: e.urgency,
-        ...(dueOk ? { dueDate: new Date(Date.parse(e.dueDate as string)).toISOString() } : {}),
-        reason: e.reason, ...(e.waitingOn ? { waitingOn: e.waitingOn } : {}), userOverridden: false, triagedAt: now(),
-      })
-      if (!record.ok) continue
-      // A correction made while the call was in flight wins.
-      const current = await opts.store.get(e.threadId)
-      if (current?.userOverridden) {
-        result.skipped.push({ threadId: e.threadId, reason: 'user_overridden' })
-        done.add(e.threadId)
-        continue
-      }
-      await opts.store.put(record.value)
-      result.written.push(record.value)
-      done.add(e.threadId)
-    }
-    for (const id of ids) if (!done.has(id)) result.unanswered.push(id)
+    const recorded = await recordTriage(batch.map((b) => b.id), entries, opts.store, now)
+    result.written.push(...recorded.written)
+    result.skipped.push(...recorded.skipped)
+    result.unanswered.push(...recorded.unanswered)
     tick()
   })
   return result
