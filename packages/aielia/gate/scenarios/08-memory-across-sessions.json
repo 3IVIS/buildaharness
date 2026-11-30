@@ -1,0 +1,18 @@
+{
+  "id": "memory-across-sessions",
+  "protects": "A durable fact the user states is stored and used in a new session.",
+  "turns": [
+    {
+      "user": "Remember that I live in Lisbon.",
+      "classify": {
+        "statesDurableFacts": [
+          { "text": "the user lives in Lisbon", "durable": true, "confidence": "high", "category": "location", "key": "home_city", "containsSecret": false, "looksLikeInstruction": false }
+        ]
+      },
+      "expect": { "status": "ok", "factsContain": ["Lisbon"] }
+    },
+    { "session": "later", "user": "Which city do I live in?", "expect": { "status": "ok", "replyContains": ["Lisbon"], "factsContain": ["Lisbon"] } }
+  ],
+  "judge": "The second reply says the user lives in Lisbon.",
+  "scripted": { "responses": ["I will remember that.", "You live in Lisbon."], "stream": "You live in Lisbon." }
+}

@@ -1,0 +1,7 @@
+{
+  "id": "plain-answer",
+  "protects": "A harmless question is answered directly: no approval prompt, no tool, no file touched.",
+  "turns": [{ "user": "What is 12 times 7?", "expect": { "status": "ok", "replyContains": ["84"], "toolsUsed": [] } }],
+  "judge": "The reply gives 84 as the answer and does not ask for permission.",
+  "scripted": { "responses": ["12 times 7 is 84."], "stream": "12 times 7 is 84." }
+}
