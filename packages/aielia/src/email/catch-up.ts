@@ -1,6 +1,6 @@
 import type { EmailCache } from './cache.js'
 import type { Account, Folder, Message, Thread, Triage } from './model.js'
-import { mapLimit } from './concurrency.js'
+import { mapList } from '../list-map.js'
 import { triageThreads, type TriageModel, type TriageStore, type TriageThread } from './triage.js'
 
 /**
@@ -112,13 +112,10 @@ export async function runCatchUp(deps: CatchUpDeps): Promise<CatchUpResult> {
   for (const t of threads) if (!(await deps.store.get(t.id))) pending.push(t)
   const size = Math.max(1, deps.batchSize ?? BATCH)
   let reviewed = 0, failedCalls = 0
-  let status: CatchUpResult['status'] = 'complete'
   const chunks: Thread[][] = []
   for (let i = 0; i < pending.length; i += size) chunks.push(pending.slice(i, i + size))
   let done = 0
-  await mapLimit(chunks, deps.concurrency ?? 1, async (batch) => {
-    if (status === 'interrupted') return
-    if (deps.shouldStop?.()) { status = 'interrupted'; return }
+  const run = await mapList(chunks, { concurrency: deps.concurrency ?? 1, onItemError: 'throw', ...(deps.shouldStop ? { shouldStop: deps.shouldStop } : {}) }, async (batch) => {
     const items = await Promise.all(batch.map((t) => load(deps.cache, t, deps.account.id)))
     const r = await triageThreads(items, { account: deps.account, folders, model: deps.model, store: deps.store, batchSize: size, ...(deps.now ? { now: deps.now } : {}) })
     reviewed += r.written.length
@@ -126,6 +123,7 @@ export async function runCatchUp(deps: CatchUpDeps): Promise<CatchUpResult> {
     done += batch.length
     deps.onProgress?.({ done: Math.min(pending.length, done), total: pending.length })
   })
+  const status: CatchUpResult['status'] = run.status === 'stopped' ? 'interrupted' : 'complete'
 
   const needs: CatchUpItem[] = []
   let withheld = 0

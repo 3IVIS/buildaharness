@@ -35,3 +35,6 @@ export type { FileSystemExperienceStoreOptions } from './experience-store/filesy
 export { InMemoryReminderStore } from './reminders/reminder-store'
 export type { ReminderStore, ReminderRecord } from './reminders/reminder-store'
 export { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, withRequestTimeout, isRequestTimeout } from './request-timeout'
+// Running work under control: map over a list
+export { mapList, mapLimit } from './map-list'
+export type { ItemOutcome, MapListStatus, MapItemContext, MapBudget, MapListOptions, MapListResult } from './map-list'
