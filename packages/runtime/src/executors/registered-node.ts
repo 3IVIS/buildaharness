@@ -27,6 +27,7 @@ export async function registeredNodeExecutor(node: Node, state: FlowState, conte
     config: node.config ?? {},
     signal: context.signal,
     emit: (event) => context.eventBus.emit({ type: 'node:event', nodeId: node.id, event }),
+    onPhase: async (phase) => context.run?.setPhase(phase),
   })
 
   const stateUpdate = node.output_map ? mapOutput(output, node.output_map) : { [node.id]: output }

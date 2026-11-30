@@ -4,6 +4,7 @@ import type { ExecutionContext } from '../context'
 import type { ExecutorOutput } from './index'
 import { resolveValue } from '../template'
 import { mapOutput } from '../output-map'
+import { callTool } from './call-tool'
 
 export async function toolInvokeExecutor(
   node: Node,
@@ -23,8 +24,11 @@ export async function toolInvokeExecutor(
     }
   }
 
-  // Invoke tool (may throw UnknownToolError)
-  const result = await context.toolRegistry.invoke(node.id, node.tool_id, args)
+  // Invoke tool, once policy allows (may throw UnknownToolError or ToolRefusedError)
+  const result = await callTool(context, node.id, node.tool_id, args, {
+    asking: () => context.run?.setPhase('awaiting_approval'),
+    starting: () => context.run?.setPhase('running'),
+  })
 
   // Build stateUpdate from output_map; without one the whole result goes to state[tool_id]
   const stateUpdate: Record<string, unknown> =

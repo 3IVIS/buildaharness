@@ -13,6 +13,15 @@ export interface NodeCall {
   config: Record<string, unknown>
   signal: AbortSignal
   emit: (event: NodeEvent) => void
+  /** Told before a person is asked and before the node's own code starts; what follows waits for it (durable runs). */
+  onPhase?: (phase: 'awaiting_approval' | 'running') => Promise<void>
+}
+
+export interface NodeDescription {
+  /** Changes when the node's declaration does. */
+  fingerprint: string
+  /** Running it again after an interruption does no harm. */
+  rerunSafe: boolean
 }
 
 export interface NodeHost {
@@ -20,4 +29,8 @@ export interface NodeHost {
   check(spec: unknown): string[]
   /** Runs one node. Approval, budget and failure behaviour are the node's own and applied here. */
   run(call: NodeCall): Promise<Record<string, unknown>>
+  /** Needed for durable runs. */
+  describe?(nodeId: string, version: number): NodeDescription | undefined
+  /** True when `run` calls `onPhase`; without it a node counts as started as soon as it is called. */
+  readonly reportsPhases?: boolean
 }

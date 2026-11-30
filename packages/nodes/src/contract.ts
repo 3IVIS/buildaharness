@@ -1,9 +1,9 @@
 // The node contract: what every registered node declares, as data, and what a surface supplies to run one.
 import type { z } from 'zod'
-import type { FsBackend, ILLMClient, MemoryAdapter, NodeEvent } from '@buildaharness/runtime'
+import type { FsBackend, ILLMClient, MemoryAdapter, NodeEvent, PolicyDecision } from '@buildaharness/runtime'
 import type { AdapterName, SupportLevel } from '@buildaharness/flow-spec/editor'
 
-export type { AdapterName, SupportLevel, NodeEvent }
+export type { AdapterName, SupportLevel, NodeEvent, PolicyDecision }
 
 /** model: a prompt and a schema, no state. code: logic or state. */
 export type NodeKind = 'model' | 'code'
@@ -81,6 +81,10 @@ export interface NodeEnv<Config = Record<string, unknown>> {
   emit?: (event: NodeEvent) => void
   /** Asks a person to confirm a node that requires approval. Without it such a node never runs. */
   approve?: (request: ApprovalRequest) => Promise<boolean>
+  /** The surface's say on this run. It adds to what the node declares: 'allow' does not waive a required approval. */
+  policy?: (request: ApprovalRequest) => PolicyDecision | Promise<PolicyDecision>
+  /** Awaited once the node is cleared to run, before its own code starts; a durable run stores that it started. */
+  starting?: () => Promise<void>
   /** For `failure: 'ask'`: true continues with the node's fallback. Without it the failure is thrown. */
   ask?: (question: FailureQuestion) => Promise<boolean>
 }
@@ -104,7 +108,10 @@ export interface NodeDeclaration {
   description: string
   kind: NodeKind
   effects: Effects
-  /** 'required': a person confirms before every run. Applied around the node's code, so no flow can leave it out. */
+  /**
+   * 'required': a person confirms before every run. Applied around the node's code, so no flow can leave it out.
+   * A node with irreversible effects must say 'required'.
+   */
   approval: 'none' | 'required'
   budget: Budget
   events: NodeEvent['type'][]

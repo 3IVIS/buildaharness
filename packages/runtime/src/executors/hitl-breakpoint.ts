@@ -25,6 +25,17 @@ export async function hitlBreakpointExecutor(node: Node, state: FlowState, conte
 
   context.eventBus.emit({ type: 'node:start', nodeId: node.id, nodeType: node.type })
   const start = Date.now()
+  // inside a subgraph the pause is known by its path
+  const path = `${context.run?.prefix ?? ''}${node.id}`
+
+  // A resumed run counts the timeout from when the breakpoint was first reached, so a restart does not extend it.
+  const reached = context.run?.frame.at?.since ?? start
+  const remainingMs = node.timeout_seconds ? node.timeout_seconds * 1000 - (start - reached) : undefined
+  if (remainingMs !== undefined && remainingMs <= 0) {
+    if ((node.on_timeout ?? 'raise') !== 'skip') throw new HITLTimeoutError({ nodeId: node.id, timeoutSeconds: node.timeout_seconds! })
+    context.eventBus.emit({ type: 'node:complete', nodeId: node.id, nodeType: node.type, durationMs: 0 })
+    return { stateUpdate: {} }
+  }
 
   const resolvedPrompt = node.prompt ? resolveTemplate(node.prompt, state) : ''
   const resumeSchema = (node.resume_schema ?? {}) as object
@@ -33,29 +44,28 @@ export async function hitlBreakpointExecutor(node: Node, state: FlowState, conte
   const resumePromise = new Promise<unknown>((resolve) => { resolveWithPayload = resolve })
 
   // Store validator+resolver — validation happens before resolution (so invalid payload doesn't resolve)
-  context.hitlResolvers.set(node.id, (payload: unknown) => {
-    _validateResumePayload(payload, resumeSchema, node.id)
+  context.hitlResolvers.set(path, (payload: unknown) => {
+    _validateResumePayload(payload, resumeSchema, path)
     resolveWithPayload(payload)
   })
 
   // Persist HITL state BEFORE emitting pause event (invariant: persist first)
-  await context.hitlPersistStore.set(`${node.id}:state`, { nodeId: node.id, prompt: resolvedPrompt, timestamp: Date.now() }, 'upsert')
+  await context.hitlPersistStore.set(`${path}:state`, { nodeId: path, prompt: resolvedPrompt, timestamp: Date.now() }, 'upsert')
 
-  context.eventBus.emit({ type: 'flow:paused', nodeId: node.id, prompt: resolvedPrompt, resumeSchema })
+  context.eventBus.emit({ type: 'flow:paused', nodeId: path, prompt: resolvedPrompt, resumeSchema })
 
   let payload: unknown
   let timer: ReturnType<typeof setTimeout> | undefined
 
   try {
-    if (node.timeout_seconds) {
-      const timeoutMs = node.timeout_seconds * 1000
+    if (remainingMs !== undefined) {
       const onTimeout = node.on_timeout ?? 'raise'
 
       const timeoutPromise = new Promise<null>((resolve, reject) =>
         timer = setTimeout(() => {
           if (onTimeout === 'skip') resolve(null)
           else reject(new HITLTimeoutError({ nodeId: node.id, timeoutSeconds: node.timeout_seconds! }))
-        }, timeoutMs)
+        }, remainingMs)
       )
 
       payload = await Promise.race([resumePromise, timeoutPromise])
@@ -64,8 +74,8 @@ export async function hitlBreakpointExecutor(node: Node, state: FlowState, conte
     }
   } finally {
     if (timer !== undefined) clearTimeout(timer)
-    context.hitlResolvers.delete(node.id)
-    await context.hitlPersistStore.delete(`${node.id}:state`)
+    context.hitlResolvers.delete(path)
+    await context.hitlPersistStore.delete(`${path}:state`)
   }
 
   const stateUpdate: Record<string, unknown> = {}

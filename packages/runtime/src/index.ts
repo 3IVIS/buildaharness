@@ -1,4 +1,4 @@
-export { FlowExecutionError, NodeExecutionError, GraphCycleError, UnknownNodeTypeError, AbortedError, UnknownToolError, HITLTimeoutError } from './errors'
+export { FlowExecutionError, NodeExecutionError, GraphCycleError, UnknownNodeTypeError, AbortedError, UnknownToolError, HITLTimeoutError, ToolRefusedError } from './errors'
 export { LLMClient } from './llm-client'
 export type { ILLMClient, ChatMessage, ChatOptions, ToolCallResult, LLMStructuredResponse, ToolDefinition, ToolStepEvent, ToolProposalDecision, TokenUsage } from './llm-client'
 export { AnthropicLLMClient } from './anthropic-client'
@@ -6,7 +6,7 @@ export type { AnthropicLLMClientOptions } from './anthropic-client'
 export { OpenAICompatibleLLMClient, OPENAI_BASE_URL, OPENAI_DEFAULT_MODEL, OPENROUTER_BASE_URL, OPENROUTER_DEFAULT_MODEL, OPENROUTER_EXTRA_HEADERS, DEEPSEEK_BASE_URL, DEEPSEEK_DEFAULT_MODEL, DEEPSEEK_EXTRA_BODY } from './openai-compatible-client'
 export type { OpenAICompatibleLLMClientOptions } from './openai-compatible-client'
 export { ANTHROPIC_DEFAULT_MODEL, defaultModelForBackend } from './model-defaults'
-export type { NodeHost, NodeCall, NodeEvent } from './node-host'
+export type { NodeHost, NodeCall, NodeEvent, NodeDescription } from './node-host'
 export { EventBus } from './events'
 export type { RuntimeEvent, NodeStartEvent, NodeCompleteEvent, NodeErrorEvent, NodeEventEvent, TokenChunkEvent, FlowPausedEvent, FlowCompleteEvent, FlowErrorEvent } from './events'
 export { FlowGraph } from './graph'
@@ -35,3 +35,8 @@ export type { FileSystemExperienceStoreOptions } from './experience-store/filesy
 export { InMemoryReminderStore } from './reminders/reminder-store'
 export type { ReminderStore, ReminderRecord } from './reminders/reminder-store'
 export { DEFAULT_REQUEST_TIMEOUT_MS, DEFAULT_STRUCTURED_REQUEST_TIMEOUT_MS, withRequestTimeout, isRequestTimeout } from './request-timeout'
+// Durable runs
+export { loadFlowRun, deleteFlowRun, pendingNodes, FlowResumeError, FlowInterruptedError } from './checkpoint'
+export type { FlowCheckpointing, FlowRunRecord, FlowRunStatus, InterruptedDecision, InterruptedNode, NodePhase } from './checkpoint'
+// Policy
+export type { PolicyDecision, ToolPolicy, ToolRequest } from './policy'

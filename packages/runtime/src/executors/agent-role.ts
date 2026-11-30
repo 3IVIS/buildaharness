@@ -3,7 +3,8 @@ import type { FlowState } from '../state'
 import type { ExecutionContext } from '../context'
 import type { ExecutorOutput } from './index'
 import type { ChatMessage, ToolDefinition } from '../llm-client'
-import { FlowExecutionError, AbortedError } from '../errors'
+import { FlowExecutionError, AbortedError, ToolRefusedError } from '../errors'
+import { callTool } from './call-tool'
 import { resolveTemplate } from '../template'
 
 export async function agentRoleExecutor(node: Node, state: FlowState, context: ExecutionContext): Promise<ExecutorOutput> {
@@ -58,7 +59,17 @@ export async function agentRoleExecutor(node: Node, state: FlowState, context: E
     messages.push({ role: 'assistant', content: response.content || `[tool calls: ${response.toolCalls.map(tc => tc.name).join(', ')}]` })
 
     for (const tc of response.toolCalls) {
-      const result = await context.toolRegistry.invoke(node.id, tc.name, tc.input)
+      let result: unknown
+      try {
+        // a model can name any tool; it gets the ones its agent has
+        if (!agent.tools?.includes(tc.name)) throw new ToolRefusedError({ nodeId: node.id, toolName: tc.name, reason: 'not one of this agent\'s tools' })
+        result = await callTool(context, node.id, tc.name, tc.input)
+      } catch (err) {
+        if (!(err instanceof ToolRefusedError)) throw err
+        // the model is told, and can do without it
+        context.eventBus.emit({ type: 'node:error', nodeId: node.id, error: err })
+        result = { error: err.message }
+      }
       messages.push({ role: 'tool', content: JSON.stringify(result) })
     }
   }

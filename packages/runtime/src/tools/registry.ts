@@ -4,6 +4,8 @@ export interface ToolDef {
   name: string
   description?: string
   inputSchema?: Record<string, unknown>
+  /** A person confirms every call a flow makes to this tool. */
+  approval?: 'required'
   execute(args: Record<string, unknown>): Promise<unknown>
 }
 
