@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { readdirSync, readFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { readFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
@@ -54,9 +55,14 @@ describe('dependency direction lint', () => {
   })
 
   it('has a place for every workspace package', () => {
-    const missing = readdirSync(join(ROOT, 'packages'))
-      .filter((dir) => existsSync(join(ROOT, 'packages', dir, 'package.json')))
+    // tracked packages only: other folders on a developer's disk are not part of the repository
+    const tracked = execFileSync('git', ['ls-files', 'packages/*/package.json'], { cwd: ROOT, encoding: 'utf8' })
+    const missing = tracked
+      .split('\n')
+      .filter((file) => file.split('/').length === 3)
+      .map((file) => file.split('/')[1])
       .filter((dir) => !LAYERS[`packages/${dir}`])
+    expect(tracked).toContain('packages/aielia/package.json')
     expect(missing).toEqual([])
   })
 
