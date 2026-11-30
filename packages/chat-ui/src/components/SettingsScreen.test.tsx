@@ -447,3 +447,20 @@ describe('SettingsScreen', () => {
     })
   })
 })
+
+describe('SettingsScreen: the mail review trial', () => {
+  it('is offered in the desktop app only, off to begin with', () => {
+    const { unmount } = renderSettings({ isDesktop: true })
+    expect(screen.getByRole('checkbox', { name: /Review mail the new way/ })).not.toBeChecked()
+    unmount()
+    renderSettings({ isDesktop: false })
+    expect(screen.queryByRole('checkbox', { name: /Review mail the new way/ })).not.toBeInTheDocument()
+  })
+
+  it('saves the choice', async () => {
+    const { onSave } = renderSettings({ isDesktop: true })
+    await userEvent.click(screen.getByRole('checkbox', { name: /Review mail the new way/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ mailCatchUpFlow: true })
+  })
+})

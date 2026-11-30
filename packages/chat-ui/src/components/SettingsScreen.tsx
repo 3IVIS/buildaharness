@@ -441,6 +441,11 @@ export function SettingsScreen({
 
         <section className="settings__section">
           <h2>Advanced</h2>
+          {isDesktop && (
+            <FieldRow hint="A trial: in Mail, “What needs a response?” runs the new way, as a flow of steps. It should give the same result. Switch it off to go back." label="Review mail the new way (trial)" pinnedBy={pinned('mailCatchUpFlow') ? ENV_VAR_FOR_CONFIG_KEY.mailCatchUpFlow : undefined}>
+              <input type="checkbox" checked={form.mailCatchUpFlow === true} disabled={disabled || pinned('mailCatchUpFlow')} onChange={(e) => set('mailCatchUpFlow', e.target.checked)} />
+            </FieldRow>
+          )}
           <FieldRow hint="Skips every “ask first” step. Only turn this on if you trust everything you send." label="⚠ Dangerously skip permissions">
             <input
               type="checkbox"

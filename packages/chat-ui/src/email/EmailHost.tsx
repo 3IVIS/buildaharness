@@ -71,6 +71,8 @@ async function tauriLocalKit(): Promise<LocalMailKit> {
  * already has on this computer (no second sign-in, read-only); the sign-in route is not wired in the desktop app yet and says so.
  */
 export default function EmailHost({ config, onClose, onSwitch, localKit, remoteKit }: { config: AssistantConfig; onClose: () => void; onSwitch?: (target: AppId) => void; localKit?: LocalMailKit; remoteKit?: RemoteMailKit }): React.JSX.Element {
+  /** Settings → Email → the catch-up trial. Accounts are read once per opening of this screen, so a change shows the next time Email is opened. */
+  const trial = config.mailCatchUpFlow ? { catchUpFlow: true } : {}
   const [mailbox, setMailbox] = useState<SampleMailbox | undefined>()
   const [error, setError] = useState<string | undefined>()
   const [kit, setKit] = useState<LocalMailKit | undefined>()
@@ -98,7 +100,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     let live = true
     // The platform is built first so a missing Tauri plugin is reported here, not later in the middle of mail work.
     desktopEmailPlatform(config)
-      .then((p) => { if (live) setLlm(p.llm); return createSampleMailbox() })
+      .then((p) => { if (live) setLlm(p.llm); return createSampleMailbox(trial) })
       .then((s) => { if (live) setMailbox(s) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
   }, [config])
@@ -133,7 +135,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       let box = loaded.current.get(id)
       if (!box) {
         setActivity([])
-        box = await createLocalMailbox({ source: kit.source, accountIds: [id], ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
+        box = await createLocalMailbox({ source: kit.source, accountIds: [id], ...trial, ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
         loaded.current.set(id, box)
       }
       setMailbox(box)
@@ -155,7 +157,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       let box = loaded.current.get(rec.id)
       if (!box) {
         setActivity([])
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: rec.windowDays, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
+        box = await createRemoteMailbox({ provider, ...trial, label: rec.displayName, windowDays: rec.windowDays, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
         loaded.current.set(rec.id, box)
       }
       remote.current.set(rec.id, { rec, provider })
@@ -198,7 +200,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     setShowSwitches(false)
     const ids = chosen?.ids.filter((x) => x !== id) ?? []
     setChosen(ids.length && chosen ? { ids, labels: chosen.labels, active: ids[0]! } : undefined)
-    setMailbox(await createSampleMailbox())
+    setMailbox(await createSampleMailbox(trial))
     setNotice('Disconnected. The password and the account are gone from this computer.')
     if (ids[0] && remote.current.has(ids[0])) await openAccount(ids[0])
   }

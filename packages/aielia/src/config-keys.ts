@@ -125,6 +125,7 @@ export const ENV_KEYS: readonly EnvKeySpec[] = [
   { key: 'instructionFragmentsPath', cli: 'ASSISTANT_INSTRUCTION_FRAGMENTS', fromEnv: str },
   { key: 'layerPolicyMode', cli: 'ASSISTANT_LAYER_POLICY', vite: 'VITE_ASSISTANT_LAYER_POLICY', fromEnv: normalizeLayerPolicyMode },
   { key: 'goalGraphSuggestMode', cli: 'ASSISTANT_GOAL_GRAPH_SUGGEST', vite: 'VITE_ASSISTANT_GOAL_GRAPH_SUGGEST', fromEnv: normalizeGoalGraphSuggestMode },
+  { key: 'mailCatchUpFlow', cli: 'ASSISTANT_MAIL_CATCHUP_FLOW', vite: 'VITE_ASSISTANT_MAIL_CATCHUP_FLOW', fromEnv: bool },
 ]
 
 /** The variable that can pin `key` on `surface`, for showing next to a value or a read-only field. */

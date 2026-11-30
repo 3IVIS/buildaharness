@@ -30,6 +30,8 @@ export interface CatchUpDeps {
   shouldStop?: () => boolean
   /** Called after each batch. */
   onProgress?: (p: CatchUpProgress) => void
+  /** Run the review as a flow of registered nodes (mail-flow/) instead of the loop below. The `mailCatchUpFlow` setting; off while the two are compared. */
+  viaFlow?: boolean
 }
 
 export interface CatchUpProgress { done: number; total: number }
@@ -105,19 +107,13 @@ export async function loadThread(cache: EmailCache, t: Thread, accountId: string
   return { thread: t, messages: msgs }
 }
 
-/** AIELIA_CATCHUP_FLOW=1 runs the review as a flow of registered nodes (mail-flow/). Off by default while it is compared. */
-export function catchUpFlowEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  return ['1', 'true', 'on', 'yes'].includes(String(source.AIELIA_CATCHUP_FLOW ?? '').trim().toLowerCase())
-}
-
 export async function runCatchUp(deps: CatchUpDeps): Promise<CatchUpResult> {
   // loaded when asked for: the flow imports from this module
-  if (catchUpFlowEnabled()) return (await import('../mail-flow/run.js')).runCatchUpFlow(deps)
+  if (deps.viaFlow) return (await import('../mail-flow/run.js')).runCatchUpFlow(deps)
   return runCatchUpLoop(deps)
 }
 
-/** The review as its own loop: what runs unless the flow is switched on. */
+/** The review as its own loop: what runs unless `viaFlow` is set. */
 export async function runCatchUpLoop(deps: CatchUpDeps): Promise<CatchUpResult> {
   const threads = await threadsToReview(deps)
   const folders = await deps.cache.getFolders(deps.account.id)

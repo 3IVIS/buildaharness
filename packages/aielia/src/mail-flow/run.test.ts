@@ -1,7 +1,7 @@
 // The catch-up as a flow must do what the loop it replaces does: the same calls, records, result and progress.
 import { describe, it, expect } from 'vitest'
 import { InMemoryEmailCache } from '../email/cache.js'
-import { catchUpFlowEnabled, runCatchUp, runCatchUpLoop, type CatchUpDeps, type CatchUpProgress } from '../email/catch-up.js'
+import { runCatchUp, runCatchUpLoop, type CatchUpDeps, type CatchUpProgress } from '../email/catch-up.js'
 import { FakeEmailProvider } from '../email/fake-provider.js'
 import { sampleTriageModel } from '../email/offline-session.js'
 import { syncAccount } from '../email/sync.js'
@@ -124,10 +124,6 @@ describe('the catch-up flow', () => {
     }
   })
 
-  it('runs only when switched on', () => {
-    expect(catchUpFlowEnabled({})).toBe(false)
-    expect(catchUpFlowEnabled({ AIELIA_CATCHUP_FLOW: '1' })).toBe(true)
-  })
 
   // email/ calls this module and must not be able to reach a model client through it
   it('passes on the runner only', () => {

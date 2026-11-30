@@ -14,6 +14,8 @@ export interface AssembleOptions {
   canMove?: () => boolean
   now?: Date
   onEvent?: (e: WorkbenchEvent) => void
+  /** Review mail as a flow of registered nodes (the `mailCatchUpFlow` setting). */
+  catchUpFlow?: boolean
 }
 
 /**
@@ -33,7 +35,7 @@ export async function assembleMailbox(parts: MailboxPart[], o: AssembleOptions):
   const first: EmailProvider = parts[0]!.provider
   let workbench: EmailWorkbench | undefined
   if (o.model) {
-    workbench = new EmailWorkbench({ provider: first, cache: parts[0]!.cache, model: o.model, window: o.windowDays, ...(o.onEvent ? { onEvent: o.onEvent } : {}), ...(o.now ? { now: () => o.now!.toISOString() } : {}) })
+    workbench = new EmailWorkbench({ provider: first, cache: parts[0]!.cache, model: o.model, window: o.windowDays, ...(o.catchUpFlow ? { catchUpFlow: true } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}), ...(o.now ? { now: () => o.now!.toISOString() } : {}) })
     await workbench.refresh()
   }
   const wb = workbench
