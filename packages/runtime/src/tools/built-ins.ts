@@ -1,12 +1,13 @@
 import type { ToolDef } from './registry'
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const OVERRIDE_HEADERS = new Set(['x-http-method', 'x-http-method-override', 'x-method-override'])
 
 /** Anything but a plain read needs a person: another method, or a header asking the server to treat it as one. */
 function changesSomething(args: Record<string, unknown>): boolean {
   const method = String(args['method'] ?? 'GET').toUpperCase()
   const headers = Object.keys((args['headers'] as Record<string, unknown> | undefined) ?? {})
-  return !READ_METHODS.has(method) || headers.some((name) => /^x-(http-)?method(-override)?$/i.test(name))
+  return !READ_METHODS.has(method) || headers.some((name) => OVERRIDE_HEADERS.has(name.toLowerCase()))
 }
 
 const fetchTool: ToolDef = {
