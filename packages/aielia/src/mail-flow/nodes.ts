@@ -20,8 +20,9 @@ declare module '@buildaharness/nodes' {
   }
 }
 
-const missing = { langgraph: 'missing', crewai: 'missing', mastra: 'missing', microsoft_agent_framework: 'missing' } as const
-const common = { version: 1, approval: 'none', events: [], support: { ...missing } } satisfies Partial<NodeDeclaration>
+// exported and run in all four by adapter/tests/test_export_mail_catch_up.py
+const exported = { langgraph: 'full', crewai: 'full', mastra: 'full', microsoft_agent_framework: 'full' } as const
+const common = { version: 1, approval: 'none', events: [], support: { ...exported } } satisfies Partial<NodeDeclaration>
 
 export const selectForReview = defineNode({
   ...common,
@@ -76,6 +77,7 @@ export const triage = defineNode({
   effects: { level: 'none', network: [], storage: [] },
   budget: { modelCalls: 1, timeMs: 300_000 },
   prompts: { system: { version: 1, text: TRIAGE_SYSTEM_PROMPT, slots: [] } },
+  answer: { system: 'system', user: 'text', list: 'triage', output: 'entries', maxTokens: 8192 },
   // already wrapped by the choke point when it gets here
   trust: { text: 'untrusted_external_content' },
   input: z.object({ text: z.string() }),

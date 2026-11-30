@@ -11,8 +11,8 @@
     "microsoft_agent_framework"
   ],
   "not_exported": {
-    "registered_node": "Not graded per node type: code nodes are exported as calls to the node service (adapter/tests/test_export_registered_node.py); model nodes are refused.",
-    "map_nodes": "Every compiler refuses it; the browser runtime runs it."
+    "registered_node": "Not graded per node type: code nodes are exported as calls to the node service (adapter/tests/test_export_registered_node.py); a model node on its own is refused.",
+    "map_nodes": "Not graded per node type: exported as a loop with code steps run by the node service and model steps generated (adapter/tests/test_export_mail_catch_up.py)."
   },
   "nodes": {
     "input": {

@@ -21,6 +21,14 @@ class NodeServiceError(RuntimeError):
     """The node did not run, or did not finish."""
 
 
+class NodeFailed(NodeServiceError):
+    """The service ran the node, or refused its input, and it failed. A mapped item can fail alone this way."""
+
+
+# what the service says went wrong with the node itself, as opposed to with reaching it
+_NODE_CODES = {"input", "config", "output", "timeout", "budget", "failed", "approval"}
+
+
 class NodeApprovalRequired(NodeServiceError):
     """A person has to approve this step before it runs."""
 
@@ -67,10 +75,12 @@ def call_node(node: str, version: int, input: dict, config: dict, step: str) -> 
             answer = json.load(response)
     except urllib.error.HTTPError as exc:
         try:
-            detail = json.load(exc).get("message", "")
+            reply = json.load(exc)
+            detail, code = str(reply.get("message", "")), reply.get("code")
         except Exception:
-            detail = ""
-        raise NodeServiceError(f"{node}: the node service refused ({exc.code}) {detail}".strip()) from exc
+            detail, code = "", None
+        error = NodeFailed if code in _NODE_CODES else NodeServiceError
+        raise error(f"{node}: the node service refused ({exc.code}) {detail}".strip()) from exc
     except (OSError, ValueError) as exc:
         raise NodeServiceError(f"{node}: the node service cannot be reached: {exc}") from exc
     if isinstance(answer, dict) and answer.get("status") == "approval_required":

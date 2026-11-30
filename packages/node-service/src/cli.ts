@@ -7,15 +7,16 @@ import { randomBytes } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
-import { registry as shipped, type NodeRegistry } from '@buildaharness/nodes'
+import { registry as shipped, type NodePorts, type NodeRegistry } from '@buildaharness/nodes'
 import { approvalStore } from './approvals'
 import { listen } from './service'
 
-async function loadRegistry(path: string | undefined): Promise<NodeRegistry> {
-  if (!path) return shipped
-  const module = (await import(pathToFileURL(resolve(path)).href)) as { registry?: NodeRegistry }
+/** A module's `registry`, and the `ports` its nodes need beyond the service's own (a mailbox, say). */
+async function load(path: string | undefined): Promise<{ registry: NodeRegistry; ports?: Partial<NodePorts> }> {
+  if (!path) return { registry: shipped }
+  const module = (await import(pathToFileURL(resolve(path)).href)) as { registry?: NodeRegistry; ports?: Partial<NodePorts> }
   if (typeof module.registry?.get !== 'function') throw new Error(`${path} does not export a node registry as "registry"`)
-  return module.registry
+  return { registry: module.registry, ports: module.ports }
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -52,7 +53,7 @@ async function main(argv: string[]): Promise<number> {
   if (command === 'serve') {
     const secret = process.env.NODE_SERVICE_SECRET ?? ''
     const { url } = await listen(
-      { registry: await loadRegistry(values.registry), secret, dataDir },
+      { ...(await load(values.registry)), secret, dataDir },
       { port: Number(values.port), host: values.host, allowRemote: values['allow-remote'] },
     )
     console.info(`node service listening on ${url}`)
@@ -63,7 +64,7 @@ async function main(argv: string[]): Promise<number> {
     if (!child.length) throw new Error('run needs a command after --')
     // a secret of this run only, shared with the command it starts and nothing else
     const secret = randomBytes(32).toString('hex')
-    const { server, url } = await listen({ registry: await loadRegistry(values.registry), secret, dataDir })
+    const { server, url } = await listen({ ...(await load(values.registry)), secret, dataDir })
     try {
       const env = { ...process.env, NODE_SERVICE_URL: url, NODE_SERVICE_SECRET: secret }
       return await new Promise<number>((done, reject) => {

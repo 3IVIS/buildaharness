@@ -15,7 +15,8 @@ NODE_SERVICE_SECRET=<at least 16 characters> node packages/node-service/dist/ser
 
 The exported code reads `NODE_SERVICE_URL` and `NODE_SERVICE_SECRET` (`run` sets both, with a new secret each time).
 Python exports also need `python/buildaharness_nodes.py` importable. `--registry file.mjs` serves a module's `registry`
-instead of the nodes that ship; compile such a flow with that registry's manifest (`node_manifest` in a compiler
+instead of the nodes that ship, with the module's `ports` if it has them (what its nodes need beyond storage, clock and
+http, such as a mailbox); compile such a flow with that registry's manifest (`node_manifest` in a compiler
 request).
 
 ## Rules
@@ -40,6 +41,18 @@ BUILDAHARNESS_RUN_ID=<id from the error> ... python my_flow.py  # run again
 An approval is for one run, step, node version, input and settings, and is used up by one run of the node. It is given
 only from the command line, never over the network. Running a flow again runs its earlier steps again; the framework's
 own resume rules apply to them.
+
+## map_nodes
+
+A `map_nodes` step is exported as a loop that runs one item at a time (whatever `concurrency` says). Code steps are
+calls to this service. Model steps are generated code, built from the node's `answer` declaration (which prompt and
+input are sent, how the JSON answer is read, `maxTokens`) with the compiler's `model_defaults.model` and temperature 0;
+a model node without `answer`, with a config, or with a schema the generated check cannot read is refused. As in the
+runtime, a step that fails leaves its item as an error and the loop goes on. A service that cannot be reached, an
+unreadable answer from it or a step waiting for approval fails the whole flow.
+
+The Aielia mail catch-up flow runs this way on the synthetic mailbox
+(`packages/aielia/src/mail-flow/export-host.ts`, `adapter/tests/test_export_mail_catch_up.py`).
 
 ## What an export needs
 

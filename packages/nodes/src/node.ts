@@ -38,6 +38,14 @@ function checkDeclaration(spec: NodeSpec<ObjectSchema, ObjectSchema, ObjectSchem
     if (!Object.keys(spec.prompts ?? {}).length) fail('a model node declares its prompts')
     if (spec.effects.level !== 'none') fail('a model node has no effects; make it a code node')
   }
+  if (spec.answer) {
+    const { system, user, output, maxTokens } = spec.answer
+    if (spec.kind !== 'model') fail('only a model node declares how its answer is read')
+    if (!spec.prompts?.[system]) fail(`answer names the prompt "${system}", which is not declared`)
+    if (!(user in spec.input.shape)) fail(`answer names "${user}", which is not an input field`)
+    if (Object.keys(spec.output.shape).join() !== output) fail(`answer must name the one output field`)
+    if (!(maxTokens > 0)) fail('answer.maxTokens must be above zero')
+  }
   if (spec.effects.level === 'irreversible' && spec.approval !== 'required') fail('irreversible effects need approval: "required"')
   if (spec.budget.modelCalls > 0 && !spec.ports.includes('model')) fail('a model call budget needs the model port')
   if (!(spec.budget.timeMs > 0)) fail('budget.timeMs must be above zero')

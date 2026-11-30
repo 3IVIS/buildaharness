@@ -67,6 +67,7 @@ export function buildManifest(registry: NodeRegistry): Manifest {
     events: spec.events,
     ports: spec.ports,
     prompts: spec.prompts ?? {},
+    ...(spec.answer ? { answer: spec.answer } : {}),
     settings: spec.settings ?? {},
     trust: spec.trust ?? {},
     support: spec.support,

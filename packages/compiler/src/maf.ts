@@ -7,7 +7,7 @@
 // Intended differences from Python:
 // * every pause takes its own answer, and a fail_branch and every step of a parallel branch are run;
 // * extra tool implementations are an argument; Python loads them from plugin modules.
-import { pythonNodeStep } from './registered-nodes.js'
+import { pythonMapStep, pythonNodeStep } from './registered-nodes.js'
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
@@ -389,7 +389,7 @@ const telemetryOf = (spec: RawSpec): Dict => dictOr(dictOr(spec['flow_config'], 
 
 const hasQdrantStore = (spec: RawSpec): boolean => Object.values(dictOr(spec.memory_stores, 'memory_stores')).some((s) => dict(s, 'a memory store')['backend'] === 'qdrant')
 
-const SK_NODE_TYPES = ['llm_call', 'agent_role', 'agent_debate']
+const SK_NODE_TYPES = ['llm_call', 'agent_role', 'agent_debate', 'map_nodes']
 const nodeTypes = (spec: RawSpec) => new Set(get<Node[]>(spec, 'nodes', []).map((n) => n.type as string))
 
 function imports(spec: RawSpec): string {
@@ -896,6 +896,28 @@ return ${out_expr}
       (updates) => `return ${updates}`,
       (args) => `await asyncio.to_thread(call_node, ${args})`,
     )
+    return asyncFn(label, vid, `${ctx}import asyncio\n${lines.join('\n')}\n`)
+  }
+
+  if (ntype === 'map_nodes') {
+    const model = get<unknown>(dictOr(spec['model_defaults'], 'model_defaults'), 'model', 'gpt-4o-mini')
+    const lines = pythonMapStep(node as Record<string, any>, {
+      resolve: (path) => `_resolve(state, ${repr(path)})`,
+      result: (updates) => `return ${updates}`,
+      call: (args) => `await asyncio.to_thread(call_node, ${args})`,
+      ask: ({ system, user, maxTokens }) => [
+        `_kernel = _make_kernel(${repr(model)})`,
+        '_history = ChatHistory()',
+        `_history.add_message(ChatMessageContent(role=AuthorRole.SYSTEM, content=${pyStr(system)}))`,
+        `_history.add_message(ChatMessageContent(role=AuthorRole.USER, content=${user}))`,
+        '_service = _kernel.get_service()',
+        '_settings = _service.get_prompt_execution_settings_class()()',
+        '_settings.temperature = 0.0',
+        `_settings.max_tokens = ${maxTokens}`,
+        '_reply = await _service.get_chat_message_contents(_history, settings=_settings)',
+        "_text = str(_reply[0]) if _reply else ''",
+      ],
+    })
     return asyncFn(label, vid, `${ctx}import asyncio\n${lines.join('\n')}\n`)
   }
 

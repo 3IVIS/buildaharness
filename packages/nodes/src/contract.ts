@@ -104,6 +104,20 @@ export interface NodeContext<Config, Port extends PortName> {
   emit(type: NodeEvent['type'], data: unknown): void
 }
 
+/**
+ * A model node an export can generate as code of its own, said as data: the prompt `system` and the input field `user`
+ * are sent, the JSON answer's list under `list` is read, entries that do not fit the output's item schema are dropped,
+ * and the rest become the output field `output`. No entry left is a failure. The node's own code must do the same
+ * (adapter/tests/test_export_mail_catch_up.py compares them).
+ */
+export interface ModelAnswer {
+  system: string
+  user: string
+  list: string
+  output: string
+  maxTokens: number
+}
+
 export interface NodeDeclaration {
   id: string
   version: number
@@ -118,6 +132,7 @@ export interface NodeDeclaration {
   budget: Budget
   events: NodeEvent['type'][]
   prompts?: Record<string, Prompt>
+  answer?: ModelAnswer
   settings?: Record<string, Setting>
   /** Input fields holding untrusted content, each with the tag the node wraps it in before a model sees it. */
   trust?: Record<string, string>

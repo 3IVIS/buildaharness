@@ -4,7 +4,7 @@
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did. Where the Python raised on
 // a value of the wrong kind, this raises SpecError; the helpers below say which kinds Python would have taken.
-import { pythonNodeStep } from './registered-nodes.js'
+import { pythonMapStep, pythonNodeStep } from './registered-nodes.js'
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toPython } from './expression.js'
@@ -240,7 +240,7 @@ function inferContext(node: Node, outputs: Map<unknown, string>): string[] {
 // A condition, transform, memory_read, memory_write, subgraph or agent_debate is carried out by Python, in its place
 // among the tasks, and the state it reads is filled in as the tasks finish. (Harness flows with fn_refs use hybrid mode instead.)
 
-const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write', 'subgraph', 'agent_debate', 'registered_node'])
+const CODE_NODES = new Set(['condition', 'transform', 'memory_read', 'memory_write', 'subgraph', 'agent_debate', 'registered_node', 'map_nodes'])
 
 const STEP_HEADER = `# ─── Flow state and routing ──────────────────────────────────────────────────
 # CrewAI has no shared state and no router. Every task below is one of two Task classes: _StateTask fills its
@@ -795,6 +795,19 @@ function stepBody(spec: RawSpec, node: Node, graph: Routing, warnings: string[])
 
   if (node.type === 'registered_node') {
     return pythonNodeStep(node, (path) => `_resolve(${repr(path)})`, (updates) => `return _set(${updates})`)
+  }
+
+  if (node.type === 'map_nodes') {
+    const model = get<unknown>(dictOrEmpty(get(spec, 'model_defaults', null), 'spec.model_defaults'), 'model', 'gpt-4o-mini')
+    return pythonMapStep(node, {
+      resolve: (path) => `_resolve(${repr(path)})`,
+      result: (updates) => `return _set(${updates})`,
+      ask: ({ system, user }) => [
+        `_llm = _make_llm(${repr(model)})`,
+        '_llm = LLM(model=_llm) if isinstance(_llm, str) else _llm',
+        `_text = str(_llm.call([{'role': 'system', 'content': ${repr(system)}}, {'role': 'user', 'content': ${user}}]))`,
+      ],
+    })
   }
 
   if (node.type === 'agent_debate') return debateBody(spec, node, warnings)
@@ -1832,8 +1845,8 @@ export function compileCrewAI(input: RawSpec): CompileResult {
   const harnessEnabled = harnessMetaEnabled(spec)
   // Hybrid mode (fn_ref transforms run as Python beside the CrewAI tasks) only for harness flows that have them.
   const hybrid = harnessEnabled && hasFnRefs(spec)
-  if (hybrid && nodes.some((n) => n.type === 'registered_node')) {
-    throw new SpecError('registered_node cannot be exported to CrewAI in a harness flow that also uses fn_ref transforms')
+  if (hybrid && nodes.some((n) => n.type === 'registered_node' || n.type === 'map_nodes')) {
+    throw new SpecError('registered_node and map_nodes cannot be exported to CrewAI in a harness flow that also uses fn_ref transforms')
   }
   // a control_state node is a Python step too, and a flow that has one needs the harness state whatever harness_meta says
   const gated = wiring.hasControlState(nodes)

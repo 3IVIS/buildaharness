@@ -30,4 +30,6 @@ arguments; nothing from `aielia` or `chat-ui`.
 ## In exported flows
 
 A code node that declares support for a target is exported as a call to the node service
-(`packages/node-service/README.md`), which runs it. Model nodes are not exported yet.
+(`packages/node-service/README.md`), which runs it. A model node is exported only as a step of `map_nodes`, and only if
+it says as data how its answer is read (`answer` in its declaration): the compilers generate the call and the check from
+that, so the node's own code must do the same. A model node on its own is not exported yet.

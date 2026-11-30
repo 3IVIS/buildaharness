@@ -3,7 +3,7 @@
 //
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did.
-import { mastraNodeStep } from './registered-nodes.js'
+import { mastraMapStep, mastraNodeStep } from './registered-nodes.js'
 import { checkShape } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toJavaScript, terminationKeyword } from './expression.js'
@@ -565,6 +565,18 @@ ${merge}
     const result = await ${tool_var}.execute({ context: ${context} })
     return ${returned}`
     return wrap(PASSTHROUGH, RECORD, body)
+  }
+
+  if (ntype === 'map_nodes') {
+    return wrap(PASSTHROUGH, RECORD, mastraMapStep(node as Record<string, any>, (path) => jsValue(path, 'state'), ({ system, user, maxTokens }) => [
+      'const { text } = await generateText({',
+      `  model: _openaiProvider(${dumps(modelDefault)}),`,
+      `  system: ${dumps(system)},`,
+      `  prompt: ${user},`,
+      '  temperature: 0,',
+      `  maxTokens: ${maxTokens},`,
+      '})',
+    ]))
   }
 
   if (ntype === 'registered_node') {

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import threading
+from collections.abc import Callable
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -31,6 +32,7 @@ def _content(body: dict) -> str:
 
 class _Handler(BaseHTTPRequestHandler):
     requests: list[dict]
+    answer: Callable[[dict], str] | None = None
 
     def log_message(self, *args: object) -> None:  # quiet
         pass
@@ -60,7 +62,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._json(404, {"error": {"message": f"scripted model does not serve {self.path}"}})
         base = {"id": "chatcmpl-scripted", "created": 0, "model": model}
         calls = _tool_call(body)
-        content = None if calls else _content(body)
+        content = None if calls else (type(self).answer or _content)(body)
         finished = "tool_calls" if calls else "stop"
         message = {"role": "assistant", "content": content, **({"tool_calls": calls} if calls else {})}
         if not body.get("stream"):
@@ -82,10 +84,11 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def scripted_model():
-    """Yields (base_url, requests)."""
+def scripted_model(answer: Callable[[dict], str] | None = None):
+    """Yields (base_url, requests). `answer` says what to reply to a request body; the default is a fixed text."""
     requests: list[dict] = []
-    handler = type("Handler", (_Handler,), {"requests": requests})
+    attributes = {"requests": requests, "answer": staticmethod(answer) if answer else None}
+    handler = type("Handler", (_Handler,), attributes)
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

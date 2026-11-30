@@ -6,7 +6,7 @@ import { compileMaf, type MafToolImpl } from './maf.js'
 import { compileMastra } from './mastra.js'
 import shipped from '@buildaharness/nodes/manifest.json' with { type: 'json' }
 import { get, repr, str, truthy } from './python.js'
-import { checkRegisteredNodes, type NodeCatalogue } from './registered-nodes.js'
+import { checkRegisteredNodes, withCatalogue, type NodeCatalogue } from './registered-nodes.js'
 import { RUNTIME_CAPABILITIES } from './support-generated.js'
 import type { CompileResult, RawSpec } from './types.js'
 import { validateSpec } from './validate.js'
@@ -59,7 +59,7 @@ export function generateCode(spec: unknown, runtime: string, extraToolImpls: Ext
   if (!target) throw new CompileError(400, `Unknown runtime '${runtime}'. Supported: ${repr(RUNTIMES)}`)
   try {
     checkRegisteredNodes(spec as RawSpec, runtime, catalogue)
-    return target.compile(spec as RawSpec, extraToolImpls)
+    return withCatalogue(catalogue, () => target.compile(spec as RawSpec, extraToolImpls))
   } catch (error) {
     throw new CompileError(422, error instanceof Error ? error.message : String(error))
   }
@@ -84,7 +84,9 @@ export function compileSpec(spec: unknown, requested?: string | null, catalogue:
   )
   try {
     checkRegisteredNodes(spec as RawSpec, runtime, catalogue)
-    const result = target.compile(spec)
+    const result = withCatalogue(catalogue, () => target.compile(spec))
+    const sequential = ((spec as RawSpec).nodes as Record<string, any>[] | undefined)?.filter((n) => n?.['type'] === 'map_nodes' && n['concurrency'] > 1) ?? []
+    for (const n of sequential) warnings.push(`map_nodes '${n['id']}': the export runs one item at a time`)
     return { runtime, code: result.code, warnings: [...warnings, ...result.warnings] }
   } catch (error) {
     throw new CompileError(422, `${target.name} codegen failed: ${error instanceof Error ? error.message : String(error)}`)

@@ -3,7 +3,7 @@
 //
 // The input is the spec as written, not as a schema would normalise it. Where the Python raised on a value of the wrong
 // kind (a number where it iterates, a string where it calls .get), this raises SpecError rather than write other code.
-import { pythonNodeStep } from './registered-nodes.js'
+import { pythonMapStep, pythonNodeStep } from './registered-nodes.js'
 import { checkShape, SpecError } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import * as harness from './harness-nodes.js'
@@ -1117,6 +1117,19 @@ return ${outExpr}
 
   if (ntype === 'registered_node') {
     const lines = pythonNodeStep(node as Record<string, any>, (path) => `_resolve(state, ${repr(path)})`, (updates) => `return ${updates}`)
+    return nodeFunction(label, vid, `${ctx}${lines.join('\n')}\n`)
+  }
+
+  if (ntype === 'map_nodes') {
+    const lines = pythonMapStep(node as Record<string, any>, {
+      resolve: (path) => `_resolve(state, ${repr(path)})`,
+      result: (updates) => `return ${updates}`,
+      ask: ({ system, user, maxTokens }) => [
+        `_llm = _make_llm(${repr(modelDefault)}, temperature=0.0, max_tokens=${maxTokens})`,
+        `_response = _invoke_with_trace(${repr(nid)}, ${repr(modelDefault)}, _llm, [SystemMessage(content=${pyStr(system)}), HumanMessage(content=${user})])`,
+        '_text = _response.content if isinstance(_response.content, str) else str(_response.content)',
+      ],
+    })
     return nodeFunction(label, vid, `${ctx}${lines.join('\n')}\n`)
   }
 
