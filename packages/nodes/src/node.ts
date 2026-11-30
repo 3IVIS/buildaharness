@@ -127,6 +127,10 @@ export function defineNode<
       if (approved !== true) throw new NodeError('approval', ref, env.approve ? 'not approved' : 'needs approval, and nothing here can give it')
       env.signal?.throwIfAborted()
     }
+    if (env.starting) {
+      await env.starting()
+      env.signal?.throwIfAborted()
+    }
 
     const controller = new AbortController()
     const stop = () => controller.abort(env.signal?.reason)

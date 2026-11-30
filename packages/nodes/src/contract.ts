@@ -81,6 +81,8 @@ export interface NodeEnv<Config = Record<string, unknown>> {
   emit?: (event: NodeEvent) => void
   /** Asks a person to confirm a node that requires approval. Without it such a node never runs. */
   approve?: (request: ApprovalRequest) => Promise<boolean>
+  /** Awaited once the node is cleared to run, before its own code starts; a durable run stores that it started. */
+  starting?: () => Promise<void>
   /** For `failure: 'ask'`: true continues with the node's fallback. Without it the failure is thrown. */
   ask?: (question: FailureQuestion) => Promise<boolean>
 }

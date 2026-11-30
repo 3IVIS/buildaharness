@@ -1,5 +1,6 @@
 import type { ILLMClient } from './llm-client'
 import type { NodeHost } from './node-host'
+import type { FlowCheckpointing, Frame, NodePhase } from './checkpoint'
 import type { FlowState } from './state'  // used in branchResults map type
 import { EventBus } from './events'
 import { type ToolDef, ToolRegistry } from './tools/registry'
@@ -49,6 +50,19 @@ export interface ExecutionContext {
   readonly subgraphDepth?: number
   /** Runs `registered_node` flow nodes; a flow that has one is refused without it. */
   readonly nodes?: NodeHost
+  /** Makes the run durable: `FlowRuntime.resumeRun` can carry it on, also in another process. */
+  readonly checkpoint?: FlowCheckpointing
+  /** Set by FlowRuntime on the context it gives an executor; not for callers. */
+  readonly run?: RunScope
+}
+
+export interface RunScope {
+  /** The frame whose `next` node is being run. */
+  frame: Frame
+  /** Ids of the subgraph nodes this run is inside, each followed by '/'. */
+  prefix: string
+  save(): Promise<void>
+  setPhase(phase: NodePhase): Promise<void>
 }
 
 export function createExecutionContext(opts: {
@@ -64,6 +78,7 @@ export function createExecutionContext(opts: {
   hitlPersistStore?: MemoryAdapter
   harnessMeta?: Partial<HarnessMeta>
   nodes?: NodeHost
+  checkpoint?: FlowCheckpointing
 }): ExecutionContext & { abortController: AbortController } {
   const abortController = opts.abortController ?? new AbortController()
   const retryConfig: RetryConfig = {
@@ -93,5 +108,6 @@ export function createExecutionContext(opts: {
     hitlPersistStore: opts.hitlPersistStore ?? new InMemoryAdapter({ scope: 'global', namespace: '__hitl__' }),
     harnessMeta: { process_concept_id: null, ...opts.harnessMeta },
     nodes: opts.nodes,
+    checkpoint: opts.checkpoint,
   }
 }

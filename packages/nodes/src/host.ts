@@ -1,7 +1,7 @@
 // What a surface hands to the runtime so a flow can run registered nodes: the registry and the platform services.
 import type { NodeHost } from '@buildaharness/runtime'
 import type { NodeEnv, SettingSources } from './contract'
-import type { NodeRegistry } from './registry'
+import { buildManifest, createRegistry, type NodeRegistry } from './registry'
 import { validateFlow } from './wiring'
 
 export interface NodeHostOptions extends Pick<NodeEnv, 'ports' | 'approve' | 'ask'> {
@@ -13,6 +13,14 @@ export interface NodeHostOptions extends Pick<NodeEnv, 'ports' | 'approve' | 'as
 
 export function createNodeHost(registry: NodeRegistry, options: NodeHostOptions = {}): NodeHost {
   return {
+    reportsPhases: true,
+    describe(nodeId, version) {
+      const node = registry.get(nodeId, version)
+      if (!node) return undefined
+      // everything the node declares that decides what it does; its code is not part of it, so a change there needs a new version
+      const { description: _, support: __, ...declaration } = buildManifest(createRegistry([node])).nodes[0]!
+      return { fingerprint: JSON.stringify(declaration), rerunSafe: declaration.effects.level === 'none' || declaration.effects.level === 'read' }
+    },
     check(spec) {
       const problems = validateFlow(spec, registry)
       const nodes = (spec as { nodes?: { id: string; type: string; node_id?: string; node_version?: number }[] }).nodes ?? []
@@ -24,12 +32,18 @@ export function createNodeHost(registry: NodeRegistry, options: NodeHostOptions 
       }
       return problems
     },
-    async run({ nodeId, version, input, config, signal, emit }) {
+    async run({ nodeId, version, input, config, signal, emit, onPhase }) {
       const node = registry.get(nodeId, version)
       if (!node) throw new Error(`there is no node "${nodeId}" version ${version}`)
       return node(input, {
         ports: options.ports,
-        approve: options.approve,
+        approve:
+          options.approve &&
+          (async (request) => {
+            await onPhase?.('awaiting_approval')
+            return options.approve!(request)
+          }),
+        starting: onPhase && (() => onPhase('running')),
         ask: options.ask,
         settings: options.settings?.[nodeId],
         fragments: options.fragments?.[nodeId],

@@ -29,10 +29,10 @@ export async function subgraphExecutor(node: Node, state: FlowState, context: Ex
   }
 
   // Create a child context that shares LLMClient, ToolRegistry, memory adapters, eventBus, functions
-  // but has independent HITL resolvers and branch results
+  // but has independent branch results. HITL resolvers are shared, keyed by path ("sub/node"), so that the caller's
+  // runtime can resume a breakpoint inside it. `run` carries on, so the nested run is part of this one.
   const childContext: ExecutionContext = {
     ...context,
-    hitlResolvers: new Map(),
     branchResults: new Map(),
     subgraphDepth: (context.subgraphDepth ?? 0) + 1,
   }
