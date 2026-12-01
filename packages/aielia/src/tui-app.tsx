@@ -8,7 +8,7 @@ import { SelectPrompt } from './ink-select-prompt.js'
 import { ICONS, PLAN_LINE_PREFIX } from './cli-icons.js'
 import { PlanGraphPane } from './PlanGraphPane.js'
 import type { VizNode } from './plan-viz/types.js'
-import { stripTerminalControls } from './cli-session.js'
+import { stripTerminalControls } from '@buildaharness/app-node'
 import { renderMarkdownLine, renderDiffLine, renderNeedsApprovalLine } from './markdown-line.js'
 
 // "Indent everything coming from the assistant" — a uniform left margin on every assistant-reply

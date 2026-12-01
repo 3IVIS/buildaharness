@@ -11,6 +11,8 @@ export { runTraced } from './trace'
 export { renderPrompt } from './prompts'
 export { resolveSettings } from './settings'
 export { greet }
+export { parts, buildPartsManifest } from './parts'
+export type * from './parts/types'
 
 /** The nodes this package ships. */
 export const registry = createRegistry([greet])

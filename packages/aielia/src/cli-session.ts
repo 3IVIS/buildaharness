@@ -7,52 +7,14 @@ import type { MemorySummary, MemoryExport, TranscriptSearchHit, PendingFact, Fac
 import type { AuditEntry, MemoryStatus, MemoryInjection } from './memory-service.js'
 import type { GoalGraphState, GoalThreadView, GoalThreadVisibility } from './goal-graph-service.js'
 import type { UndoLogEntry } from './action-snapshot.js'
-import { COMMAND_REGISTRY } from './commands.js'
 import { certaintyLabel, factStatusLabel, type UserFact } from './fact-extraction.js'
 
 /**
- * Pure formatting/logic backing cli.ts's session-level commands (/help, /status, /export,
+ * Pure formatting/logic backing cli.ts's session-level commands (/status, /export,
  * /memory, /cost, /doctor) — split out so it's unit-testable without a real readline loop,
  * the same way cli-config.ts already is for the /config family. cli.ts stays thin glue
  * (reading live state, calling these, doing actual file I/O) on top of these functions.
  */
-
-// Complete escape sequences first (so no stray "[31m" is left behind), then any remaining control character
-// except \n and \t, the C1 range (8-bit CSI/OSC introducers) and bidi override characters.
-const ESCAPE_SEQUENCE = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b\[[0-?]*[ -/]*[@-~]|\u001b[@-Z\\-_]|\u001b/g
-const UNSAFE_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g
-
-/**
- * Text that came from the model, a tool result, a file or a web page must not reach the terminal raw: an
- * embedded escape sequence can clear the screen, rewrite earlier lines (hiding what an approval prompt is
- * really asking), set the window title or write the clipboard (OSC 52). Newlines and tabs survive; everything
- * that could drive the terminal is removed. Plain text is returned unchanged.
- */
-export function stripTerminalControls(text: string): string {
-  return text.replace(ESCAPE_SEQUENCE, '').replace(UNSAFE_CHARS, '')
-}
-
-export interface CliCommandHelp {
-  command: string
-  description: string
-}
-
-const QUIT_WORDS: ReadonlySet<string> = new Set(['exit', 'quit', '/exit', '/quit'])
-
-/** A bare `exit` / `quit` (with or without a leading slash, any case) ends the session; anything longer is an ordinary message. An exact command match, not a reading of the message. */
-export function isQuitCommand(message: string): boolean {
-  return QUIT_WORDS.has(message.trim().toLowerCase())
-}
-
-/** Projected from COMMAND_REGISTRY (commands.ts), in registry order — add a command there, not here. */
-export const CLI_COMMANDS_HELP: CliCommandHelp[] = COMMAND_REGISTRY
-  .filter((c) => c.surfaces !== 'gui-only')
-  .map((c) => ({ command: c.usage, description: c.description }))
-
-export function formatHelp(): string {
-  const width = Math.max(...CLI_COMMANDS_HELP.map((c) => c.command.length))
-  return CLI_COMMANDS_HELP.map((c) => `  ${c.command.padEnd(width + 2)} ${c.description}`).join('\n')
-}
 
 export interface StatusInfo {
   config: AssistantConfig

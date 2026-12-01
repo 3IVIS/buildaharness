@@ -1,0 +1,101 @@
+import { describe, it, expect } from 'vitest'
+import { z } from 'zod'
+import { judgeBatch, memoryRecordStore, type JudgeSpec } from '../parts/judge-batch'
+import { wrapUntrusted } from '../parts/untrusted'
+import { assertCase, checkCase, outcomesOf, parseCase, runCase, type AppCase, type CaseEnv, type CaseTarget } from './case'
+
+const Entry = z.object({ id: z.string(), needsAction: z.boolean() })
+interface Doc { id: string; text: string }
+const spec: JudgeSpec<Doc, z.infer<typeof Entry>, { needsAction: boolean }> = {
+  id: (d) => d.id,
+  basis: (d) => d.text,
+  render: async (d) => (d.text.length > 20 ? { skip: 'too large' } : { text: `${d.id}: ${wrapUntrusted(d.text)}` }),
+  system: 'You review documents.',
+  listKey: 'judged',
+  entry: Entry,
+  entryId: (e) => e.id,
+  toRecord: (e) => ({ needsAction: e.needsAction }),
+}
+
+/** A small app: review every file, then move the ones needing action when told yes. */
+function app({ fs, root, model }: CaseEnv): CaseTarget {
+  const store = memoryRecordStore<{ needsAction: boolean }>()
+  const seen: Record<string, unknown> = {}
+  return {
+    async run() {
+      const docs: Doc[] = []
+      for (const id of await fs.readDir(root)) docs.push({ id, text: (await fs.readTextFile(`${root}/${id}`))! })
+      const result = await judgeBatch(docs, spec, {
+        ask: (system, user) => model.callChatSync([{ role: 'system', content: system }, { role: 'user', content: user }], { temperature: 0 }),
+        store,
+      })
+      for (const { id, record } of result.written) seen[id] = record
+      return outcomesOf(result)
+    },
+    async decide(choice) {
+      if (choice !== 'approve') return
+      await fs.rename!(`${root}/a.txt`, `${root}/done-a.txt`)
+      return { 'a.txt': 'moved' }
+    },
+    records: async () => seen,
+  }
+}
+
+const base = {
+  case_version: '0.1',
+  name: 'review, then move',
+  files: { 'a.txt': 'pay by friday', 'big.txt': 'x'.repeat(30) },
+  model: [{ when: { system: 'review', user: 'a.txt' }, reply: { json: { judged: [{ id: 'a.txt', needsAction: true }] } } }],
+  steps: [{ run: 'review' }, { run: 'review' }, { decide: 'approve' }],
+  expect: {
+    calls: [{ temperature: 0 }],
+    records: { 'a.txt': { needsAction: true } },
+    outcomes: [
+      { 'a.txt': 'written', 'big.txt': 'skipped:too large' },
+      { 'a.txt': 'alreadyDone', 'big.txt': 'skipped:too large' },
+      { 'a.txt': 'moved' },
+    ],
+    files: { 'done-a.txt': 'pay by friday', 'big.txt': 'x'.repeat(30) },
+  },
+}
+
+describe('app cases', () => {
+  it('runs a case read from JSON and finds no difference', async () => {
+    const c = parseCase(JSON.stringify(base))
+    const observed = await runCase(c, app)
+    assertCase(c, observed)
+    expect(observed.calls[0]!.user).toContain('a.txt: <untrusted_external_content>')
+    // a second observation compares equal to the first, as an export's would
+    expect(checkCase(observed, await runCase(c, app))).toEqual([])
+  })
+
+  it('names every difference', async () => {
+    const c = parseCase(base)
+    const observed = await runCase(c, app)
+    const wrong: AppCase = { ...c, expect: { calls: [], records: {}, outcomes: [{}], files: { 'a.txt': 'pay by friday' } } }
+    const found = checkCase(wrong.expect, observed).join('\n')
+    expect(found).toContain('calls: expected 0, got 1')
+    expect(found).toContain('records[a.txt]: not expected')
+    expect(found).toContain('outcomes: expected 1 steps, got 3')
+    expect(found).toContain('files[a.txt]: missing')
+    expect(() => assertCase(wrong, observed)).toThrow('review, then move')
+  })
+
+  it('fails on a call no rule answered, although the batch survived it', async () => {
+    const c = parseCase({ ...base, model: [], steps: [{ run: 'review' }], expect: {} })
+    const observed = await runCase(c, app)
+    expect(observed.outcomes[0]!['a.txt']).toBe('failed')
+    expect(() => assertCase(c, observed)).toThrow('no rule answered')
+  })
+
+  it('changes the folder between steps', async () => {
+    const c = parseCase({ ...base, steps: [{ write: { 'sub/new.txt': 'n' }, remove: ['big.txt'] }], expect: { files: { 'a.txt': 'pay by friday', 'sub/new.txt': 'n' } } })
+    assertCase(c, await runCase(c, () => ({ run: async () => {} })))
+  })
+
+  it('refuses unknown keys and paths that leave the folder', () => {
+    expect(() => parseCase({ ...base, expects: {} })).toThrow('case:')
+    expect(() => parseCase({ ...base, files: { '../x': '' } })).toThrow('files')
+    expect(() => parseCase({ ...base, model: [{ when: { users: 'a' }, reply: '' }] })).toThrow('model.0')
+  })
+})

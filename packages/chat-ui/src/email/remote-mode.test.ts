@@ -10,7 +10,7 @@ describe('createRemoteMailbox', () => {
     expect(box.folders.some((f) => f.kind === 'inbox')).toBe(true)
     expect(box.inbox.length).toBeGreaterThan(0)
     expect(box.loadFolder).toBeTypeOf('function')
-    expect(box.workbench).toBeUndefined()
+    expect(box.app.describe().actions.map((a) => a.name)).toEqual(['search'])
     expect((await box.ask('anything')).reply).toMatch(/not connected to a model/)
   })
 
@@ -20,7 +20,7 @@ describe('createRemoteMailbox', () => {
     let called = false
     const llm = { callChatSync: async () => { called = true; return '{}' } } as never
     const box = await createRemoteMailbox({ provider: fake, label: 'x', llm, windowDays: 365, now: new Date('2026-12-01T00:00:00Z') })
-    expect(box.workbench).toBeUndefined()
+    expect(box.app.describe().actions.map((a) => a.name)).toEqual(['search'])
     expect(called).toBe(false)
   })
 

@@ -109,7 +109,16 @@ export class EmailWorkbench {
 
   private get account(): Account { return this.o.provider.account }
   private now = (): string => (this.o.now ?? (() => new Date().toISOString()))()
-  private emit(e: WorkbenchEvent): void { this.o.onEvent?.(e) }
+  private readonly listeners = new Set<(e: WorkbenchEvent) => void>()
+  private emit(e: WorkbenchEvent): void {
+    this.o.onEvent?.(e)
+    for (const listener of this.listeners) listener(e)
+  }
+  /** Watch the events from now on; returns what stops it. */
+  listen(listener: (e: WorkbenchEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
 
   /** The model, with every call reported. */
   private model: ModelFn = async (system, user) => {
@@ -148,7 +157,7 @@ export class EmailWorkbench {
   }
 
   /** Review the mail of a window and say what needs a response. Records the reviews; changes no mail. */
-  async catchUp(days: ReviewWindow | 1 = 7): Promise<CatchUpView> {
+  async catchUp(days: ReviewWindow | 1 = 7, shouldStop?: () => boolean): Promise<CatchUpView> {
     this.label = `catch-up ${days}`
     const since = windowSince(days, new Date(this.now()))
     const deps = { account: this.account, cache: this.o.cache, store: this.triage, model: this.model, ...(since ? { since } : {}), batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: (p: { done: number; total: number }) => this.emit({ kind: 'count', label: 'Reviewing mail', done: p.done, total: p.total }) }
@@ -159,7 +168,7 @@ export class EmailWorkbench {
       this.emit({ kind: 'result', text: note })
       return { windowLabel: reviewWindowLabel(days), note, summary: [], needsResponse: [] }
     }
-    const r: CatchUpResult = await runCatchUp(deps)
+    const r: CatchUpResult = await runCatchUp({ ...deps, ...(shouldStop ? { shouldStop } : {}) })
     const p = catchUpParts(r, reviewWindowLabel(days))
     const view: CatchUpView = { windowLabel: reviewWindowLabel(days), summary: [...p.summary, ...p.closing], needsResponse: r.needsResponse.map((n) => { const folder = this.folderOf(n.threadId); return { threadId: n.threadId, subject: clip(n.subject, 90), reason: n.triage.reason, ...(folder ? { folder } : {}) } }) }
     this.emit({ kind: 'result', text: view.summary.join(' ') })
@@ -289,13 +298,18 @@ export class EmailWorkbench {
     return { cache: this.o.cache, provider: this.o.provider, log: this.actions, ...(this.o.now ? { now: this.o.now } : {}), ...(this.o.settle ? { settle: this.o.settle } : {}) }
   }
 
+  /** The messages of these threads that are in the inbox: what a filing move of them would move. */
+  inboxIdsOf(threadIds: readonly string[]): string[] {
+    return threadIds.flatMap((t) => (this.items.find((i) => i.thread.id === t)?.messages ?? []).filter(this.inInbox).map((x) => x.id))
+  }
+
   /**
-   * Move what the owner confirmed on the review screen. Only the screen calls this: it is not a model tool, so mail text cannot trigger it.
+   * Move what the owner confirmed on the review screen. Only a person's approval reaches this (email/app.ts): it is not a model tool, so mail text cannot trigger it.
    * Only a thread's messages that are in the inbox move; its sent and already filed messages stay. More than the ceiling is refused before
    * anything moves. It stops at the first failure and reports what had moved.
    */
   async moveFiled(plan: MovePlan): Promise<FilingMoveReport> {
-    const batches = plan.moves.map((m) => ({ ...m, ids: m.threadIds.flatMap((t) => (this.items.find((i) => i.thread.id === t)?.messages ?? []).filter(this.inInbox).map((x) => x.id)) })).filter((b) => b.ids.length > 0)
+    const batches = plan.moves.map((m) => ({ ...m, ids: this.inboxIdsOf(m.threadIds) })).filter((b) => b.ids.length > 0)
     const report: FilingMoveReport = { moved: [], total: 0, actionIds: [] }
     const asked = batches.reduce((n, b) => n + b.ids.length, 0)
     if (asked > BULK_CEILING_PER_TURN) return { ...report, error: `${asked} messages is more than the ${BULK_CEILING_PER_TURN} that can move at once. Untick some and move the rest afterwards.` }

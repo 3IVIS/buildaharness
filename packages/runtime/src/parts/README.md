@@ -192,3 +192,27 @@ const { config, overridden } = settings.resolve(await store.load(), values)
 - **Effects:** none. The caller prints the warnings and passes the environment in.
 - **Failure:** `parse` and `validate` throw `SettingError`; an unclear environment boolean is off; `invalid` lists `positive` settings that are not positive numbers, which a caller should refuse to run with.
 - **`AppIdentity`** is the app's name as data (id, name, version, environment prefix, earlier data folder and storage names).
+
+## App interface
+
+```ts
+const session = createAppSession({
+  name: 'app', approvals, jobs,
+  actions: { list: { input: z.object({}), stop: 'none', takesMessages: false, run: async (input, ctx) => ... } },
+})
+const job = session.start('list', {})
+job.subscribe(render)                       // progress, text, note, decision, question, done / stopped / failed
+const outcome = await job.done              // never rejects
+session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerprint })
+```
+
+- **Import:** from the package root or `@buildaharness/runtime/app`.
+- **Also:** `describe`, `tell`, `answer`, `pending`, `resultOf(job)` (the result, or a throw).
+- **Effects:** an action calls `ctx.stage(kind, payload)` (a kind of the approval part) and returns. It is never given `approve`. Only `resolve` applies, as a new job. Never offer `resolve` to a model as a tool.
+- **Data:** input and results are copied through JSON; a function, Map, Set or Date is refused. Events carry only what a person should see: no prompts or model answers.
+- **Failure:** `failed` with `message`, `retryable`, `partial`. Bad input, an unknown or repeated decision, or a changed one runs nothing; a changed one comes with a new `decision` event. A decline calls `onDeclined`.
+- **Stop:** as declared. `none` ignores it; `soft` turns a hard stop into a soft one.
+- **Messages:** `tell` reaches only actions that take them; unread ones come back in the outcome's `unread`.
+- **Kept:** approvals use their store; questions and decisions survive a restart only with persistent stores. Jobs do not.
+- **Not covered:** state queries (make them actions), change subscriptions, a transport.
+

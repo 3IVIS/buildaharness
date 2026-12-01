@@ -1,0 +1,54 @@
+# Test kit
+
+`@buildaharness/runtime/testkit`. For testing an app built on the shared parts without a model or a network. Browser-safe.
+
+## Scripted model
+
+```ts
+const model = scriptedModel([
+  { when: { system: 'You review', user: 'invoice.txt' }, reply: { json: { judged: [entry] } } },
+  { when: { system: 'You review' }, replies: [{ fail: 'overloaded' }, 'not json'] },
+])
+// any ILLMClient use; then:
+model.calls        // each request: system, user, temperature, maxTokens, messages, tools, model, schema
+model.unmatched    // must be empty
+```
+
+- **Choosing:** the first rule whose conditions all hold. `system` and `user` are exact substrings (a list: all of them) of the system messages and the last user message; also `tool` (offered) and `afterTool`. This routes a test script; it judges no meaning.
+- **Replies:** a string, or `content` / `json`, `toolCalls`, `fail`, `usage`. `reply` repeats; `replies` are used once each.
+- **Other forms:** a function `(call) => reply | undefined` (also async, to hold a call with `gate()`), and `inOrder([...])`.
+- **No match:** the call throws and is kept in `unmatched`, because parts that survive a failed call would otherwise hide it.
+- **Several kinds of call:** give each its own rule on the opening of its system prompt.
+
+## Cases
+
+A case is a JSON file:
+
+```json
+{ "case_version": "0.1", "name": "second run judges nothing",
+  "files": { "a.txt": "pay by Friday" },
+  "model": [{ "when": { "user": "a.txt" }, "reply": { "json": { "judged": [{ "id": "a.txt", "needsAction": true }] } } }],
+  "steps": [{ "run": "review" }, { "run": "review" }],
+  "expect": { "calls": [{ "temperature": 0 }], "outcomes": [{ "a.txt": "written" }, { "a.txt": "alreadyDone" }] } }
+```
+
+```ts
+const c = parseCase(text)
+const observed = await runCase(c, ({ fs, root, model }) => ({
+  run: async (action, input) => outcomesOf(await buildApp(fs, root, model).review(input)),
+  decide: async (choice) => { /* answer the pending decision */ },
+  records: async () => ({ /* id -> fields */ }),
+}))
+assertCase(c, observed)
+```
+
+- **Steps:** `{run, input}`, `{decide}`, and `{write, remove}` to change the folder between them.
+- **Observed:** model requests in order, records, the outcome per item for each `run`/`decide` step, and the folder's files afterwards. Error wording is not observed.
+- **Compared:** only the parts `expect` has. `records`, each step's outcomes and `files` are compared whole; in `calls` the number is, and the fields given.
+- **Real folder:** pass `{ fs, root }` (an empty folder; the backend needs `stat`). Everything under it counts as the app's files, so keep app data elsewhere.
+- **Exports:** `observeRequest(body)` gives the same observation from an OpenAI-compatible request, and `checkCase(observedA, observedB)` compares two runs.
+- **Not covered:** symlinks in fixtures, spending cap, progress, stop and resume (test those directly), a runner for the framework exports.
+
+## Files
+
+`fakeFs({ rename?, stat? })` is an in-memory `FsBackend` with `files`, `failWrite` and `failRead`. `gate()` is a promise opened by hand.

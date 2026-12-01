@@ -27,9 +27,10 @@ export default defineConfig({
       '@buildaharness/react': resolve(__dirname, 'packages/react/src/index.ts'),
       '@buildaharness/harness': resolve(__dirname, 'packages/harness/src/index.ts'),
       '@buildaharness/aielia': resolve(__dirname, 'packages/aielia/src/index.ts'),
-      // exact: the package also has the subpaths ./testkit and ./manifest.json
+      // exact: the package also has the subpaths ./testkit, ./manifest.json and ./parts.json
       '@buildaharness/nodes/testkit': resolve(__dirname, 'packages/nodes/src/testkit.ts'),
       '@buildaharness/nodes/manifest.json': resolve(__dirname, 'packages/nodes/manifest.json'),
+      '@buildaharness/nodes/parts.json': resolve(__dirname, 'packages/nodes/parts.json'),
       '@buildaharness/nodes': resolve(__dirname, 'packages/nodes/src/index.ts'),
     },
   },

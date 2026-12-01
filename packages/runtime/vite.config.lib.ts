@@ -36,6 +36,7 @@ export default defineConfig({
         approval: resolve(__dirname, 'src/approval.ts'),
         changes: resolve(__dirname, 'src/changes.ts'),
         app: resolve(__dirname, 'src/app.ts'),
+        testkit: resolve(__dirname, 'src/testkit.ts'),
       },
       formats: ['es'],
     },

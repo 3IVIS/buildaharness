@@ -105,7 +105,7 @@ interface Entry {
 }
 
 const KIND = 'mail_send'
-const MAYBE_SENT_WARNING = 'An earlier attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
+export const MAYBE_SENT_WARNING = 'An earlier attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
 
 /** Refused by our own switch, before anything reached the server. Every other failure of `send` may have delivered the message. */
 const certainlyNotSent = (e: unknown): boolean => e instanceof EmailProviderError && e.code === 'not_permitted'
@@ -304,6 +304,12 @@ export class SendCoordinator {
   }
 
   status(id: string): SendStatus { return this.require(id).status }
+
+  /** The message as it must be approved now, while it waits for approval. */
+  staged(id: string): StagedSend | undefined {
+    const e = this.entries.get(id)
+    return e?.status === 'staged' ? present(e.pending) : undefined
+  }
 
   private require(id: string): Entry {
     const e = this.entries.get(id)

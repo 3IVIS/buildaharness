@@ -33,3 +33,11 @@ A code node that declares support for a target is exported as a call to the node
 (`packages/node-service/README.md`), which runs it. A model node is exported only as a step of `map_nodes`, and only if
 it says as data how its answer is read (`answer` in its declaration): the compilers generate the call and the check from
 that, so the node's own code must do the same. A model node on its own is not exported yet.
+
+## Part descriptions
+
+`src/parts/` describes every shared part of `@buildaharness/runtime` and `@buildaharness/app-node` as data
+(`PartDescription`, `src/parts/types.ts`); `parts.json` is the manifest the canvas and a generator read
+(`npm run gen:parts -w packages/nodes`). `test/parts.test.ts` fails when a shared export has no description, when a
+description names an export, input, output field, status, error, heading or test that does not exist, or when
+`parts.json` is stale. Support is `missing` for every framework until a test file that names the part runs it there.

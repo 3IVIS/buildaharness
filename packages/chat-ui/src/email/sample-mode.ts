@@ -1,5 +1,5 @@
 import type { ILLMClient } from '@buildaharness/runtime'
-import { EmailWorkbench, FakeEmailProvider, OfflineEmailSession, type EmailProvider, generateSyntheticMailbox, type Folder, type Message, type ScoredTodo } from '@buildaharness/aielia'
+import { FakeEmailProvider, OfflineEmailSession, createMailboxEmailApp, type MailboxEmailApp, type EmailProvider, generateSyntheticMailbox, type Folder, type Message, type ScoredTodo } from '@buildaharness/aielia'
 
 /** The backend name of the sample: what a failed step reads to say "this is a sample" rather than "check your key". */
 export const SAMPLE_BACKEND = 'sample'
@@ -33,8 +33,11 @@ export interface SampleMailbox {
   todo: ScoredTodo[]
   /** Mail the sample judges probably spam, with the reason (from the generator's labels; no model is called). */
   spam: Array<{ threadId: string; subject: string; sender: string; reason: string }>
-  /** Live mailboxes with a model: the capabilities (catch-up, spam, rules, to-do, ask) over this mailbox, read-only. */
-  workbench?: EmailWorkbench
+  /**
+   * What the screen can have done with this mailbox (the shared app interface). Server search always; catch-up, spam, rules, to-do, ask, draft and
+   * confirmed filing moves only on a live mailbox with a model (`describe()` says which). Nothing here sends mail.
+   */
+  app: MailboxEmailApp
   /** Whether confirmed moves may be made now (the account's move switch, and a way to carry them out). */
   canMove?: () => boolean
   /** A chat message is answered at once with the sample message; nothing is recorded. */
@@ -61,5 +64,5 @@ export async function createSampleMailbox(): Promise<SampleMailbox> {
   const inboxFolder = folders.find((f) => f.kind === 'inbox')
   const page = inboxFolder ? await provider.listMessages(inboxFolder.id, { limit: 200 }) : { items: [] as Message[] }
   const inbox = [...page.items].sort((a, b) => b.date.localeCompare(a.date))
-  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, ask: async () => ({ reply: `${SAMPLE_MESSAGE}.`, model: SAMPLE_BACKEND }) }
+  return { provider, llm: sampleLlm(), folders, inbox, todo, spam, app: createMailboxEmailApp({ provider }), ask: async () => ({ reply: `${SAMPLE_MESSAGE}.`, model: SAMPLE_BACKEND }) }
 }

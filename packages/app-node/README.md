@@ -13,7 +13,27 @@ The Node.js half of the shared app parts. The parts that also run in a browser a
 | `nodeResolver()` | `AddressResolver` over the system's DNS | rejects as `dns.lookup` does |
 
 `AppIdentity`, `ConfigStore` and `defineSettings` (the settings table) are in `@buildaharness/runtime`. Aielia imports
-all of these. A command-line base is not built yet. Framework exports: these parts are about the app, not a flow.
+all of these. Framework exports: these parts are about the app, not a flow.
+
+## Command-line base
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
 
 ## Place in the stack
 

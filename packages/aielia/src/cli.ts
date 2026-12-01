@@ -45,11 +45,22 @@ import { createResendSender, type SendEmail } from './email.js'
 import { createSmtpSender } from './email-smtp.js'
 import { braveSearch } from '@buildaharness/runtime/web'
 import { resolveConfig, validateConfig, ConfigValidationError, type AssistantConfig, type ConfigStore } from './config.js'
-import { appPaths, jsonConfigStore } from '@buildaharness/app-node'
+import {
+  appPaths,
+  jsonConfigStore,
+  createLineQueue,
+  createPrompter,
+  formatCommandHelp,
+  isQuitCommand,
+  stripTerminalControls,
+  StartupError,
+  type SelectOption,
+} from '@buildaharness/app-node'
+import { CLI_COMMANDS } from './commands.js'
 import { AIELIA_IDENTITY } from './config-identity.js'
 import { applyLayerSettings, formatLayerListing, layerWarnings, sanitizeLayerChoices, withLayerChoice, LayerSettingError } from './layer-settings.js'
 import { isConfigKey, findInvalidNumericSettings, envOverridesFromProcessEnv, parseConfigValue, ConfigValueParseError, formatConfigListing, ENV_VAR_FOR_CONFIG_KEY, CONFIG_KEYS } from './cli-config.js'
-import { stripTerminalControls, formatHelp, isQuitCommand, formatStatus, formatTranscriptMarkdown, defaultExportFilename, formatMemorySummary, formatMemoryExport, defaultMemoryExportFilename, formatSearchResults, formatGoalGraphState, formatNextSteps, formatCostSummary, formatDoctorReport, formatUndoLogListing, formatMemoryPendingOutcome, formatMemoryHistory, formatMemoryArchive, formatMemoryStatus } from './cli-session.js'
+import { formatStatus, formatTranscriptMarkdown, defaultExportFilename, formatMemorySummary, formatMemoryExport, defaultMemoryExportFilename, formatSearchResults, formatGoalGraphState, formatNextSteps, formatCostSummary, formatDoctorReport, formatUndoLogListing, formatMemoryPendingOutcome, formatMemoryHistory, formatMemoryArchive, formatMemoryStatus } from './cli-session.js'
 import { formatMemoryEvents } from './memory-events.js'
 import { formatSpendCapStatus } from './spend-cap.js'
 import { checkProxyHealth, checkClaudeCli, checkWorkspaceRoot, checkDataDirWritable, checkMemoryHealth } from './doctor-checks.js'
@@ -205,18 +216,8 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   )
 }
 
-/**
- * One choice in a structured multi-option prompt (Phase 7 of the internal plan
- * — the numbered/arrow-key approval selector). `key` is both the single-character shortcut shown
- * inline next to the option and the value `askSelect` resolves with; callers order options with
- * the safe/fail-closed choice last, matching `askYesNo`'s own "no real answer → treat as declined"
- * convention (see `askSelect`'s default implementation below, and `ink-select-prompt.tsx`'s
- * `SelectPrompt`, which renders this same list with arrow-key highlight + per-key shortcuts).
- */
-export interface SelectOption {
-  key: string
-  label: string
-}
+/** One choice of the approval selector: `key` is typed (or its number) and is what `askSelect` resolves with; the safe choice goes last. */
+export type { SelectOption }
 
 export interface RunCliOptions {
   /**
@@ -264,7 +265,7 @@ export interface RunCliOptions {
 }
 
 export interface CliInstance {
-  /** Parses and dispatches one line of input exactly as the REPL's 'line' handler does (same dispatchQueue serialization) — the seam cli.test.ts drives command dispatch through without a live TTY. */
+  /** Parses and dispatches one line of input exactly as the REPL's 'line' handler does (same one-at-a-time queue) — the seam cli.test.ts drives command dispatch through without a live TTY. */
   dispatchLine(line: string): Promise<void>
   /** Keys of the slash-command dispatch table; the parity test compares them with COMMAND_REGISTRY. */
   commandNames: string[]
@@ -744,7 +745,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   }
 
   function printHelp(): void {
-    printSafe(`\n${formatHelp()}\n`)
+    printSafe(`\n${formatCommandHelp(CLI_COMMANDS)}\n`)
   }
 
   /** Ends the current conversation: clears transcript/facts/plan state and resets local display state so /why, /sources, /plan immediately reflect the fresh session instead of showing stale data. */
@@ -1537,94 +1538,36 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     }
   }
 
-  // Fails closed: a non-TTY (piped/scripted) stdin is read and closed eagerly by readline,
-  // often before a slow turn (one that ran tool calls before hitting a risk gate) even reaches
-  // this prompt — rl.question() then throws ERR_USE_AFTER_CLOSE instead of ever reading an
-  // answer. Left uncaught, that exception unwound past this function entirely: the caller's
-  // `confirmed` was never assigned, "Cancelled." was never logged, and the line meant as the
-  // answer was left to be dispatched as its own ordinary chat turn instead (readline had already
-  // queued it as a 'line' event before this prompt ever ran) — a HIGH-risk/destructive request
-  // was silently neither approved nor declined rather than being safely stopped. Any failure to
-  // read a real answer must resolve to "no" (never "yes"), so a broken/absent confirmation
-  // channel can't be mistaken for approval.
+  // The prompts are the shared fail-closed ones (@buildaharness/app-node): any failure to read a real answer is "no", never
+  // "yes". A piped stdin is often read and closed before a slow turn reaches its approval prompt; that must decline, not
+  // leave the action neither approved nor declined. Each `options.ask*` is a test/TUI seam that never touches stdin.
+  const prompter = createPrompter({
+    source: rl,
+    say: printSafe,
+    decline: nonInteractiveApprovalMode === 'decline',
+    declineNotice: '[non-interactive mode: auto-declining — ASSISTANT_NON_INTERACTIVE_APPROVAL=decline]',
+    isYes: (answer) => answer.toLowerCase().startsWith('y'),
+    // A question still waiting when stdin closes is left unanswered, as this CLI always has: nothing is approved.
+    pendingAtClose: 'leave',
+  })
+
   function askYesNo(question: string): Promise<boolean> {
-    // Test-only seam: bypasses stdin/readline entirely, same "never touches stdin" shape as the
-    // nonInteractiveApprovalMode === 'decline' branch below, just with a caller-scripted answer
-    // instead of a hardcoded decline.
-    if (options.askYesNo) return options.askYesNo(question)
-    // A designed decision, not a fallback: never touches stdin, so there's no readline race to
-    // land in — unlike the catch below, this path is reached deterministically on every
-    // approval gate, not only when reading the answer happens to fail.
-    if (nonInteractiveApprovalMode === 'decline') {
-      printSafe(`\n[non-interactive mode: auto-declining — ASSISTANT_NON_INTERACTIVE_APPROVAL=decline]`)
-      return Promise.resolve(false)
-    }
-    return new Promise((resolve) => {
-      try {
-        rl.question(question, (answer) => resolve(answer.trim().toLowerCase().startsWith('y')))
-      } catch {
-        printSafe(`\n[could not read a response — treating as declined]`)
-        resolve(false)
-      }
-    })
+    return options.askYesNo ? options.askYesNo(question) : prompter.confirm(question)
   }
 
-  /**
-   * Free-text counterpart of askYesNo, for the clarification sub-loop's option numbers, edit
-   * notes, and "Other" free text. handleClarification's own nonInteractiveApprovalMode ===
-   * 'decline' branch returns before ever calling this, so — unlike askYesNo — there's no decline
-   * branch to mirror here; the same fail-closed "never throw past the caller" shape still applies
-   * for the read-failure case, just resolving to an empty string (an unrecognized/ignored answer,
-   * see printClarificationQuestion's callers) instead of askYesNo's "treat as declined" boolean.
-   */
+  /** Free text, for the clarification sub-loop and plan edits. A read failure is a blank (ignored) answer, and ends the sub-loop. */
   let inputUnavailable = false
   function askLine(question: string): Promise<string> {
-    // Test-only seam — same shape as askYesNo's own.
     if (options.askLine) return options.askLine(question)
-    return new Promise((resolve) => {
-      try {
-        rl.question(question, (answer) => resolve(answer.trim()))
-      } catch {
-        inputUnavailable = true
-        printSafe(`\n[could not read a response — treating as blank]`)
-        resolve('')
-      }
+    return prompter.ask(question).then((answer) => {
+      if (answer === undefined) inputUnavailable = true
+      return answer ?? ''
     })
   }
 
-  /**
-   * Structured multi-option counterpart of askYesNo/askLine (Phase 7's approval selector). The
-   * Ink shell overrides this with `PromptBridge.askSelect`, which routes to `SelectPrompt`'s
-   * real arrow-key/shortcut-key UI (`ink-select-prompt.tsx`); this plain-`readline` fallback is
-   * what a non-TUI REPL (or a piped/non-interactive session) actually reads from. Resolves with
-   * the chosen option's `key` — never the option's index or label. `selectOptions` is ordered by
-   * every call site with its safe/fail-closed choice last (mirroring askYesNo's own "no real
-   * answer → treat as declined" direction), and every failure-to-read path here resolves to that
-   * last option's key, never the first — same fail-closed reasoning as askYesNo's own doc comment
-   * above.
-   */
+  /** The approval selector. The Ink shell overrides it with `PromptBridge.askSelect`. Resolves with the chosen option's `key`. */
   function askSelect(question: string, selectOptions: SelectOption[]): Promise<string> {
-    // Test-only seam — same shape as askYesNo's/askLine's own.
-    if (options.askSelect) return options.askSelect(question, selectOptions)
-    const fallbackKey = selectOptions[selectOptions.length - 1]!.key
-    if (nonInteractiveApprovalMode === 'decline') {
-      printSafe(`\n[non-interactive mode: auto-declining — ASSISTANT_NON_INTERACTIVE_APPROVAL=decline]`)
-      return Promise.resolve(fallbackKey)
-    }
-    const optionLines = selectOptions.map((option, i) => `  ${i + 1}) [${option.key}] ${option.label}`).join('\n')
-    return new Promise((resolve) => {
-      try {
-        rl.question(`${question}\n${optionLines}\n> `, (answer) => {
-          const trimmed = answer.trim().toLowerCase()
-          const byKey = selectOptions.find((option) => option.key.toLowerCase() === trimmed)
-          const byIndex = /^\d+$/.test(trimmed) ? selectOptions[Number(trimmed) - 1] : undefined
-          resolve((byKey ?? byIndex)?.key ?? fallbackKey)
-        })
-      } catch {
-        printSafe(`\n[could not read a response — treating as declined]`)
-        resolve(fallbackKey)
-      }
-    })
+    return options.askSelect ? options.askSelect(question, selectOptions) : prompter.select(question, selectOptions)
   }
 
   // Refreshes `config`/`overriddenKeys` from disk and rebuilds `assistant` so a persisted
@@ -1840,7 +1783,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   // (/why, /sources, a plain turn) but not for /config: two concurrent handleConfigCommand
   // calls read and validate against the same in-memory `config` before either's update lands,
   // which can both corrupt the on-screen result and validate against stale state. Chaining
-  // every dispatch onto `dispatchQueue` makes the loop a real REPL — one command fully
+  // every dispatch onto one line queue makes the loop a real REPL — one command fully
   // resolves before the next begins — matching what a human typing into the prompt would
   // experience anyway.
   async function dispatchOne(message: string): Promise<void> {
@@ -1895,21 +1838,11 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   }
 
   let quitting = false
-  let dispatchQueue: Promise<void> = Promise.resolve()
-  // One command fully resolves before the next begins — see the comment this used to carry
-  // inline here (still true): readline's 'line' event doesn't wait for a previous line's async
-  // handler, so piped/pasted multi-line input (or a test calling dispatchLine back to back)
-  // could otherwise dispatch several commands concurrently, corrupting /config's read-modify-write.
-  function enqueue(message: string): Promise<void> {
-    const result = dispatchQueue
-      .then(() => dispatchOne(message))
-      // An unexpected throw here must not poison the queue for lines dispatched after it.
-      .catch((err) => {
-        console.error('[unexpected error]', err)
-      })
-    dispatchQueue = result
-    return result
-  }
+  // One command fully resolves before the next begins (see the comment above dispatchOne). An unexpected throw must not
+  // poison the queue for lines dispatched after it.
+  const { enqueue } = createLineQueue(dispatchOne, (err) => {
+    console.error('[unexpected error]', err)
+  })
 
   function isKnownCommand(message: string): boolean {
     const [token] = message.split(/\s+/)
@@ -2001,7 +1934,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
  * at all — `main()` behaves byte-for-byte as it does today in both those cases.
  */
 /** A reason the assistant refuses to start (invalid configuration, unusable environment): shown to the user verbatim, exit code 1. */
-export class StartupError extends Error {}
+export { StartupError }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   try {

@@ -19,7 +19,7 @@ export interface LocalMailboxOptions {
   now?: Date
   /** The app's own model connection. With it the mailbox gets the capabilities (catch-up, spam, rules, to-do, chat); without it the chat says it is not connected. */
   llm?: ILLMClient
-  /** Everything the capabilities do (model calls with their prompts, tool calls, results), for the activity panel. */
+  /** Everything the capabilities do (model calls with their prompts, tool calls, results): the trace, not what the person is shown. */
   onEvent?: (e: WorkbenchEvent) => void
 }
 

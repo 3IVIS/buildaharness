@@ -18,3 +18,6 @@ export type { ActionKind, Pending, PendingStore } from '@buildaharness/runtime'
 export { createChangeLog, adapterLogStore, InMemoryAdapter } from '@buildaharness/runtime'
 export type { Subject, ChangeEntry, LogRecord } from '@buildaharness/runtime'
 export { createJobRunner, createActivityLog } from '@buildaharness/runtime'
+// The app-to-screen interface. It takes actions, approvals and a job runner, never a client.
+export { createAppSession, resultOf } from '@buildaharness/runtime'
+export type { ActionSpec, AppActionContext, AppEvent, AppSession, Decision, StopSupport } from '@buildaharness/runtime'

@@ -45,6 +45,10 @@
     "./app": {
       "import": "./dist/app.js",
       "types": "./dist/app.d.ts"
+    },
+    "./testkit": {
+      "import": "./dist/testkit.js",
+      "types": "./dist/testkit.d.ts"
     }
   },
   "publishConfig": {

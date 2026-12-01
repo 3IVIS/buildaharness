@@ -1,23 +1,19 @@
 /**
  * The one list of slash commands, and which surface handles each. The CLI's /help is projected from it
- * (cli-session.ts), and two parity tests fail when a surface and this list disagree: cli.test.ts
+ * (cli.ts), and two parity tests fail when a surface and this list disagree: cli.test.ts
  * (the dispatch table) and chat-ui's composer-commands.test.ts (the commands the composer intercepts).
  * Pure data: no node:* and no DOM imports, so the browser build can read it.
  */
 
+// Type only: app-node is Node code and must not reach the browser bundle.
+import type { CommandSpec as BaseCommandSpec } from '@buildaharness/app-node'
+
 export type CommandSurfaces = 'both' | 'cli-only' | 'gui-only'
 
-export interface CommandSpec {
-  /** The command and any fixed subcommand words, no arguments: '/memory export'. The first word is the dispatch key. */
-  name: string
-  /** What /help prints for it, arguments included. */
-  usage: string
-  description: string
+export interface CommandSpec extends BaseCommandSpec {
   surfaces: CommandSurfaces
   /** Required unless surfaces is 'both': why the other surface does not have it. 'planned: <phase>' marks a gap the surface-unification plan closes. */
   reason?: string
-  /** Other dispatch keys that run the same command ('/new' for '/clear'). */
-  aliases?: string[]
 }
 
 const APP_CONTROL = 'the apps use a UI control instead of a composer command'
@@ -60,6 +56,9 @@ export const COMMAND_REGISTRY: CommandSpec[] = [
   { name: '/layers settings', usage: '/layers settings', description: 'List reasoning layers with cost/evidence; /layers on|off|reset <id> to change', surfaces: 'cli-only', reason: `${APP_CONTROL} (Settings)` },
   { name: '/checkpoint', usage: '/checkpoint [clear]', description: 'Inspect, or clear, a stuck in-progress harness checkpoint', surfaces: 'cli-only', reason: 'the apps have no checkpoint inspector yet' },
 ]
+
+/** The entries the CLI's /help lists, in registry order — add a command to the registry, not here. */
+export const CLI_COMMANDS: CommandSpec[] = COMMAND_REGISTRY.filter((c) => c.surfaces !== 'gui-only')
 
 /**
  * Capabilities that are CLI-only on purpose and are not slash commands, so they have no registry entry above.

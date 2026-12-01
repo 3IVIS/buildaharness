@@ -94,7 +94,6 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const generation = useRef(0)
   const factsCheck = useCallback(() => permissionsRef.current.checkDraftFacts !== false, [])
   const [llm, setLlm] = useState<ILLMClient | undefined>()
-  const [activity, setActivity] = useState<WorkbenchEvent[]>([])
 
   // A supervised test session can switch on a record of what is done here (only when the app was started with the monitor path; see monitor.ts).
   useEffect(() => {
@@ -154,10 +153,9 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     try {
       let box = loaded.current.get(id)
       if (!box) {
-        setActivity([])
         const privacy = await loadLocalPrivacy(settings, id)
         const windowDays = await windowFor(settings, localAccountId(id))
-        box = await createLocalMailbox({ source: kit.source, accountIds: [id], privacy, windowDays, factsCheck, ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
+        box = await createLocalMailbox({ source: kit.source, accountIds: [id], privacy, windowDays, factsCheck, ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(id, box)
       }
@@ -180,8 +178,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     try {
       let box = loaded.current.get(rec.id)
       if (!box) {
-        setActivity([])
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: await windowFor(settings, rec.id, rec.windowDays), factsCheck, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => { setActivity((a) => [...a.slice(-300), e]); monitorLog('workbench', briefly(e)) } })
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: await windowFor(settings, rec.id, rec.windowDays), factsCheck, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(rec.id, box)
       }
@@ -331,7 +328,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     permissionsRef.current = DEFAULT_MAIL_PERMISSIONS
     setMailPermissions(DEFAULT_MAIL_PERMISSIONS)
     remote.current.clear(); loaded.current.clear()
-    setSaved([]); setSettingsAccounts([]); setChosen(undefined); setActivity([])
+    setSaved([]); setSettingsAccounts([]); setChosen(undefined)
     await backToSample()
   }
 
@@ -416,7 +413,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
           {busy && <span role="status"> Reading this account…</span>}
         </div>
       )}
-      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} onConnect={() => void openSetup()} appSwitch={appSwitch} activity={activity} />
+      <SampleMailboxView key={mailboxVersion} sample={mailbox} spendNotice={spendNotice} onConnect={() => void openSetup()} appSwitch={appSwitch} />
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import type { ILLMClient } from '@buildaharness/runtime'
-import { EmailWorkbench, type EmailProvider, type InMemoryEmailCache, type Message, type ReviewWindow, type WorkbenchEvent } from '@buildaharness/aielia'
+import { EmailWorkbench, createMailboxEmailApp, resultOf, type EmailProvider, type InMemoryEmailCache, type Message, type ReviewWindow, type WorkbenchEvent } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 
 export interface MailboxPart { provider: EmailProvider; cache: InMemoryEmailCache; suffix: string }
@@ -25,7 +25,7 @@ export interface AssembleOptions {
 
 /**
  * The part every route shares: from synced providers and caches to the mailbox the Email screen shows (folders, inbox, one folder's messages, the
- * workbench with the capabilities, the chat). Apple Mail and every sign-in route end here, so a task behaves the same whichever route the mail came by.
+ * app with the capabilities, the chat). Apple Mail and every sign-in route end here, so a task behaves the same whichever route the mail came by.
  * The capabilities run on the FIRST part.
  */
 export async function assembleMailbox(parts: MailboxPart[], o: AssembleOptions): Promise<SampleMailbox> {
@@ -44,16 +44,17 @@ export async function assembleMailbox(parts: MailboxPart[], o: AssembleOptions):
     await workbench.refresh()
   }
   const wb = workbench
+  const app = createMailboxEmailApp({ provider: first, ...(wb ? { workbench: wb } : {}) })
   return {
     provider: first, folders, inbox, todo: [], spam: [],
     live: { label: o.label, serverSearch: o.serverSearch },
     ...(o.windowDays === 'all' ? {} : { windowDays: o.windowDays }),
     loadFolder,
-    ...(wb ? { workbench: wb } : {}),
+    app,
     ...(o.canMove ? { canMove: o.canMove } : {}),
     ask: wb
       ? async (text: string) => {
-          const a = await wb.ask(text)
+          const a = await resultOf(app.start('ask', { question: text }))
           return { reply: a.cited.length ? `${a.reply}\n\nFrom: ${a.cited.map((c) => c.subject).join('; ')}` : a.reply, model: 'app' }
         }
       : async () => ({ reply: 'Aielia\'s mail chat is not connected to a model here, so it cannot answer about this mailbox. You can still read and search it.', model: 'local' }),

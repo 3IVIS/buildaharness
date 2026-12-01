@@ -7,7 +7,8 @@
   "type": "module",
   "files": [
     "dist",
-    "manifest.json"
+    "manifest.json",
+    "parts.json"
   ],
   "exports": {
     ".": {
@@ -18,13 +19,15 @@
       "types": "./dist/testkit.d.ts",
       "import": "./dist/testkit.js"
     },
-    "./manifest.json": "./manifest.json"
+    "./manifest.json": "./manifest.json",
+    "./parts.json": "./parts.json"
   },
   "scripts": {
     "build": "vite build --config vite.config.lib.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "gen:manifest": "npm run build && node scripts/gen-manifest.mjs"
+    "gen:manifest": "npm run build && node scripts/gen-manifest.mjs",
+    "gen:parts": "vite-node scripts/gen-parts.ts"
   },
   "dependencies": {
     "@buildaharness/flow-spec": "^1.1.0",
