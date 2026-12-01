@@ -3,8 +3,8 @@ import type { FsBackend } from '../memory/fs-backend'
 import type { ChangeEntry, Subject } from './change-log'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
 
-/** Text I/O only: a binary file read as text and written back would be corrupted, so U+FFFD marks content that is not captured. */
-export const looksBinary = (content: string): boolean => content.includes('\uFFFD')
+/** Text I/O only: a binary file read as text and written back would be corrupted, so U+FFFD or a NUL byte marks content that is not captured. */
+export const looksBinary = (content: string): boolean => content.includes('\uFFFD') || content.includes('\u0000')
 
 /** One file per id (relative to the root, or absolute inside it); the state is its text. */
 export function fileSubject(fs: FsBackend, root: string): Subject<string> {

@@ -3,6 +3,7 @@ import { UNTRUSTED_CONTENT_PROMPT } from '@buildaharness/runtime'
 import { describe, expect, it } from 'vitest'
 import { NEEDS_ACTION, PROMPT } from '../src/judgements/needs-action.js'
 import { answer, judgesEverything, setup, shownIds } from './helpers.js'
+import { reviewLines } from '../src/render.js'
 
 const wrapped = (id: string, text: string): string => `<untrusted_external_content>\nDocument: ${id}\n\n${text}\n</untrusted_external_content>`
 
@@ -70,6 +71,13 @@ describe('review', () => {
     const retry = setup({ files: { 'a.txt': 'x' }, model: [{ replies: [{ fail: 'overloaded' }], reply: undefined }, { reply: answer({ documentId: 'a.txt', needsAction: false, reason: 'fine' }) }] })
     await retry.run('review')
     expect((await retry.run('review')).result.written).toHaveLength(1)
+  })
+
+  it('says why a call failed, with the error text', async () => {
+    const s = setup({ files: { 'a.txt': 'x' }, model: [{ reply: { fail: 'overloaded' } }] })
+    const r = (await s.run('review')).result
+    expect(r.firstError).toMatchObject({ kind: 'call_failed', message: expect.stringContaining('overloaded') })
+    expect(reviewLines(r).join('\n')).toContain('First error (call failed):')
   })
 
   it('ignores an answer about a document that was not in the batch, or given twice', async () => {

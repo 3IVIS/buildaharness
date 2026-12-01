@@ -8,7 +8,7 @@ import { createMover, createMoveApprovals } from './decisions/move.js'
 import { IDENTITY } from './identity.js'
 import type { Verdict } from './judgements/needs-action.js'
 import { createModel, type Model } from './model.js'
-import { dataAdapter, documentFolder, fileSettingsStore, folderOf, type Platform } from './ports.js'
+import { dataAdapter, documentFolder, folderOf, type Platform } from './ports.js'
 import type { Config } from './settings.js'
 
 export interface App {
@@ -20,7 +20,7 @@ export interface App {
   model(): Promise<Model>
 }
 
-export function createApp(config: Config, platform: Pick<Platform, 'fs' | 'dataDir' | 'client'>): App {
+export function createApp(config: Config, platform: Pick<Platform, 'fs' | 'dataDir' | 'settings' | 'client'>): App {
   const { fs } = platform
   const root = folderOf(config)
   const adapter = dataAdapter(platform)
@@ -33,7 +33,7 @@ export function createApp(config: Config, platform: Pick<Platform, 'fs' | 'dataD
   const getModel = (client?: ILLMClient): Promise<Model> => {
     if (!model) {
       if (!client && !config.apiKey) throw new AppActionError(`No API key is set. Run: ${IDENTITY.id} config set apiKey <key>`)
-      model = createModel(config, fileSettingsStore(adapter), client)
+      model = createModel(config, platform.settings, client)
     }
     return model
   }
@@ -43,7 +43,7 @@ export function createApp(config: Config, platform: Pick<Platform, 'fs' | 'dataD
     approvals,
     jobs: createJobRunner(),
     actions: {
-      review: review({ folder, judged, ready: async () => void (await getModel(platform.client)), ask: async (system, user, signal) => (await getModel(platform.client)).askNeedsAction(system, user, signal) }),
+      review: review({ folder, judged, ready: async () => void (await getModel(platform.client)), ask: async (system, user, options) => (await getModel(platform.client)).askNeedsAction(system, user, options) }),
       list: list(folder),
       move: planMove({ folder, judged, mover }),
       undo: undo(mover),

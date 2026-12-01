@@ -3,19 +3,21 @@ import {
   createCapMeter,
   createCappedClient,
   createModelClient,
+  textModelOf,
   defaultModelForBackend,
   withCallType,
   type CapMeter,
   type ILLMClient,
   type SettingsStore,
+  type TextModel,
 } from '@buildaharness/runtime'
 import { NEEDS_ACTION } from './judgements/needs-action.js'
 import type { Config } from './settings.js'
 
 export interface Model {
   meter: CapMeter
-  /** The text model a judgement takes: the instructions, the user message, and a signal that cancels the call. */
-  askNeedsAction(system: string, user: string, signal?: AbortSignal): Promise<string>
+  /** The text model a judgement takes, with the design's temperature and token limit; a call may bring a signal that cancels it. */
+  askNeedsAction: TextModel
 }
 
 export async function createModel(config: Config, store: SettingsStore, client?: ILLMClient): Promise<Model> {
@@ -30,13 +32,6 @@ export async function createModel(config: Config, store: SettingsStore, client?:
   const capped = withCallType(createCappedClient(inner, meter, { getCapUsd: () => config.capUsd }), 'needs-action')
   return {
     meter,
-    askNeedsAction: (system, user, signal) =>
-      capped.callChatSync(
-        [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        { temperature: NEEDS_ACTION.temperature, maxTokens: NEEDS_ACTION.maxTokens, ...(signal ? { signal } : {}) },
-      ),
+    askNeedsAction: textModelOf(capped, { temperature: NEEDS_ACTION.temperature, maxTokens: NEEDS_ACTION.maxTokens }),
   }
 }

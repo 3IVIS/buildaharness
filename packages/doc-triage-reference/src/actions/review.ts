@@ -1,4 +1,4 @@
-import { judgeBatch, listDocuments, type ActionSpec, type DocumentFolder, type RecordStore } from '@buildaharness/runtime'
+import { judgeBatch, listDocuments, type ActionSpec, type DocumentFolder, type JudgeError, type RecordStore, type TextModel } from '@buildaharness/runtime'
 import { z } from 'zod'
 import { NEEDS_ACTION, needsAction, type Verdict } from '../judgements/needs-action.js'
 
@@ -9,7 +9,7 @@ export interface ReviewDeps {
   judged: RecordStore<Verdict>
   /** Makes the model, and fails here, before anything is read, if it cannot be made (no key). Other actions never need one. */
   ready(): Promise<void>
-  ask(system: string, user: string, signal?: AbortSignal): Promise<string>
+  ask: TextModel
 }
 
 /** Every outcome is kept apart: written, already done, not judged (with why), no usable answer, call failed, never asked. */
@@ -22,6 +22,8 @@ export interface ReviewResult {
   failed: string[]
   notAsked: string[]
   failedCalls: number
+  /** The first call error, with its text (outside text: show it as such). */
+  firstError?: JudgeError
   /** What the listing left out, with why. For the person only: never sent to a model. */
   skippedPaths: { path: string; reason: string }[]
   truncated?: string
@@ -53,6 +55,7 @@ export function review(deps: ReviewDeps): ActionSpec<z.infer<typeof Input>, Revi
         failed: result.failed,
         notAsked: result.notAsked,
         failedCalls: result.failedCalls,
+        ...(result.firstError ? { firstError: result.firstError } : {}),
         skippedPaths: found.skipped,
         ...(found.truncated ? { truncated: found.truncated } : {}),
       }

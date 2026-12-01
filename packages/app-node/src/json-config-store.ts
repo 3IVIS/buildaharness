@@ -1,7 +1,6 @@
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises'
-import { randomBytes } from 'node:crypto'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import type { ConfigStore } from '@buildaharness/runtime'
+import { writeFileAtomic } from './atomic-write.js'
 
 function isEnoent(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ENOENT'
@@ -49,12 +48,8 @@ export function jsonConfigStore<C extends object>(path: string, opts: { warn?(me
   const writePatch = async (patch: Partial<C>): Promise<void> => {
     const existing = await load()
     const merged = { ...existing, ...patch }
-    await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-    const tempPath = `${path}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`
-    // The file may hold API keys and passwords in plain text: owner-only, never world-readable (the temp file is
-    // new on every save, so the mode always applies and the rename carries it over the old, possibly 0644, file).
-    await writeFile(tempPath, JSON.stringify(merged, null, 2), { encoding: 'utf-8', mode: 0o600 })
-    await rename(tempPath, path)
+    // The file may hold API keys and passwords in plain text: owner-only, never world-readable.
+    await writeFileAtomic(path, JSON.stringify(merged, null, 2))
   }
 
   return {

@@ -182,6 +182,9 @@
             },
             "failedCalls": {
               "type": "number"
+            },
+            "firstError": {
+              "type": "object"
             }
           }
         },
@@ -234,7 +237,8 @@
               "unanswered": "unanswered",
               "failed": "failed",
               "notAsked": "notAsked",
-              "failedCalls": "failedCalls"
+              "failedCalls": "failedCalls",
+              "firstError": "firstError"
             }
           },
           {
@@ -269,6 +273,7 @@
         "failed",
         "notAsked",
         "failedCalls",
+        "firstError",
         "skippedPaths",
         "truncated"
       ]

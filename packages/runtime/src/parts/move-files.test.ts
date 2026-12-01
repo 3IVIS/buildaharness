@@ -312,3 +312,43 @@ describe('createFileMover', () => {
     expect(seen.length).toBeGreaterThan(0)
   })
 })
+
+describe('planMoves', () => {
+  it('keeps the moves staging accepts and says why it left the others out', async () => {
+    const t = app({ files: { 'a.txt': 'a', 'b.txt': 'b', 'c.txt': 'c', 'd.txt': 'd', 'e.txt': 'e', 'taken.txt': 'x' } })
+    await t.ready
+    const plan = await t.mover.planMoves([
+      { from: 'a.txt', to: 'out/a.txt' },
+      { from: 'b.txt', to: 'out/b\u202e.txt' },
+      { from: 'c.txt', to: 'out/c.' },
+      { from: 'missing.txt', to: 'out/missing.txt' },
+      { from: 'd.txt', to: 'taken.txt' },
+      { from: 'e.txt', to: 'out/a.txt' },
+      { from: 'a.txt', to: 'out/again.txt' },
+      { from: 'x', to: 3 as unknown as string },
+    ])
+    expect(plan.moves).toEqual([{ from: 'a.txt', to: 'out/a.txt' }])
+    expect(plan.later).toEqual([])
+    expect(plan.refused.map((r) => r.from)).toEqual(['b.txt', 'c.txt', 'missing.txt', 'd.txt', 'e.txt', 'a.txt', 'x'])
+    expect(plan.refused[0]!.reason).toContain('not allowed in a name')
+    expect(plan.refused[0]!.reason).toContain('\\u{202e}') // escaped, safe to show
+    expect(plan.refused[1]!.reason).toContain('dot or a space')
+    expect(plan.refused[2]!.reason).toContain('does not exist')
+    expect(plan.refused[3]!.reason).toContain('already exists')
+    expect(plan.refused[4]!.reason).toContain('Two files')
+    expect(plan.refused[5]!.reason).toContain('listed twice')
+    // what it keeps stages without a throw
+    await expect(t.approvals.stage('move', { moves: plan.moves })).resolves.toBeDefined()
+  })
+
+  it('refuses a destination that is another planned file, and holds back what is over the limit', async () => {
+    const t = app({ files: { 'a.txt': 'a', 'b.txt': 'b', 'c.txt': 'c', 'd.txt': 'd' }, maxMoves: 2 })
+    await t.ready
+    const chain = await t.mover.planMoves([{ from: 'a.txt', to: 'b.txt' }, { from: 'b.txt', to: 'x/b.txt' }])
+    expect(chain.moves).toEqual([{ from: 'b.txt', to: 'x/b.txt' }])
+    expect(chain.refused[0]!.reason).toContain('already exists')
+    const many = await t.mover.planMoves(['a', 'b', 'c', 'd'].map((n) => ({ from: `${n}.txt`, to: `y/${n}.txt` })))
+    expect(many.moves.map((m) => m.from)).toEqual(['a.txt', 'b.txt'])
+    expect(many.later.map((m) => m.from)).toEqual(['c.txt', 'd.txt'])
+  })
+})

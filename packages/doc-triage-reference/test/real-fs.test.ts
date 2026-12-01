@@ -3,7 +3,7 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { nodeFsBackend } from '@buildaharness/app-node'
+import { fileSettingsStore, nodeFsBackend } from '@buildaharness/app-node'
 import { scriptedModel } from '@buildaharness/runtime/testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -27,7 +27,7 @@ describe.skipIf(process.platform === 'win32')('on a real folder', () => {
 
   const open = (model = scriptedModel(judgesEverything())) => ({
     model,
-    app: createApp({ folder: root, backend: 'anthropic', capUsd: 1 }, { fs: nodeFsBackend({ privateRoots: [join(dir, 'data')] }), dataDir: join(dir, 'data'), client: model }),
+    app: createApp({ folder: root, backend: 'anthropic', capUsd: 1 }, { fs: nodeFsBackend({ privateRoots: [join(dir, 'data')] }), dataDir: join(dir, 'data'), settings: fileSettingsStore(join(dir, 'data', 'settings.json')), client: model }),
   })
   const run = async (app: ReturnType<typeof open>['app'], action: string, input?: unknown) => {
     const job = app.session.start(action, input)

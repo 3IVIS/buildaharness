@@ -100,7 +100,41 @@ function quoteSafe(html: string): string {
   return html.replace(/<[a-zA-Z][^>"']*(?:(?:"[^"]*"|'[^']*')[^>"']*)*>/g, (tag) => tag.replace(/"[^"]*"|'[^']*'/g, (q) => q.replace(/>/g, '&gt;')))
 }
 
+/** More tags than any real article has: a page with this many is machine-made or hostile, and the readers below slow down badly on it. */
+const MAX_TAGS = 8000
+
+function tagCount(html: string): number {
+  let n = 0
+  for (let i = html.indexOf('<'); i !== -1; i = html.indexOf('<', i + 1)) n++
+  return n
+}
+
+/** Text of a page without its markup, in one pass over the string: used for a page too dense in tags for the structured reader. */
+function plainText(html: string): string {
+  const out: string[] = []
+  const lowered = html.toLowerCase()
+  let i = 0
+  while (i < html.length) {
+    const open = html.indexOf('<', i)
+    if (open === -1) { out.push(html.slice(i)); break }
+    out.push(html.slice(i, open))
+    const lower = html.slice(open + 1, open + 9).toLowerCase()
+    const skip = lower.startsWith('script') ? '</script' : lower.startsWith('style') ? '</style' : lower.startsWith('!--') ? '-->' : undefined
+    if (skip) {
+      const end = lowered.indexOf(skip, open)
+      i = end === -1 ? html.length : html.indexOf('>', end) + 1 || html.length
+      continue
+    }
+    const close = html.indexOf('>', open)
+    out.push(' ')
+    i = close === -1 ? open + 1 : close + 1
+  }
+  const text = decode(out.join('')).replace(/[ \t]+/g, ' ').replace(/\s*\n\s*/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  return text ? `${text}\n` : ''
+}
+
 export function htmlToMarkdown(html: string): string {
+  if (tagCount(html) > MAX_TAGS) return plainText(html)
   let h = quoteSafe(html.replace(/<!--[\s\S]*?-->/g, ''))
   h = dropElements(h, DROPPED)
   const main = inner(h, 'main') ?? inner(h, 'article')
@@ -154,7 +188,7 @@ export function htmlToMarkdown(html: string): string {
 
 /** The page's own title from its <title>, with a trailing site name (after a pipe, dash or colon) removed; undefined when it has none. */
 export function htmlTitle(html: string): string | undefined {
-  const m = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)
+  const m = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html.slice(0, 20_000))
   if (!m) return undefined
   const t = decode(m[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim()
   const cut = t.split(/\s+[|–—-]\s+/)[0].trim()

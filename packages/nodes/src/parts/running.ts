@@ -66,7 +66,7 @@ export const runningParts = [
     implementation: { import: RUNTIME, exports: ['createMemorySettingsStore'], types: ['SettingsStore'] },
     operations: [{ export: 'createMemorySettingsStore', description: 'A store that lives as long as the object.', input: obj(), code: [], returns: 'SettingsStore' }],
     failure: never(),
-    limits: 'In memory only: a persistent store is the app\'s to supply, so totals kept in this one reset on restart.',
+    limits: 'In memory only: a persistent store is the app\'s to supply (on Node, parts.file_settings_store), so totals kept in this one reset on restart.',
     docs: note('Settings store'),
   }),
   part({

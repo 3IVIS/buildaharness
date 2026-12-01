@@ -1,6 +1,6 @@
 // Test setup shared by the test files: an app over an in-memory folder and a scripted model.
 import { fakeFs, scriptedModel, type FakeFs, type ScriptedCall, type ScriptedReply } from '@buildaharness/runtime/testkit'
-import type { AppEvent, AppJob, AppOutcome, Decision } from '@buildaharness/runtime'
+import { createMemorySettingsStore, type AppEvent, AppJob, AppOutcome, Decision } from '@buildaharness/runtime'
 import { createApp, type App } from '../src/app.js'
 import type { Config } from '../src/settings.js'
 
@@ -55,7 +55,7 @@ export function setup(opts: { files?: Record<string, string>; model?: Parameters
   void fs.writeTextFile(`${ROOT}/.keep`, '') // the folder exists even when it holds no document
   const model = scriptedModel(opts.model ?? judgesEverything())
   const config: Config = { folder: ROOT, backend: 'anthropic', capUsd: 1, ...opts.config }
-  const app = createApp(config, { fs, dataDir: DATA, client: model })
+  const app = createApp(config, { fs, dataDir: DATA, settings: createMemorySettingsStore(), client: model })
 
   async function wait(job: AppJob<unknown>): Promise<Ran> {
     const events: AppEvent[] = []

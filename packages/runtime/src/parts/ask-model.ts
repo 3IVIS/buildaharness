@@ -7,8 +7,19 @@ import { parseModelJson } from './model-json'
  * value. What happens when there is no usable answer is stated by the caller; there is no default.
  */
 
-/** A model reached as a function: no schema, model id or usage report, those belong to whoever built it. */
-export type TextModel = (system: string, user: string) => Promise<string>
+/** What one call to a text model may ask for. A model that cannot honour one ignores it. */
+export interface TextModelOptions {
+  maxTokens?: number
+  temperature?: number
+  /** Aborting ends the call. */
+  signal?: AbortSignal
+}
+
+/**
+ * A model reached as a function: no schema, model id or usage report, those belong to whoever built it. `options` is optional, so a
+ * function of two parameters is a TextModel too.
+ */
+export type TextModel = (system: string, user: string, options?: TextModelOptions) => Promise<string>
 
 /** Why there is no usable answer. `content` is the model's reply, when there was one. */
 export type UnusableAnswer =
@@ -135,7 +146,7 @@ async function attempt<T, F>(request: AskModelRequest<T, F>, extra: ChatMessage[
 
 async function send<T, F>(request: AskModelRequest<T, F>, extra: ChatMessage[]): Promise<string> {
   const user = typeof request.input === 'string' ? request.input : JSON.stringify(request.input)
-  if (request.ask) return request.ask(request.system, user)
+  if (request.ask) return request.signal ? request.ask(request.system, user, { signal: request.signal }) : request.ask(request.system, user)
 
   const { client, schema, model, onUsage, signal, history = [] } = request
   const response = await client.callChatStructured(

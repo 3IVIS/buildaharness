@@ -6,6 +6,7 @@ import type { MemoryAdapter } from '../memory/adapter'
 import { mapList } from '../map-list'
 import type { ProgressListener } from '../progress'
 import { SpendCapReachedError } from '../spend'
+import type { TextModel } from './ask-model'
 import { parseModelJson } from './model-json'
 
 export interface StoredRecord<R> {
@@ -37,8 +38,24 @@ export interface JudgeSpec<I, E, R> {
   entry: ZodType<E, ZodTypeDef, unknown>
   /** Which item an entry is about. An id not in the batch, or a second entry for one, is ignored. */
   entryId(entry: E): string
+  /**
+   * Turns the id as the model was shown it back into the item's own id, when `render` shows it changed (documents show a
+   * name escaped: `documentJudgeParts` supplies this). An id that is not found this way is tried as it stands.
+   */
+  readId?(shown: string): string
   /** `undefined`: answered, nothing to keep. `null`: not usable, as if absent. */
   toRecord(entry: E, item: I): R | null | undefined
+}
+
+/**
+ * The first thing that went wrong with a call. `message` can hold text from the provider or the model: show it as outside text.
+ * - `call_failed`: `ask` threw (transport, refusal, a missing key, ...).
+ * - `spend_cap`: the spending cap was reached (the run stops).
+ * - `unreadable`: the model answered, but no entry of the answer could be read.
+ */
+export interface JudgeError {
+  kind: 'call_failed' | 'spend_cap' | 'unreadable'
+  message: string
 }
 
 /** One batch that was sent. */
@@ -49,10 +66,13 @@ export interface JudgedBatch<I> {
   failed: boolean
   /** Ids of the batch that got a usable entry. */
   answered: string[]
+  /** Why the batch got nothing: the call failed, or the answer was unreadable. */
+  error?: JudgeError
 }
 
 export interface JudgeOptions<I, R> {
-  ask(system: string, user: string, signal?: AbortSignal): Promise<string>
+  /** The model. `signal` (the run's) is passed as `options.signal`. */
+  ask: TextModel
   store: RecordStore<R>
   /** Items per call (default 20). */
   batchSize?: number
@@ -89,6 +109,8 @@ export interface JudgeResult<R> {
   notAsked: string[]
   /** Calls that failed, were refused by the spending cap, or answered with no readable entry. */
   failedCalls: number
+  /** The first call error of the run, in the order they happened. Absent when every call went through and was readable. */
+  firstError?: JudgeError
 }
 
 /** The readable entries of an answer. Anything unreadable gives none. */
@@ -126,6 +148,24 @@ export async function estimateBatch<I, R>(
   }
   const toJudge = items.length - alreadyDone
   return { total: items.length, alreadyDone, toJudge, calls: Math.ceil(toJudge / sizeOf(o.batchSize)) }
+}
+
+/**
+ * The items that have a record on their current basis, with the record: what a judgement is "now". A record made when the item
+ * was different (its `basis` changed) is left out, so a later step never acts on a stale answer. Items judged by `settle` are in.
+ */
+export async function judgedRecords<I, R>(
+  items: readonly I[],
+  spec: { id(item: I): string; basis?(item: I): string },
+  store: Pick<RecordStore<R>, 'get'>,
+): Promise<{ item: I; id: string; record: R }[]> {
+  const out: { item: I; id: string; record: R }[] = []
+  for (const item of items) {
+    const id = spec.id(item)
+    const stored = await store.get(id)
+    if (stored && isDone(stored, spec.basis?.(item))) out.push({ item, id, record: stored.record })
+  }
+  return out
 }
 
 export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I, E, R>, o: JudgeOptions<I, R>): Promise<JudgeResult<R>> {
@@ -176,9 +216,10 @@ export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I
     const byId = new Map(batch.map((b) => [b.id, b]))
     const answered = new Set<string>()
     for (const entry of entries) {
-      const id = spec.entryId(entry)
-      const sent = byId.get(id)
-      if (!sent || answered.has(id)) continue
+      const named = spec.entryId(entry)
+      const sent = (spec.readId ? byId.get(spec.readId(named)) : undefined) ?? byId.get(named)
+      if (!sent || answered.has(sent.id)) continue
+      const id = sent.id
       const made = spec.toRecord(entry, sent.item)
       if (made === null) continue
       if (made !== undefined) {
@@ -209,12 +250,17 @@ export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I
       taken.add(index)
       const ids = [...new Set(batch.map((b) => b.id))]
       let answer: string | undefined
+      let error: JudgeError | undefined
       try {
-        answer = await o.ask(spec.system, userMessage(batch.map((b) => b.text)), o.signal)
-      } catch (error) {
+        const user = userMessage(batch.map((b) => b.text))
+        answer = await (o.signal ? o.ask(spec.system, user, { signal: o.signal }) : o.ask(spec.system, user))
+      } catch (thrown) {
         if (o.signal?.aborted) return
         out.failedCalls++
-        if (error instanceof SpendCapReachedError) {
+        const message = thrown instanceof Error ? thrown.message : String(thrown)
+        error = { kind: thrown instanceof SpendCapReachedError ? 'spend_cap' : 'call_failed', message }
+        out.firstError ??= error
+        if (thrown instanceof SpendCapReachedError) {
           capped = true
           finished.add(index)
           out.notAsked.push(...ids)
@@ -228,14 +274,18 @@ export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I
         out.failed.push(...ids)
       } else {
         const entries = readBatchEntries(answer, spec.listKey, spec.entry)
-        if (entries.length === 0) out.failedCalls++
+        if (entries.length === 0) {
+          out.failedCalls++
+          error = { kind: 'unreadable', message: 'The answer held no entry that could be read' }
+          out.firstError ??= error
+        }
         answered = await record(batch, entries)
         out.unanswered.push(...ids.filter((id) => !answered.has(id)))
       }
       finished.add(index)
       done += batch.length
       report()
-      o.onBatch?.({ ids, items: batch.map((b) => b.item), failed: answer === undefined, answered: [...answered] }, { done, total: ready.length })
+      o.onBatch?.({ ids, items: batch.map((b) => b.item), failed: answer === undefined, answered: [...answered], ...(error ? { error } : {}) }, { done, total: ready.length })
     },
   )
 

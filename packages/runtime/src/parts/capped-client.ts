@@ -1,7 +1,7 @@
 import type { ChatMessage, ChatOptions, ILLMClient, ToolDefinition } from '../llm-client'
 import { withCostEstimate, type ModelPricing } from '../pricing'
 import { createSpendMeter, SpendCapReachedError, withSpendCap, type SpendMeter, type SpendStoreKeys } from '../spend'
-import type { TextModel } from './ask-model'
+import type { TextModel, TextModelOptions } from './ask-model'
 import type { SettingsStore } from './settings-store'
 
 /**
@@ -142,7 +142,18 @@ export function createCappedClient(inner: ILLMClient, meter: SpendMeter, { getCa
   }
 }
 
-/** A client as the plain `(system, user) => text` function, for modules that must not hold a client. */
-export function textModelOf(client: ILLMClient): TextModel {
-  return (system, user) => client.callChatSync([{ role: 'system', content: system }, { role: 'user', content: user }])
+/**
+ * A client as the plain `(system, user, options?) => text` function, for modules that must not hold a client. `defaults` apply to
+ * every call; the options of a call win over them. Only what is given is passed on.
+ */
+export function textModelOf(client: ILLMClient, defaults: TextModelOptions = {}): TextModel {
+  return (system, user, options) => {
+    const { maxTokens, temperature, signal } = { ...defaults, ...options }
+    const chat: ChatOptions = {
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...(temperature !== undefined ? { temperature } : {}),
+      ...(signal ? { signal } : {}),
+    }
+    return client.callChatSync([{ role: 'system', content: system }, { role: 'user', content: user }], Object.keys(chat).length ? chat : undefined)
+  }
 }

@@ -1,6 +1,6 @@
 // What the app takes from the platform: files, where its own data lives, a clock. The only file that knows about Node.
 import { FileSystemAdapter, type DocumentFolder, type FsBackend, type ILLMClient, type MemoryAdapter, type SettingsStore } from '@buildaharness/runtime'
-import { appPaths, nodeFsBackend } from '@buildaharness/app-node'
+import { appPaths, fileSettingsStore, nodeFsBackend } from '@buildaharness/app-node'
 import type { Config } from './settings.js'
 import { IDENTITY } from './identity.js'
 
@@ -9,6 +9,8 @@ export interface Platform {
   fs: FsBackend
   /** Where the app keeps its own records, apart from the folder it works on. */
   dataDir: string
+  /** Small saved values: the spending total. Persistent in the app, in memory in tests. */
+  settings: SettingsStore
   configFile: string
   /** A model client of your own (tests); the configured backend is used when absent. */
   client?: ILLMClient
@@ -16,7 +18,7 @@ export interface Platform {
 
 export function nodePlatform(home?: string): Platform {
   const { dataDir, configFile } = appPaths(IDENTITY, home)
-  return { fs: nodeFsBackend(), dataDir, configFile }
+  return { fs: nodeFsBackend(), dataDir, settings: fileSettingsStore(`${dataDir}/settings.json`), configFile }
 }
 
 /** The design's folder port "docs". */
@@ -40,14 +42,6 @@ export function documentFolder(fs: FsBackend, root: string): DocumentFolder {
 /** The app's records, one JSON file per key under the data folder. */
 export function dataAdapter(platform: Pick<Platform, 'fs' | 'dataDir'>): MemoryAdapter {
   return new FileSystemAdapter({ backend: platform.fs, baseDir: platform.dataDir, namespace: 'data' })
-}
-
-/** Small saved values (the spending total) over the same files: the library has only an in-memory settings store. */
-export function fileSettingsStore(adapter: MemoryAdapter): SettingsStore {
-  return {
-    getSetting: (key) => adapter.get(`setting:${key}`),
-    setSetting: (key, value) => adapter.set(`setting:${key}`, value, 'overwrite'),
-  }
 }
 
 export const folderOf = (config: Config): string => {

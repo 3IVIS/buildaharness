@@ -61,10 +61,11 @@ A refused item is never rendered and yields no text. A gate or renderer that thr
 const meter = await createCapMeter(store, { backend, model }, { keys: { total: 'app:spent-usd', byType: 'app:spent-by-type' } })
 const llm = createCappedClient(client, meter, { getCapUsd: () => settings.capUsd, classify: (m) => callTypeByOpening(m, TYPES)?.id ?? 'chat', cachedTypes: ['chat'] })
 await askModel({ client: withCallType(llm, 'support'), ... })   // the caller names the call
-const model = textModelOf(llm)                                  // (system, user) => text, for code that must not hold a client
+const model = textModelOf(llm, { temperature: 0, maxTokens: 2048 }) // (system, user, options?) => text, for code that must not hold a client
 meter.spentUsd(); meter.byType(); meter.unpricedModels()
 ```
 
+- **Text model:** `TextModel` is `(system, user, options?) => text`; `options` is `{ maxTokens?, temperature?, signal? }`. `textModelOf(client, defaults?)` passes what is given (the call's options win over `defaults`) and nothing otherwise. A function of two parameters is still a `TextModel`; `askModel` and `judgeBatch` pass their `signal` as `options.signal`.
 - **Ports:** a `SettingsStore` (totals survive a restart), and the app's call types. The part knows none.
 - **Call type:** the name from `withCallType` wins; else `classify`; else the call counts in the total only.
 - **Failure:** once the total reaches the cap no call starts, with `SpendCapReachedError`. A call already running is not cut off, so the total can pass the cap by what is in flight.
@@ -74,7 +75,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 
 ## Settings store
 
-`SettingsStore` is `getSetting(key)` / `setSetting(key, value)`, async. A key never written reads as undefined; what was written is read back as the caller stored it, so validate on read. `createMemorySettingsStore()` is the in-memory one, for tests and values rebuilt on the next start. Removing a key is not part of it.
+`SettingsStore` is `getSetting(key)` / `setSetting(key, value)`, async. A key never written reads as undefined; what was written is read back as the caller stored it, so validate on read. `createMemorySettingsStore()` is the in-memory one, for tests and values rebuilt on the next start. Removing a key is not part of it. A file-backed one for Node is `fileSettingsStore(path)` in `@buildaharness/app-node`.
 
 ## Approval bound to what was shown
 
@@ -127,11 +128,11 @@ const input = await documentModelInput(folder, documents[0]!)   // { ok: true, t
 
 - **List:** by name, so the same folder gives the same list. Skips, and reports, hidden names, `.git` and `node_modules` and the app's own folders, other extensions (default `.txt .md .markdown .html .htm`; an extractor adds its own), files over `maxFileBytes`, folders deeper than `maxDepth`, and names with `/`, `\` or NUL. Over `maxFiles` or `maxEntriesPerFolder` the listing is `truncated` and says why.
 - **Links:** never followed, inside the folder or not, dangling or looping: an entry whose real path is not its own place is skipped. Without `realpath` on the backend this check does nothing. Read checks the path again, so a file swapped for a link after listing is refused.
-- **Text:** plain text and markdown as written (byte-order mark, CR and control characters removed); HTML through `htmlToMarkdown` (scripts and styles dropped), read up to `maxHtmlChars` because that reader slows down quadratically on hostile markup. Cut at `maxChars` (`truncated: true`), never in a surrogate pair. A file with U+FFFD is `not text`.
+- **Text:** plain text and markdown as written (byte-order mark, CR and control characters removed); HTML through `htmlToMarkdown` (scripts and styles dropped), read up to `maxHtmlChars` because that reader slows down quadratically on hostile markup. Cut at `maxChars` (`truncated: true`), never in a surrogate pair. A file with U+FFFD or a NUL byte is `not text` (`looksBinary`).
 - **Word, PDF:** not read here. Give `extractors[ext] = (path, ref) => text`. chat-ui's `readFileText` (mammoth, pdf.js) works on a browser `File`, so it cannot be passed as is; an extractor reads the bytes itself.
 - **Outside content:** every name and text is outside content. `documentModelInput` is the one way to a model: it asks the gate, then reads, then wraps name and text together, with the name escaped by `escapeFileName` (hidden and reordering characters as `\u{..}`). A refused or unreadable document gives a reason and no text.
 - **Gate:** `mayRead` is the "may a model read this" rule (`ReadGate<DocumentRef>`), asked before listing and before every read. `excludingGate` refuses by folder name (any level), file name or path prefix, case-folded. Excluded paths still appear in `skipped` for the person; do not send `skipped` to a model.
-- **With `judgeBatch`:** `documentJudgeParts(folder)` gives `id` (the relative path), `basis` (the size: an edit that keeps the size is not noticed) and `render`. A refused document is a skip with the gate's reason.
+- **With `judgeBatch`:** `documentJudgeParts(folder)` gives `id` (the relative path), `basis` (the size: an edit that keeps the size is not noticed), `render`, and `readId`. A refused document is a skip with the gate's reason. The model is shown the id escaped, so `entryId` can return the answer's id as it is: `readId` (`unescapeFileName`, the inverse of `escapeFileName`) reads it back before matching, and an id that is not found that way is tried as written. Spread the parts and the answer is matched with no un-escaping in the app. An ordinary name is shown unchanged.
 - **Not covered:** reading a binary file's bytes, watching a folder, following links on purpose.
 
 ## Moving files
@@ -149,6 +150,7 @@ const u = await approvals.stage('undo', { actionId: last!.actionId })           
 - **Shown:** `from -> to` for each file, with names escaped (`escapeFileName`), and each file as an item the person may untick. The fingerprint covers every source's content fingerprint, so a file edited, removed or replaced after staging makes `approve` answer `refused: changed`.
 - **Applied:** the plan is checked again, the intent is logged before the first rename, then each file is renamed (never copy-and-delete: a backend without `rename` is refused at `createFileMover`). A move that fails is reported in `failed` and the file stays where it was; the rest are kept and logged (`partial`). Nothing moved is `not_applied`.
 - **Undo:** `mover.undoKind`, or `mover.log.undo`. A file edited since (by content fingerprint), removed, or moved again is left alone and reported (`changed_since`, `not_found`); so is a move whose original place is now taken (`failed`). A log record is not trusted: both paths are checked again on each read and write.
+- **Planning:** staging is all or nothing and throws on the first bad move. `mover.planMoves(requests)` checks each wanted move alone with the same rules, and returns `{ moves, refused, later }`: `moves` is a payload that stages (at most `maxMoves`), `refused` is `{ from, to, reason }` (a bad destination name, a missing source, a link, a destination that exists, a duplicate source or destination, a destination that is another planned file), `later` is what is over the limit. Reasons name files escaped. It moves and stages nothing, and staging checks again. So an app does not copy the mover's name rules.
 - **Fingerprint:** default is size and SHA-256 of the text reading, which is exact for text only. For Word, PDF and images pass `nodeFileFingerprint` from app-node (bytes).
 - **Limits:** one process. Another writer between the last check and the rename is not detected; where `rename` replaces an existing file, a destination created in that instant can be replaced. Folders made for a destination stay after an undo. Files only. Never offer `approve` to a model.
 
@@ -207,9 +209,11 @@ const r = await judgeBatch(threads, {
 - **Spec:** also `settle` (decided without a model), `basis` (judge again when it changes) and `userMessage` (default: texts joined by `=====`). `toRecord` returns `undefined` for "answered, nothing to keep" and `null` for "not usable".
 - **Resume:** running again skips items that have a record on the same basis, so it needs a persistent store. `again: true` judges them anyway.
 - **Pinned:** a record the store reports as `pinned` is not overwritten, whether pinned before or during the call.
-- **Failure:** never throws for a model failure. `failed` (the call threw), `unanswered` (no usable entry) and `notAsked` are kept apart; `failedCalls` also counts unreadable answers. A `SpendCapReachedError` stops the run (`spend_cap`). A store failure throws.
+- **Failure:** never throws for a model failure. `failed` (the call threw), `unanswered` (no usable entry) and `notAsked` are kept apart; `failedCalls` also counts unreadable answers. `firstError` is the first error of the run, `{ kind: 'call_failed' | 'spend_cap' | 'unreadable', message }` (a missing key is a `call_failed` with its text; the message is outside text, show it as such); `onBatch` gets the same as `batch.error`. A caller that must stop on one kind of error (a missing key) checks before the run. A `SpendCapReachedError` stops the run (`spend_cap`). A store failure throws.
 - **Stop:** `shouldStop` sends no further batch; `signal` ends the wait and nothing more is written; `budget` counts one call per batch.
-- **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`.
+- **Spec:** `readId(shown)` turns the id the model was shown back into the item's id (see Documents of a folder).
+- **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`, and `judgedRecords(items, spec, store)`, the items whose record is on their current basis, with the record: what a later step (a move plan, a report) may act on, never an answer about an item as it was. What to do with them (a predicate, a destination) is the app's own two lines.
+- **`ask`** is a `TextModel`: the run's `signal` arrives as `options.signal`.
 - **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
 
 

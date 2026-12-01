@@ -79,3 +79,15 @@ describe('cap', () => {
     }
   })
 })
+
+describe('textModelOf options', () => {
+  it('passes max tokens, temperature and signal when given, and nothing when not', async () => {
+    const seen: (ChatOptions | undefined)[] = []
+    const model = textModelOf(client(priced, seen))
+    await model('s', 'u')
+    expect(seen[0]).toBeUndefined()
+    const signal = new AbortController().signal
+    await textModelOf(client(priced, seen), { temperature: 0, maxTokens: 100 })('s', 'u', { maxTokens: 50, signal })
+    expect(seen[1]).toEqual({ temperature: 0, maxTokens: 50, signal })
+  })
+})

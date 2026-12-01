@@ -7,6 +7,7 @@ The Node.js half of the shared app parts. The parts that also run in a browser a
 | `appPaths(identity, home?)` | `{ dataDir, configFile }` under `~/.buildaharness/<legacy.dataDirName or id>` | none |
 | `nodeFsBackend({ privateRoots? })` | `FsBackend`; paths under a private root (default `~/.buildaharness`) are written owner-only | a missing file reads as undefined |
 | `jsonConfigStore<C>(path, { warn? })` | `ConfigStore<C>` in one JSON file: merge on save, atomic owner-only writes, saves queued | a corrupt file warns and reads as `{}` |
+| `fileSettingsStore(path, { warn? })` | `SettingsStore` (`getSetting`/`setSetting`) in one JSON file: owner-only (0600), temp file and rename, writes queued; `undefined` removes a key. For spending totals, activity logs, job markers | a file that is not a JSON object warns and reads as empty |
 | `runShellCommand(command, cwd, { timeoutMs?, maxOutputBytes?, networkAllowlist?, env? })` | Runs an already approved command with a reduced environment (`env` names; default PATH, HOME, LANG) | a non-zero exit is a result; a spawn failure throws |
 | `startNetworkContainment(allowlist)` | A loopback proxy that refuses other hosts; `getNetworkContainmentProxy` is the shared, cached one | not an OS sandbox: raw sockets bypass it |
 | `excludeFromGit(workspaceRoot, dirs, { appName? })` | Adds folders to the repository's `info/exclude` | never rejects |
@@ -28,6 +29,7 @@ all of these. Framework exports: these parts are about the app, not a flow.
 | `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
 | `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
 | `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
 
 Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
 answers). A script that must never approve sets the mode to `decline`.

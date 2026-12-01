@@ -11,7 +11,7 @@ export const modelParts = [
     description: 'Asks a model one structured question, reads the JSON tolerantly, checks its shape and returns a value. The caller says what happens with no usable answer.',
     kind: 'model',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['askModel', 'ModelAnswerError'], types: ['OnUnusable', 'UnusableAnswer', 'TextModel'] },
+    implementation: { import: RUNTIME, exports: ['askModel', 'ModelAnswerError'], types: ['OnUnusable', 'UnusableAnswer', 'TextModel', 'TextModelOptions'] },
     operations: [{
       export: 'askModel',
       description: 'Ask once, or twice with retryReminder.',
@@ -20,7 +20,7 @@ export const modelParts = [
         code('read', 'Turns the parsed JSON into the value; undefined or a throw means not usable.'),
         code('onUnusable', "'throw', { failOpen } or { failClosed }.", 'OnUnusable'),
         optional('client', 'The model client; give it or `ask`. With it, `schema` is required.', 'ILLMClient'),
-        optional('ask', 'A (system, user) => text function in place of a client.', 'TextModel'),
+        optional('ask', 'A (system, user, options?) => text function in place of a client; `signal` is passed as options.signal.', 'TextModel'),
         optional('onUsage', 'Called with the usage of each call that reports it.'),
         optional('signal', 'Aborting ends the wait.'),
       ],
@@ -47,7 +47,7 @@ export const modelParts = [
     description: 'Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['judgeBatch', 'estimateBatch', 'readBatchEntries'], types: ['JudgeSpec', 'JudgeOptions', 'JudgedBatch', 'JudgeStatus'] },
+    implementation: { import: RUNTIME, exports: ['judgeBatch', 'estimateBatch', 'judgedRecords', 'readBatchEntries'], types: ['JudgeSpec', 'JudgeOptions', 'JudgedBatch', 'JudgeError', 'JudgeStatus'] },
     operations: [
       {
         export: 'judgeBatch',
@@ -58,11 +58,12 @@ export const modelParts = [
           code('render', 'What the model sees of an item, or why it is skipped. Permission and wrapping of outside text happen here.'),
           code('entry', 'A zod schema of one answer entry.'),
           code('entryId', 'Which item an entry is about.'),
+          optional('readId', 'Turns the id as the model was shown it back into the item id; documentJudgeParts supplies it for escaped names.'),
           code('toRecord', 'The record to keep; undefined: nothing to keep; null: not usable.'),
           optional('basis', 'An item is judged again when this changes.'),
           optional('settle', 'Decides an item without a model.'),
           optional('userMessage', 'The user message of one batch.'),
-          code('ask', 'The model, as (system, user, signal) => text.'),
+          code('ask', 'The model, as (system, user, options?) => text; the run\'s signal arrives as options.signal.', 'TextModel'),
           code('store', 'Where records are kept.', 'RecordStore'),
           optional('shouldStop', 'Soft stop.'),
           optional('signal', 'Hard stop.'),
@@ -80,6 +81,7 @@ export const modelParts = [
           failed: list(str),
           notAsked: list(str),
           failedCalls: num,
+          firstError: obj({ kind: oneOf('call_failed', 'spend_cap', 'unreadable'), message: str }, ['kind', 'message']),
         }),
         returns: 'JudgeResult',
       },
@@ -91,6 +93,13 @@ export const modelParts = [
         output: obj({ total: num, alreadyDone: num, toJudge: num, calls: num }),
       },
       {
+        export: 'judgedRecords',
+        description: 'The items that have a record on their current basis, with the record: what a later step may act on. A record made on an older basis is left out.',
+        input: obj({ items: list(anything) }, ['items']),
+        code: [code('spec', 'id and basis of an item.'), code('store', 'Records already there.', 'RecordStore')],
+        output: list(obj({ item: anything, id: str, record: anything }, ['item', 'id', 'record'])),
+      },
+      {
         export: 'readBatchEntries',
         description: 'The readable entries of one answer.',
         input: obj({ text: str, listKey: str }, ['text', 'listKey']),
@@ -100,12 +109,12 @@ export const modelParts = [
     ],
     ports: [
       port('store', 'RecordStore', 'Keeps the records; it must persist for a run to resume.'),
-      port('ask', 'TextModel', 'The model as a function. It has no schema or usage report, unlike the node model port.'),
+      port('ask', 'TextModel', 'The model as a function, (system, user, options?) => text. It has no schema or usage report, unlike the node model port.'),
     ],
     modelCalls: 'one per batch (batchSize, default 20)',
     effects: effects('reversible', ['one record per item, in the record store']),
-    failure: reports('A model failure never throws: it is reported per item. A reached spending cap stops the run. A store or callback failure throws.', ['stopped', 'aborted', 'budget_exhausted', 'spend_cap', 'unanswered', 'failed', 'notAsked', 'skipped', 'failedCalls']),
-    limits: 'render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.',
+    failure: reports('A model failure never throws: it is reported per item, and `firstError` gives the first error text and kind (call_failed, spend_cap, unreadable; the text is outside text). A reached spending cap stops the run. A store or callback failure throws.', ['stopped', 'aborted', 'budget_exhausted', 'spend_cap', 'unanswered', 'failed', 'notAsked', 'skipped', 'failedCalls', 'firstError']),
+    limits: 'A caller that must fail on a particular error (a missing key) checks before the run or reads firstError: the run itself never throws for it. render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.',
     docs: note('Batch judgement'),
   }),
   part({
@@ -218,7 +227,7 @@ export const modelParts = [
     implementation: {
       import: RUNTIME,
       exports: ['createCapMeter', 'createCappedClient', 'textModelOf', 'withCallType', 'callTypeByOpening', 'UnpricedModelError', 'SpendCapReachedError', 'createSpendMeter', 'withSpendCap', 'estimateInputTokens', 'withEstimatedInput'],
-      types: ['CapMeter', 'CallType', 'UnpricedPolicy', 'SpendMeter'],
+      types: ['CapMeter', 'CallType', 'UnpricedPolicy', 'SpendMeter', 'TextModelOptions'],
     },
     operations: [
       {
@@ -235,7 +244,7 @@ export const modelParts = [
         code: [code('inner', 'The client.', 'ILLMClient'), code('meter', 'The meter.', 'SpendMeter'), code('getCapUsd', 'The cap, read at each call.'), optional('classify', 'The type of an unnamed call.')],
         returns: 'ILLMClient',
       },
-      { export: 'textModelOf', description: 'A client as (system, user) => text.', input: obj(), code: [code('client', 'The client.', 'ILLMClient')], returns: 'TextModel' },
+      { export: 'textModelOf', description: 'A client as (system, user, options?) => text. `defaults` and each call\'s options may carry maxTokens, temperature and signal; only what is given is passed on.', input: obj(), code: [code('client', 'The client.', 'ILLMClient'), optional('defaults', 'Options for every call: maxTokens, temperature, signal.', 'TextModelOptions')], returns: 'TextModel' },
       { export: 'withCallType', description: 'Name every call made through the client.', input: obj({ callType: str }, ['callType']), code: [code('client', 'The client.', 'ILLMClient')], returns: 'ILLMClient' },
     ],
     ports: [

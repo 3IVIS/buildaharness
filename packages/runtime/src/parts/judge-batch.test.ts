@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { InMemoryAdapter } from '../memory/in-memory'
 import { SpendCapReachedError } from '../spend'
-import { adapterRecordStore, estimateBatch, judgeBatch, memoryRecordStore, type JudgeSpec, type RecordStore } from './judge-batch'
+import { adapterRecordStore, estimateBatch, judgeBatch, judgedRecords, memoryRecordStore, type JudgeSpec, type RecordStore } from './judge-batch'
 
 type Entry = { id: string; label: string }
 const spec: JudgeSpec<string, Entry, string> = {
@@ -96,5 +96,32 @@ describe('judgeBatch', () => {
   it('a store failure throws', async () => {
     const store: RecordStore<string> = { get: async () => undefined, put: async () => { throw new Error('disk') } }
     await expect(judgeBatch(['a'], spec, { store, ask: async (_s, user) => answer(user) })).rejects.toThrow('disk')
+  })
+})
+
+describe('judgeBatch errors', () => {
+  it('reports the first error text and kind, and still never throws', async () => {
+    let n = 0
+    const r = await judgeBatch(['a', 'b', 'c'], spec, { store: memoryRecordStore(), batchSize: 1, ask: async (_s, user) => { n++; if (n === 1) throw new Error('No API key is set'); return n === 2 ? 'nonsense' : answer(user) } })
+    expect(r.firstError).toEqual({ kind: 'call_failed', message: 'No API key is set' })
+    const batches: (string | undefined)[] = []
+    await judgeBatch(['a', 'b'], spec, { store: memoryRecordStore(), batchSize: 1, ask: async (_s, user) => (user === 'a' ? 'nonsense' : answer(user)), onBatch: (b) => batches.push(b.error?.kind) })
+    expect(batches).toEqual(['unreadable', undefined])
+  })
+
+  it('says a reached cap and a clean run', async () => {
+    const capped = await judgeBatch(['a'], spec, { store: memoryRecordStore(), ask: async () => { throw new SpendCapReachedError(1, 1) } })
+    expect(capped).toMatchObject({ status: 'spend_cap', firstError: { kind: 'spend_cap' } })
+    expect((await judgeBatch(['a'], spec, { store: memoryRecordStore(), ask: async (_s, u) => answer(u) })).firstError).toBeUndefined()
+  })
+})
+
+describe('judgedRecords', () => {
+  it('returns the records made on the item as it is now', async () => {
+    const store = memoryRecordStore<string>()
+    const based = { ...spec, basis: (s: string) => `v-${s}` }
+    await judgeBatch(['a', 'b'], based, { store, ask: async (_s, u) => answer(u, 'yes') })
+    const now = await judgedRecords(['a', 'b', 'c'], { id: (s) => s, basis: (s) => (s === 'b' ? 'changed' : `v-${s}`) }, store)
+    expect(now).toEqual([{ item: 'a', id: 'a', record: 'yes' }])
   })
 })

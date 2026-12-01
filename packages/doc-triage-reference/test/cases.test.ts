@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { type AppEvent, type Decision } from '@buildaharness/runtime'
+import { createMemorySettingsStore, type AppEvent, type Decision } from '@buildaharness/runtime'
 import { assertCase, outcomesOf, parseCase, runCase, type CaseEnv, type CaseTarget } from '@buildaharness/runtime/testkit'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
@@ -15,7 +15,7 @@ const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()
 
 /** The app as a case drives it: actions by name, the pending decision answered by choice, the kept records read back from the data folder. */
 function target(env: CaseEnv): CaseTarget {
-  const app = createApp({ folder: env.root, backend: 'anthropic', capUsd: 1 }, { fs: env.fs, dataDir: DATA, client: env.model })
+  const app = createApp({ folder: env.root, backend: 'anthropic', capUsd: 1 }, { fs: env.fs, dataDir: DATA, settings: createMemorySettingsStore(), client: env.model })
   let pending: Decision | undefined
 
   async function finish(job: ReturnType<typeof app.session.start>): Promise<Awaited<typeof job.done>> {

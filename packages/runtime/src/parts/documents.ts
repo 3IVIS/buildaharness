@@ -81,6 +81,18 @@ export function escapeFileName(name: string): string {
   return name.replace(/\\/g, '\\\\').replace(HIDDEN, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`)
 }
 
+/**
+ * The name a model was shown (`escapeFileName`) read back as the real name. Anything that is not an escape stays as it is, so a
+ * model that answers with an ordinary name unchanged gives the same name.
+ */
+export function unescapeFileName(shown: string): string {
+  return shown.replace(/\\\\|\\u\{([0-9a-f]+)\}/g, (_match, hex?: string) => {
+    if (!hex) return '\\'
+    const code = Number.parseInt(hex, 16)
+    return code <= 0x10ffff ? String.fromCodePoint(code) : _match
+  })
+}
+
 const extensionOf = (name: string): string => {
   const dot = name.lastIndexOf('.')
   return dot <= 0 ? '' : name.slice(dot).toLowerCase()
@@ -233,16 +245,19 @@ export async function documentModelInput(folder: DocumentFolder, ref: DocumentRe
 
 /**
  * The pieces of a `JudgeSpec` for documents: `id`, `basis` (the size: a change of content that keeps the size is not noticed) and
- * `render`, which gives the wrapped text or a skip with the reason. Spread into the spec.
+ * `render`, which gives the wrapped text or a skip with the reason, and `readId` (the model is shown the id escaped; this reads its answer back). Spread into the spec.
  */
 export function documentJudgeParts(folder: DocumentFolder): {
   id(ref: DocumentRef): string
   basis(ref: DocumentRef): string
   render(ref: DocumentRef): Promise<{ text: string } | { skip: string }>
+  /** The id as the model was shown it, back to the document's id: the spec's `readId`, so `entryId` can return the entry's text as it is. */
+  readId(shown: string): string
 } {
   return {
     id: (ref) => ref.id,
     basis: (ref) => String(ref.size),
+    readId: unescapeFileName,
     async render(ref) {
       const input = await documentModelInput(folder, ref)
       return input.ok ? { text: input.text } : { skip: input.reason }

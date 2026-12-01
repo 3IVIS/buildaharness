@@ -1,6 +1,5 @@
-import { documentJudgeParts, escapeFileName, listDocuments, type ActionSpec, type DocumentFolder, type FileMover, type RecordStore } from '@buildaharness/runtime'
+import { documentJudgeParts, judgedRecords, listDocuments, type ActionSpec, type DocumentFolder, type FileMover, type RecordStore } from '@buildaharness/runtime'
 import { z } from 'zod'
-import { MOVE } from '../decisions/move.js'
 import type { Verdict } from '../judgements/needs-action.js'
 import { DESTINATION } from '../ports.js'
 
@@ -23,9 +22,6 @@ export interface PlanMoveResult {
   reason?: string
 }
 
-/** A name the mover will make: no hidden or reordering characters, no backslash, no trailing dot or space in any part. */
-const plainName = (id: string): boolean => escapeFileName(id) === id && id.split('/').every((part) => !/[. ]$/.test(part))
-
 export function planMove(deps: PlanMoveDeps): ActionSpec<z.infer<typeof Input>, PlanMoveResult> {
   const parts = documentJudgeParts(deps.folder)
   return {
@@ -34,21 +30,15 @@ export function planMove(deps: PlanMoveDeps): ActionSpec<z.infer<typeof Input>, 
     takesMessages: false,
     async run(_input, ctx) {
       const found = await listDocuments(deps.folder)
-      const planned: string[] = []
-      const notPlanned: { id: string; reason: string }[] = []
-      for (const doc of found.documents) {
-        if (doc.id.startsWith(`${DESTINATION}/`)) continue
-        const stored = await deps.judged.get(doc.id)
-        // Only an answer about the file as it is now: a changed file is judged again first.
-        if (!stored || stored.basis !== parts.basis(doc) || stored.record.needsAction !== true) continue
-        if (plainName(doc.id)) planned.push(doc.id)
-        else notPlanned.push({ id: doc.id, reason: 'its name has hidden characters or ends in a dot or a space' })
-      }
-      const moves = planned.slice(0, MOVE.maxMoves).map((id) => ({ from: id, to: `${DESTINATION}/${id}` }))
-      const waiting = planned.length - moves.length
-      if (moves.length === 0) return { staged: false, count: 0, waiting: 0, notPlanned, reason: 'No judged document needs action, or none is left to move.' }
-      await ctx.stage('move', { moves })
-      return { staged: true, count: moves.length, waiting, notPlanned }
+      // Only an answer about the file as it is now: a changed file is judged again first.
+      const current = await judgedRecords(found.documents.filter((d) => !d.id.startsWith(`${DESTINATION}/`)), parts, deps.judged)
+      const wanted = current.filter((j) => j.record.needsAction).map((j) => ({ from: j.id, to: `${DESTINATION}/${j.id}` }))
+      // The mover keeps the moves it would stage, says why it refused the others, and holds back what is over its limit.
+      const plan = await deps.mover.planMoves(wanted)
+      const notPlanned = plan.refused.map((r) => ({ id: r.from, reason: r.reason }))
+      if (plan.moves.length === 0) return { staged: false, count: 0, waiting: 0, notPlanned, reason: 'No judged document needs action, or none is left to move.' }
+      await ctx.stage('move', { moves: plan.moves })
+      return { staged: true, count: plan.moves.length, waiting: plan.later.length, notPlanned }
     },
   }
 }

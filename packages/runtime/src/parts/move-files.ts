@@ -30,6 +30,16 @@ export interface MoveResult {
   failed: { id: string; reason: string }[]
 }
 
+/** What `planMoves` made of a list of wanted moves. */
+export interface MovePlan {
+  /** Moves staging accepts, as one payload: `approvals.stage('move', { moves })`. At most `maxMoves`. */
+  moves: MoveRequest[]
+  /** Moves left out, with why. The reason names files escaped, so it is safe to show; `from` and `to` are as given. */
+  refused: { from: string; to: string; reason: string }[]
+  /** Acceptable moves beyond `maxMoves`: plan them again after this one is done. */
+  later: MoveRequest[]
+}
+
 export interface FileMoverOptions {
   fs: FsBackend
   root: string
@@ -51,6 +61,12 @@ export interface FileMoverOptions {
 export interface FileMover {
   /** The log: `list`, `latestUndoable`, `previewUndo`. Its kind is `file_move`. */
   log: ChangeLog<MoveState>
+  /**
+   * Checks wanted moves one by one with the rules staging uses, and keeps the ones that pass, so one bad name does not refuse the
+   * rest (staging itself is all or nothing). Nothing is moved or staged. A move that duplicates an earlier source or destination,
+   * or whose destination is another planned file, is refused too. Checked now: staging checks again.
+   */
+  planMoves(requests: readonly MoveRequest[]): Promise<MovePlan>
   /** An approval kind, payload `{moves: [{from, to}]}`. */
   moveKind: ActionKind<MovePayload, MoveResult>
   /** An approval kind, payload `{actionId}`: undo of a move, shown as "move back". */
@@ -192,6 +208,34 @@ export function createFileMover(o: FileMoverOptions): FileMover {
     return planned
   }
 
+  async function planMoves(requests: readonly MoveRequest[]): Promise<MovePlan> {
+    const refused: MovePlan['refused'] = []
+    const accepted: { request: MoveRequest; place: Place; id: string }[] = []
+    const sources = new Set<string>()
+    const targets = new Set<string>()
+    for (const request of requests) {
+      const { from, to } = (request ?? {}) as Partial<MoveRequest>
+      try {
+        if (typeof from !== 'string' || typeof to !== 'string' || !from || !to || from.length > MAX_PATH || to.length > MAX_PATH) throw new Error('Each move needs "from" and "to" as paths')
+        const [one] = await plan({ moves: [{ from, to }] })
+        const place = one!.place
+        if (sources.has(place.from)) throw new Error(`${one!.id} is listed twice`)
+        if (targets.has(place.to)) throw new Error(`Two files would be moved to ${escapeFileName(rel(place.to))}`)
+        sources.add(place.from)
+        targets.add(place.to)
+        accepted.push({ request: { from, to }, place, id: one!.id })
+      } catch (e) {
+        refused.push({ from: String(from), to: String(to), reason: message(e) })
+      }
+    }
+    const kept: MoveRequest[] = []
+    for (const a of accepted) {
+      if (sources.has(a.place.to)) refused.push({ ...a.request, reason: `${escapeFileName(rel(a.place.to))} is both a destination and a file to be moved` })
+      else kept.push(a.request)
+    }
+    return { moves: kept.slice(0, maxMoves), refused, later: kept.slice(maxMoves) }
+  }
+
   const moveKind: ActionKind<MovePayload, MoveResult> = {
     parse(raw) {
       const moves = (raw as { moves?: unknown } | null)?.moves
@@ -260,5 +304,5 @@ export function createFileMover(o: FileMoverOptions): FileMover {
     },
   }
 
-  return { log, moveKind, undoKind: undoMoveKind }
+  return { log, planMoves, moveKind, undoKind: undoMoveKind }
 }

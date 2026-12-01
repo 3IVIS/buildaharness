@@ -70,8 +70,8 @@ describe('the design file', () => {
     const r = (await s.run('review')).result
     const returned: string[] = design.actions.review.returns
     // the design names the state keys; the app keeps them in one result
-    // `truncated` is only there when the listing stopped early
-    for (const key of returned.filter((k) => k !== 'truncated')) expect(r, key).toHaveProperty(key)
+    // `truncated` is only there when the listing stopped early, `firstError` only when a call went wrong
+    for (const key of returned.filter((k) => k !== 'truncated' && k !== 'firstError')) expect(r, key).toHaveProperty(key)
     expect(returned).toEqual(expect.arrayContaining(Object.keys(r)))
   })
 })

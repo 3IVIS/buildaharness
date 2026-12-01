@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import { nodeFsBackend } from '@buildaharness/app-node'
+import { fileSettingsStore, nodeFsBackend } from '@buildaharness/app-node'
 import { scriptedModel } from '@buildaharness/runtime/testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runCli } from '../src/cli.js'
@@ -28,6 +28,7 @@ describe('the command line', () => {
   const platform = (extra: Partial<Platform> = {}): Platform => ({
     fs: nodeFsBackend({ privateRoots: [join(dir, 'data')] }),
     dataDir: join(dir, 'data'),
+    settings: fileSettingsStore(join(dir, 'data', 'settings.json')),
     configFile: join(dir, 'config', 'config.json'),
     client: model,
     ...extra,

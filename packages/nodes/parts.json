@@ -1643,7 +1643,8 @@
         "types": [
           "OnUnusable",
           "UnusableAnswer",
-          "TextModel"
+          "TextModel",
+          "TextModelOptions"
         ]
       },
       "operations": [
@@ -1711,7 +1712,7 @@
             },
             {
               "name": "ask",
-              "description": "A (system, user) => text function in place of a client.",
+              "description": "A (system, user, options?) => text function in place of a client; `signal` is passed as options.signal.",
               "required": false,
               "type": "TextModel"
             },
@@ -1897,7 +1898,8 @@
           "CapMeter",
           "CallType",
           "UnpricedPolicy",
-          "SpendMeter"
+          "SpendMeter",
+          "TextModelOptions"
         ]
       },
       "operations": [
@@ -1989,7 +1991,7 @@
         },
         {
           "export": "textModelOf",
-          "description": "A client as (system, user) => text.",
+          "description": "A client as (system, user, options?) => text. `defaults` and each call's options may carry maxTokens, temperature and signal; only what is given is passed on.",
           "input": {
             "type": "object",
             "properties": {}
@@ -2000,6 +2002,12 @@
               "description": "The client.",
               "required": true,
               "type": "ILLMClient"
+            },
+            {
+              "name": "defaults",
+              "description": "Options for every call: maxTokens, temperature, signal.",
+              "required": false,
+              "type": "TextModelOptions"
             }
           ],
           "returns": "TextModel"
@@ -2668,6 +2676,185 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Change log and undo"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": [
+          "terminal input and output"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.cli_app_render",
+      "description": "An app session on a terminal: progress while an action runs, and each decision it staged shown and answered, with the changed-meanwhile case handled.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/app-node",
+        "exports": [
+          "runAppJob",
+          "reviewDecision",
+          "formatDecision",
+          "formatDecisionResult",
+          "formatAppEvent"
+        ],
+        "types": [
+          "AppJobRun"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runAppJob",
+          "description": "Prints the progress of an AppJob until it ends (Ctrl+C stops it softly, then hard), prints a stop or failure, and returns the outcome with the decisions it staged.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "host",
+              "description": "The command-line host.",
+              "required": true,
+              "type": "CliHost"
+            },
+            {
+              "name": "job",
+              "description": "The job from session.start.",
+              "required": true,
+              "type": "AppJob"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "object",
+                "properties": {}
+              },
+              "decisions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "fingerprint": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "returns": "AppJobRun"
+        },
+        {
+          "export": "reviewDecision",
+          "description": "Shows a decision and resolves it only on a yes to what was shown; the person may leave items out. Declines with nobody to ask. A changed decision is shown again, up to three times. Prints and returns the outcome.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "undoHint": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "host",
+              "description": "The command-line host.",
+              "required": true,
+              "type": "CliHost"
+            },
+            {
+              "name": "session",
+              "description": "The app session.",
+              "required": true,
+              "type": "AppSession"
+            },
+            {
+              "name": "decision",
+              "description": "A decision from runAppJob.",
+              "required": true,
+              "type": "Decision"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "formatDecision",
+          "description": "The text a decision is shown as.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "decision",
+              "description": "The decision.",
+              "required": true,
+              "type": "Decision"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "formatDecisionResult",
+          "description": "Lines for the result of an approved file move, an undo, a decline or anything else.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "result": {},
+              "undoHint": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A prompt with no answer is a decline. A job never rejects: its failure is printed and returned.",
+        "statuses": [],
+        "throws": []
+      },
+      "outsideText": [
+        {
+          "field": "(value)",
+          "wrapped": false
+        }
+      ],
+      "limits": "Names a person sees are shown as the shared parts gave them (already escaped), not escaped again. Questions (session.answer) are not handled.",
+      "docs": {
+        "file": "packages/app-node/README.md",
+        "heading": "Command-line base"
       }
     },
     {
@@ -3919,6 +4106,7 @@
           "documentJudgeParts",
           "excludingGate",
           "escapeFileName",
+          "unescapeFileName",
           "DOCUMENT_DEFAULT_EXTENSIONS",
           "DOCUMENT_DEFAULT_SKIP_FOLDERS"
         ],
@@ -4266,7 +4454,7 @@
         },
         {
           "export": "documentJudgeParts",
-          "description": "The id, basis and render of a batch judgement over documents.",
+          "description": "The id, basis, render and readId of a batch judgement over documents. The model is shown the id escaped; readId reads its answer back, so entryId can return the entry's text as it is.",
           "input": {
             "type": "object",
             "properties": {
@@ -4336,6 +4524,25 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "unescapeFileName",
+          "description": "The name a model was shown, read back as the real name. An ordinary name comes back unchanged.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "shown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "shown"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
         }
       ],
       "failure": {
@@ -4356,7 +4563,7 @@
           "wrapped": true
         }
       ],
-      "limits": "No Word or PDF reader here: give `extractors`. Text files only through the backend. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is the size, so an edit that keeps the size is not noticed.",
+      "limits": "No Word or PDF reader here: give `extractors`. Text files only through the backend; a file with a NUL byte or U+FFFD is `not text`. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is the size, so an edit that keeps the size is not noticed.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Documents of a folder"
@@ -4627,6 +4834,7 @@
           "MoveRequest",
           "MovePayload",
           "MoveResult",
+          "MovePlan",
           "FileMoverOptions",
           "FileMover"
         ]
@@ -4685,11 +4893,112 @@
             }
           ],
           "returns": "FileMover"
+        },
+        {
+          "export": "createFileMover",
+          "method": "planMoves",
+          "description": "Checks wanted moves one by one with the rules staging uses and keeps those that pass, so one bad name does not refuse the rest. Nothing is moved or staged. Moves beyond maxMoves come back in `later`.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "requests": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "requests"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "moves": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
+                }
+              },
+              "refused": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to",
+                    "reason"
+                  ]
+                }
+              },
+              "later": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "to"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "moves",
+              "refused",
+              "later"
+            ]
+          },
+          "returns": "MovePlan"
         }
       ],
       "failure": {
         "behaviour": "closed",
-        "description": "Refused at staging with an error: a path outside the folder or through a link, a link, a folder, a missing file, a destination that exists, duplicates, chains, protected folders, an unsafe destination name. At approval: refused when anything changed, not_applied when nothing moved, a result with `failed` when some moves failed.",
+        "description": "Refused at staging with an error (planMoves reports these per move instead, with the reason): a path outside the folder or through a link, a link, a folder, a missing file, a destination that exists, duplicates, chains, protected folders, an unsafe destination name. At approval: refused when anything changed, not_applied when nothing moved, a result with `failed` when some moves failed.",
         "statuses": [],
         "throws": [
           "Error",
@@ -4700,6 +5009,70 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Moving files"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "the settings file"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.file_settings_store",
+      "description": "A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/app-node",
+        "exports": [
+          "fileSettingsStore"
+        ]
+      },
+      "operations": [
+        {
+          "export": "fileSettingsStore",
+          "description": "The store: getSetting, setSetting. Writing undefined removes the key.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "code": [
+            {
+              "name": "warn",
+              "description": "Told of a file that is not a JSON object.",
+              "required": false
+            }
+          ],
+          "returns": "SettingsStore"
+        }
+      ],
+      "failure": {
+        "behaviour": "open",
+        "description": "A file that is not a JSON object warns and reads as empty, and the next write replaces it. Other file errors are thrown.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Values are what JSON keeps. A second process writing the same file is not coordinated with.",
+      "docs": {
+        "file": "packages/app-node/README.md"
       }
     },
     {
@@ -5043,7 +5416,7 @@
         {
           "name": "ask",
           "type": "TextModel",
-          "description": "The model as a function. It has no schema or usage report, unlike the node model port.",
+          "description": "The model as a function, (system, user, options?) => text. It has no schema or usage report, unlike the node model port.",
           "required": true
         }
       ],
@@ -5071,12 +5444,14 @@
         "exports": [
           "judgeBatch",
           "estimateBatch",
+          "judgedRecords",
           "readBatchEntries"
         ],
         "types": [
           "JudgeSpec",
           "JudgeOptions",
           "JudgedBatch",
+          "JudgeError",
           "JudgeStatus"
         ]
       },
@@ -5135,6 +5510,11 @@
               "required": true
             },
             {
+              "name": "readId",
+              "description": "Turns the id as the model was shown it back into the item id; documentJudgeParts supplies it for escaped names.",
+              "required": false
+            },
+            {
               "name": "toRecord",
               "description": "The record to keep; undefined: nothing to keep; null: not usable.",
               "required": true
@@ -5156,8 +5536,9 @@
             },
             {
               "name": "ask",
-              "description": "The model, as (system, user, signal) => text.",
-              "required": true
+              "description": "The model, as (system, user, options?) => text; the run's signal arrives as options.signal.",
+              "required": true,
+              "type": "TextModel"
             },
             {
               "name": "store",
@@ -5270,6 +5651,26 @@
               },
               "failedCalls": {
                 "type": "number"
+              },
+              "firstError": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "call_failed",
+                      "spend_cap",
+                      "unreadable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "message"
+                ]
               }
             }
           },
@@ -5328,6 +5729,53 @@
           }
         },
         {
+          "export": "judgedRecords",
+          "description": "The items that have a record on their current basis, with the record: what a later step may act on. A record made on an older basis is left out.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [
+            {
+              "name": "spec",
+              "description": "id and basis of an item.",
+              "required": true
+            },
+            {
+              "name": "store",
+              "description": "Records already there.",
+              "required": true,
+              "type": "RecordStore"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {},
+                "id": {
+                  "type": "string"
+                },
+                "record": {}
+              },
+              "required": [
+                "item",
+                "id",
+                "record"
+              ]
+            }
+          }
+        },
+        {
           "export": "readBatchEntries",
           "description": "The readable entries of one answer.",
           "input": {
@@ -5360,7 +5808,7 @@
       ],
       "failure": {
         "behaviour": "reports",
-        "description": "A model failure never throws: it is reported per item. A reached spending cap stops the run. A store or callback failure throws.",
+        "description": "A model failure never throws: it is reported per item, and `firstError` gives the first error text and kind (call_failed, spend_cap, unreadable; the text is outside text). A reached spending cap stops the run. A store or callback failure throws.",
         "statuses": [
           "stopped",
           "aborted",
@@ -5370,11 +5818,12 @@
           "failed",
           "notAsked",
           "skipped",
-          "failedCalls"
+          "failedCalls",
+          "firstError"
         ],
         "throws": []
       },
-      "limits": "render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.",
+      "limits": "A caller that must fail on a particular error (a missing key) checks before the run or reads firstError: the run itself never throws for it. render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Batch judgement"
@@ -6411,7 +6860,7 @@
         "statuses": [],
         "throws": []
       },
-      "limits": "In memory only: a persistent store is the app's to supply, so totals kept in this one reset on restart.",
+      "limits": "In memory only: a persistent store is the app's to supply (on Node, parts.file_settings_store), so totals kept in this one reset on restart.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Settings store"

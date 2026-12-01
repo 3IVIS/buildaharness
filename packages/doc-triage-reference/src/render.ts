@@ -1,7 +1,7 @@
 // What a person reads. Every name, reason and path may come from a file or a model, so each goes through `show`:
 // hidden characters become \u{..} (escapeFileName), and the result is one line free of terminal controls (oneLine).
-import { escapeFileName, type AppEvent, type Decision, type JobEvent } from '@buildaharness/runtime'
-import { formatJobEvent, indentBlock, oneLine } from '@buildaharness/app-node'
+import { escapeFileName } from '@buildaharness/runtime'
+import { oneLine } from '@buildaharness/app-node'
 import type { ListResult } from './actions/list.js'
 import type { PlanMoveResult } from './actions/plan-move.js'
 import type { ReviewResult } from './actions/review.js'
@@ -37,6 +37,7 @@ export function reviewLines(r: ReviewResult): string[] {
     ...r.notJudged.map((n) => `  not judged: ${show(n.id)}: ${show(n.reason)}`),
     ...ids('No usable answer', r.unanswered),
     ...ids('The call failed', r.failed),
+    ...(r.firstError ? [`First error (${r.firstError.kind.replace('_', ' ')}): ${show(r.firstError.message)}`] : []),
     ...ids('Not asked', r.notAsked),
     ...leftOut(r.skippedPaths, r.truncated),
     ...(ending ? [ending] : []),
@@ -54,37 +55,10 @@ export function listLines(r: ListResult): string[] {
 export function planMoveLines(r: PlanMoveResult): string[] {
   return [
     ...(r.reason ? [r.reason] : []),
-    ...r.notPlanned.map((n) => `Not planned: ${show(n.id)}: ${show(n.reason)}`),
+    // the mover's reasons already show names escaped
+    ...r.notPlanned.map((n) => `Not planned: ${show(n.id)}: ${oneLine(n.reason)}`),
     ...(r.waiting ? [`${r.waiting} more are waiting for the next move.`] : []),
   ]
 }
 
 export const undoLines = (r: UndoResult): string[] => (r.reason ? [r.reason] : [])
-
-export function formatDecision(d: Decision): string {
-  return [
-    `Needs approval: ${show(d.summary)}`,
-    ...(d.details ? [indentBlock(d.details)] : []),
-    ...(d.items ?? []).map((item, i) => `  ${i + 1}) ${show(item.label)}`),
-    ...(d.warnings ?? []).map((w) => `  Warning: ${show(w)}`),
-    ...(d.reversible ? [] : ['  This cannot be undone.']),
-  ].join('\n')
-}
-
-/** What the person sees while a job runs: progress, notes, text. The rest (decisions, the end) is handled after. */
-export function progressLine(e: AppEvent): string | undefined {
-  return e.kind === 'count' || e.kind === 'stage' || e.kind === 'note' ? formatJobEvent(e as JobEvent) : undefined
-}
-
-/** The outcome of an approved move or undo. */
-export function appliedLines(result: unknown): string[] {
-  const r = (result ?? {}) as { declined?: boolean; moved?: string[]; failed?: { id: string; reason: string }[]; restored?: string[]; conflicts?: { id: string; reason: string }[]; refused?: string }
-  if (r.declined) return ['Declined; nothing was done.']
-  if (Array.isArray(r.moved)) {
-    return [`Moved ${r.moved.length} file${r.moved.length === 1 ? '' : 's'}. To put them back: undo.`, ...(r.failed ?? []).map((f) => `  not moved: ${show(f.id)}: ${show(f.reason)}`)]
-  }
-  if (Array.isArray(r.restored)) {
-    return [`Moved back ${r.restored.length} file${r.restored.length === 1 ? '' : 's'}.`, ...(r.conflicts ?? []).map((c) => `  left alone: ${show(c.id)}: ${show(c.reason.replace('_', ' '))}`), ...(r.refused ? [`Not undone: ${show(r.refused)}`] : [])]
-  }
-  return ['Done.']
-}

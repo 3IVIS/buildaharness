@@ -4,18 +4,19 @@ import {
   commandLineHelp,
   createCliHost,
   jsonConfigStore,
-  oneLine,
   parseCommandLine,
+  reviewDecision,
+  runAppJob,
   stripTerminalControls,
   type ArgSpec,
   type CliHost,
   type CliHostOptions,
 } from '@buildaharness/app-node'
-import { SettingError, type AppJob, type AppSession, type Decision } from '@buildaharness/runtime'
+import { SettingError, type AppSession } from '@buildaharness/runtime'
 import { createApp } from './app.js'
 import { IDENTITY } from './identity.js'
 import type { Platform } from './ports.js'
-import { appliedLines, formatDecision, listLines, planMoveLines, progressLine, reviewLines, show, undoLines } from './render.js'
+import { listLines, planMoveLines, reviewLines, show, undoLines } from './render.js'
 import { settings, type Config } from './settings.js'
 import type { ListResult } from './actions/list.js'
 import type { PlanMoveResult } from './actions/plan-move.js'
@@ -112,11 +113,8 @@ async function configCommand(
 
 /** Runs one action, shows what it reports, and takes every decision it staged to the person. */
 async function runAction(host: CliHost, session: AppSession, command: string, input: unknown): Promise<number> {
-  const job = session.start(command, input)
-  const decisions: Decision[] = []
-  const outcome = await watch(host, job, (d) => decisions.push(d))
-  if (outcome.status === 'stopped') return host.print('Stopped.'), 1
-  if (outcome.status === 'failed') return host.print(`Failed: ${oneLine(outcome.message)}`), 1
+  const { outcome, decisions } = await runAppJob(host, session.start(command, input))
+  if (outcome.status !== 'done') return 1
   const lines: Record<string, () => string[]> = {
     review: () => reviewLines(outcome.result as ReviewResult),
     list: () => listLines(outcome.result as ListResult),
@@ -125,71 +123,6 @@ async function runAction(host: CliHost, session: AppSession, command: string, in
   }
   for (const line of lines[command]?.() ?? []) host.print(line)
   let code = (outcome.result as { status?: string }).status === 'spend_cap' ? 1 : 0
-  for (const decision of decisions) code = Math.max(code, await decide(host, session, decision))
+  for (const decision of decisions) code = Math.max(code, (await reviewDecision(host, session, decision, { undoHint: "To put them back: undo." })).status === 'done' ? 0 : 1)
   return code
-}
-
-/** Shows progress while the job runs. Ctrl+C asks it to stop after the current step; a second one stops it at once. */
-async function watch(host: CliHost, job: AppJob, onDecision: (d: Decision) => void) {
-  let last = ''
-  let asked = false
-  const unsubscribe = job.subscribe((e) => {
-    if (e.kind === 'decision') return onDecision(e.request)
-    const line = progressLine(e)
-    if (line !== undefined && line !== last) host.print(line)
-    last = line ?? last
-  })
-  const release = host.onInterrupt(() => {
-    job.stop(asked ? 'hard' : 'soft')
-    asked = true
-  })
-  try {
-    return await job.done
-  } finally {
-    release()
-    unsubscribe()
-  }
-}
-
-/** How often a decision that changed is shown again before giving up. */
-const MAX_ASKS = 3
-
-/**
- * Shows a decision as it is now and applies it only on a yes to what was shown. With nobody to ask (no terminal, or
- * `DOCTRIAGE_NON_INTERACTIVE_APPROVAL=decline`) it is declined. If it changed meanwhile the new one is shown instead.
- */
-async function decide(host: CliHost, session: AppSession, first: Decision): Promise<number> {
-  let decision = first
-  for (let attempt = 1; attempt <= MAX_ASKS; attempt++) {
-    host.print(formatDecision(decision))
-    let items: string[] | undefined
-    let approve = false
-    const shown = decision.items ?? []
-    if (shown.length > 1 && !host.nonInteractive) {
-      const typed = await host.ask('Numbers to leave out (comma-separated, Enter for none): ')
-      const numbers = (typed ?? '').split(/[\s,]+/).filter(Boolean).map(Number)
-      if (typed === undefined || numbers.some((n) => !Number.isInteger(n) || n < 1 || n > shown.length)) {
-        host.print('Nothing was approved.')
-      } else {
-        items = shown.filter((_, i) => !numbers.includes(i + 1)).map((item) => item.id)
-        approve = items.length > 0
-      }
-    } else {
-      approve = (await host.yesNo('Approve? (y/N) ')) === 'yes'
-    }
-    let next: Decision | undefined
-    const answer = session.resolve(decision.id, { choice: approve ? 'approve' : 'decline', fingerprint: decision.fingerprint, ...(items ? { items } : {}) })
-    answer.subscribe((e) => {
-      if (e.kind === 'decision') next = e.request
-    })
-    const outcome = await answer.done
-    if (outcome.status === 'done') {
-      for (const line of appliedLines(outcome.result)) host.print(line)
-      return 0
-    }
-    host.print(outcome.status === 'failed' ? `Not done: ${oneLine(outcome.message)}` : 'Stopped.')
-    if (!next) return 1
-    decision = next
-  }
-  return 1
 }

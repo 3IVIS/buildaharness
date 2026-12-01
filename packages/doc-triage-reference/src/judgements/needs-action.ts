@@ -36,22 +36,15 @@ export interface Verdict {
   due?: string
 }
 
-/**
- * The model is shown a document's name escaped (`escapeFileName`: hidden characters as \u{..}, a backslash doubled), and
- * answers with the name as it saw it. Reading it back gives the real name, so the answer is matched to the right file.
- */
-export function unescapeFileName(shown: string): string {
-  return shown.replace(/\\\\|\\u\{([0-9a-f]+)\}/g, (_match, hex?: string) => (hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : '\\'))
-}
-
 export function needsAction(folder: DocumentFolder): JudgeSpec<DocumentRef, Entry, Verdict> {
   return {
-    // id, basis (the size, so an edited file is judged again) and render (the permission gate, then the wrapped text)
+    // id, basis (the size, so an edited file is judged again), render (the permission gate, then the wrapped text) and
+    // readId (the model is shown the name escaped; its answer is read back to the real name)
     ...documentJudgeParts(folder),
     system: `${PROMPT}\n\n${UNTRUSTED_CONTENT_PROMPT}`,
     listKey: NEEDS_ACTION.listKey,
     entry: Entry,
-    entryId: (entry) => unescapeFileName(entry.documentId),
+    entryId: (entry) => entry.documentId,
     toRecord: (entry, item) => ({
       documentId: item.id,
       needsAction: entry.needsAction,

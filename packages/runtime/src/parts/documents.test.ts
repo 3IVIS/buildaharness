@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { adapterRecordStore, judgeBatch, type JudgeSpec } from './judge-batch'
 import { InMemoryAdapter } from '../memory/in-memory'
-import { documentJudgeParts, documentModelInput, escapeFileName, excludingGate, listDocuments, readDocument, type DocumentFolder, type DocumentRef } from './documents'
+import { unescapeFileName, documentJudgeParts, documentModelInput, escapeFileName, excludingGate, listDocuments, readDocument, type DocumentFolder, type DocumentRef } from './documents'
 import { linkedFs } from './links.fixture'
 
 const ROOT = '/ws'
@@ -87,7 +87,7 @@ describe('readDocument', () => {
 
   it('reads plain text and markdown cleaned, HTML as markdown without scripts', async () => {
     const t = setup({
-      'a.txt': '﻿line one\r\nline\u0000 two\u0007\r\n',
+      'a.txt': '﻿line one\r\nline\u0001 two\u0007\r\n',
       'p.html': '<html><head><title>T</title><script>alert("x")</script><style>p{}</style></head><body><h1>Head</h1><p>Body <b>bold</b> <a href="http://x.example">link</a></p></body></html>',
     })
     await t.ready
@@ -204,5 +204,40 @@ describe('with judgeBatch', () => {
     expect(seen.join()).toContain('<untrusted_external_content>')
     expect(seen.join()).not.toContain('secret')
     expect((await judgeBatch(documents, spec, { ask, store })).alreadyDone).toEqual(['a.md', 'b.md'])
+  })
+})
+
+describe('names shown to a model', () => {
+  it('reads an escaped name back, and leaves an ordinary one alone', () => {
+    for (const name of ['plain.txt', 'a\\b.txt', 'line\nbreak.txt', 'x\u202ey.txt', 'lit\\u{41}.txt', 'dir/\u0007.md']) expect(unescapeFileName(escapeFileName(name))).toBe(name)
+    expect(escapeFileName('plain/ok name.txt')).toBe('plain/ok name.txt')
+    expect(unescapeFileName('\\u{110000}')).toBe('\\u{110000}')
+  })
+
+  it('matches an answer given with the name as shown, without the app reading it back', async () => {
+    const t = setup({ 'line\nbreak.txt': 'pay', 'plain.txt': 'x' })
+    await t.ready
+    const folder = t.folder()
+    const { documents } = await listDocuments(folder)
+    const shown: string[] = []
+    const r = await judgeBatch(documents, {
+      ...documentJudgeParts(folder),
+      system: 'S', listKey: 'j', entry: z.object({ id: z.string() }), entryId: (e) => e.id, toRecord: (e) => e.id,
+    }, {
+      store: adapterRecordStore(new InMemoryAdapter(), 'r:'),
+      ask: async (_s, user) => { const ids = [...user.matchAll(/^Document: (.*)$/gm)].map((m) => m[1]!); shown.push(...ids); return JSON.stringify({ j: ids.map((id) => ({ id })) }) },
+    })
+    expect(shown).toContain('line\\u{a}break.txt')
+    expect(r.written.map((w) => w.id).sort()).toEqual(['line\nbreak.txt', 'plain.txt'])
+    expect(r.unanswered).toEqual([])
+  })
+
+  it('treats a file with a NUL byte as not text', async () => {
+    const t = setup({ 'nul.txt': 'before\u0000after', 'ok.txt': 'fine' })
+    await t.ready
+    const folder = t.folder()
+    const { documents } = await listDocuments(folder)
+    expect(await readDocument(folder, documents.find((d) => d.id === 'nul.txt')!)).toEqual({ ok: false, reason: 'not text' })
+    expect((await readDocument(folder, documents.find((d) => d.id === 'ok.txt')!)).ok).toBe(true)
   })
 })

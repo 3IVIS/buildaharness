@@ -33,6 +33,7 @@ const isShared = (file: string): boolean =>
 /** Modules of a shared folder that export nothing public. */
 const INTERNAL: Record<string, string> = {
   [`${RUNTIME}/parts/canonical.ts`]: 'canonical JSON and SHA-256, used inside parts; not exported by the library',
+  [`${APP_NODE}/atomic-write.ts`]: 'owner-only temp-file-and-rename write, used inside the two file-backed stores; not exported by the library',
 }
 
 /** Parts still being built, so not yet described: module path to what it is. Remove a line when its description is written. */
