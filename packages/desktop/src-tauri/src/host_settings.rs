@@ -1,0 +1,465 @@
+//! Settings the host owns: the workspace folder and whether shell commands are allowed.
+//!
+//! The page can ask for a change, but it only takes effect after a choice the user makes in a system dialog. The settings
+//! file lives in a folder next to the app's local data folder, outside the page's filesystem scope, and the workspace
+//! file commands refuse any path inside it.
+//!
+//! This module depends only on std and serde, so its rules can be tested without a window: callers pass the dialogs in.
+
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+const SETTINGS_FILE: &str = "settings.json";
+
+pub const DEFAULT_SHELL_TIMEOUT_MS: u64 = 30_000;
+pub const MAX_SHELL_TIMEOUT_MS: u64 = 600_000;
+/// A command longer than this cannot be shown in full in a system dialog, so it is not run.
+const MAX_CONFIRM_CHARS: usize = 4_000;
+const MAX_CONFIRM_LINES: usize = 40;
+
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct HostSettings {
+  pub workspace_root: Option<String>,
+  /// Set once the user has answered the question about a folder carried over from the page's own settings.
+  pub workspace_decided: bool,
+  pub shell_enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct WorkspaceInfo {
+  pub root: String,
+  /// False when `root` is the fallback folder rather than one the user chose.
+  pub chosen: bool,
+}
+
+#[derive(Default)]
+struct Inner {
+  settings: HostSettings,
+  /// A folder picked in Settings and not yet saved there.
+  pending_pick: Option<String>,
+  /// Folders picked for reading only, for this run of the app.
+  read_folders: HashSet<PathBuf>,
+}
+
+pub struct HostState {
+  dir: PathBuf,
+  inner: Mutex<Inner>,
+  /// Held across a question to the user, so two calls never ask the same thing twice.
+  decision: Mutex<()>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+  mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl HostState {
+  /// `dir` holds the settings file. A missing or unreadable file reads as the defaults: nothing chosen, shell off.
+  pub fn load(dir: PathBuf) -> Result<Self, String> {
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create the settings folder: {e}"))?;
+    let settings = std::fs::read(dir.join(SETTINGS_FILE))
+      .ok()
+      .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+      .unwrap_or_default();
+    Ok(Self { dir, inner: Mutex::new(Inner { settings, ..Inner::default() }), decision: Mutex::new(()) })
+  }
+
+  /// Writes the new settings to disk first and keeps them only if that worked.
+  fn store(&self, inner: &mut Inner, settings: HostSettings) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("Couldn't save the settings: {e}");
+    std::fs::create_dir_all(&self.dir).map_err(fail)?;
+    let temp = self.dir.join(format!("{SETTINGS_FILE}.tmp"));
+    let bytes = serde_json::to_vec_pretty(&settings).map_err(|e| format!("Couldn't save the settings: {e}"))?;
+    std::fs::write(&temp, bytes).map_err(fail)?;
+    std::fs::rename(&temp, self.dir.join(SETTINGS_FILE)).map_err(fail)?;
+    inner.settings = settings;
+    Ok(())
+  }
+
+  pub fn set_pending_pick(&self, path: String) {
+    lock(&self.inner).pending_pick = Some(path);
+  }
+
+  /// The workspace folder in force.
+  pub fn workspace_root(&self, fallback: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+    let chosen = lock(&self.inner).settings.workspace_root.clone();
+    match chosen {
+      Some(root) => Ok(root),
+      None => fallback(),
+    }
+  }
+
+  /// Settles the workspace folder given the one the page has in its settings (`requested`):
+  /// - it is the folder just picked in Settings: it becomes the workspace;
+  /// - nothing was ever decided (settings from an earlier version): `confirm` asks the user once;
+  /// - otherwise `requested` is ignored.
+  pub fn resolve_workspace(
+    &self,
+    requested: Option<&str>,
+    fallback: impl FnOnce() -> Result<String, String>,
+    confirm: impl FnOnce(&str) -> bool,
+  ) -> Result<WorkspaceInfo, String> {
+    let _deciding = lock(&self.decision);
+    if let Some(requested) = requested.filter(|r| !r.is_empty()) {
+      let (just_picked, undecided) = {
+        let inner = lock(&self.inner);
+        (
+          inner.pending_pick.as_deref() == Some(requested),
+          !inner.settings.workspace_decided && inner.settings.workspace_root.is_none(),
+        )
+      };
+      // A folder that is not there now (an unplugged drive) is asked about again another time.
+      let carried_over = !just_picked && undecided && Path::new(requested).is_absolute() && Path::new(requested).is_dir();
+      if just_picked || carried_over {
+        let accepted = just_picked || confirm(requested);
+        let mut inner = lock(&self.inner);
+        let mut settings = inner.settings.clone();
+        settings.workspace_decided = true;
+        if accepted {
+          settings.workspace_root = Some(requested.to_string());
+        }
+        self.store(&mut inner, settings)?;
+        inner.pending_pick = None;
+      }
+    }
+    let chosen = lock(&self.inner).settings.workspace_root.clone();
+    Ok(match chosen {
+      Some(root) => WorkspaceInfo { root, chosen: true },
+      None => WorkspaceInfo { root: fallback()?, chosen: false },
+    })
+  }
+
+  pub fn shell_enabled(&self) -> bool {
+    lock(&self.inner).settings.shell_enabled
+  }
+
+  /// Turning shell commands off is immediate; turning them on needs `confirm`. Returns the setting now in force.
+  pub fn set_shell_enabled(&self, enabled: bool, confirm: impl FnOnce() -> bool) -> Result<bool, String> {
+    let _deciding = lock(&self.decision);
+    let current = self.shell_enabled();
+    if enabled == current || (enabled && !confirm()) {
+      return Ok(current);
+    }
+    let mut inner = lock(&self.inner);
+    let mut settings = inner.settings.clone();
+    settings.shell_enabled = enabled;
+    self.store(&mut inner, settings)?;
+    Ok(enabled)
+  }
+
+  /// A path a workspace command may touch: inside `root` and outside the settings folder.
+  pub fn authorize_path(&self, root: &str, path: &str) -> Result<PathBuf, String> {
+    let target = assert_within_workspace(root, path)?;
+    std::fs::create_dir_all(&self.dir).map_err(|e| format!("Couldn't check \"{path}\": {e}"))?;
+    if is_inside(&self.dir, &target) {
+      return Err(format!("Path \"{path}\" is reserved by the app."));
+    }
+    Ok(target)
+  }
+
+  pub fn grant_read_folder(&self, folder: &str) {
+    if let Ok(real) = Path::new(folder).canonicalize() {
+      lock(&self.inner).read_folders.insert(real);
+    }
+  }
+
+  /// A path inside a folder the user picked for reading during this run.
+  pub fn authorize_read_path(&self, folder: &str, path: &str) -> Result<PathBuf, String> {
+    let real = Path::new(folder).canonicalize().map_err(|e| format!("Couldn't resolve folder \"{folder}\": {e}"))?;
+    if !lock(&self.inner).read_folders.contains(&real) {
+      return Err(format!("Folder \"{folder}\" was not picked in this session."));
+    }
+    self.authorize_path(folder, path)
+  }
+}
+
+/// True when `target` is `dir` or lies under it. Existing ancestors are compared by file identity, so another spelling of
+/// the same folder (a symbolic link, a different letter case) is still recognised.
+fn is_inside(dir: &Path, target: &Path) -> bool {
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(protected) = std::fs::metadata(dir) else { return false };
+    target
+      .ancestors()
+      .filter_map(|a| std::fs::metadata(a).ok())
+      .any(|m| m.dev() == protected.dev() && m.ino() == protected.ino())
+  }
+  #[cfg(not(unix))]
+  {
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let Ok(protected) = dir.canonicalize() else { return false };
+    target.ancestors().filter_map(|a| a.canonicalize().ok()).any(|a| lower(&a) == lower(&protected))
+  }
+}
+
+/// Resolves the nearest *existing* ancestor of `path` and canonicalizes it: `path` itself often does not exist yet
+/// (a new file or folder). Mirrors file-tools.ts's realpathOfNearestExistingAncestor. A link whose target is missing is
+/// an error, because writing through it would create the target wherever it points.
+fn nearest_existing_ancestor(path: &Path) -> std::io::Result<PathBuf> {
+  if path.exists() {
+    return path.canonicalize();
+  }
+  if path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+    return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "a symbolic link points to a missing target"));
+  }
+  match path.parent() {
+    Some(parent) if parent != path => {
+      let real_parent = nearest_existing_ancestor(parent)?;
+      Ok(match path.file_name() {
+        Some(name) => real_parent.join(name),
+        None => real_parent,
+      })
+    }
+    _ => Ok(path.to_path_buf()),
+  }
+}
+
+/// Validates `path` resolves inside `workspace_root` (following symlinks on whichever prefix of it already exists).
+/// Returns the path as given: I/O happens against it, this only decides whether it is allowed.
+pub fn assert_within_workspace(workspace_root: &str, path: &str) -> Result<PathBuf, String> {
+  let root = Path::new(workspace_root)
+    .canonicalize()
+    .map_err(|e| format!("Couldn't resolve workspace root \"{workspace_root}\": {e}"))?;
+  let target = Path::new(path);
+  // The JS side always hands over an already-normalized path. A ".." component is never legitimate
+  // here, and when the tail of the path does not exist yet it would survive nearest_existing_ancestor
+  // un-resolved (e.g. "<root>/new/../../x"), passing the starts_with check while landing outside.
+  if target.components().any(|c| matches!(c, Component::ParentDir)) {
+    return Err(format!("Path \"{path}\" contains a parent-directory component."));
+  }
+  let real_target = nearest_existing_ancestor(target).map_err(|e| format!("Couldn't resolve \"{path}\": {e}"))?;
+  if real_target != root && !real_target.starts_with(&root) {
+    return Err(format!("Path \"{path}\" resolves outside the workspace root."));
+  }
+  Ok(target.to_path_buf())
+}
+
+/// The directory a shell command runs in: an existing folder that resolves inside the workspace.
+pub fn resolve_shell_cwd(root: &str, cwd: &str) -> Result<PathBuf, String> {
+  let real_root = Path::new(root).canonicalize().map_err(|e| format!("Couldn't resolve workspace root \"{root}\": {e}"))?;
+  let real_cwd = Path::new(cwd).canonicalize().map_err(|e| format!("Couldn't resolve directory \"{cwd}\": {e}"))?;
+  if !Path::new(cwd).is_absolute() || !real_cwd.starts_with(&real_root) || !real_cwd.is_dir() {
+    return Err(format!("Directory \"{cwd}\" is not a folder inside the workspace root."));
+  }
+  // cmd.exe cannot start in the `\\?\` form canonicalize returns on Windows.
+  Ok(if cfg!(windows) { PathBuf::from(cwd) } else { real_cwd })
+}
+
+pub fn clamp_timeout_ms(requested: Option<u64>) -> u64 {
+  requested.unwrap_or(DEFAULT_SHELL_TIMEOUT_MS).clamp(1, MAX_SHELL_TIMEOUT_MS)
+}
+
+/// Characters that are invisible or reorder text are written out, so the dialog shows what will really run.
+fn visible(text: &str) -> String {
+  let mut out = String::with_capacity(text.len());
+  for c in text.chars() {
+    let hidden = (c.is_control() && c != '\n' && c != '\t')
+      || matches!(c, '\u{00ad}' | '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    if hidden {
+      out.extend(c.escape_unicode());
+    } else {
+      out.push(c);
+    }
+  }
+  out
+}
+
+/// The text of the confirmation shown before a command runs. The directory comes first, so a long command cannot push it
+/// out of view.
+pub fn shell_confirmation_message(command: &str, directory: &str) -> Result<String, String> {
+  if command.chars().count() > MAX_CONFIRM_CHARS || command.lines().count() > MAX_CONFIRM_LINES {
+    return Err(format!(
+      "The command was not run: it is too long to show in full for confirmation (limit {MAX_CONFIRM_CHARS} characters, {MAX_CONFIRM_LINES} lines)."
+    ));
+  }
+  Ok(format!("Directory:\n{}\n\nCommand:\n{}", visible(directory), visible(command)))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::fs;
+
+  /// A fresh folder holding `workspace/` and `outside/`.
+  fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("host-settings-{name}-{}", std::process::id()));
+    fs::remove_dir_all(&dir).ok();
+    fs::create_dir_all(dir.join("workspace")).unwrap();
+    fs::create_dir_all(dir.join("outside")).unwrap();
+    dir
+  }
+
+  fn text(path: PathBuf) -> String {
+    path.to_str().unwrap().to_string()
+  }
+
+  fn fallback() -> Result<String, String> {
+    Ok("/fallback".to_string())
+  }
+
+  fn never(_: &str) -> bool {
+    panic!("the user must not be asked here")
+  }
+
+  #[test]
+  fn a_carried_over_folder_is_confirmed_once_and_then_kept() {
+    let dir = scratch("migrate");
+    let old = text(dir.join("workspace"));
+    let state = HostState::load(dir.join("host")).unwrap();
+    let mut asked = String::new();
+    let info = state.resolve_workspace(Some(&old), fallback, |p| { asked = p.to_string(); true }).unwrap();
+    assert_eq!(asked, old);
+    assert_eq!(info, WorkspaceInfo { root: old.clone(), chosen: true });
+
+    // After a restart, and whatever the page asks for, the stored folder stays and nothing is asked.
+    let state = HostState::load(dir.join("host")).unwrap();
+    let other = text(dir.join("outside"));
+    assert_eq!(state.resolve_workspace(Some(&other), fallback, never).unwrap().root, old);
+    assert_eq!(state.resolve_workspace(None, fallback, never).unwrap().root, old);
+    assert_eq!(state.workspace_root(fallback).unwrap(), old);
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn a_declined_folder_is_not_asked_about_again() {
+    let dir = scratch("declined");
+    let old = text(dir.join("workspace"));
+    let state = HostState::load(dir.join("host")).unwrap();
+    let info = state.resolve_workspace(Some(&old), fallback, |_| false).unwrap();
+    assert_eq!(info, WorkspaceInfo { root: "/fallback".into(), chosen: false });
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(!state.resolve_workspace(Some(&old), fallback, never).unwrap().chosen);
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn a_missing_or_relative_folder_is_neither_asked_about_nor_recorded() {
+    let dir = scratch("missing");
+    let gone = text(dir.join("unplugged"));
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(!state.resolve_workspace(Some(&gone), fallback, never).unwrap().chosen);
+    assert!(!state.resolve_workspace(Some("."), fallback, never).unwrap().chosen);
+    fs::create_dir_all(&gone).unwrap();
+    assert!(state.resolve_workspace(Some(&gone), fallback, |_| true).unwrap().chosen);
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn a_folder_picked_in_settings_applies_when_saved_without_a_second_question() {
+    let dir = scratch("pick");
+    let (first, second) = (text(dir.join("workspace")), text(dir.join("outside")));
+    let state = HostState::load(dir.join("host")).unwrap();
+    state.set_pending_pick(first.clone());
+    // Picked but not saved: the page still asks for nothing.
+    assert!(!state.resolve_workspace(None, fallback, never).unwrap().chosen);
+    assert_eq!(state.resolve_workspace(Some(&first), fallback, never).unwrap().root, first);
+    // A folder that was never picked does not replace it; a newly picked one does.
+    assert_eq!(state.resolve_workspace(Some(&second), fallback, never).unwrap().root, first);
+    state.set_pending_pick(second.clone());
+    assert_eq!(state.resolve_workspace(Some(&second), fallback, never).unwrap().root, second);
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn shell_is_off_by_default_needs_confirmation_to_turn_on_and_none_to_turn_off() {
+    let dir = scratch("shell");
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(!state.shell_enabled());
+    assert!(!state.set_shell_enabled(true, || false).unwrap());
+    assert!(state.set_shell_enabled(true, || true).unwrap());
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(state.shell_enabled());
+    assert!(state.set_shell_enabled(true, || panic!("already on")).unwrap());
+    assert!(!state.set_shell_enabled(false, || panic!("turning off asks nothing")).unwrap());
+    assert!(!HostState::load(dir.join("host")).unwrap().shell_enabled());
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn an_unreadable_settings_file_reads_as_the_defaults() {
+    let dir = scratch("corrupt");
+    fs::create_dir_all(dir.join("host")).unwrap();
+    fs::write(dir.join("host").join(SETTINGS_FILE), "{ half").unwrap();
+    assert!(!HostState::load(dir.join("host")).unwrap().shell_enabled());
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn the_settings_folder_is_out_of_reach_even_inside_the_workspace() {
+    let dir = scratch("reserved");
+    let root = text(dir.clone());
+    let state = HostState::load(dir.join("host")).unwrap();
+    assert!(state.authorize_path(&root, &text(dir.join("workspace/a.txt"))).is_ok());
+    assert!(state.authorize_path(&root, &text(dir.join("host"))).is_err());
+    assert!(state.authorize_path(&root, &text(dir.join("host").join(SETTINGS_FILE))).is_err());
+    assert!(state.authorize_path(&root, &text(dir.join("host/new/deeper"))).is_err());
+    #[cfg(unix)]
+    {
+      std::os::unix::fs::symlink(dir.join("host"), dir.join("alias")).unwrap();
+      assert!(state.authorize_path(&root, &text(dir.join("alias").join(SETTINGS_FILE))).is_err());
+    }
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_link_to_a_missing_target_is_refused() {
+    let dir = scratch("dangling");
+    let root = text(dir.join("workspace"));
+    std::os::unix::fs::symlink(dir.join("outside/not-there"), dir.join("workspace/link")).unwrap();
+    assert!(assert_within_workspace(&root, &text(dir.join("workspace/link"))).is_err());
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn only_picked_folders_can_be_read_and_only_inside_them() {
+    let dir = scratch("read");
+    let picked = text(dir.join("outside"));
+    let state = HostState::load(dir.join("host")).unwrap();
+    let file = text(dir.join("outside/a.txt"));
+    assert!(state.authorize_read_path(&picked, &file).is_err());
+    state.grant_read_folder(&picked);
+    assert!(state.authorize_read_path(&picked, &file).is_ok());
+    assert!(state.authorize_read_path(&picked, &text(dir.join("workspace/a.txt"))).is_err());
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn a_command_directory_must_be_a_folder_inside_the_workspace() {
+    let dir = scratch("cwd");
+    let root = text(dir.join("workspace"));
+    fs::create_dir_all(dir.join("workspace/sub")).unwrap();
+    fs::write(dir.join("workspace/file"), "x").unwrap();
+    assert!(resolve_shell_cwd(&root, &root).is_ok());
+    assert!(resolve_shell_cwd(&root, &text(dir.join("workspace/sub"))).is_ok());
+    for refused in ["outside", "workspace/file", "workspace/nope", "workspace/../outside"] {
+      assert!(resolve_shell_cwd(&root, &text(dir.join(refused))).is_err(), "{refused}");
+    }
+    assert!(resolve_shell_cwd(&root, ".").is_err());
+    #[cfg(unix)]
+    {
+      std::os::unix::fs::symlink(dir.join("outside"), dir.join("workspace/out")).unwrap();
+      assert!(resolve_shell_cwd(&root, &text(dir.join("workspace/out"))).is_err());
+    }
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn timeouts_are_bounded() {
+    assert_eq!(clamp_timeout_ms(None), DEFAULT_SHELL_TIMEOUT_MS);
+    assert_eq!(clamp_timeout_ms(Some(0)), 1);
+    assert_eq!(clamp_timeout_ms(Some(5_000)), 5_000);
+    assert_eq!(clamp_timeout_ms(Some(u64::MAX)), MAX_SHELL_TIMEOUT_MS);
+  }
+
+  #[test]
+  fn the_confirmation_shows_the_exact_command_and_writes_out_hidden_characters() {
+    assert_eq!(shell_confirmation_message("ls -la\necho 'é'", "/w").unwrap(), "Directory:\n/w\n\nCommand:\nls -la\necho 'é'");
+    let message = shell_confirmation_message("a\u{202e}b\rc", "/w").unwrap();
+    assert!(message.ends_with("a\\u{202e}b\\u{d}c"), "{message}");
+    assert!(shell_confirmation_message(&"x".repeat(MAX_CONFIRM_CHARS + 1), "/w").is_err());
+    assert!(shell_confirmation_message(&"\n".repeat(MAX_CONFIRM_LINES + 1), "/w").is_err());
+  }
+}

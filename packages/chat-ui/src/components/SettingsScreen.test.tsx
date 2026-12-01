@@ -96,6 +96,19 @@ describe('SettingsScreen', () => {
     expect(screen.getByText('Workspace')).toBeInTheDocument()
   })
 
+  it('shows the workspace folder the host is using, then a newly picked one', async () => {
+    renderSettings({
+      isDesktop: true,
+      config: { ...DEFAULT_CONFIG, workspaceRoot: '/not/confirmed' },
+      activeWorkspace: { root: '/dev/root', chosen: false },
+      onPickWorkspaceDirectory: async () => '/picked/folder',
+    })
+    expect(screen.getByText('(using repo dev workspace)')).toBeInTheDocument()
+    expect(screen.queryByText('/not/confirmed')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Choose…'))
+    expect(await screen.findByText('/picked/folder')).toBeInTheDocument()
+  })
+
   it('shows the 30 s default shell timeout and a truthful approval-mode line', () => {
     renderSettings({ isDesktop: true, config: { ...DEFAULT_CONFIG, enableShell: true, shellTimeoutMs: undefined, dangerouslySkipPermissions: false } })
     expect(screen.getByDisplayValue('30000')).toBeInTheDocument()

@@ -63,6 +63,7 @@ import {
 } from '@buildaharness/runtime'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
+import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, type WorkspaceInfo } from './tauri-host-settings'
 import { ChatMessageBubble, ExplainBubble } from './components/ChatMessageBubble'
 import { explainInputFromEntries } from './explain-input'
 import { ApprovalCard } from './components/ApprovalCard'
@@ -204,14 +205,14 @@ async function createConfigStore(): Promise<ConfigStore> {
  * (`connect-src 'self' ipc:`) blocks the global `fetch` to any remote host, so the desktop app
  * must not use it.
  */
-function createLlmClient(config: AssistantConfig, { isDesktop, workspaceRoot, fetchImpl }: { isDesktop: boolean; workspaceRoot: string; fetchImpl?: typeof fetch }): ILLMClient {
+function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { isDesktop: boolean; fetchImpl?: typeof fetch }): ILLMClient {
   // Test-only injection seam (the internal plan phase B1) — returns null in any
   // production build, so this is byte-identical to the switch below there.
   const testLlmClient = getAssistantTestHooks()?.makeLlmClient
   if (testLlmClient) return testLlmClient(config)
   return createSharedLlmClient(config, {
     fetchImpl,
-    claudeCli: () => (isDesktop ? new TauriClaudeCliLLMClient({ fileTools: { workspaceRoot }, shellTools: config.enableShell }) : undefined),
+    claudeCli: () => (isDesktop ? new TauriClaudeCliLLMClient({ fileTools: true }) : undefined),
   })
 }
 
@@ -225,12 +226,11 @@ function createLlmClient(config: AssistantConfig, { isDesktop, workspaceRoot, fe
  * llmClient now comes from the shared createLlmClient() — desktop can use any of the 5
  * backends, not just claude-cli (see that function's doc comment for why this changed).
  *
- * fileTools is wired to `config.workspaceRoot` if the user has picked one via the Settings
- * screen's Workspace section, falling back to `get_dev_workspace_root()` (the monorepo root,
- * computed on the Rust side from this crate's compile-time location — see that command's own
- * doc comment) otherwise. shellTools follows the same enableShell gate the CLI uses
- * (cli.ts) — `run_shell_command` is only registered on the MCP server, and only wired into
- * PersonalAssistant, when the user has turned Shell on in Settings. Note: `config.enableWeb`
+ * The workspace folder and the shell setting are held by the Rust side (tauri-host-settings.ts):
+ * `config.workspaceRoot` and `config.enableShell` are requests, which it applies after the user's
+ * choice in a system dialog, and what it answers is what gets wired here (and reported through
+ * `onHost`). Without a chosen folder the workspace is the monorepo root (dev fallback). shellTools
+ * follows the same enableShell gate the CLI uses (cli.ts). Note: `config.enableWeb`
  * *is* wired here via `createWebTools()` (web-context.ts; see its doc comment for the fetchImpl/dns
  * caveats) — a plain browser tab genuinely reaches Brave over the network, it just fails there
  * with a CORS error today (caught by assistant.ts's tool dispatch and reported to the model as
@@ -244,7 +244,13 @@ function createLlmClient(config: AssistantConfig, { isDesktop, workspaceRoot, fe
  * run_shell_command call with a "forbidden path" error — see tauri-workspace-fs-backend.ts's
  * doc comment for the full story.
  */
-async function createTauriBackedAssistant(config: AssistantConfig): Promise<PersonalAssistant> {
+interface DesktopHost {
+  workspace: WorkspaceInfo
+  /** The settings have shell commands on and the user did not allow it. */
+  shellDeclined: boolean
+}
+
+async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (host: DesktopHost) => void): Promise<PersonalAssistant> {
   const [{ appLocalDataDir }, { createTauriFsBackend }, { createTauriWorkspaceFsBackend }] = await Promise.all([
     import('@tauri-apps/api/path'),
     import('./tauri-fs-backend'),
@@ -252,14 +258,18 @@ async function createTauriBackedAssistant(config: AssistantConfig): Promise<Pers
   ])
   const baseDir = await appLocalDataDir()
   const backend = createTauriFsBackend()
-  const workspaceRoot = config.workspaceRoot ?? (await invoke<string>('get_dev_workspace_root'))
-  const workspaceBackend = createTauriWorkspaceFsBackend(workspaceRoot)
+  const workspace = await resolveWorkspaceRoot(requested.workspaceRoot)
+  const enableShell = await syncShellEnabled(requested.enableShell)
+  onHost?.({ workspace, shellDeclined: requested.enableShell && !enableShell })
+  const config = { ...requested, enableShell }
+  const workspaceRoot = workspace.root
+  const workspaceBackend = createTauriWorkspaceFsBackend()
   // The webview's CSP blocks the global fetch to remote hosts, so LLM calls go through the Rust-side HTTP plugin (scoped by the http:default capability).
   const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http')
 
   return PersonalAssistant.create(
     buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: true, workspaceRoot, fetchImpl: tauriFetch }),
+      llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: tauriFetch }),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
@@ -275,14 +285,14 @@ async function createTauriBackedAssistant(config: AssistantConfig): Promise<Pers
   )
 }
 
-async function buildAssistant(config: AssistantConfig): Promise<PersonalAssistant> {
-  if (isTauri()) return createTauriBackedAssistant(config)
+async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHost) => void): Promise<PersonalAssistant> {
+  if (isTauri()) return createTauriBackedAssistant(config, onHost)
   // Test-only (phase B1): an injected in-memory FsBackend so the tool loop actually runs in a
   // plain-browser E2E turn. `getAssistantTestHooks()` is null in any production build.
   const testFsBackend = getAssistantTestHooks()?.makeFsBackend
   return PersonalAssistant.create(
     buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: false, workspaceRoot: '' }),
+      llmClient: createLlmClient(config, { isDesktop: false }),
       features: WEB_FEATURES,
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.
       fileTools: testFsBackend ? { backend: testFsBackend(), workspaceRoot: '/workspace' } : undefined,
@@ -313,6 +323,7 @@ export function App(): React.JSX.Element {
   // A short confirmation after Undo (the removed exchange just vanishes from the screen, which read as "nothing happened"); clears itself.
   const [undoNotice, setUndoNotice] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceInfo | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   // Messages sent mid-turn (goal-graph steering). They show below the live reply, and join the transcript only once the turn's reply has been added, so they never appear above the reply they were sent during.
   const [queuedUserMessages, setQueuedUserMessages] = useState<{ id: string; content: string }[]>([])
@@ -468,7 +479,7 @@ export function App(): React.JSX.Element {
     const backend = createTauriFsBackend()
     const desktopChecks = await Promise.all([
       checkClaudeAvailable(),
-      Promise.resolve(checkWorkspaceConfigured(config.workspaceRoot)),
+      Promise.resolve(checkWorkspaceConfigured(activeWorkspace?.root)),
       checkDataDirWritable(backend, baseDir),
     ])
     return [...desktopChecks, ...memoryChecks]
@@ -703,7 +714,7 @@ export function App(): React.JSX.Element {
         setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }])
         return
       }
-      const assistant = await buildAssistant(resolved.config)
+      const assistant = await buildAssistant(resolved.config, applyDesktopHost)
       if (!cancelled) {
         assistantRef.current = assistant
         // Show the stored conversation again after a reload (text only: approval cards and run details are not stored in the transcript).
@@ -743,13 +754,17 @@ export function App(): React.JSX.Element {
       const content = configProblemRef.current
       setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }])
     }
-    assistantRef.current = configProblemRef.current ? null : await buildAssistant(resolved.config)
+    assistantRef.current = configProblemRef.current ? null : await buildAssistant(resolved.config, applyDesktopHost)
     setNeedsSetup(false)
     setView('chat')
   }
 
-  async function handlePickWorkspaceDirectory(): Promise<string | null> {
-    return invoke<string | null>('pick_workspace_directory')
+  /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
+  function applyDesktopHost({ workspace, shellDeclined }: DesktopHost): void {
+    setActiveWorkspace(workspace)
+    if (!shellDeclined) return
+    setConfig((prev) => ({ ...prev, enableShell: false }))
+    void configStoreRef.current?.save({ enableShell: false })
   }
 
   useEffect(() => {
@@ -1180,7 +1195,8 @@ export function App(): React.JSX.Element {
         busy={busy}
         onSave={handleSaveSettings}
         onCancel={() => setView('chat')}
-        onPickWorkspaceDirectory={isTauri() ? handlePickWorkspaceDirectory : undefined}
+        onPickWorkspaceDirectory={isTauri() ? chooseWorkspaceDirectory : undefined}
+        activeWorkspace={activeWorkspace}
         transcriptLength={transcriptLength}
         appVersion={appVersion}
         memorySummary={memorySummary}
@@ -1210,7 +1226,7 @@ export function App(): React.JSX.Element {
             <button
               type="button"
               className="app__approvals-off"
-              title="Approval prompts are turned off: writes and commands run without asking. Open Settings to change this."
+              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command)' : 'writes and commands run without asking'}. Open Settings to change this.`}
               onClick={() => void handleOpenSettings()}
             >
               Approvals off

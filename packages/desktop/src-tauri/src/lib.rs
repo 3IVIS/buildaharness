@@ -4,8 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::SystemTime;
-use tauri::Emitter;
-use tauri_plugin_dialog::DialogExt;
+use tauri::{Emitter, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+mod host_settings;
+use host_settings::{HostState, WorkspaceInfo};
 
 mod mail_cache;
 mod mail_imap;
@@ -38,15 +41,6 @@ fn dev_file_tools_mcp_server_path() -> Result<PathBuf, String> {
   path
     .canonicalize()
     .map_err(|e| format!("Couldn't resolve the file-tools MCP server path: {e}"))
-}
-
-/// Exposes dev_workspace_root() to the frontend so PersonalAssistant's own `fileTools`
-/// option (used for resuming/applying an approved write — see file-tools.ts's
-/// applyPendingAction) points at the exact same directory run_claude_prompt_with_file_tools
-/// scopes read_file/list_directory/write_file to.
-#[tauri::command]
-fn get_dev_workspace_root() -> Result<String, String> {
-  Ok(dev_workspace_root()?.to_string_lossy().to_string())
 }
 
 /// Desktop equivalent of aielia's doctor-checks.ts checkClaudeCli — backs the
@@ -82,14 +76,9 @@ fn get_env_llm_backend() -> Option<String> {
   std::env::var("ASSISTANT_LLM_BACKEND").ok()
 }
 
-/// Opens a native folder-picker dialog and returns the chosen path, or `None` if the user
-/// cancelled. Backs the settings screen's Workspace section (chat-ui's SettingsScreen) — the
-/// path returned here is what persists via tauri-config-store.ts's `workspaceRoot`, taking
-/// over from get_dev_workspace_root() as the source of truth once a user has picked one.
-/// The dialog plugin's callback fires on its own thread, not this command's async context, so
-/// a channel bridges it back to the `await`-able return value the frontend expects.
-#[tauri::command]
-async fn pick_workspace_directory(app_handle: tauri::AppHandle) -> Result<Option<String>, String> {
+/// A native folder picker; `None` if the user cancelled. The dialog plugin's callback fires on its own thread, so a
+/// channel brings the answer back.
+async fn pick_folder(app_handle: &tauri::AppHandle) -> Result<Option<String>, String> {
   let (tx, rx) = mpsc::channel();
   app_handle.dialog().file().pick_folder(move |folder| {
     let _ = tx.send(folder);
@@ -99,6 +88,84 @@ async fn pick_workspace_directory(app_handle: tauri::AppHandle) -> Result<Option
     .map_err(|e| format!("Internal error waiting on folder picker: {e}"))?
     .map_err(|e| format!("Folder picker channel closed unexpectedly: {e}"))?;
   Ok(folder.map(|p| p.to_string()))
+}
+
+/// Picks a folder to read from (Write's repository and source folders). It can be read through the `picked_folder_*`
+/// commands until the app closes, and does not change the workspace.
+#[tauri::command]
+async fn pick_workspace_directory(app_handle: tauri::AppHandle) -> Result<Option<String>, String> {
+  let picked = pick_folder(&app_handle).await?;
+  if let Some(folder) = &picked {
+    app_handle.state::<HostState>().grant_read_folder(folder);
+  }
+  Ok(picked)
+}
+
+/// Picks the workspace folder (Settings). It takes effect when the settings are saved: see `resolve_workspace_root`.
+#[tauri::command]
+async fn choose_workspace_directory(app_handle: tauri::AppHandle) -> Result<Option<String>, String> {
+  let picked = pick_folder(&app_handle).await?;
+  if let Some(folder) = &picked {
+    app_handle.state::<HostState>().set_pending_pick(folder.clone());
+  }
+  Ok(picked)
+}
+
+/// A system confirmation over the main window. Closing it counts as "no". Must not be called on the main thread.
+fn confirm_with_user(app_handle: &tauri::AppHandle, title: &str, message: String, accept: &str) -> bool {
+  let mut dialog = app_handle
+    .dialog()
+    .message(message)
+    .title(title)
+    .kind(MessageDialogKind::Warning)
+    .buttons(MessageDialogButtons::OkCancelCustom(accept.to_string(), "Cancel".to_string()));
+  if let Some(window) = app_handle.get_webview_window("main") {
+    dialog = dialog.parent(&window);
+  }
+  dialog.blocking_show()
+}
+
+fn dev_workspace_root_string() -> Result<String, String> {
+  Ok(dev_workspace_root()?.to_string_lossy().to_string())
+}
+
+fn current_workspace_root(app_handle: &tauri::AppHandle) -> Result<String, String> {
+  app_handle.state::<HostState>().workspace_root(dev_workspace_root_string)
+}
+
+/// The workspace folder in force. `requested` is the one in the page's settings: it applies if it was just picked in
+/// Settings, or, for settings saved by an earlier version, after one confirmation. See HostState::resolve_workspace.
+#[tauri::command]
+async fn resolve_workspace_root(app_handle: tauri::AppHandle, requested: Option<String>) -> Result<WorkspaceInfo, String> {
+  tauri::async_runtime::spawn_blocking(move || {
+    app_handle.state::<HostState>().resolve_workspace(requested.as_deref(), dev_workspace_root_string, |folder| {
+      confirm_with_user(
+        &app_handle,
+        "Confirm workspace folder",
+        format!("Keep using this folder as Aielia's workspace? Aielia can read and write files in it.\n\n{folder}"),
+        "Use folder",
+      )
+    })
+  })
+  .await
+  .map_err(|e| format!("Internal error resolving the workspace folder: {e}"))?
+}
+
+/// Records whether shell commands are allowed, asking before turning them on. Returns the setting now in force.
+#[tauri::command]
+async fn set_shell_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+  tauri::async_runtime::spawn_blocking(move || {
+    app_handle.state::<HostState>().set_shell_enabled(enabled, || {
+      confirm_with_user(
+        &app_handle,
+        "Allow shell commands",
+        "Allow Aielia to run shell commands on this computer? Each command is still shown for confirmation before it runs.".to_string(),
+        "Allow",
+      )
+    })
+  })
+  .await
+  .map_err(|e| format!("Internal error changing the shell setting: {e}"))?
 }
 
 #[derive(serde::Serialize)]
@@ -188,14 +255,8 @@ const TOOL_STEP_EVENT: &str = "claude-tool-step";
 /// The desktop-app equivalent of ClaudeCliLLMClient.callChatStructured's MCP-wiring branch:
 /// wires aielia's file-tools MCP server into a single `claude -p` call and lets
 /// Claude Code's own agentic loop call read_file/list_directory/write_file autonomously —
-/// scoped to whatever `workspace_root` the frontend resolved (config.workspaceRoot if the user
-/// picked one via Settings' Workspace section, otherwise get_dev_workspace_root()'s fallback —
-/// see App.tsx's createTauriBackedAssistant). Fix: this command used to call dev_workspace_root()
-/// itself unconditionally here, silently ignoring a user-picked workspace and always scoping the
-/// MCP server (and thus every read_file/list_directory/write_file/run_shell_command call) to the
-/// monorepo root regardless of Settings — the JS side's own fileTools.workspaceRoot (used for
-/// applying an approved write/shell action) was already correct, so the two could point at
-/// different directories. write_file/run_shell_command only ever stage (never execute inline),
+/// scoped to the workspace folder this process holds (HostState), the same one the workspace_*
+/// commands use. write_file/run_shell_command only ever stage (never execute inline),
 /// exactly like the CLI backend; a staged action is detected via find_staged_action and surfaced
 /// to the frontend as raw JSON instead of applied here — actually running an approved shell
 /// command happens later, via run_shell_command below, once the user approves. Uses
@@ -203,21 +264,19 @@ const TOOL_STEP_EVENT: &str = "claude-tool-step";
 /// as the process runs, emitting a TOOL_STEP_EVENT for every tool_use block as soon as it
 /// appears — otherwise these calls are invisible until the whole subprocess call finishes,
 /// since Claude Code's own agentic loop resolves them internally. Mirrors
-/// claude-cli-llm-client.ts's invokeClaudeStreaming. `enable_shell_tools` mirrors the CLI's
-/// `config.enableShell` gate (see cli.ts) — run_shell_command is only registered on the MCP
-/// server when the user has turned Shell on in Settings, same opt-in as everywhere else.
+/// claude-cli-llm-client.ts's invokeClaudeStreaming. run_shell_command is only registered on the
+/// MCP server when shell commands are allowed (HostState), mirroring the CLI's `config.enableShell` gate.
 #[tauri::command]
 async fn run_claude_prompt_with_file_tools(
   app_handle: tauri::AppHandle,
   system_prompt: String,
   prompt: String,
   model: Option<String>,
-  enable_shell_tools: bool,
-  workspace_root: String,
 ) -> Result<ToolCallOutcome, String> {
   tauri::async_runtime::spawn_blocking(move || {
+    let enable_shell_tools = app_handle.state::<HostState>().shell_enabled();
     let claude_path = std::env::var("CLAUDE_PATH").unwrap_or_else(|_| "claude".to_string());
-    let workspace_root = PathBuf::from(workspace_root);
+    let workspace_root = PathBuf::from(current_workspace_root(&app_handle)?);
     let mcp_server_path = dev_file_tools_mcp_server_path()?;
 
     let mut mcp_env = serde_json::json!({ "WORKSPACE_ROOT": workspace_root.to_string_lossy() });
@@ -501,7 +560,6 @@ struct ShellCommandOutcome {
   timed_out: bool,
 }
 
-const SHELL_DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const SHELL_MAX_OUTPUT_BYTES: usize = 20_000;
 /// Never the app's own full env (which could carry unrelated secrets into the command) —
 /// only these, mirroring shell-executor.ts's ALLOWED_ENV_VARS. USERPROFILE is Windows' HOME.
@@ -546,98 +604,120 @@ fn kill_process_tree(child: &std::process::Child) {
 /// node:child_process). Invoked only at approval time, via the frontend's ShellCommandExecutor
 /// (tauri-shell-executor.ts) passed into PersonalAssistant's `shellTools.executeCommand` — the
 /// same generic resolvePendingAction path the CLI uses, just backed by a Tauri command instead
-/// of a direct node:child_process.spawn call. `cwd` is the staged (already-validated-in-workspace)
-/// path from the pending-action record, not user input taken fresh here. On timeout, kills the
+/// of a direct node:child_process.spawn call. Runs only when shell commands are allowed, `cwd` resolves
+/// inside the workspace folder, and the user accepts a system dialog showing both. On timeout, kills the
 /// whole process tree (see kill_process_tree above) rather than just the top-level shell —
 /// parity with shell-executor.ts's `detached` + negative-pid kill, closing the gap this crate's
 /// doc comments and the desktop README previously disclosed.
 #[tauri::command]
-async fn run_shell_command(command: String, cwd: String, timeout_ms: Option<u64>) -> Result<ShellCommandOutcome, String> {
+async fn run_shell_command(
+  app_handle: tauri::AppHandle,
+  command: String,
+  cwd: String,
+  timeout_ms: Option<u64>,
+) -> Result<ShellCommandOutcome, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let timeout = std::time::Duration::from_millis(timeout_ms.unwrap_or(SHELL_DEFAULT_TIMEOUT_MS));
-
-    #[cfg(unix)]
-    let mut cmd = {
-      use std::os::unix::process::CommandExt;
-      let mut c = Command::new("/bin/sh");
-      c.arg("-c").arg(&command);
-      // New process group with pgid == this child's own pid, so kill_process_tree's negative-pid
-      // signal reaches this shell and everything it spawns, not just the shell itself.
-      c.process_group(0);
-      c
-    };
-    #[cfg(windows)]
-    let mut cmd = {
-      let mut c = Command::new("cmd");
-      c.arg("/C").arg(&command);
-      c
-    };
-
-    cmd.current_dir(&cwd).env_clear();
-    for key in SHELL_ALLOWED_ENV_VARS {
-      if let Ok(value) = std::env::var(key) {
-        cmd.env(key, value);
+    if !app_handle.state::<HostState>().shell_enabled() {
+      return Err("The command was not run: shell commands are turned off.".to_string());
+    }
+    let directory = host_settings::resolve_shell_cwd(&current_workspace_root(&app_handle)?, &cwd)?;
+    let message = host_settings::shell_confirmation_message(&command, &directory.to_string_lossy())?;
+    {
+      // One question at a time, so dialogs never stack up behind each other.
+      static ASKING: Mutex<()> = Mutex::new(());
+      let _asking = ASKING.try_lock().map_err(|_| "The command was not run: another command is waiting for confirmation.".to_string())?;
+      if !confirm_with_user(&app_handle, "Run this command?", message, "Run") {
+        return Err("The command was not run: it was declined in the system dialog.".to_string());
       }
     }
-    // Network containment: aielia's CLI forces HTTP(S)_PROXY at a loopback allowlist proxy
-    // (shell-executor.ts), deny-all by default, and tells the model that outbound network is denied.
-    // The desktop has no such proxy and ignored networkAllowlist entirely, so commands had open
-    // network. Until a real containment proxy exists here, point the proxy variables at a closed
-    // loopback port (the discard port) so proxy-aware clients (curl, wget, pip, npm, git) fail
-    // closed, matching the CLI's deny-all default. Like the CLI's, this is not a sandbox: a client
-    // that ignores proxy variables is unaffected.
-    for key in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
-      cmd.env(key, "http://127.0.0.1:9");
-    }
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-
-    let mut child = cmd.spawn().map_err(|e| format!("Couldn't run the command: {e}"))?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    // Keep at most 2x the output cap in memory; anything past that is still drained (so the command
-    // never blocks on a full pipe) but discarded, so a command that floods output for the whole
-    // timeout cannot exhaust memory.
-    fn read_capped<R: std::io::Read>(source: Option<R>) -> String {
-      use std::io::Read;
-      let mut buf: Vec<u8> = Vec::new();
-      if let Some(mut r) = source {
-        let _ = (&mut r).take((SHELL_MAX_OUTPUT_BYTES * 2) as u64).read_to_end(&mut buf);
-        let _ = std::io::copy(&mut r, &mut std::io::sink());
-      }
-      String::from_utf8_lossy(&buf).into_owned()
-    }
-    let stdout_handle = std::thread::spawn(move || read_capped(stdout));
-    let stderr_handle = std::thread::spawn(move || read_capped(stderr));
-
-    let start = std::time::Instant::now();
-    let mut timed_out = false;
-    let exit_status = loop {
-      match child.try_wait() {
-        Ok(Some(status)) => break Some(status),
-        Ok(None) => {
-          if start.elapsed() >= timeout {
-            timed_out = true;
-            kill_process_tree(&child);
-            let _ = child.wait();
-            break None;
-          }
-          std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        Err(_) => break None,
-      }
-    };
-
-    let stdout_text = stdout_handle.join().unwrap_or_default();
-    let stderr_text = stderr_handle.join().unwrap_or_default();
-
-    Ok(ShellCommandOutcome {
-      output: truncate_output(format!("{stdout_text}{stderr_text}"), SHELL_MAX_OUTPUT_BYTES),
-      exit_code: if timed_out { None } else { exit_status.and_then(|s| s.code()) },
-      timed_out,
-    })
+    execute_shell_command(&command, &directory, host_settings::clamp_timeout_ms(timeout_ms))
   })
   .await
   .map_err(|e| format!("Internal error running shell command: {e}"))?
+}
+
+fn execute_shell_command(command: &str, directory: &Path, timeout_ms: u64) -> Result<ShellCommandOutcome, String> {
+  let timeout = std::time::Duration::from_millis(timeout_ms);
+
+  #[cfg(unix)]
+  let mut cmd = {
+    use std::os::unix::process::CommandExt;
+    let mut c = Command::new("/bin/sh");
+    c.arg("-c").arg(command);
+    // New process group with pgid == this child's own pid, so kill_process_tree's negative-pid
+    // signal reaches this shell and everything it spawns, not just the shell itself.
+    c.process_group(0);
+    c
+  };
+  #[cfg(windows)]
+  let mut cmd = {
+    let mut c = Command::new("cmd");
+    c.arg("/C").arg(command);
+    c
+  };
+
+  cmd.current_dir(directory).env_clear();
+  for key in SHELL_ALLOWED_ENV_VARS {
+    if let Ok(value) = std::env::var(key) {
+      cmd.env(key, value);
+    }
+  }
+  // Network containment: aielia's CLI forces HTTP(S)_PROXY at a loopback allowlist proxy
+  // (shell-executor.ts), deny-all by default, and tells the model that outbound network is denied.
+  // The desktop has no such proxy and ignored networkAllowlist entirely, so commands had open
+  // network. Until a real containment proxy exists here, point the proxy variables at a closed
+  // loopback port (the discard port) so proxy-aware clients (curl, wget, pip, npm, git) fail
+  // closed, matching the CLI's deny-all default. Like the CLI's, this is not a sandbox: a client
+  // that ignores proxy variables is unaffected.
+  for key in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+    cmd.env(key, "http://127.0.0.1:9");
+  }
+  cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+
+  let mut child = cmd.spawn().map_err(|e| format!("Couldn't run the command: {e}"))?;
+  let stdout = child.stdout.take();
+  let stderr = child.stderr.take();
+  // Keep at most 2x the output cap in memory; anything past that is still drained (so the command
+  // never blocks on a full pipe) but discarded, so a command that floods output for the whole
+  // timeout cannot exhaust memory.
+  fn read_capped<R: std::io::Read>(source: Option<R>) -> String {
+    use std::io::Read;
+    let mut buf: Vec<u8> = Vec::new();
+    if let Some(mut r) = source {
+      let _ = (&mut r).take((SHELL_MAX_OUTPUT_BYTES * 2) as u64).read_to_end(&mut buf);
+      let _ = std::io::copy(&mut r, &mut std::io::sink());
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+  }
+  let stdout_handle = std::thread::spawn(move || read_capped(stdout));
+  let stderr_handle = std::thread::spawn(move || read_capped(stderr));
+
+  let start = std::time::Instant::now();
+  let mut timed_out = false;
+  let exit_status = loop {
+    match child.try_wait() {
+      Ok(Some(status)) => break Some(status),
+      Ok(None) => {
+        if start.elapsed() >= timeout {
+          timed_out = true;
+          kill_process_tree(&child);
+          let _ = child.wait();
+          break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+      }
+      Err(_) => break None,
+    }
+  };
+
+  let stdout_text = stdout_handle.join().unwrap_or_default();
+  let stderr_text = stderr_handle.join().unwrap_or_default();
+
+  Ok(ShellCommandOutcome {
+    output: truncate_output(format!("{stdout_text}{stderr_text}"), SHELL_MAX_OUTPUT_BYTES),
+    exit_code: if timed_out { None } else { exit_status.and_then(|s| s.code()) },
+    timed_out,
+  })
 }
 
 // ── Workspace-scoped file I/O (raw std::fs, not @tauri-apps/plugin-fs) ──
@@ -653,10 +733,10 @@ async fn run_shell_command(command: String, cwd: String, timeout_ms: Option<u64>
 // would be a real security regression (every file the OS account can read/write becomes
 // reachable from the webview's JS, not just the one workspace the user chose).
 //
-// So these commands bypass the fs plugin entirely and do raw std::fs I/O instead, with
-// their own containment check (assert_within_workspace, mirroring file-tools.ts's
-// resolveInWorkspace/assertRealPathInWorkspace and file-tools-mcp-server.mjs's equivalent
-// for the claude-cli backend) as the only gate — the same tradeoff run_claude_prompt/
+// So these commands bypass the fs plugin entirely and do raw std::fs I/O instead, scoped to the
+// workspace folder this process holds (HostState; the page cannot name another one). The only gate is
+// HostState::authorize_path (host_settings.rs, mirroring file-tools.ts's
+// resolveInWorkspace/assertRealPathInWorkspace) — the same tradeoff run_claude_prompt/
 // run_shell_command already made for their own custom commands. Bug this fixes: before
 // this, fileTools/shellTools on desktop used tauri-fs-backend.ts (the $APPLOCALDATA-scoped
 // one) directly against workspaceRoot paths, which always failed with a "forbidden path"
@@ -664,69 +744,32 @@ async fn run_shell_command(command: String, cwd: String, timeout_ms: Option<u64>
 // a Rust-spawned Node subprocess via file-tools-mcp-server.mjs, never touching this JS
 // backend at all), but broke the moment desktop could use the anthropic/openai/openrouter
 // backends too, since those route file tools through the generic JS-side dispatch.
-//
-// Resolves the nearest *existing* ancestor of `path` and canonicalizes it — `path` itself
-// often doesn't exist yet (write_file on a new file, mkdir on a new directory), so it can't
-// be canonicalized directly; its closest real ancestor can. Mirrors file-tools.ts's
-// realpathOfNearestExistingAncestor exactly, just in Rust.
-fn nearest_existing_ancestor(path: &Path) -> std::io::Result<PathBuf> {
-  if path.exists() {
-    return path.canonicalize();
-  }
-  match path.parent() {
-    Some(parent) if parent != path => {
-      let real_parent = nearest_existing_ancestor(parent)?;
-      Ok(match path.file_name() {
-        Some(name) => real_parent.join(name),
-        None => real_parent,
-      })
-    }
-    _ => Ok(path.to_path_buf()),
-  }
+
+fn authorize_workspace_path(app_handle: &tauri::AppHandle, path: &str) -> Result<PathBuf, String> {
+  app_handle.state::<HostState>().authorize_path(&current_workspace_root(app_handle)?, path)
 }
 
-/// Validates `path` resolves inside `workspace_root` (following symlinks on whichever
-/// prefix of it already exists) before any of the commands below touch disk. Returns the
-/// original (non-canonicalized) `path` as a `PathBuf` — I/O still happens against the path
-/// as given, this only gates whether it's allowed to.
-fn assert_within_workspace(workspace_root: &str, path: &str) -> Result<PathBuf, String> {
-  let root = Path::new(workspace_root)
-    .canonicalize()
-    .map_err(|e| format!("Couldn't resolve workspace root \"{workspace_root}\": {e}"))?;
-  let target = Path::new(path);
-  // The JS side always hands over an already-normalized path. A ".." component is never legitimate
-  // here, and when the tail of the path does not exist yet it would survive nearest_existing_ancestor
-  // un-resolved (e.g. "<root>/new/../../x"), passing the starts_with check while landing outside.
-  if target.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-    return Err(format!("Path \"{path}\" contains a parent-directory component."));
+fn read_text_file(target: &Path) -> Result<Option<String>, String> {
+  match std::fs::read_to_string(target) {
+    Ok(contents) => Ok(Some(contents)),
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+    Err(e) => Err(format!("Couldn't read \"{}\": {e}", target.display())),
   }
-  let real_target = nearest_existing_ancestor(target).map_err(|e| format!("Couldn't resolve \"{path}\": {e}"))?;
-  if real_target != root && !real_target.starts_with(&root) {
-    return Err(format!("Path \"{path}\" resolves outside the workspace root."));
-  }
-  Ok(target.to_path_buf())
 }
 
 /// Desktop equivalent of tauri-fs-backend.ts's readTextFile: resolves `undefined` (here,
 /// `None`) for a missing file rather than erroring — matches FsBackend's contract exactly.
 #[tauri::command]
-async fn workspace_read_text_file(workspace_root: String, path: String) -> Result<Option<String>, String> {
-  tauri::async_runtime::spawn_blocking(move || {
-    let target = assert_within_workspace(&workspace_root, &path)?;
-    match std::fs::read_to_string(&target) {
-      Ok(contents) => Ok(Some(contents)),
-      Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-      Err(e) => Err(format!("Couldn't read \"{path}\": {e}")),
-    }
-  })
-  .await
-  .map_err(|e| format!("Internal error reading a workspace file: {e}"))?
+async fn workspace_read_text_file(app_handle: tauri::AppHandle, path: String) -> Result<Option<String>, String> {
+  tauri::async_runtime::spawn_blocking(move || read_text_file(&authorize_workspace_path(&app_handle, &path)?))
+    .await
+    .map_err(|e| format!("Internal error reading a workspace file: {e}"))?
 }
 
 #[tauri::command]
-async fn workspace_write_text_file(workspace_root: String, path: String, contents: String) -> Result<(), String> {
+async fn workspace_write_text_file(app_handle: tauri::AppHandle, path: String, contents: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = assert_within_workspace(&workspace_root, &path)?;
+    let target = authorize_workspace_path(&app_handle, &path)?;
     // stagePendingAction (file-tools.ts) calls mkdir(.pending-actions) then
     // writeTextFile(.pending-actions/<id>.json) as two separate FsBackend calls, so this
     // create_dir_all is usually a no-op by the time it runs — kept anyway so this command
@@ -742,9 +785,9 @@ async fn workspace_write_text_file(workspace_root: String, path: String, content
 
 /// No-op if the file doesn't exist — matches FsBackend.removeFile's contract.
 #[tauri::command]
-async fn workspace_remove_file(workspace_root: String, path: String) -> Result<(), String> {
+async fn workspace_remove_file(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = assert_within_workspace(&workspace_root, &path)?;
+    let target = authorize_workspace_path(&app_handle, &path)?;
     match std::fs::remove_file(&target) {
       Ok(()) => Ok(()),
       Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -757,9 +800,9 @@ async fn workspace_remove_file(workspace_root: String, path: String) -> Result<(
 
 /// Recursive; no-op if the directory already exists — matches FsBackend.mkdir's contract.
 #[tauri::command]
-async fn workspace_mkdir(workspace_root: String, path: String) -> Result<(), String> {
+async fn workspace_mkdir(app_handle: tauri::AppHandle, path: String) -> Result<(), String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = assert_within_workspace(&workspace_root, &path)?;
+    let target = authorize_workspace_path(&app_handle, &path)?;
     std::fs::create_dir_all(&target).map_err(|e| format!("Couldn't create directory \"{path}\": {e}"))
   })
   .await
@@ -770,9 +813,9 @@ async fn workspace_mkdir(workspace_root: String, path: String) -> Result<(), Str
 /// tauri-fs-backend.ts's own `.filter(e => e.isFile)` behavior exactly (list_directory
 /// should list files, not subdirectory names, on either backend).
 #[tauri::command]
-async fn workspace_read_dir(workspace_root: String, path: String) -> Result<Vec<String>, String> {
+async fn workspace_read_dir(app_handle: tauri::AppHandle, path: String) -> Result<Vec<String>, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = assert_within_workspace(&workspace_root, &path)?;
+    let target = authorize_workspace_path(&app_handle, &path)?;
     let entries = std::fs::read_dir(&target).map_err(|e| format!("Couldn't list \"{path}\": {e}"))?;
     let mut names = Vec::new();
     for entry in entries {
@@ -818,13 +861,29 @@ fn list_dir_entries(target: &Path) -> Result<Vec<DirEntryInfo>, String> {
 /// Like `workspace_read_dir`, but also lists folders and says which entry is which. Read-only. Backs Write's repository and source-folder
 /// reader, which has to walk down into subfolders (`workspace_read_dir` lists files only, which is what the file tools want).
 #[tauri::command]
-async fn workspace_list_dir(workspace_root: String, path: String) -> Result<Vec<DirEntryInfo>, String> {
+async fn workspace_list_dir(app_handle: tauri::AppHandle, path: String) -> Result<Vec<DirEntryInfo>, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = assert_within_workspace(&workspace_root, &path)?;
+    let target = authorize_workspace_path(&app_handle, &path)?;
     list_dir_entries(&target)
   })
   .await
   .map_err(|e| format!("Internal error listing a workspace directory: {e}"))?
+}
+
+/// `workspace_read_text_file` for a folder picked for reading (see pick_workspace_directory).
+#[tauri::command]
+async fn picked_folder_read_text_file(app_handle: tauri::AppHandle, folder: String, path: String) -> Result<Option<String>, String> {
+  tauri::async_runtime::spawn_blocking(move || read_text_file(&app_handle.state::<HostState>().authorize_read_path(&folder, &path)?))
+    .await
+    .map_err(|e| format!("Internal error reading a picked file: {e}"))?
+}
+
+/// `workspace_list_dir` for a folder picked for reading.
+#[tauri::command]
+async fn picked_folder_list_dir(app_handle: tauri::AppHandle, folder: String, path: String) -> Result<Vec<DirEntryInfo>, String> {
+  tauri::async_runtime::spawn_blocking(move || list_dir_entries(&app_handle.state::<HostState>().authorize_read_path(&folder, &path)?))
+    .await
+    .map_err(|e| format!("Internal error listing a picked folder: {e}"))?
 }
 
 /// Resolves symlinks and returns the canonical path — matches FsBackend.realpath's
@@ -833,9 +892,9 @@ async fn workspace_list_dir(workspace_root: String, path: String) -> Result<Vec<
 /// file-tools.ts, on the JS side) actually active for this backend instead of a silent
 /// no-op — see that function's own doc comment.
 #[tauri::command]
-async fn workspace_realpath(workspace_root: String, path: String) -> Result<String, String> {
+async fn workspace_realpath(app_handle: tauri::AppHandle, path: String) -> Result<String, String> {
   tauri::async_runtime::spawn_blocking(move || {
-    let target = assert_within_workspace(&workspace_root, &path)?;
+    let target = authorize_workspace_path(&app_handle, &path)?;
     let real = target.canonicalize().map_err(|e| format!("Couldn't resolve real path of \"{path}\": {e}"))?;
     Ok(real.to_string_lossy().to_string())
   })
@@ -1125,7 +1184,7 @@ mod shell_process_group_tests {
 
 #[cfg(test)]
 mod workspace_fs_tests {
-  use super::assert_within_workspace;
+  use super::host_settings::assert_within_workspace;
   use std::fs;
 
   #[test]
@@ -1195,7 +1254,9 @@ pub fn run() {
       cancel_claude_prompt,
       run_claude_prompt_with_file_tools,
       run_shell_command,
-      get_dev_workspace_root,
+      resolve_workspace_root,
+      choose_workspace_directory,
+      set_shell_enabled,
       check_claude_available,
       get_env_llm_backend,
       pick_workspace_directory,
@@ -1206,6 +1267,8 @@ pub fn run() {
       workspace_read_dir,
       workspace_list_dir,
       workspace_realpath,
+      picked_folder_read_text_file,
+      picked_folder_list_dir,
       dns_lookup,
       keychain_set_api_key,
       keychain_get_api_key,
@@ -1255,6 +1318,10 @@ pub fn run() {
     .manage(mail_cache::MailCacheState::default())
     .manage(mail_local_apple::LocalMailState::default())
     .setup(|app| {
+      // Next to the local data folder, not inside it: the page's filesystem scope covers that folder.
+      let data_dir = app.path().app_local_data_dir()?;
+      let host_dir = data_dir.with_file_name(format!("{}.host", app.config().identifier));
+      app.manage(HostState::load(host_dir)?);
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()

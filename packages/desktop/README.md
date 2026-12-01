@@ -40,29 +40,20 @@ Requires a Rust toolchain (`rustup`) — Tauri 2.11's dependencies need
 
 chat-ui's gear-icon Settings screen (see `packages/chat-ui/README.md`) is
 identical here, plus a desktop-only Workspace section: "Choose…" opens a
-native folder-picker dialog via the `pick_workspace_directory` Tauri command
-(`src-tauri/src/lib.rs`, backed by `tauri-plugin-dialog`, permissioned via
-`dialog:allow-open` in `src-tauri/capabilities/default.json`). The chosen
-path persists through `tauri-config-store.ts` (the same `FileSystemAdapter`
-already used for transcripts) and becomes `fileTools`' `workspaceRoot` for
-`read_file`/`list_directory`/`write_file`, taking over from
-`get_dev_workspace_root()` — the compile-time monorepo root, dev-mode-only —
-which remains the fallback until a user picks a real directory. File access
-inside the chosen workspace goes through the `workspace_*` Tauri commands
-(`workspace_read_text_file`, `workspace_write_text_file`, `workspace_remove_file`,
-`workspace_mkdir`, `workspace_read_dir`, `workspace_realpath`, wrapped by
-`tauri-workspace-fs-backend.ts`), which reject `..` in paths.
+native folder-picker dialog (`choose_workspace_directory`), and the pick takes
+effect when the settings are saved. The Rust side holds the workspace folder
+(`src-tauri/src/host_settings.rs`): it is stored in `settings.json` in a folder
+named `com.buildaharness.assistant.host`, next to the app's local data folder
+and outside the page's filesystem scope. No command takes a workspace folder
+from the page. A folder saved by an earlier version is carried over after one
+system confirmation. Until a folder is chosen, the compile-time monorepo root
+(dev-mode-only) is used.
 
-**Fixed bug**: `run_claude_prompt_with_file_tools` used to call
-`dev_workspace_root()` itself, unconditionally, instead of accepting the
-resolved workspace root as a parameter — so picking a directory in Settings
-changed what `fileTools`/`shellTools` used for *applying* an approved write or
-shell command, but the model's `read_file`/`list_directory`/`write_file`/
-`run_shell_command` calls during the turn itself stayed scoped to the
-monorepo root regardless, since the MCP server config's `WORKSPACE_ROOT` env
-var was always derived from the ignored value. `App.tsx` now passes
-`workspaceRoot` through `TauriClaudeCliLLMClient` to the Tauri command
-explicitly, so both sides of a turn agree on the same directory.
+File access inside the workspace goes through the `workspace_*` commands
+(`tauri-workspace-fs-backend.ts`), which reject `..`, paths resolving outside
+the workspace, and the settings folder. Write's repository and source folders
+use `pick_workspace_directory` and the read-only `picked_folder_*` commands:
+only folders picked since the app started, and the workspace is not changed.
 
 ## LLM backend
 
@@ -107,17 +98,21 @@ needs DNS, which a webview doesn't have, so it resolves hostnames through the
 
 ## Shell
 
-Turning "Shell" on in Settings (`config.enableShell`) does two things on the
-desktop build: `run_claude_prompt_with_file_tools` passes `enable_shell_tools:
-true`, which sets `ENABLE_SHELL_TOOLS=1` on the file-tools MCP server's env so
-it registers `run_shell_command` (`file-tools-mcp-server.mjs`) alongside
+Turning "Shell" on in Settings (`config.enableShell`) asks for a system
+confirmation, after which the Rust side records it. It then does two things on
+the desktop build: `run_claude_prompt_with_file_tools` sets
+`ENABLE_SHELL_TOOLS=1` on the file-tools MCP server's env so it registers `run_shell_command` (`file-tools-mcp-server.mjs`) alongside
 read/list/write; and `App.tsx` wires `shellTools.executeCommand` to
 `tauri-shell-executor.ts`, which invokes a new `run_shell_command` Tauri
 command (`src-tauri/src/lib.rs`) — a Rust port of aielia's
 `shell-executor.ts`, since the webview can't spawn processes itself. A
 proposed command is always staged first via the same pending-action flow
 `write_file` already uses — nothing runs until the user approves it in the
-UI. The Rust executor caps output at 20 000 bytes, reduces the child's env to
+UI. `run_shell_command` then checks that shell commands are on and that the
+directory resolves inside the workspace, and shows a system dialog with the
+exact directory and command; this dialog stays when "skip permissions" is on.
+A command too long to show in full (over 4 000 characters or 40 lines) is not
+run. The timeout is capped at 10 minutes. The Rust executor caps output at 20 000 bytes, reduces the child's env to
 `PATH`/`HOME`/`USERPROFILE`/`LANG`, points `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`
 (and lowercase variants) at a closed loopback port so proxy-aware clients
 (curl, wget, pip, npm, git) fail closed like the CLI's deny-all default (not a

@@ -64,8 +64,10 @@ interface Props {
   busy: boolean
   onSave: (patch: Partial<AssistantConfig>) => Promise<void>
   onCancel: () => void
-  /** Desktop-only: opens the native folder picker (Tauri's pick_workspace_directory command). Resolves null if the user cancelled. */
+  /** Desktop-only: opens the native folder picker (Tauri's choose_workspace_directory command). Resolves null if the user cancelled. */
   onPickWorkspaceDirectory?: () => Promise<string | null>
+  /** Desktop-only: the workspace folder the host is using, which can differ from the one in `config` (a folder the user did not confirm). */
+  activeWorkspace?: { root: string; chosen: boolean }
   /** GUI equivalents of the CLI's /status (transcript length), /memory, /cost, and /doctor — App.tsx populates these when Settings opens (see loadDiagnostics). null/undefined means "still loading", not "empty". */
   transcriptLength: number
   /** Desktop app version (from the Tauri shell); absent in a browser tab, where no About line is shown. */
@@ -181,6 +183,7 @@ export function SettingsScreen({
   onSave,
   onCancel,
   onPickWorkspaceDirectory,
+  activeWorkspace,
   transcriptLength,
   appVersion,
   memorySummary,
@@ -198,6 +201,7 @@ export function SettingsScreen({
   const [error, setError] = useState<string | null>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const [saving, setSaving] = useState(false)
+  const [pickedWorkspace, setPickedWorkspace] = useState<string | null>(null)
 
   function set<K extends keyof AssistantConfig>(key: K, value: AssistantConfig[K]): void {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -252,7 +256,9 @@ export function SettingsScreen({
   async function handlePickWorkspace(): Promise<void> {
     if (!onPickWorkspaceDirectory) return
     const path = await onPickWorkspaceDirectory()
-    if (path) set('workspaceRoot', path)
+    if (!path) return
+    set('workspaceRoot', path)
+    setPickedWorkspace(path)
   }
 
   // A running turn no longer locks the screen: it can be opened, edited and left, and Save is deferred until the turn ends.
@@ -399,8 +405,8 @@ export function SettingsScreen({
           </FieldRow>
           <p className="settings__info">
             {form.dangerouslySkipPermissions
-              ? 'Approvals are off (see Advanced) — commands run without asking first.'
-              : 'Each command asks for your approval before it runs.'}
+              ? 'Approvals are off (see Advanced), but a system dialog still asks before each command runs.'
+              : 'Each command asks for your approval before it runs, and again in a system dialog.'}
           </p>
           {form.enableShell && (
             <FieldRow hint="A command that runs longer than this is stopped." label="Timeout (milliseconds)">
@@ -455,6 +461,7 @@ export function SettingsScreen({
               Every approval prompt — risky-message confirmation, file-write review, shell-command review — is
               skipped automatically. Sandboxing itself (workspace scoping, timeouts, output limits) still applies;
               only the "ask first" step is gone. Equivalent to Claude Code's own --dangerously-skip-permissions.
+              {isDesktop && ' The system dialog before a shell command stays.'}
             </p>
           )}
         </section>
@@ -527,7 +534,9 @@ export function SettingsScreen({
             <h2>Workspace</h2>
             <FieldRow label="Directory">
               <div className="settings__workspace-row">
-                <span className="settings__workspace-path">{form.workspaceRoot ?? '(using repo dev workspace)'}</span>
+                <span className="settings__workspace-path">
+                  {pickedWorkspace ?? (activeWorkspace ? (activeWorkspace.chosen ? activeWorkspace.root : undefined) : form.workspaceRoot) ?? '(using repo dev workspace)'}
+                </span>
                 <button type="button" onClick={handlePickWorkspace} disabled={disabled}>Choose…</button>
               </div>
             </FieldRow>

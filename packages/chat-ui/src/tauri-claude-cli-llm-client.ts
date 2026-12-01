@@ -25,19 +25,10 @@ export interface TauriClaudeCliLLMClientOptions {
    * When set, callChatStructured wires aielia's file-tools MCP server into the
    * `claude -p` call (via the `run_claude_prompt_with_file_tools` Tauri command) instead of
    * throwing when tools are supplied. Absent by default — an ordinary chat turn stays fully
-   * tool-free, exactly as before this option existed. `workspaceRoot` is forwarded to the Rust
-   * command verbatim — it used to always recompute the compile-time monorepo root itself,
-   * silently ignoring a workspace the user picked via Settings; passing it explicitly here is
-   * the fix (see run_claude_prompt_with_file_tools's doc comment in src-tauri/src/lib.rs).
+   * tool-free, exactly as before this option existed. The workspace folder, and whether the MCP
+   * server also registers run_shell_command, come from the settings the Rust side holds.
    */
-  fileTools?: { workspaceRoot: string }
-  /**
-   * When set (fileTools must also be set — the MCP server only starts at all when fileTools
-   * is), passes `enable_shell_tools: true` to `run_claude_prompt_with_file_tools` so the MCP
-   * server also registers run_shell_command — the platform counterpart of ClaudeCliLLMClient's own `shellTools`
-   * option gating the same env var on its MCP subprocess. Absent by default.
-   */
-  shellTools?: boolean
+  fileTools?: boolean
 }
 
 /**
@@ -54,12 +45,10 @@ export interface TauriClaudeCliLLMClientOptions {
 export class TauriClaudeCliLLMClient implements ILLMClient {
   /** Runs its own tool loop inside `claude -p`; it cannot return tool calls to a caller's loop, so those callers use text tool calls (see writer/text-tool-calls.ts). */
   readonly nativeToolCalls = false
-  private readonly fileTools?: { workspaceRoot: string }
-  private readonly shellTools: boolean
+  private readonly fileTools: boolean
 
   constructor(options: TauriClaudeCliLLMClientOptions = {}) {
-    this.fileTools = options.fileTools
-    this.shellTools = options.shellTools ?? false
+    this.fileTools = options.fileTools ?? false
   }
 
   async *callChat(messages: ChatMessage[], options: ChatOptions = {}): AsyncIterable<string> {
@@ -109,8 +98,6 @@ export class TauriClaudeCliLLMClient implements ILLMClient {
         systemPrompt,
         prompt,
         model: options.model?.trim() || null,
-        enableShellTools: this.shellTools,
-        workspaceRoot: this.fileTools.workspaceRoot,
       })
     } finally {
       unlisten?.()
