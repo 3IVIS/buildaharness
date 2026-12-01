@@ -1,5 +1,5 @@
 import type { Source } from './article-model.js'
-import { htmlTitle, htmlToMarkdown, looksLikeHtml } from '../html-to-markdown.js'
+import { htmlTitle, htmlToMarkdown, looksLikeHtml } from '@buildaharness/runtime/web'
 import { defangUntrustedTags, wrapUntrusted } from '@buildaharness/runtime'
 
 /**

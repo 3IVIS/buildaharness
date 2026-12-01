@@ -1,4 +1,5 @@
 import { LAYER_POLICY_MODES } from '@buildaharness/harness'
+import { defineSettings, formatChoices, parseSettingList, type SettingDef, type SettingEnvContext, type SettingSurface, type SettingsRule } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 import { MEMORY_WRITE_MODES, resolveMemoryWriteMode } from './memory-governance.js'
 import { normalizeOneLoopMode } from './one-loop-flag.js'
@@ -11,12 +12,14 @@ import { normalizeGoalGraphMode } from './goal-graph-flag.js'
 import { normalizePlanGraphMode } from './plan-graph-flag.js'
 import { normalizeLayerPolicyMode } from './layer-policy-flag.js'
 import { normalizeGoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
+import { redactUrlCredentials } from './redact-url.js'
 
 /**
- * One table of the settings that can be pinned by an environment variable: which variable names it on each
- * surface and how a raw value becomes the config value. The CLI reads `process.env` (ASSISTANT_*), the web and
- * desktop builds read Vite's `import.meta.env` (VITE_ASSISTANT_*); both iterate this table, so a new key is one
- * entry and the two surfaces cannot disagree on how a value is read. Pure: no node:* and no DOM imports.
+ * Aielia's settings as one table (the shared `defineSettings` does the reading, parsing and listing). Per key: type,
+ * default, which variable pins it on each surface (the CLI reads `process.env`, ASSISTANT_*; the web and desktop builds
+ * read Vite's `import.meta.env`, VITE_ASSISTANT_*) and how a raw value becomes the config value. A new setting is one
+ * entry here, in the order the settings views list them, plus its field on AssistantConfig. Pure: no node:* and no DOM
+ * imports.
  */
 
 export type EnvSurface = 'cli' | 'vite'
@@ -29,8 +32,6 @@ export interface EnvKeySpec {
   vite?: string
   /** `vite` names a runtime variable that is not in `import.meta.env` (the desktop reads ASSISTANT_LLM_BACKEND through a Tauri command): shown next to a read-only field, never read from the build. */
   viteDisplayOnly?: boolean
-  /** Turns the raw string into the config value, or undefined to leave the key unset (after warning). `envName` is the variable's name on this surface, for warnings. */
-  fromEnv(raw: string, envName: string, surface: EnvSurface): unknown
 }
 
 /** An unrecognised value (a typo included) falls back to 'proxy', never to some other valid-looking backend. */
@@ -48,84 +49,140 @@ export function normalizeLlmBackend(raw: string): NonNullable<AssistantConfig['l
 }
 
 /** Comma-separated hostname list, trimmed, empties dropped (shellNetworkAllowlist). */
-export function parseShellNetworkAllowlist(raw: string): string[] {
-  return raw
-    .split(',')
-    .map((host) => host.trim())
-    .filter((host) => host.length > 0)
+export const parseShellNetworkAllowlist: (raw: string) => string[] = parseSettingList
+
+export { formatChoices }
+
+const LLM_BACKENDS = ['proxy', 'claude-cli', 'anthropic', 'openai', 'openrouter', 'deepseek'] as const
+const ENABLED_DISABLED = ['enabled', 'disabled'] as const
+
+/** A mode's own normaliser, which warns about and defaults an unrecognised value, naming the variable. */
+const mode =
+  (normalize: (raw: string, envName: string) => unknown) =>
+  (raw: string, { name }: SettingEnvContext): unknown =>
+    normalize(raw, name)
+
+function formatLayers(value: unknown): string {
+  const changed = Object.entries((value ?? {}) as Record<string, boolean>)
+  return changed.length === 0 ? '(defaults; see /layers)' : changed.map(([id, on]) => `${id}=${on ? 'on' : 'off'}`).join(' ')
 }
 
-const str = (raw: string): string => raw
-const num = (raw: string): number => Number(raw)
-/**
- * Boolean variables, the same on both surfaces (decision D6): "1" or "true" is on, "0" or "false" is off, and anything
- * else (yes, True, a typo) is off with a warning. Fail-closed on purpose: a value that is not clearly "on" must never
- * switch on shell, email or the approval bypass.
- */
-export function parseEnvBoolean(raw: string, envName: string): boolean {
-  if (raw === '1' || raw === 'true') return true
-  if (raw !== '0' && raw !== 'false') console.warn(`${envName}="${raw}" is not one of 1/true/0/false; treating it as off.`)
-  return false
-}
-const bool = (raw: string, envName: string): boolean => parseEnvBoolean(raw, envName)
-
-export const ENV_KEYS: readonly EnvKeySpec[] = [
-  { key: 'llmBackend', cli: 'ASSISTANT_LLM_BACKEND', vite: 'ASSISTANT_LLM_BACKEND', viteDisplayOnly: true, fromEnv: normalizeLlmBackend },
-  { key: 'proxyUrl', cli: 'ASSISTANT_PROXY_URL', vite: 'VITE_ASSISTANT_PROXY_URL', fromEnv: str },
-  { key: 'authToken', cli: 'ASSISTANT_PROXY_TOKEN', vite: 'VITE_ASSISTANT_PROXY_TOKEN', fromEnv: str },
-  { key: 'apiKey', cli: 'ASSISTANT_API_KEY', fromEnv: str },
-  { key: 'model', cli: 'ASSISTANT_MODEL', vite: 'VITE_ASSISTANT_MODEL', fromEnv: str },
-  { key: 'enableWeb', cli: 'ASSISTANT_ENABLE_WEB', vite: 'VITE_ASSISTANT_ENABLE_WEB', fromEnv: bool },
-  {
-    key: 'webBackend',
-    vite: 'VITE_ASSISTANT_WEB_BACKEND',
-    fromEnv: (raw, envName) => {
+const TABLE: Record<keyof AssistantConfig, SettingDef> = {
+  llmBackend: {
+    type: 'enum',
+    choices: LLM_BACKENDS,
+    choicesError: 'llmBackend must be one of "proxy", "claude-cli", "anthropic", "openai", "openrouter", "deepseek"',
+    default: 'proxy',
+    env: 'ASSISTANT_LLM_BACKEND',
+    buildEnv: 'ASSISTANT_LLM_BACKEND',
+    buildEnvDisplayOnly: true,
+    fromEnv: normalizeLlmBackend,
+  },
+  proxyUrl: {
+    type: 'string',
+    default: 'http://localhost:8787',
+    env: 'ASSISTANT_PROXY_URL',
+    buildEnv: 'VITE_ASSISTANT_PROXY_URL',
+    format: (value) => redactUrlCredentials(String(value)),
+  },
+  authToken: { type: 'string', default: '', secret: true, env: 'ASSISTANT_PROXY_TOKEN', buildEnv: 'VITE_ASSISTANT_PROXY_TOKEN' },
+  apiKey: { type: 'string', secret: true, env: 'ASSISTANT_API_KEY' },
+  model: { type: 'string', env: 'ASSISTANT_MODEL', buildEnv: 'VITE_ASSISTANT_MODEL' },
+  enableWeb: { type: 'boolean', default: false, env: 'ASSISTANT_ENABLE_WEB', buildEnv: 'VITE_ASSISTANT_ENABLE_WEB' },
+  braveApiKey: { type: 'string', secret: true, env: 'BRAVE_SEARCH_API_KEY' },
+  // 'string', not 'enum': `/config set webBackend` has never checked the word; only the build variable does.
+  webBackend: {
+    type: 'string',
+    default: 'direct',
+    buildEnv: 'VITE_ASSISTANT_WEB_BACKEND',
+    fromEnv: (raw, { name, warn }) => {
       if (raw === 'proxy' || raw === 'direct') return raw
-      console.warn(`Unrecognized ${envName} "${raw}" — ignoring, falling back to the default.`)
+      warn(`Unrecognized ${name} "${raw}" — ignoring, falling back to the default.`)
       return undefined
     },
   },
-  { key: 'braveApiKey', cli: 'BRAVE_SEARCH_API_KEY', fromEnv: str },
-  { key: 'enableShell', cli: 'ASSISTANT_ENABLE_SHELL', fromEnv: bool },
-  { key: 'shellTimeoutMs', cli: 'ASSISTANT_SHELL_TIMEOUT_MS', fromEnv: num },
-  { key: 'shellNetworkAllowlist', cli: 'ASSISTANT_SHELL_NETWORK_ALLOWLIST', fromEnv: parseShellNetworkAllowlist },
-  { key: 'workspaceRoot', cli: 'ASSISTANT_WORKSPACE_DIR', fromEnv: str },
-  { key: 'enableEmail', cli: 'ASSISTANT_ENABLE_EMAIL', fromEnv: bool },
-  { key: 'emailProvider', cli: 'ASSISTANT_EMAIL_PROVIDER', fromEnv: (raw) => (raw === 'smtp' ? 'smtp' : 'resend') },
-  { key: 'emailFrom', cli: 'ASSISTANT_EMAIL_FROM', fromEnv: str },
-  { key: 'resendApiKey', cli: 'ASSISTANT_RESEND_API_KEY', fromEnv: str },
-  { key: 'smtpHost', cli: 'ASSISTANT_SMTP_HOST', fromEnv: str },
-  { key: 'smtpPort', cli: 'ASSISTANT_SMTP_PORT', fromEnv: num },
-  { key: 'smtpUser', cli: 'ASSISTANT_SMTP_USER', fromEnv: str },
-  { key: 'smtpPass', cli: 'ASSISTANT_SMTP_PASS', fromEnv: str },
-  { key: 'dangerouslySkipPermissions', cli: 'ASSISTANT_DANGEROUSLY_SKIP_PERMISSIONS', fromEnv: bool },
-  { key: 'sessionCostLimitUsd', cli: 'ASSISTANT_SESSION_COST_LIMIT_USD', fromEnv: num },
-  { key: 'sessionCallLimit', cli: 'ASSISTANT_SESSION_CALL_LIMIT', fromEnv: num },
-  { key: 'memoryBudgetChars', cli: 'ASSISTANT_MEMORY_BUDGET_CHARS', fromEnv: num },
-  {
-    key: 'memoryWriteMode',
-    cli: 'ASSISTANT_MEMORY_WRITE_MODE',
-    vite: 'VITE_ASSISTANT_MEMORY_WRITE_MODE',
-    fromEnv: (raw, envName) => {
+  enableShell: { type: 'boolean', default: false, env: 'ASSISTANT_ENABLE_SHELL' },
+  shellTimeoutMs: { type: 'positive', env: 'ASSISTANT_SHELL_TIMEOUT_MS' },
+  shellNetworkAllowlist: { type: 'list', env: 'ASSISTANT_SHELL_NETWORK_ALLOWLIST' },
+  workspaceRoot: { type: 'string', env: 'ASSISTANT_WORKSPACE_DIR' },
+  enableEmail: { type: 'boolean', default: false, env: 'ASSISTANT_ENABLE_EMAIL' },
+  emailProvider: {
+    type: 'enum',
+    choices: ['resend', 'smtp'],
+    choicesError: 'emailProvider must be "resend" or "smtp"',
+    env: 'ASSISTANT_EMAIL_PROVIDER',
+    fromEnv: (raw) => (raw === 'smtp' ? 'smtp' : 'resend'),
+  },
+  emailFrom: { type: 'string', env: 'ASSISTANT_EMAIL_FROM' },
+  resendApiKey: { type: 'string', secret: true, env: 'ASSISTANT_RESEND_API_KEY' },
+  smtpHost: { type: 'string', env: 'ASSISTANT_SMTP_HOST' },
+  smtpPort: { type: 'positive', integer: true, env: 'ASSISTANT_SMTP_PORT' },
+  smtpUser: { type: 'string', env: 'ASSISTANT_SMTP_USER' },
+  smtpPass: { type: 'string', secret: true, env: 'ASSISTANT_SMTP_PASS' },
+  dangerouslySkipPermissions: { type: 'boolean', default: false, env: 'ASSISTANT_DANGEROUSLY_SKIP_PERMISSIONS' },
+  sessionCostLimitUsd: { type: 'positive', env: 'ASSISTANT_SESSION_COST_LIMIT_USD' },
+  sessionCallLimit: { type: 'positive', integer: true, env: 'ASSISTANT_SESSION_CALL_LIMIT' },
+  memoryBudgetChars: { type: 'positive', integer: true, env: 'ASSISTANT_MEMORY_BUDGET_CHARS' },
+  memoryWriteMode: {
+    type: 'enum',
+    choices: MEMORY_WRITE_MODES,
+    env: 'ASSISTANT_MEMORY_WRITE_MODE',
+    buildEnv: 'VITE_ASSISTANT_MEMORY_WRITE_MODE',
+    fromEnv: (raw, { name, warn }) => {
       const resolved = resolveMemoryWriteMode(raw)
       // Warn-and-default like every other mode flag: an unrecognised value must be visible, not silently a different mode.
-      if (!(MEMORY_WRITE_MODES as readonly string[]).includes(raw)) console.warn(`${envName}="${raw}" is not one of ${MEMORY_WRITE_MODES.join('/')}; using "${resolved}".`)
+      if (!(MEMORY_WRITE_MODES as readonly string[]).includes(raw)) warn(`${name}="${raw}" is not one of ${MEMORY_WRITE_MODES.join('/')}; using "${resolved}".`)
       return resolved
     },
   },
-  { key: 'oneLoopMode', cli: 'ASSISTANT_ONE_LOOP', vite: 'VITE_ASSISTANT_ONE_LOOP', fromEnv: normalizeOneLoopMode },
-  { key: 'askMode', cli: 'ASSISTANT_ASK_MODE', vite: 'VITE_ASSISTANT_ASK_MODE', fromEnv: normalizeAskMode },
-  { key: 'planMode', cli: 'ASSISTANT_PLAN_MODE', vite: 'VITE_ASSISTANT_PLAN_MODE', fromEnv: normalizePlanMode },
-  { key: 'ambiguityGuardMode', cli: 'ASSISTANT_AMBIGUITY_GUARD', fromEnv: normalizeAmbiguityGuardMode },
-  { key: 'tuiMode', cli: 'ASSISTANT_TUI', fromEnv: normalizeTuiMode },
-  { key: 'updateCheck', cli: 'ASSISTANT_UPDATE_CHECK', fromEnv: normalizeUpdateCheckMode },
-  { key: 'activeProject', cli: 'ASSISTANT_ACTIVE_PROJECT', fromEnv: str },
-  { key: 'goalGraphMode', cli: 'ASSISTANT_GOAL_GRAPH', vite: 'VITE_ASSISTANT_GOAL_GRAPH', fromEnv: normalizeGoalGraphMode },
-  { key: 'planGraphMode', cli: 'ASSISTANT_PLAN_GRAPH', vite: 'VITE_ASSISTANT_PLAN_GRAPH', fromEnv: normalizePlanGraphMode },
-  { key: 'instructionFragmentsPath', cli: 'ASSISTANT_INSTRUCTION_FRAGMENTS', fromEnv: str },
-  { key: 'layerPolicyMode', cli: 'ASSISTANT_LAYER_POLICY', vite: 'VITE_ASSISTANT_LAYER_POLICY', fromEnv: normalizeLayerPolicyMode },
-  { key: 'goalGraphSuggestMode', cli: 'ASSISTANT_GOAL_GRAPH_SUGGEST', vite: 'VITE_ASSISTANT_GOAL_GRAPH_SUGGEST', fromEnv: normalizeGoalGraphSuggestMode },
+  oneLoopMode: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_ONE_LOOP', buildEnv: 'VITE_ASSISTANT_ONE_LOOP', fromEnv: mode(normalizeOneLoopMode) },
+  askMode: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_ASK_MODE', buildEnv: 'VITE_ASSISTANT_ASK_MODE', fromEnv: mode(normalizeAskMode) },
+  planMode: { type: 'enum', choices: ['gated', 'legacy'], env: 'ASSISTANT_PLAN_MODE', buildEnv: 'VITE_ASSISTANT_PLAN_MODE', fromEnv: mode(normalizePlanMode), help: PLAN_MODE_HELP },
+  ambiguityGuardMode: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_AMBIGUITY_GUARD', fromEnv: mode(normalizeAmbiguityGuardMode) },
+  tuiMode: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_TUI', fromEnv: mode(normalizeTuiMode) },
+  updateCheck: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_UPDATE_CHECK', fromEnv: mode(normalizeUpdateCheckMode) },
+  theme: { type: 'enum', choices: ['system', 'dark', 'light'] },
+  activeProject: { type: 'string', env: 'ASSISTANT_ACTIVE_PROJECT' },
+  goalGraphMode: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_GOAL_GRAPH', buildEnv: 'VITE_ASSISTANT_GOAL_GRAPH', fromEnv: mode(normalizeGoalGraphMode) },
+  planGraphMode: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_PLAN_GRAPH', buildEnv: 'VITE_ASSISTANT_PLAN_GRAPH', fromEnv: mode(normalizePlanGraphMode) },
+  instructionFragmentsPath: { type: 'string', env: 'ASSISTANT_INSTRUCTION_FRAGMENTS' },
+  layerPolicyMode: { type: 'enum', choices: LAYER_POLICY_MODES, env: 'ASSISTANT_LAYER_POLICY', buildEnv: 'VITE_ASSISTANT_LAYER_POLICY', fromEnv: mode(normalizeLayerPolicyMode) },
+  goalGraphSuggestMode: { type: 'enum', choices: ENABLED_DISABLED, env: 'ASSISTANT_GOAL_GRAPH_SUGGEST', buildEnv: 'VITE_ASSISTANT_GOAL_GRAPH_SUGGEST', fromEnv: mode(normalizeGoalGraphSuggestMode) },
+  layers: {
+    type: 'json',
+    readOnly: 'layers is edited with /layers (e.g. /layers off decomposition_reframe), not /config set',
+    format: formatLayers,
+  },
+}
+
+const DIRECT_API_BACKENDS: ReadonlySet<AssistantConfig['llmBackend']> = new Set(['anthropic', 'openai', 'openrouter', 'deepseek'])
+
+/** Combinations that cannot work, checked in order against the configuration a patch would give. */
+const RULES: SettingsRule<AssistantConfig>[] = [
+  (c) => (c.enableWeb && !c.braveApiKey ? 'enableWeb requires braveApiKey to be set (Brave Search is the only backend).' : undefined),
+  (c) => (DIRECT_API_BACKENDS.has(c.llmBackend) && !c.apiKey ? `llmBackend "${c.llmBackend}" requires apiKey to be set.` : undefined),
+  (c) => {
+    if (!c.enableEmail) return undefined
+    if (!c.emailFrom) return 'enableEmail requires emailFrom (the sender address) to be set.'
+    if (c.emailProvider === 'resend' && !c.resendApiKey) return 'emailProvider "resend" requires resendApiKey to be set.'
+    if (c.emailProvider === 'smtp' && (!c.smtpHost || !c.smtpPort)) return 'emailProvider "smtp" requires smtpHost and smtpPort to be set.'
+    if (!c.emailProvider) return 'enableEmail requires emailProvider ("resend" or "smtp") to be set.'
+    return undefined
+  },
 ]
+
+export const SETTINGS = defineSettings<AssistantConfig>(TABLE, RULES)
+
+/** Never printed in full: /config shows these masked regardless of value. */
+export const SECRET_CONFIG_KEYS: ReadonlySet<keyof AssistantConfig> = new Set(SETTINGS.keys.filter((key) => TABLE[key].secret))
+
+/** The settings that an environment variable can pin, and their names per surface. */
+export const ENV_KEYS: readonly EnvKeySpec[] = SETTINGS.keys
+  .filter((key) => TABLE[key].env || TABLE[key].buildEnv)
+  .map((key) => {
+    const { env, buildEnv, buildEnvDisplayOnly } = TABLE[key]
+    return { key, ...(env ? { cli: env } : {}), ...(buildEnv ? { vite: buildEnv } : {}), ...(buildEnvDisplayOnly ? { viteDisplayOnly: true } : {}) }
+  })
 
 /** The variable that can pin `key` on `surface`, for showing next to a value or a read-only field. */
 export function envVarFor(surface: EnvSurface): Partial<Record<keyof AssistantConfig, string>> {
@@ -137,6 +194,8 @@ export function envVarFor(surface: EnvSurface): Partial<Record<keyof AssistantCo
   return out
 }
 
+const sharedSurface = (surface: EnvSurface): SettingSurface => (surface === 'cli' ? 'cli' : 'build')
+
 /**
  * Builds the `overrides` argument for resolveConfig() from one surface's environment, only including a key whose
  * variable is actually set, so an absent variable never shadows a persisted value. "Set" differs by surface on
@@ -144,40 +203,22 @@ export function envVarFor(surface: EnvSurface): Partial<Record<keyof AssistantCo
  * string when it is unset, so there an empty value means unset.
  */
 export function envOverridesFrom(env: Readonly<Record<string, string | undefined>>, surface: EnvSurface): Partial<AssistantConfig> {
-  const overrides: Record<string, unknown> = {}
-  for (const spec of ENV_KEYS) {
-    const name = surface === 'cli' ? spec.cli : spec.vite
-    if (!name || (surface === 'vite' && spec.viteDisplayOnly)) continue
-    const raw = env[name]
-    if (surface === 'cli' ? raw === undefined : !raw) continue
-    const value = spec.fromEnv(raw as string, name, surface)
-    if (value !== undefined) overrides[spec.key] = value
-  }
-  return overrides as Partial<AssistantConfig>
+  const { values, warnings } = SETTINGS.fromEnv(env, sharedSurface(surface))
+  for (const warning of warnings) console.warn(warning)
+  return values
 }
 
-/** Keys whose values are a fixed set of words, for the strict /config set parser (and any picker). */
-export const ENUM_CHOICES: Partial<Record<keyof AssistantConfig, readonly string[]>> = {
-  memoryWriteMode: MEMORY_WRITE_MODES,
-  oneLoopMode: ['enabled', 'disabled'],
-  askMode: ['enabled', 'disabled'],
-  ambiguityGuardMode: ['enabled', 'disabled'],
-  planMode: ['gated', 'legacy'],
-  tuiMode: ['enabled', 'disabled'],
-  updateCheck: ['enabled', 'disabled'],
-  theme: ['system', 'dark', 'light'],
-  goalGraphMode: ['enabled', 'disabled'],
-  planGraphMode: ['enabled', 'disabled'],
-  layerPolicyMode: LAYER_POLICY_MODES,
-  goalGraphSuggestMode: ['enabled', 'disabled'],
-}
+/** Keys whose values are a fixed set of words, for the strict /config set parser (and any picker). Keys with their own wording for a bad value are left out. */
+export const ENUM_CHOICES: Partial<Record<keyof AssistantConfig, readonly string[]>> = Object.fromEntries(
+  SETTINGS.keys.filter((key) => TABLE[key].type === 'enum' && !TABLE[key].choicesError).map((key) => [key, TABLE[key].choices]),
+)
 
 /** Plain-words explanations of settings whose values do not explain themselves. */
-export const CONFIG_KEY_HELP: Partial<Record<keyof AssistantConfig, string>> = {
-  planMode: PLAN_MODE_HELP,
-}
+export const CONFIG_KEY_HELP: Partial<Record<keyof AssistantConfig, string>> = Object.fromEntries(
+  SETTINGS.keys.filter((key) => TABLE[key].help).map((key) => [key, TABLE[key].help]),
+)
 
-/** Numeric settings that must be positive, finite numbers. */
+/** Numeric settings that must be positive, finite numbers, in the order problems are reported. */
 export const POSITIVE_NUMERIC_KEYS = ['sessionCostLimitUsd', 'sessionCallLimit', 'shellTimeoutMs', 'memoryBudgetChars', 'smtpPort'] as const
 
 /**
@@ -190,21 +231,5 @@ export function findInvalidNumericSettings(
   surface: EnvSurface = 'cli',
   keys: readonly (typeof POSITIVE_NUMERIC_KEYS)[number][] = POSITIVE_NUMERIC_KEYS,
 ): string[] {
-  const envVars = envVarFor(surface)
-  const problems: string[] = []
-  for (const key of keys) {
-    const value = config[key]
-    if (value === undefined) continue
-    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-      const envVar = envVars[key]
-      problems.push(`${key} must be a positive number (got ${JSON.stringify(value)})${envVar ? `; check ${envVar}` : ''}.`)
-    }
-  }
-  return problems
-}
-
-/** `"a" or "b"`, or `"a", "b" or "c"`. */
-export function formatChoices(choices: readonly string[]): string {
-  const quoted = choices.map((c) => `"${c}"`)
-  return quoted.length <= 1 ? quoted.join('') : `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`
+  return SETTINGS.invalid(config, { surface: sharedSurface(surface), keys })
 }

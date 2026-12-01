@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { htmlToMarkdown, looksLikeHtml } from './html-to-markdown.js'
+import { htmlToMarkdown, looksLikeHtml } from '@buildaharness/runtime/web'
 import { pageToArticle } from './writer/article-sources.js'
 import { ArticleService, createMemoryArticleStore } from './writer/article-service.js'
 import type { ILLMClient } from '@buildaharness/runtime'

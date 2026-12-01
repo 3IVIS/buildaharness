@@ -3,7 +3,13 @@ import { resolve } from 'path'
 
 export default defineConfig({
   // A subpath with no imports of its own is read from source, so a checkout with an older runtime dist still resolves it.
-  resolve: { alias: { '@buildaharness/runtime/tool-args': resolve(__dirname, '../runtime/src/tool-args.ts') } },
+  resolve: {
+    alias: {
+      '@buildaharness/runtime/tool-args': resolve(__dirname, '../runtime/src/tool-args.ts'),
+      '@buildaharness/app-node': resolve(__dirname, '../app-node/src/index.ts'),
+      '@buildaharness/runtime/web': resolve(__dirname, '../runtime/src/web.ts'),
+    },
+  },
   test: {
     environment: 'node',
     globals: true,

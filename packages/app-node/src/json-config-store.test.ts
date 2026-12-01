@@ -1,10 +1,19 @@
+// @vitest-environment node
 import { describe, it, expect, afterEach } from 'vitest'
 import { mkdtemp, rm, writeFile, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { NodeConfigStore } from './node-config-store.js'
+import type { ConfigStore } from '@buildaharness/runtime'
+import { jsonConfigStore } from './json-config-store.js'
 
-describe('NodeConfigStore', () => {
+interface Config {
+  enableWeb?: boolean
+  braveApiKey?: string
+  apiKey?: string
+  model?: string
+}
+
+describe('jsonConfigStore', () => {
   let dir: string | undefined
 
   afterEach(async () => {
@@ -12,10 +21,10 @@ describe('NodeConfigStore', () => {
     dir = undefined
   })
 
-  async function makeStore(): Promise<{ store: NodeConfigStore; path: string }> {
+  async function makeStore(): Promise<{ store: ConfigStore<Config>; path: string }> {
     dir = await mkdtemp(join(tmpdir(), 'node-config-store-test-'))
     const path = join(dir, 'nested', 'config.json')
-    return { store: new NodeConfigStore(path), path }
+    return { store: jsonConfigStore<Config>(path), path }
   }
 
   it('load() returns {} when the file does not exist yet', async () => {
@@ -86,5 +95,15 @@ describe('NodeConfigStore', () => {
     const files = await readdir(join(path, '..'))
     expect(files).toEqual(['config.json'])
     expect(JSON.parse(await readFile(path, 'utf-8'))).toEqual({ enableWeb: true })
+  })
+
+  it('reports a corrupt file to the caller-supplied warn, naming the file', async () => {
+    const { path } = await makeStore()
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(join(path, '..'), { recursive: true })
+    await writeFile(path, '{')
+    const warnings: string[] = []
+    await jsonConfigStore<Config>(path, { warn: (m) => warnings.push(m) }).load()
+    expect(warnings).toEqual([`Warning: ${path} is not valid JSON — ignoring it and falling back to defaults.`])
   })
 })

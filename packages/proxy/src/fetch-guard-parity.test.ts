@@ -1,14 +1,14 @@
 // @vitest-environment node
-// The proxy's copy of the fetch address check, held to the cases the assistant's copies run.
+// The address check the proxy uses, held to the same cases as the assistant's routes to it.
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { assertPublicHttpUrl as proxy } from './web-fetch-core'
+import { assertPublicHttpUrl as proxy } from '@buildaharness/runtime/web'
 
 type Check = (url: string, dns: (hostname: string) => Promise<string[]>) => Promise<void>
 
 const { refusedUrls, refusedAddresses, acceptedAddresses } = JSON.parse(readFileSync(new URL('../../aielia/src/fetch-guard-cases.json', import.meta.url), 'utf8')) as Record<string, string[]>
 
-describe.each([['proxy web-fetch-core', proxy as Check]])('%s address check', (_name, check) => {
+describe.each([['proxy', proxy as Check]])('%s address check', (_name, check) => {
   const resolvesTo = (...addresses: string[]) => async () => addresses
 
   it.each(refusedUrls)('refuses %s', async (url) => {

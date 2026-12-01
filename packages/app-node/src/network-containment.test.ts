@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, afterEach } from 'vitest'
 import { connect, createServer } from 'node:net'
 import { getNetworkContainmentProxy, resetNetworkContainmentProxiesForTests } from './network-containment.js'
@@ -5,7 +6,7 @@ import { getNetworkContainmentProxy, resetNetworkContainmentProxiesForTests } fr
 /**
  * F8 (adoption plan): the "safer than an unsandboxed agent" claim leans on this containment
  * proxy, so the boundary gets tests named next to it — not only the end-to-end coverage in
- * shell-executor.test.ts. The load-bearing invariant is that an EMPTY allowlist denies every
+ * shell.test.ts. The load-bearing invariant is that an EMPTY allowlist denies every
  * host (the default when the user configures none): a containment layer that fails open would
  * be worse than none, because the docs say it's there.
  */

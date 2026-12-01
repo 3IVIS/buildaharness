@@ -5,8 +5,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     globals: true,
-    // no parts yet; remove once the first test lands
-    passWithNoTests: true,
   },
   resolve: {
     alias: {

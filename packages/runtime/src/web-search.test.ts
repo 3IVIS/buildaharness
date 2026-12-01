@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { braveSearch } from './web-search-provider.js'
+import { braveSearch } from './web'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })

@@ -138,3 +138,57 @@ const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, us
 - **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
 - **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
 - **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
+
+## Tool policy gate
+
+```ts
+const manifest: ToolManifest = { read_note: { effect: 'read' }, send_note: { effect: 'outward' } }
+const { decision, rule, reason } = evaluateToolGate({ tool, manifest, risk, controlState, origin })
+const policy = toolPolicyFrom(manifest, () => ({ controlState: current }), askThePerson)   // a flow's ToolPolicy
+```
+
+- **Effects:** `read`, `local` (the app's own small records), `review` (a draft), `reversible` (move, label), `outward` (leaves the machine, destroys, writes files, runs code). The app declares one per tool.
+- **Inputs:** only `tool` and `manifest` are required. `risk: 'UNKNOWN'` means it could not be assessed. `controlState` is the harness's, structurally. `origin: 'untrusted'` means proposed after reading outside content.
+- **Order:** `outward` asks. `review` or `reversible` with untrusted origin asks. A control state that denies: `deny`. Escalation, then unknown risk: ask. A tool not in the manifest asks. Otherwise `allow`.
+- **So:** an `outward` tool asks even under a denying state. An unlisted tool is denied under one.
+- **Output:** `decision` (`allow` / `require_approval` / `deny`), `rule` (which line decided, so an app can word its own reason), `reason`, and `origin` echoed.
+- **Failure:** never throws; an entry that cannot be read counts as unlisted. A caller that cannot ask a person treats `require_approval` as refusal.
+- **Not this:** it decides on the tool's name only, never its arguments, and runs nothing. Binding a yes to what was shown is the approval part.
+- **In a flow:** the policy can only add to what a tool or node itself declares.
+
+## Batch judgement
+
+```ts
+const r = await judgeBatch(threads, {
+  id: (t) => t.id,
+  render: async (t) => mayRead(t) ? { text: wrapped(t) } : { skip: 'excluded' },
+  system: PROMPT, listKey: 'triage',
+  entry: EntrySchema, entryId: (e) => e.threadId,
+  toRecord: (e) => ({ ...e }),
+}, { ask, store: adapterRecordStore(adapter, 'triage:'), batchSize: 20, concurrency: 3 })
+```
+
+- **Spec:** also `settle` (decided without a model), `basis` (judge again when it changes) and `userMessage` (default: texts joined by `=====`). `toRecord` returns `undefined` for "answered, nothing to keep" and `null` for "not usable".
+- **Resume:** running again skips items that have a record on the same basis, so it needs a persistent store. `again: true` judges them anyway.
+- **Pinned:** a record the store reports as `pinned` is not overwritten, whether pinned before or during the call.
+- **Failure:** never throws for a model failure. `failed` (the call threw), `unanswered` (no usable entry) and `notAsked` are kept apart; `failedCalls` also counts unreadable answers. A `SpendCapReachedError` stops the run (`spend_cap`). A store failure throws.
+- **Stop:** `shouldStop` sends no further batch; `signal` ends the wait and nothing more is written; `budget` counts one call per batch.
+- **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`.
+- **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
+
+
+## App identity and settings table
+
+```ts
+const settings = defineSettings<Config>(
+  { model: { type: 'string', env: 'APP_MODEL' }, limit: { type: 'positive', env: 'APP_LIMIT' }, token: { type: 'string', secret: true } },
+  [(c) => (c.limit && !c.token ? 'limit needs a token' : undefined)],
+)
+const { values, warnings } = settings.fromEnv(process.env, 'cli')   // 'build' reads `buildEnv`
+const { config, overridden } = settings.resolve(await store.load(), values)
+```
+
+- **Outputs:** `keys`, `fromEnv`, `resolve`, `parse`, `invalid`, `validate`, `format` (secrets masked). `store` is a `ConfigStore<C>`; the Node one is `jsonConfigStore` in `@buildaharness/app-node`.
+- **Effects:** none. The caller prints the warnings and passes the environment in.
+- **Failure:** `parse` and `validate` throw `SettingError`; an unclear environment boolean is off; `invalid` lists `positive` settings that are not positive numbers, which a caller should refuse to run with.
+- **`AppIdentity`** is the app's name as data (id, name, version, environment prefix, earlier data folder and storage names).

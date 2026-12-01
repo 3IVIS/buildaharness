@@ -1,10 +1,11 @@
+// @vitest-environment node
 import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createNodeFsBackend } from './node-fs-backend.js'
+import { nodeFsBackend } from './fs-backend.js'
 
-describe.skipIf(process.platform === 'win32')('createNodeFsBackend file permissions', () => {
+describe.skipIf(process.platform === 'win32')('nodeFsBackend file permissions', () => {
   let dir: string
   beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'fs-backend-')) })
   afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
@@ -12,7 +13,7 @@ describe.skipIf(process.platform === 'win32')('createNodeFsBackend file permissi
 
   it('writes state files and directories as owner-only, tightening existing ones', async () => {
     const root = join(dir, 'state')
-    const backend = createNodeFsBackend({ privateRoots: [root] })
+    const backend = nodeFsBackend({ privateRoots: [root] })
     const sub = join(root, 'transcripts')
     await backend.mkdir(sub)
     expect(await mode(sub)).toBe(0o700)
@@ -27,7 +28,7 @@ describe.skipIf(process.platform === 'win32')('createNodeFsBackend file permissi
   })
 
   it('leaves the permissions of files elsewhere (workspace files) alone', async () => {
-    const backend = createNodeFsBackend({ privateRoots: [join(dir, 'state')] })
+    const backend = nodeFsBackend({ privateRoots: [join(dir, 'state')] })
     await mkdir(join(dir, 'state-other'))
     const file = join(dir, 'state-other', 'doc.txt')
     await writeFile(file, 'x')

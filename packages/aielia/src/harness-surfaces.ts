@@ -94,6 +94,7 @@ export const KERNEL_PATHS: readonly string[] = [
   // Action and risk control
   'packages/aielia/src/tool-policy.ts', 'packages/aielia/src/tool-control-plane.ts', 'packages/aielia/src/action-approval-service.ts',
   'packages/aielia/src/plan-approval-service.ts', 'packages/aielia/src/risk-classifier.ts', 'packages/aielia/src/turn-intent-classifier.ts',
+  'packages/runtime/src/parts/tool-gate.ts',
   // Memory protection (the write gate; the durable-write and audit path lives in memory-service.ts, kept whole)
   'packages/aielia/src/memory-governance.ts', 'packages/aielia/src/memory-service.ts',
   // Answer judges and checks

@@ -7,7 +7,7 @@ import { isUserAuthoredUrl, rememberUserUrls } from './user-urls'
  * treats an empty resolver result as "unresolvable" and rejects, but a plain browser tab has no
  * DNS API to give it a real answer anyway, and the real check already happens server-side in the
  * proxy's own `/web/fetch` handler (which does have real DNS). Chosen over threading a
- * `skipLocalGuard` flag through `web-fetch-core.ts` — see
+ * `skipLocalGuard` flag through `@buildaharness/runtime/web` — see
  * the internal plan's W5 section for why the sentinel is the smaller
  * change. Non-http(s) schemes, credentialed URLs, literal IPs, and "localhost" are all still
  * rejected before this resolver is ever consulted, since those checks run first in
@@ -55,7 +55,7 @@ export function createProxyWebTools(config: AssistantConfig): { search: (query: 
     return results.map(({ title, url, snippet }) => ({ title, url, snippet }))
   }
 
-  // Ignores the incoming Request's own method/body — web-tools.ts's fetchTextSafely always calls
+  // Ignores the incoming Request's own method/body — fetch_url's fetchTextSafely always calls
   // this as a plain GET of `url`, so the only input worth reading is the target URL itself.
   // Redirects are already resolved server-side (web-fetch.ts calls fetchTextSafely internally),
   // so the synthetic Response below is never a 3xx and fetchTextSafely's own redirect loop never
@@ -93,7 +93,7 @@ export function createProxyWebTools(config: AssistantConfig): { search: (query: 
  * fetching the search backend or the target URL directly — see createProxyWebTools above.
  * `webBackend` is otherwise ignored on desktop, which always keeps the Tauri path below.
  *
- * dns: fetch_url's SSRF guard (web-tools.ts's assertPublicHttpUrl) defaults to
+ * dns: fetch_url's SSRF guard (assertPublicHttpUrl, via web-tools.ts) defaults to
  * `node:dns/promises`, which doesn't exist in any webview or browser tab — without an
  * override it throws on every fetch_url call, not just an occasional failure. Desktop gets
  * a real resolver (tauriDnsResolver, backed by the dns_lookup Tauri command); a plain

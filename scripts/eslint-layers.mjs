@@ -40,7 +40,8 @@ export const LAYERS = {
   'packages/react': { name: '@buildaharness/react', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/canvas': { name: '@buildaharness/canvas', mayImport: ['spec', 'packages/nodes'] },
   'packages/compiler': { name: '@buildaharness/compiler', mayImport: ['spec', 'packages/nodes'] },
-  'packages/proxy': { name: '@buildaharness/proxy', mayImport: [] },
+  // The proxy takes the runtime's safe web access and nothing else of it (it has to stay small enough for a Worker).
+  'packages/proxy': { name: '@buildaharness/proxy', mayImport: ['packages/runtime'], only: ['@buildaharness/runtime/web'] },
   'packages/desktop': { name: '@buildaharness/desktop', mayImport: [] },
   // The canvas app at the repository root.
   src: { name: null, mayImport: ['spec', 'packages/nodes'] },
@@ -74,7 +75,12 @@ export function importProblem(file, specifier) {
     to = unitOfPackage(specifier)
     if (!to) return `"${specifier}" has no place in the dependency direction; add it to scripts/eslint-layers.mjs.`
   }
-  if (!to || to === from || LAYERS[from].mayImport.includes(to)) return null
+  if (!to || to === from) return null
+  const { mayImport, only } = LAYERS[from]
+  if (mayImport.includes(to)) {
+    if (!only || TEST_FILE.test(file) || only.includes(specifier)) return null
+    return `${from} may import only ${only.join(', ')} from outside itself, not "${specifier}" (scripts/eslint-layers.mjs).`
+  }
   return `${from} must not import ${to} ("${specifier}"): dependencies point one way (scripts/eslint-layers.mjs).`
 }
 

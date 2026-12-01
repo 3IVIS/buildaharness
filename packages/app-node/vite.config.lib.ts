@@ -8,19 +8,14 @@ export default defineConfig({
     dts({
       include: ['src'],
       exclude: ['src/**/*.test.ts'],
-      // the source aliases below would otherwise move the declaration root up to packages/
+      // tsconfig.json reads runtime from source, which would otherwise move the declaration root up to packages/
       entryRoot: resolve(__dirname, 'src'),
+      // keep package names in the output declarations
+      pathsToAliases: false,
       insertTypesEntry: true,
       tsconfigPath: resolve(__dirname, 'tsconfig.json'),
     }),
   ],
-
-  resolve: {
-    alias: {
-      '@buildaharness/runtime': resolve(__dirname, '../runtime/src/index.ts'),
-      '@buildaharness/harness': resolve(__dirname, '../harness/src/index.ts'),
-    },
-  },
 
   build: {
     lib: {

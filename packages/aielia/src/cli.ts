@@ -3,7 +3,6 @@ import { excludeAieliaStateFromGit } from './git-exclude.js'
 import { createInterface } from 'node:readline'
 import { writeFile } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -44,9 +43,10 @@ import { ClaudeCliLLMClient } from './claude-cli-llm-client.js'
 import { runApprovedShellCommand } from './shell-executor.js'
 import { createResendSender, type SendEmail } from './email.js'
 import { createSmtpSender } from './email-smtp.js'
-import { braveSearch } from './web-search-provider.js'
+import { braveSearch } from '@buildaharness/runtime/web'
 import { resolveConfig, validateConfig, ConfigValidationError, type AssistantConfig, type ConfigStore } from './config.js'
-import { NodeConfigStore } from './node-config-store.js'
+import { appPaths, jsonConfigStore } from '@buildaharness/app-node'
+import { AIELIA_IDENTITY } from './config-identity.js'
 import { applyLayerSettings, formatLayerListing, layerWarnings, sanitizeLayerChoices, withLayerChoice, LayerSettingError } from './layer-settings.js'
 import { isConfigKey, findInvalidNumericSettings, envOverridesFromProcessEnv, parseConfigValue, ConfigValueParseError, formatConfigListing, ENV_VAR_FOR_CONFIG_KEY, CONFIG_KEYS } from './cli-config.js'
 import { stripTerminalControls, formatHelp, isQuitCommand, formatStatus, formatTranscriptMarkdown, defaultExportFilename, formatMemorySummary, formatMemoryExport, defaultMemoryExportFilename, formatSearchResults, formatGoalGraphState, formatNextSteps, formatCostSummary, formatDoctorReport, formatUndoLogListing, formatMemoryPendingOutcome, formatMemoryHistory, formatMemoryArchive, formatMemoryStatus } from './cli-session.js'
@@ -86,8 +86,8 @@ function printSafe(...args: unknown[]): void {
 }
 
 
-const defaultDataDir = join(homedir(), '.buildaharness', 'personal-assistant')
-const defaultConfigStore = new NodeConfigStore(join(defaultDataDir, 'config.json'))
+const { dataDir: defaultDataDir, configFile: defaultConfigFile } = appPaths(AIELIA_IDENTITY)
+const defaultConfigStore = jsonConfigStore<AssistantConfig>(defaultConfigFile)
 
 // Must match the exact path a FileSystemAdapter({ baseDir: dataDir, namespace:
 // 'reminders' }) uses for the key "reminders" — see file-tools-mcp-server.mjs's
@@ -167,7 +167,7 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   const workspaceRoot = config.workspaceRoot ?? process.cwd()
   // Aielia's state dirs must not show up in the user's `git status` or end up in their commits. Only for the real disk
   // backend: an injected one (tests) does not write into the working tree, and must not edit a real repo's git config.
-  if (backend === defaultBackend) excludeAieliaStateFromGit(workspaceRoot)
+  if (backend === defaultBackend) await excludeAieliaStateFromGit(workspaceRoot)
   const search = (query: string) => braveSearch(query, config.braveApiKey as string)
 
   // `search` above is the proxy backend's injected web_search implementation (its manual

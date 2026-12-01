@@ -12,3 +12,9 @@ export type { CallType, SettingsStore, TextModel } from '@buildaharness/runtime'
 export function askText<T, F = T>(question: { ask: TextModel; system: string; input: string | object; read: (parsed: unknown) => T | undefined; onUnusable: OnUnusable<F> }): Promise<T | F> {
   return askModel<T, F>(question)
 }
+// Approval, change-and-undo and job-with-progress. None of them takes a model client.
+export { createApprovals, memoryStore, NotAppliedError } from '@buildaharness/runtime'
+export type { ActionKind, Pending, PendingStore } from '@buildaharness/runtime'
+export { createChangeLog, adapterLogStore, InMemoryAdapter } from '@buildaharness/runtime'
+export type { Subject, ChangeEntry, LogRecord } from '@buildaharness/runtime'
+export { createJobRunner, createActivityLog } from '@buildaharness/runtime'

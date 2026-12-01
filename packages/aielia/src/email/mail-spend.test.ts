@@ -18,7 +18,7 @@ import { MAIL_ASK_SYSTEM_PROMPT } from './workbench.js'
 import { RULE_PROPOSE_SYSTEM_PROMPT, RULE_JUDGE_SYSTEM_PROMPT } from './rules.js'
 import { buildMailSystemPrompt } from './mail-chat.js'
 import {
-  MAIL_CALL_TYPES, classifyMailCall, mailCallTypeLabel, mailMirrorBundle, runMailJob, loadMailActivity, MAIL_ACTIVITY_KEY, mailJobRecord,
+  MAIL_CALL_TYPES, classifyMailCall, mailCallTypeLabel, mailMirrorBundle, runMailJob, loadMailActivity, MAIL_ACTIVITY_KEY,
 } from './mail-spend.js'
 import type { Message } from './model.js'
 
@@ -112,9 +112,10 @@ describe('mail activity record', () => {
     expect(rs[0]).toMatchObject({ usd: 0.02, calls: 2, ms: 500 })
   })
 
-  it('a kind outside the known list cannot carry free text into the record', () => {
-    const r = mailJobRecord({ at: 'now', kind: 'Invoice from Dana' as never, outcome: 'done', ms: 1, usd: 0, calls: 0 })
-    expect(r.kind).toBe('mail:other')
+  it('a kind outside the known list cannot carry free text into the record', async () => {
+    const store = memStore()
+    await runMailJob({ store, kind: 'Invoice from Dana' as never, spend: () => ({ usd: 0, calls: 0 }) }, async () => undefined)
+    expect((await loadMailActivity(store))[0]!.kind).toBe('mail:other')
   })
 })
 

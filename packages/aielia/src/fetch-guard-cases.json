@@ -6,6 +6,8 @@
     "http://user:pw@h.example/",
     "http://h.example:8080/",
     "http://localhost/",
+    "http://localhost./",
+    "http://api.localhost/",
     "http://127.0.0.1/",
     "http://10.0.0.1/",
     "http://93.184.216.34/",
@@ -40,7 +42,8 @@
     "fc00::1",
     "fd12::1",
     "ff02::1",
-    "not-an-address:"
+    "not-an-address:",
+    "not-an-address"
   ],
   "acceptedAddresses": [
     "93.184.216.34",

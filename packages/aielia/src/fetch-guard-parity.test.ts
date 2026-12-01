@@ -1,18 +1,20 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { assertPublicHttpUrl as core } from './web-fetch-core.js'
+import { assertPublicHttpUrl as library } from '@buildaharness/runtime/web'
+import { assertPublicHttpUrl as wrapper } from './web-tools.js'
 // @ts-expect-error -- plain .mjs server script without type declarations
 import { assertPublicHttpUrl as mcp } from './file-tools-mcp-server.mjs'
 
-// The copies of the fetch address check are kept in step by hand; this holds them to one behaviour. The proxy's copy
-// runs the same cases in packages/proxy/src/fetch-guard-parity.test.ts.
+// One address check (`@buildaharness/runtime/web`), reached through each host: these hold every route to the same cases.
+// The proxy runs them in packages/proxy/src/fetch-guard-parity.test.ts.
 type Check = (url: string, dns: (hostname: string) => Promise<string[]>) => Promise<void>
 
 const { refusedUrls, refusedAddresses, acceptedAddresses } = JSON.parse(readFileSync(new URL('./fetch-guard-cases.json', import.meta.url), 'utf8')) as Record<string, string[]>
 
 describe.each([
-  ['web-fetch-core', core as Check],
+  ['runtime/web', library as Check],
+  ['web-tools', wrapper as Check],
   ['file-tools-mcp-server', mcp as Check],
 ])('%s address check', (_name, check) => {
   const resolvesTo = (...addresses: string[]) => async () => addresses

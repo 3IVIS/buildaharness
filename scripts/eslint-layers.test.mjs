@@ -38,6 +38,7 @@ describe('dependency direction lint', () => {
     ['packages/aielia/src/x.ts', "import '@buildaharness/chat-ui'\n"],
     ['packages/runtime/src/x.ts', "import '@buildaharness/app-node'\n"],
     ['packages/chat-ui/src/x.ts', "import '@buildaharness/app-node'\n"],
+    ['packages/proxy/src/x.ts', "import '@buildaharness/harness'\n"],
     ['packages/aielia/src/x.test.ts', "import '../../chat-ui/src/App'\n"],
     ['spec/x.ts', "import '../packages/runtime/src/index'\n"],
     ['packages/harness/scripts/x.mjs', "const r = require('@buildaharness/runtime')\nexport default r\n"],
@@ -56,10 +57,15 @@ describe('dependency direction lint', () => {
     ['packages/app-node/src/x.ts', "import '@buildaharness/runtime'\nimport 'node:fs'\n"],
     ['packages/aielia/src/x.ts', "import '@buildaharness/app-node'\n"],
     ['packages/node-service/src/x.ts', "import '@buildaharness/app-node'\n"],
+    ['packages/proxy/src/x.ts', "import '@buildaharness/runtime/web'\n"],
     ['packages/nodes/src/x.test.ts', "import 'node:fs'\n"],
   ])('accepts a downward import in %s: %s', async (file, code) => {
     expect(await lint(file, code)).toEqual([])
   }, 30_000)
+
+  it('lets the proxy take only the web subpath of the runtime', () => {
+    expect(importProblem('packages/proxy/src/x.ts', '@buildaharness/runtime')).toContain('may import only')
+  })
 
   it('keeps platform imports out of the shared packages', () => {
     for (const from of ['harness', 'runtime', 'nodes']) {

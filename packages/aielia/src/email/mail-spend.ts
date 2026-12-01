@@ -1,6 +1,6 @@
-import { callTypeByOpening, type CallType, type SettingsStore as KeyValueStore } from '../shared-parts.js'
+import { callTypeByOpening, createActivityLog, createJobRunner, type CallType, type SettingsStore as KeyValueStore } from '../shared-parts.js'
 import { CALL_TYPES, CHAT_CALL } from '../writer/write-spend.js'
-import { MAX_ACTIVITY_RECORDS, addRecord, isJobRecord, type JobOutcome, type JobRecord } from '../writer/write-activity.js'
+import type { JobRecord } from '../writer/write-activity.js'
 
 /**
  * What a mail model call was for, so the spend badge can show where the money went (plans/aielia_email_plan.html, gap on spend).
@@ -64,43 +64,25 @@ export type MailJobKind = (typeof MAIL_JOB_KINDS)[number]
 
 export const MAIL_ACTIVITY_KEY = 'mail:activity'
 
-/** One record for a mail job: the kind, how it ended, the time and the cost. The kind is checked against the known list, so free text cannot get in. */
-export function mailJobRecord(input: { at: string; kind: MailJobKind; outcome: JobOutcome; ms: number; usd: number; calls: number }): JobRecord {
-  const kind = (MAIL_JOB_KINDS as readonly string[]).includes(input.kind) ? input.kind : 'other'
-  const num = (n: number): number => (Number.isFinite(n) ? n : 0)
-  return { at: input.at, kind: `mail:${kind}`, outcome: input.outcome, ms: num(input.ms), usd: num(input.usd), calls: num(input.calls) }
-}
-
 export async function loadMailActivity(store: KeyValueStore): Promise<JobRecord[]> {
-  const raw = await store.getSetting(MAIL_ACTIVITY_KEY)
-  return Array.isArray(raw) ? raw.filter(isJobRecord).slice(-MAX_ACTIVITY_RECORDS) : []
-}
-
-export async function recordMailJob(store: KeyValueStore, record: JobRecord): Promise<void> {
-  await store.setSetting(MAIL_ACTIVITY_KEY, addRecord(await loadMailActivity(store), record))
+  return createActivityLog(store, MAIL_ACTIVITY_KEY).read()
 }
 
 /**
- * Runs one mail job and records it: the kind, outcome, time and the spend it caused (read from `spend` before and after). An error
- * is recorded as 'failed' and rethrown unchanged; nothing about its text is stored.
+ * Runs one mail job as a shared job (runtime, parts/job), which records it: the kind, outcome, time and the spend it caused (read
+ * from `spend` before and after). An error is recorded and rethrown unchanged; nothing about its text is stored.
  */
 export async function runMailJob<T>(
   o: { store: KeyValueStore; kind: MailJobKind; now?: () => number; spend: () => { usd: number; calls: number } },
   job: () => Promise<T>,
 ): Promise<T> {
-  const now = o.now ?? Date.now
-  const t0 = now()
-  const before = o.spend()
-  const finish = async (outcome: JobOutcome): Promise<void> => {
-    const after = o.spend()
-    await recordMailJob(o.store, mailJobRecord({ at: new Date(t0).toISOString(), kind: o.kind, outcome, ms: now() - t0, usd: after.usd - before.usd, calls: after.calls - before.calls }))
-  }
-  try {
-    const r = await job()
-    await finish('done')
-    return r
-  } catch (e) {
-    await finish('failed')
-    throw e
-  }
+  const runner = createJobRunner({ ...(o.now ? { clock: o.now } : {}), spend: { snapshot: o.spend }, activity: createActivityLog(o.store, MAIL_ACTIVITY_KEY) })
+  const kind = (MAIL_JOB_KINDS as readonly string[]).includes(o.kind) ? o.kind : 'other'
+  let thrown: unknown
+  const running = runner.start(`mail:${kind}`, () => job().catch((e: unknown) => { thrown = e; throw e }))
+  const outcome = await running.done
+  await running.recorded
+  if (outcome.status === 'done') return outcome.value
+  // A job that threw the runtime's own stop is recorded as stopped; either way its error is passed on unchanged.
+  throw thrown
 }

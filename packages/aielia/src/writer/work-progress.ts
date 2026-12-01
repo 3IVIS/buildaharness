@@ -4,17 +4,17 @@
  * nothing here cycles on a timer.
  */
 
+// The checklist, running time and newest results are the shared part (runtime, parts/work-progress); the words here are Write's.
+import type { ResultLine, ResultTone, WorkPlan } from '@buildaharness/runtime'
+
+export { checklistAt, stageSentence, elapsedText, recentResults, type WorkPlan, type StepState, type ChecklistItem, type ResultLine, type ResultTone } from '@buildaharness/runtime'
+
 export type WorkKind =
   | 'edit' | 'draft' | 'suggest' | 'answer' | 'verify' | 'check'
   /** Any change to the article that saves the text first and reloads it after; the middle step is the action's own label. */
   | 'change'
   | 'resolve' | 'files' | 'publish' | 'prepare' | 'style' | 'import' | 'page'
   | 'other'
-
-export interface WorkPlan {
-  /** The stages of this kind of job, in order, each a phrase for a checklist ("Reading your request"). */
-  steps: readonly string[]
-}
 
 const PLANS: Record<WorkKind, readonly string[]> = {
   edit: ['Saving your text', 'Noting what you said', 'Saving a version to go back to', 'Asking for the edit', 'Applying the changes'],
@@ -38,28 +38,6 @@ const PLANS: Record<WorkKind, readonly string[]> = {
 export function workPlan(kind: WorkKind, label?: string): WorkPlan {
   if (kind === 'change') return { steps: ['Saving your text', label?.trim() || 'Making the change', 'Updating the article'] }
   return { steps: PLANS[kind] }
-}
-
-export type StepState = 'done' | 'current' | 'waiting'
-
-export interface ChecklistItem { text: string; state: StepState }
-
-/** The checklist with `current` as the step in progress: earlier ones done, later ones waiting. An index past the end marks all done. */
-export function checklistAt(plan: WorkPlan, current: number): ChecklistItem[] {
-  return plan.steps.map((text, i) => ({ text, state: i < current ? 'done' : i === current ? 'current' : 'waiting' }))
-}
-
-/** The sentence under the checklist for the current stage, in the first person ("Reading your request…"). */
-export function stageSentence(plan: WorkPlan, current: number): string | undefined {
-  const text = plan.steps[Math.min(Math.max(current, 0), plan.steps.length - 1)]
-  return text ? `${text}…` : undefined
-}
-
-/** A running time for a job that has been going a while; nothing for the first few seconds, when it would only be noise. */
-export function elapsedText(ms: number, after = 4000): string | undefined {
-  if (ms < after) return undefined
-  const s = Math.floor(ms / 1000)
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
 }
 
 /**
@@ -86,11 +64,6 @@ export function litRange(before: string, after: string, maxShare = 0.7): { start
   return r && (r.end - r.start) / Math.max(1, after.length) <= maxShare ? r : null
 }
 
-export type ResultTone = 'good' | 'warn' | 'bad'
-
-/** One finished piece of a counted job, shown under the bar as it settles ("Backed: the p99 was 18 ms"). */
-export interface ResultLine { text: string; tone: ResultTone }
-
 const OUTCOME_WORDS: Record<string, { word: string; tone: ResultTone }> = {
   supported: { word: 'Backed', tone: 'good' },
   partly_supported: { word: 'Partly backed', tone: 'warn' },
@@ -107,9 +80,4 @@ export function claimResultLine(outcome: string, quote: string, max = 70): Resul
   const o = OUTCOME_WORDS[outcome] ?? { word: 'Checked', tone: 'warn' as const }
   const q = quote.replace(/\s+/g, ' ').trim()
   return { text: `${o.word}: ${q.length > max ? `${q.slice(0, max - 1)}…` : q}`, tone: o.tone }
-}
-
-/** The lines kept on show: the newest few, so a long run does not push the rest of the block away. */
-export function recentResults(lines: readonly ResultLine[], line: ResultLine, keep = 4): ResultLine[] {
-  return [...lines, line].slice(-keep)
 }

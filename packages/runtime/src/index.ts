@@ -98,3 +98,11 @@ export { createActivityLog, summarizeActivity, activityReport, typicalMs, usuall
 export type { ActivityLog, JobRecord, JobEnd, KindSummary, ActivitySummary } from './parts/activity-log'
 export { checklistAt, stageSentence, elapsedText, recentResults } from './parts/work-progress'
 export type { WorkPlan, ChecklistItem, StepState, ResultLine, ResultTone } from './parts/work-progress'
+// App identity and settings table
+export type { AppIdentity } from './parts/app-identity'
+export { defineSettings, SettingError, formatChoices, parseSettingList } from './parts/settings'
+export type { Settings, SettingDef, SettingType, SettingSurface, SettingEnvContext, SettingsRule, ConfigStore } from './parts/settings'
+export { evaluateToolGate, toolPolicyFrom } from './parts/tool-gate'
+export type { ToolEffect, ToolManifest, ToolGateInput, ToolGateRule, ToolGateResult } from './parts/tool-gate'
+export { judgeBatch, estimateBatch, readBatchEntries, memoryRecordStore, adapterRecordStore } from './parts/judge-batch'
+export type { StoredRecord, RecordStore, JudgeSpec, JudgedBatch, JudgeOptions, JudgeStatus, JudgeResult } from './parts/judge-batch'

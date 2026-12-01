@@ -1,8 +1,8 @@
 import { createServer, type Server } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPinnedFetch } from './pinned-fetch'
-import { PrivateNetworkTargetError } from './web-fetch-core'
-import { fetchTextRejectingServerErrors, setWebFetchTransport } from './web-fetch'
+import { PrivateNetworkTargetError } from '@buildaharness/runtime/web'
+import { fetchPage, setWebFetchTransport } from './web-fetch'
 
 describe('connect-time address check', () => {
   let server: Server | undefined
@@ -30,7 +30,7 @@ describe('connect-time address check', () => {
   it('/web/fetch uses the transport the Node entry point installs', async () => {
     const transport = vi.fn(async () => new Response('page', { headers: { 'content-type': 'text/plain' } }))
     setWebFetchTransport(transport)
-    await expect(fetchTextRejectingServerErrors('http://h.example/', { dns: async () => ['93.184.216.34'] })).resolves.toMatchObject({ text: 'page' })
+    await expect(fetchPage('http://h.example/', { dns: async () => ['93.184.216.34'] })).resolves.toMatchObject({ text: 'page' })
     expect(transport).toHaveBeenCalledOnce()
   })
 })

@@ -1,7 +1,6 @@
 import { z } from 'zod'
-import { mapLimit } from './concurrency.js'
 import { SENDER_KIND_LABEL, SPAM_KINDS, type SenderKind } from './sender-profile.js'
-import { parseModelJson } from '../shared-parts.js'
+import { judgeBatch, readBatchEntries, type JudgeSpec } from '../list-map.js'
 import { buildMailModelInput } from './model-input.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import { previewChange, type ActionContext } from './action-log.js'
@@ -157,13 +156,7 @@ export type JunkModel = (system: string, user: string) => Promise<string>
 const EntrySchema = z.object({ threadId: z.string().min(1), verdict: z.enum(['likely_spam', 'not_spam', 'unsure']), reason: z.string().min(1) })
 
 export function parseJunkAnswer(text: string): Array<z.infer<typeof EntrySchema>> {
-  let raw: unknown
-  try { raw = parseModelJson(text) } catch { return [] }
-  const list = raw && typeof raw === 'object' ? (raw as { junk?: unknown }).junk : undefined
-  if (!Array.isArray(list)) return []
-  const out: Array<z.infer<typeof EntrySchema>> = []
-  for (const item of list) { const r = EntrySchema.safeParse(item); if (r.success) out.push(r.data) }
-  return out
+  return readBatchEntries(text, 'junk', EntrySchema)
 }
 
 export interface ClassifyJunkOptions {
@@ -290,30 +283,39 @@ export async function classifyJunk(items: readonly TriageThread[], o: ClassifyJu
 
   // Layer 2: the model.
   const examples = [renderExamples('junk', o.junkExamples, o), renderExamples('not junk', o.hamExamples, o)].filter(Boolean).join('\n\n')
-  const size = Math.max(1, o.batchSize ?? 20)
-  const batches: Array<typeof forModel> = []
-  for (let i = 0; i < forModel.length; i += size) batches.push(forModel.slice(i, i + size))
-  await mapLimit(batches, o.concurrency ?? 1, async (batch) => {
-    const byId = new Map(batch.map((b) => [b.id, b]))
-    let answer: string
-    try { answer = await o.model(JUNK_SYSTEM_PROMPT, `${examples ? `${examples}\n\n=====\n\n` : ''}${batch.map((b) => b.text).join('\n\n=====\n\n')}`) } catch { result.failedCalls++; return }
-    const entries = parseJunkAnswer(answer)
-    if (entries.length === 0) result.failedCalls++
-    const done = new Set<string>()
-    for (const e of entries) {
-      const b = byId.get(e.threadId)
-      if (!b || done.has(e.threadId)) continue
-      done.add(e.threadId)
-      for (const m of b.members) {
-        const v: Verdict = { verdict: e.verdict, basis: 'model', reason: e.reason }
-        // Guard that only ever lowers a spam call: the owner has written to someone in it.
-        if (v.verdict === 'likely_spam' && m.item.messages.some((x) => corr.has(addr(x.from.address)))) {
-          await put(m.item.thread.id, { verdict: 'unsure', basis: 'guard', reason: 'Called spam by the model, but it is from someone you have written to.' })
-        } else await settle(m.item, v, 'Called spam by the model')
-      }
-    }
-    for (const [id, b] of byId) if (!done.has(id)) for (const m of b.members) result.unanswered.push(m.item.thread.id)
+  type Sender = (typeof forModel)[number]
+  type Judged = Pick<JunkVerdict, 'verdict' | 'reason'>
+  const members = new Map(forModel.map((g) => [g.id, g.members]))
+  const spec: JudgeSpec<Sender, z.infer<typeof EntrySchema>, Judged> = {
+    id: (g) => g.id,
+    render: async (g) => ({ text: g.text }),
+    system: JUNK_SYSTEM_PROMPT,
+    userMessage: (texts) => `${examples ? `${examples}\n\n=====\n\n` : ''}${texts.join('\n\n=====\n\n')}`,
+    listKey: 'junk',
+    entry: EntrySchema,
+    entryId: (e) => e.threadId,
+    toRecord: (e) => ({ verdict: e.verdict, reason: e.reason }),
+  }
+  const judged = await judgeBatch(forModel, spec, {
+    ask: (system, user) => o.model(system, user),
+    // One sender's answer is applied to each of its threads, each behind its own guards (a pinned one is left alone by `put`).
+    store: {
+      get: async () => undefined,
+      put: async (id, answer) => {
+        for (const m of members.get(id) ?? []) {
+          const v: Verdict = { verdict: answer.verdict, basis: 'model', reason: answer.reason }
+          // Guard that only ever lowers a spam call: the owner has written to someone in it.
+          if (v.verdict === 'likely_spam' && m.item.messages.some((x) => corr.has(addr(x.from.address)))) {
+            await put(m.item.thread.id, { verdict: 'unsure', basis: 'guard', reason: 'Called spam by the model, but it is from someone you have written to.' })
+          } else await settle(m.item, v, 'Called spam by the model')
+        }
+      },
+    },
+    ...(o.batchSize !== undefined ? { batchSize: o.batchSize } : {}),
+    ...(o.concurrency !== undefined ? { concurrency: o.concurrency } : {}),
   })
+  result.failedCalls += judged.failedCalls
+  for (const id of judged.unanswered) for (const m of members.get(id) ?? []) result.unanswered.push(m.item.thread.id)
 
   // The reply guard for what was called spam: review just those threads, then keep the call only where no reply is needed.
   if (pending.length > 0 && o.review) {

@@ -7,7 +7,9 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["vitest/globals"]
+    "types": ["vitest/globals"],
+    // Read from source (it imports nothing from the rest of the runtime), so no runtime build is needed; wrangler follows this too.
+    "paths": { "@buildaharness/runtime/web": ["../runtime/src/web.ts"] }
   },
   "include": ["src", "*.ts"],
   "exclude": ["node_modules", "dist"]

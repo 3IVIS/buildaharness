@@ -1,3 +1,4 @@
+import { InMemoryAdapter, adapterLogStore, createChangeLog, type ChangeEntry, type LogRecord, type Subject } from '../shared-parts.js'
 import type { EmailCache } from './cache.js'
 import type { Message } from './model.js'
 import { EmailProviderError, type EmailProvider, type MessageLocator } from './provider.js'
@@ -6,7 +7,8 @@ import { EmailProviderError, type EmailProvider, type MessageLocator } from './p
  * Action log, undo and bulk preview for reversible organising (plans/aielia_email_plan.html, sections 6 and 9, decision 5).
  * Every change is recorded with the pre-image needed to restore it (folders, read and starred flags). One message runs and
  * can be undone; more than one message always previews first and runs only when confirmed, capped per turn. Undo never
- * guesses: a message that changed since the action is reported, not touched. Pure over the cache and the provider;
+ * guesses: a message that changed since the action is reported, not touched. The logging and the undo are the shared change
+ * log (runtime, parts/change-log); this file says what a message is to it. Pure over the cache and the provider;
  * no node:* and no DOM imports, no LLM client.
  */
 
@@ -66,7 +68,7 @@ export interface BulkPreview {
   needsConfirmation: boolean
 }
 
-export type UndoConflict = { messageId: string; reason: 'changed_since' | 'not_found' }
+export type UndoConflict = { messageId: string; reason: 'changed_since' | 'not_found' | 'failed' }
 export interface UndoResult {
   actionId: string
   restored: string[]
@@ -96,29 +98,49 @@ export class TurnCeiling {
   }
 }
 
+/** Where to find an entry's message again: the provider's handle for it, and the folder it should be in now. */
+interface Locator { sent?: MessageLocator; folderId?: string }
+
+function toAction(record: LogRecord<MessageState>, undoneAt: string | undefined): EmailAction {
+  const { accountId, change } = JSON.parse(record.label) as { accountId: string; change: EmailChange }
+  const entries = record.entries.map((e: ChangeEntry<MessageState>): ActionEntry => {
+    const sent = (e.locator as Locator | undefined)?.sent
+    return { messageId: e.id, ...(sent ? { locator: sent } : {}), before: e.before!, after: e.after! }
+  })
+  return { id: record.actionId, accountId, at: record.at, change, entries, ...(undoneAt ? { undoneAt } : {}) }
+}
+
+/** The mail actions of one session, kept in memory in the shared change log's store. */
 export class EmailActionLog {
-  private actions: EmailAction[] = []
+  readonly store = adapterLogStore(new InMemoryAdapter(), { prefix: 'mail:changes:', retain: Number.MAX_SAFE_INTEGER })
+  private readonly undone = new Map<string, string>()
   private seq = 0
-  append(a: Omit<EmailAction, 'id'>): EmailAction {
-    const action: EmailAction = { ...a, id: `act-${++this.seq}` }
-    this.actions.push(action)
-    return structuredClone(action)
+  private queue: Promise<unknown> = Promise.resolve()
+
+  /** Changes and undos run one at a time. */
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(work)
+    this.queue = run.then(() => undefined, () => undefined)
+    return run
   }
-  get(id: string): EmailAction | undefined {
-    const a = this.actions.find((x) => x.id === id)
-    return a ? structuredClone(a) : undefined
+  /** The id the next logged action gets; `used` once it is in the log. */
+  nextId(): string { return `act-${this.seq + 1}` }
+  used(): void { this.seq++ }
+  undoneAt(id: string): string | undefined { return this.undone.get(id) }
+  markUndone(id: string, at: string): void { this.undone.set(id, at) }
+
+  async get(id: string): Promise<EmailAction | undefined> {
+    const record = (await this.store.get(id)) as LogRecord<MessageState> | undefined
+    return record && record.status !== 'applying' ? toAction(record, this.undone.get(id)) : undefined
   }
   /** Newest first. */
-  list(): EmailAction[] {
-    return structuredClone([...this.actions].reverse())
+  async list(): Promise<EmailAction[]> {
+    const all = (await this.store.list()) as LogRecord<MessageState>[]
+    return all.filter((r) => r.status !== 'applying').reverse().map((r) => toAction(r, this.undone.get(r.actionId)))
   }
   /** The newest action not yet undone, for a bare undo. */
-  latestUndoable(): EmailAction | undefined {
-    return this.list().find((a) => !a.undoneAt)
-  }
-  markUndone(id: string, at: string): void {
-    const a = this.actions.find((x) => x.id === id)
-    if (a) a.undoneAt = at
+  async latestUndoable(): Promise<EmailAction | undefined> {
+    return (await this.list()).find((a) => !a.undoneAt)
   }
 }
 
@@ -163,25 +185,38 @@ async function load(ctx: ActionContext, id: string): Promise<Message | undefined
   }
 }
 
+const sameOrGone = (a: MessageState | null, b: MessageState | null): boolean => (a === null || b === null ? a === b : sameState(a, b))
+const clock = (ctx: ActionContext): string => (ctx.now ?? (() => new Date().toISOString()))()
+const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
+const ceilingOf = (ctx: ActionContext): number => Math.min(BULK_CEILING_PER_TURN, (ctx.turn ?? new TurnCeiling()).remaining())
+
+function changeLog(ctx: ActionContext, subject: Subject<MessageState>, ceiling?: number) {
+  return createChangeLog<MessageState>({
+    kind: 'mail', subject, store: ctx.log.store, now: () => Date.parse(clock(ctx)), newId: () => ctx.log.nextId(),
+    ...(ceiling !== undefined ? { ceiling } : {}),
+  })
+}
+
 /** Lists exactly what a change would touch. Changes nothing. */
 export async function previewChange(ctx: ActionContext, change: EmailChange, messageIds: string[]): Promise<BulkPreview> {
-  const ids = [...new Set(messageIds)]
-  const rows: PreviewRow[] = []
-  const unchanged: string[] = []
-  const missing: string[] = []
-  for (const id of ids) {
-    const m = await load(ctx, id)
-    if (!m) { missing.push(id); continue }
-    const before = stateOf(m)
-    const after = applyToState(before, change)
-    if (sameState(before, after)) unchanged.push(id)
-    else {
-      const header = m.headers['message-id']
-      rows.push({ messageId: id, subject: m.subject, before, after, locator: { ...(header ? { messageIdHeader: header } : {}), date: m.date } })
-    }
+  const seen = new Map<string, Message>()
+  const reader: Subject<MessageState> = {
+    async read(id) {
+      const m = await load(ctx, id)
+      if (!m) return null
+      seen.set(id, m)
+      return stateOf(m)
+    },
+    write: async () => [],
+    same: sameOrGone,
   }
-  const remaining = (ctx.turn ?? new TurnCeiling()).remaining()
-  return { change, rows, unchanged, missing, overCeiling: rows.length > Math.min(BULK_CEILING_PER_TURN, remaining), needsConfirmation: rows.length > 1 }
+  const preview = await changeLog(ctx, reader, ceilingOf(ctx)).preview(messageIds.map((id) => ({ id, next: (s) => (s ? applyToState(s, change) : null) })))
+  const rows = preview.rows.map((r): PreviewRow => {
+    const m = seen.get(r.id)!
+    const header = m.headers['message-id']
+    return { messageId: r.id, subject: m.subject, before: r.before!, after: r.after!, locator: { ...(header ? { messageIdHeader: header } : {}), date: m.date } }
+  })
+  return { change, rows, unchanged: preview.unchanged, missing: preview.missing, overCeiling: preview.overCeiling, needsConfirmation: preview.needsConfirmation }
 }
 
 async function callProvider(provider: EmailProvider, change: EmailChange, ids: string[]): Promise<void> {
@@ -235,6 +270,46 @@ async function mirror(ctx: ActionContext, oldIds: string[], found: Array<Message
 }
 
 /**
+ * One change as the change log writes it: one provider call for all the messages, then the cache follows the provider. After a
+ * failure, a message still where and as it was did not change; anything else did, and is logged.
+ */
+function applySubject(ctx: ActionContext, change: EmailChange, rows: readonly PreviewRow[], failed: { error?: unknown }): Subject<MessageState> {
+  return {
+    async read(id) {
+      const m = await load(ctx, id)
+      return m ? stateOf(m) : null
+    },
+    async write(changes) {
+      const byId = new Map(rows.map((r) => [r.messageId, r]))
+      const wanted = changes.map((c) => byId.get(c.id)!)
+      const ids = changes.map((c) => c.id)
+      const targets = wanted.map((r): Target => ({ messageId: r.messageId, ...(r.locator ? { locator: r.locator } : {}), ...(change.type === 'move' ? { folderId: change.folderId } : {}) }))
+      const result = (id: string, m: Message | undefined) => ({ id, ...(m && m.id !== id ? { newId: m.id } : {}) })
+      try {
+        try { await callProvider(ctx.provider, change, ids) } catch (e) { failed.error = e }
+        const found = await find(ctx, targets, failed.error === undefined)
+        if (failed.error === undefined) {
+          await mirror(ctx, ids, found)
+          return ids.map((id, i) => result(id, found[i]))
+        }
+        const out: Array<{ id: string; newId?: string; error?: string }> = []
+        for (const [i, r] of wanted.entries()) {
+          const m = found[i] ?? (await fetchOrNone(ctx.provider, r.messageId).catch(() => undefined))
+          if (m && sameState(stateOf(m), r.before)) { out.push({ id: r.messageId, error: reasonOf(failed.error) }); continue }
+          await mirror(ctx, [r.messageId], [m])
+          out.push(result(r.messageId, m))
+        }
+        return out
+      } catch (e) {
+        failed.error ??= e
+        throw e
+      }
+    },
+    same: sameOrGone,
+  }
+}
+
+/**
  * Applies a change and logs it with its pre-image. More than one affected message needs `confirmed: true` (the caller
  * gets the preview first from `previewChange`); more than the ceiling is refused outright, even when confirmed.
  * Returns undefined when nothing would change. When the provider fails part way, what did change is still logged (so it
@@ -246,72 +321,120 @@ export async function applyChange(
   const preview = await previewChange(ctx, change, messageIds)
   if (preview.rows.length === 0) return undefined
   if (preview.overCeiling) {
-    throw new EmailActionError('ceiling', `${preview.rows.length} messages is more than the ${Math.min(BULK_CEILING_PER_TURN, (ctx.turn ?? new TurnCeiling()).remaining())} allowed in one turn`)
+    throw new EmailActionError('ceiling', `${preview.rows.length} messages is more than the ${ceilingOf(ctx)} allowed in one turn`)
   }
   if (preview.needsConfirmation && !opts.confirmed) {
     throw new EmailActionError('needs_confirmation', `${preview.rows.length} messages: preview and confirm first`)
   }
   const ids = preview.rows.map((r) => r.messageId)
   if (ctx.turn && !ctx.turn.take(ids.length)) throw new EmailActionError('ceiling', 'turn ceiling reached')
-  const record = (entries: ActionEntry[]): EmailAction =>
-    ctx.log.append({ accountId: ctx.provider.account.id, at: (ctx.now ?? (() => new Date().toISOString()))(), change, entries })
-  const targetOf = (r: PreviewRow): Target => ({ messageId: r.messageId, ...(r.locator ? { locator: r.locator } : {}), ...(change.type === 'move' ? { folderId: change.folderId } : {}) })
-  const entryOf = (r: PreviewRow, m: Message | undefined): ActionEntry =>
-    ({ messageId: m?.id ?? r.messageId, ...(r.locator ? { locator: r.locator } : {}), before: r.before, after: m ? stateOf(m) : r.after })
 
-  let failure: unknown
-  try { await callProvider(ctx.provider, change, ids) } catch (e) { failure = e }
-  const found = await find(ctx, preview.rows.map(targetOf), failure === undefined)
-  if (failure === undefined) {
-    await mirror(ctx, ids, found)
-    return record(preview.rows.map((r, i) => entryOf(r, found[i])))
+  const failed: { error?: unknown } = {}
+  const rows = preview.rows.map((r) => ({
+    id: r.messageId, before: r.before, after: r.after,
+    locator: { ...(r.locator ? { sent: r.locator } : {}), ...(r.after.folderIds[0] !== undefined ? { folderId: r.after.folderIds[0] } : {}) } satisfies Locator,
+  }))
+  const result = await ctx.log.exclusive(async () => {
+    const done = await changeLog(ctx, applySubject(ctx, change, preview.rows, failed)).apply(
+      { rows, unchanged: [], missing: [], overCeiling: false, needsConfirmation: preview.needsConfirmation },
+      { label: JSON.stringify({ accountId: ctx.provider.account.id, change }), confirmed: true },
+    )
+    if (done.status === 'applied' || done.status === 'partial') ctx.log.used()
+    return done
+  })
+  if (result.status !== 'applied' && result.status !== 'partial') {
+    if (failed.error !== undefined) throw failed.error
+    return undefined
   }
-  // Part of it may have happened. A message still where and as it was did not; anything else is logged.
-  const done: ActionEntry[] = []
-  for (const [i, r] of preview.rows.entries()) {
-    const m = found[i] ?? (await fetchOrNone(ctx.provider, r.messageId).catch(() => undefined))
-    if (m && sameState(stateOf(m), r.before)) continue
-    done.push(entryOf(r, m))
-    await mirror(ctx, [r.messageId], [m])
-  }
-  if (done.length === 0) throw failure
-  const err = new EmailActionError('partial', `${done.length} of ${ids.length} changed before an error: ${failure instanceof Error ? failure.message : String(failure)}`)
-  err.action = record(done)
+  const action = toAction(result.record, undefined)
+  if (failed.error === undefined) return action
+  const err = new EmailActionError('partial', `${action.entries.length} of ${ids.length} changed before an error: ${reasonOf(failed.error)}`)
+  err.action = action
   throw err
 }
 
-/** Restores each message's pre-image, unless the message has changed since the action or is gone: those are reported. */
-export async function undoAction(ctx: ActionContext, actionId: string): Promise<UndoResult> {
-  const action = ctx.log.get(actionId)
-  if (!action) throw new EmailActionError('not_found', `no action ${actionId}`)
-  if (action.undoneAt) throw new EmailActionError('already_undone', `action ${actionId} was already undone`)
-  const restored: string[] = []
-  const conflicts: UndoConflict[] = []
-  const now = await find(ctx, action.entries.map((e) => ({ messageId: e.messageId, ...(e.locator ? { locator: e.locator } : {}), ...(e.after.folderIds[0] !== undefined ? { folderId: e.after.folderIds[0] } : {}) })), false)
-  const moved: Array<{ from: string; target: Target }> = []
-  // Messages going back to the same folder move in one call: a mail program runs one script per call.
-  const back = new Map<string, string[]>()
-  const labels: Array<{ id: string; folder: string }> = []
-  for (const [i, e] of action.entries.entries()) {
-    const current = now[i] ?? (await fetchOrNone(ctx.provider, e.messageId))
-    if (!current) { conflicts.push({ messageId: e.messageId, reason: 'not_found' }); continue }
-    if (!sameState(stateOf(current), e.after)) { conflicts.push({ messageId: e.messageId, reason: 'changed_since' }); continue }
-    const id = [current.id]
-    const cur = stateOf(current)
-    // Read and star marks first: after a move the message may have a new id.
-    if (cur.read !== e.before.read) await ctx.provider.markRead(id, e.before.read)
-    if (cur.starred !== e.before.starred) await ctx.provider.flag(id, e.before.starred)
-    const [first, ...rest] = e.before.folderIds
-    if (first !== undefined && !sameState({ ...cur, read: e.before.read, starred: e.before.starred }, e.before)) {
-      back.set(first, [...(back.get(first) ?? []), current.id])
-      for (const f of rest) labels.push({ id: current.id, folder: f })
-    }
-    restored.push(current.id)
-    moved.push({ from: current.id, target: { messageId: current.id, ...(e.locator ? { locator: e.locator } : {}), ...(first !== undefined ? { folderId: first } : {}) } })
+/** What the change log needs to put messages back: where each one is now, and the provider calls that restore it. */
+function undoSubject(ctx: ActionContext, failed: { read?: unknown; write?: unknown }) {
+  /** The message behind each entry id, as last read, and which were written. */
+  const current = new Map<string, Message>()
+  const written = new Set<string>()
+  const subject: Subject<MessageState> = {
+    async read(id, locator) {
+      const at = locator as Locator | undefined
+      try {
+        const [there] = await find(ctx, [{ messageId: id, ...(at?.sent ? { locator: at.sent } : {}), ...(at?.folderId !== undefined ? { folderId: at.folderId } : {}) }], false)
+        const m = there ?? (await fetchOrNone(ctx.provider, id))
+        if (!m) return null
+        current.set(id, m)
+        return stateOf(m)
+      } catch (e) {
+        failed.read ??= e
+        throw e
+      }
+    },
+    async write(changes) {
+      try {
+        const moved: Array<{ from: string; target: Target }> = []
+        // Messages going back to the same folder move in one call: a mail program runs one script per call.
+        const back = new Map<string, string[]>()
+        const labels: Array<{ id: string; folder: string }> = []
+        for (const c of changes) {
+          const m = current.get(c.id)!
+          const before = c.to!
+          const id = [m.id]
+          const cur = stateOf(m)
+          // Read and star marks first: after a move the message may have a new id.
+          if (cur.read !== before.read) await ctx.provider.markRead(id, before.read)
+          if (cur.starred !== before.starred) await ctx.provider.flag(id, before.starred)
+          const [first, ...rest] = before.folderIds
+          if (first !== undefined && !sameState({ ...cur, read: before.read, starred: before.starred }, before)) {
+            back.set(first, [...(back.get(first) ?? []), m.id])
+            for (const f of rest) labels.push({ id: m.id, folder: f })
+          }
+          const sent = (c.locator as Locator | undefined)?.sent
+          written.add(c.id)
+          moved.push({ from: m.id, target: { messageId: m.id, ...(sent ? { locator: sent } : {}), ...(first !== undefined ? { folderId: first } : {}) } })
+        }
+        for (const [folder, ids] of back) await ctx.provider.move(ids, folder)
+        for (const l of labels) await ctx.provider.label([l.id], l.folder, true)
+        await mirror(ctx, moved.map((m) => m.from), await find(ctx, moved.map((m) => m.target), true))
+        return changes.map((c) => ({ id: c.id }))
+      } catch (e) {
+        failed.write = e
+        throw e
+      }
+    },
+    same: sameOrGone,
+    // A restore is marks, then the move, then the labels: a state between the two ends is our own unfinished undo.
+    halfway(now, from, to) {
+      if (!now || !from || !to) return false
+      const moved = to.folderIds[0] !== undefined && now.folderIds.includes(to.folderIds[0]) && now.folderIds.every((f) => to.folderIds.includes(f))
+      return (now.read === from.read || now.read === to.read) && (now.starred === from.starred || now.starred === to.starred) &&
+        (moved || sameState({ ...now, read: from.read, starred: from.starred }, from))
+    },
   }
-  for (const [folder, ids] of back) await ctx.provider.move(ids, folder)
-  for (const l of labels) await ctx.provider.label([l.id], l.folder, true)
-  await mirror(ctx, moved.map((m) => m.from), await find(ctx, moved.map((m) => m.target), true))
-  if (restored.length > 0) ctx.log.markUndone(actionId, (ctx.now ?? (() => new Date().toISOString()))())
-  return { actionId, restored, conflicts }
+  return { subject, current, written }
+}
+
+/** Restores each message's pre-image, unless the message has changed since the action or is gone: those are reported. */
+export function undoAction(ctx: ActionContext, actionId: string): Promise<UndoResult> {
+  return ctx.log.exclusive(async () => {
+    const action = await ctx.log.get(actionId)
+    if (!action) throw new EmailActionError('not_found', `no action ${actionId}`)
+    if (action.undoneAt) throw new EmailActionError('already_undone', `action ${actionId} was already undone`)
+    const failed: { read?: unknown; write?: unknown } = {}
+    const { subject, current, written } = undoSubject(ctx, failed)
+    const out = await changeLog(ctx, subject).undo(actionId)
+    if (out.refused) throw new EmailActionError('already_undone', `action ${actionId} was already undone`)
+    // What a failed call did put back is remembered, so undoing again continues from there.
+    if (failed.write !== undefined) throw failed.write
+    if (failed.read !== undefined && out.restored.length === 0) throw failed.read
+    // Found already as they were: nothing was written, but the cache may not know.
+    for (const id of out.restored) {
+      const m = current.get(id)
+      if (m && !written.has(id)) await mirror(ctx, [m.id], [m])
+    }
+    if (out.restored.length > 0) ctx.log.markUndone(actionId, clock(ctx))
+    return { actionId, restored: out.restored.map((id) => current.get(id)?.id ?? id), conflicts: out.conflicts.map((c) => ({ messageId: c.id, reason: c.reason })) }
+  })
 }

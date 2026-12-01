@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import { braveSearch, type WebSearchResult } from '@buildaharness/runtime/web'
 import { signFetchTag } from './web-fetch-tag'
 import { braveDailyCounter, DAY_MS, getWebRateLimitConfig, logWebRequest } from './rate-limit'
 import { subjectOf } from './web-quota-middleware'
@@ -12,40 +13,11 @@ import { subjectOf } from './web-quota-middleware'
  * retry can work around.
  */
 
-export interface WebSearchResult {
-  title: string
-  url: string
-  snippet: string
-}
+export type { WebSearchResult }
 
 export interface TaggedWebSearchResult extends WebSearchResult {
   /** Signed-URL capability tag — see web-fetch-tag.ts. Only a fetch of this exact URL, presented with this tag, is accepted by /web/fetch. */
   fetchTag: string
-}
-
-const DEFAULT_MAX_RESULTS = 5
-
-interface BraveSearchApiResponse {
-  web?: {
-    results?: { title?: string; url?: string; description?: string }[]
-  }
-}
-
-const BRAVE_SEARCH_ENDPOINT = 'https://api.search.brave.com/res/v1/web/search'
-
-async function braveSearch(query: string, apiKey: string): Promise<WebSearchResult[]> {
-  const url = new URL(BRAVE_SEARCH_ENDPOINT)
-  url.searchParams.set('q', query)
-  url.searchParams.set('count', String(DEFAULT_MAX_RESULTS))
-
-  const response = await fetch(url.toString(), {
-    headers: { Accept: 'application/json', 'X-Subscription-Token': apiKey },
-  })
-  if (!response.ok) throw new Error(`brave upstream error ${response.status}`)
-
-  const body = (await response.json()) as BraveSearchApiResponse
-  const results = body.web?.results ?? []
-  return results.slice(0, DEFAULT_MAX_RESULTS).map((r) => ({ title: r.title ?? '', url: r.url ?? '', snippet: r.description ?? '' }))
 }
 
 interface WebSearchRequestBody {

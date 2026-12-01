@@ -72,6 +72,7 @@ jobs:
         run: |
           npm run build --workspace=packages/harness
           npm run build --workspace=packages/runtime
+          npm run build --workspace=packages/app-node
 
       - name: Build SEA binary
         run: npm run build:sea --workspace=packages/aielia

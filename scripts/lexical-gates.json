@@ -379,8 +379,8 @@
     },
     {
       "id": "ip-literal-host",
-      "file": "packages/aielia/src/web-fetch-core.ts",
-      "line": 55,
+      "file": "packages/runtime/src/web-address.ts",
+      "line": 17,
       "decides": "IPv4/IPv6 literal host check for SSRF policy",
       "inputs": null,
       "batch": null,
@@ -388,18 +388,8 @@
       "class": "A"
     },
     {
-      "id": "ip-literal-host-mcp",
-      "file": "packages/aielia/src/file-tools-mcp-server.mjs",
-      "line": 366,
-      "decides": "mirror of ip-literal-host",
-      "inputs": null,
-      "batch": null,
-      "rationale": "URL syntax",
-      "class": "A"
-    },
-    {
       "id": "connect-request-line",
-      "file": "packages/aielia/src/network-containment.ts",
+      "file": "packages/app-node/src/network-containment.ts",
       "line": 60,
       "decides": "detects an HTTP CONNECT request line",
       "inputs": null,
@@ -608,8 +598,18 @@
       "class": "A"
     },
     {
+      "id": "user-typed-url",
+      "file": "packages/runtime/src/web.ts",
+      "line": 77,
+      "decides": "finds the http(s) URLs in a message the user typed, for fetch provenance",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax",
+      "class": "A"
+    },
+    {
       "id": "html-reader",
-      "file": "packages/aielia/src/html-to-markdown.ts",
+      "file": "packages/runtime/src/web-html.ts",
       "line": 1,
       "decides": "reads HTML markup (tag and entity names) to turn a fetched page into markdown",
       "inputs": null,
@@ -768,13 +768,14 @@
     "packages/aielia/src/file-tools-mcp-server.mjs": 3,
     "packages/aielia/src/lexical/patterns.ts": 25,
     "packages/aielia/src/markdown-line.tsx": 1,
-    "packages/aielia/src/network-containment.ts": 3,
+    "packages/app-node/src/network-containment.ts": 3,
     "packages/aielia/src/self-update.ts": 1,
     "packages/aielia/src/shell-tools.ts": 1,
     "packages/aielia/src/tui-app.tsx": 2,
     "packages/harness/src/harness-runtime.ts": 1,
     "packages/runtime/src/openai-compatible-client.ts": 3,
-    "packages/aielia/src/html-to-markdown.ts": 11,
+    "packages/runtime/src/web-html.ts": 11,
+    "packages/runtime/src/web.ts": 1,
     "packages/aielia/src/writer/repo-search.ts": 3,
     "packages/aielia/src/email/untrusted.ts": 1,
     "packages/aielia/src/writer/text-tool-calls.ts": 2,

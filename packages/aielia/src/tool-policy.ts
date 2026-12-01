@@ -1,4 +1,5 @@
-import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
+import { evaluateToolGate, type ToolEffect, type ToolGateResult, type ToolManifest } from '@buildaharness/runtime'
+import type { ToolEffectClass } from '@buildaharness/harness'
 import type { RiskLevel } from './turn-intent-classifier.js'
 
 /**
@@ -7,6 +8,9 @@ import type { RiskLevel } from './turn-intent-classifier.js'
  * LLM classification, checked after the fact" with "deterministic policy informed by real harness
  * state, checked before execution" (the substantive fix both external architecture critiques
  * asked for).
+ *
+ * The decision itself is the shared gate (`evaluateToolGate`, `@buildaharness/runtime`). This file holds what is
+ * Aielia's: the tables of its tools, its reason wording, and the upper-case decisions its callers read.
  *
  * Modeled on file-tools.ts's stagePendingAction gate, which already runs unconditionally on a
  * tool call's own concrete arguments (the literal path/content or command/cwd), independent of
@@ -88,78 +92,83 @@ export function mailToolClass(toolName: string): MailToolClass | undefined {
   return toolName.startsWith('mail_') ? 'outward_or_destructive' : undefined
 }
 
-/** Tool names that are always staged for human approval, independent of risk classification or
- * control state — file-tools.ts's write_file/run_shell_command unconditional gate, expressed here
- * as policy data instead of duplicated per call site. */
-const ALWAYS_REQUIRE_APPROVAL_TOOLS: ReadonlySet<string> = new Set(['write_file', 'run_shell_command', 'send_email'])
-
 /**
- * Tools that may run without approval (subject to control state and risk hint below): every tool whose effect class
- * only reads (tool-effect-class.ts), plus create_reminder, which writes only the user's own reminder list.
+ * The chat tools. `effect` decides the gate; `effectClass` is the harness's view (AL5a: a non-linguistic source for
+ * which tools a turn may use to change the world, see tool-effect-class.ts). `network` there is outbound read-only
+ * egress. Keep in step with the tool definitions in file-tools.ts, web-tools.ts, shell-tools.ts, reminder-tools.ts,
+ * recall-tool.ts and action-tools.ts. A tool missing here needs approval; tool-declarations.test.ts fails for one.
  */
-const UNGATED_TOOLS: ReadonlySet<string> = new Set([
-  ...Object.entries(TOOL_EFFECT_CLASS).filter(([, effect]) => effect === 'read' || effect === 'network').map(([name]) => name),
-  'create_reminder',
-])
+export const CHAT_TOOL_MANIFEST: Readonly<Record<string, { effect: ToolEffect; effectClass: ToolEffectClass }>> = {
+  read_file: { effect: 'read', effectClass: 'read' },
+  list_directory: { effect: 'read', effectClass: 'read' },
+  list_reminders: { effect: 'read', effectClass: 'read' },
+  recall_memory: { effect: 'read', effectClass: 'read' },
+  web_search: { effect: 'read', effectClass: 'network' },
+  fetch_url: { effect: 'read', effectClass: 'network' },
+  write_file: { effect: 'outward', effectClass: 'write' },
+  // Writes only the user's own reminder list.
+  create_reminder: { effect: 'local', effectClass: 'write' },
+  send_email: { effect: 'outward', effectClass: 'write' },
+  run_shell_command: { effect: 'outward', effectClass: 'execute' },
+}
 
-/**
- * Whether this policy knows the tool. An unknown one requires approval, so a new tool with an effect is never
- * allowed by default: declare it here (or in TOOL_EFFECT_CLASS / MAIL_TOOL_CLASSES). tool-declarations.test.ts
- * fails for a tool definition that is not declared.
- */
+const MAIL_EFFECTS: Record<MailToolClass, ToolEffect> = {
+  read_only: 'read',
+  reversible: 'reversible',
+  creates_for_review: 'review',
+  outward_or_destructive: 'outward',
+}
+
+const TOOL_MANIFEST: ToolManifest = {
+  ...CHAT_TOOL_MANIFEST,
+  ...Object.fromEntries(Object.entries(MAIL_TOOL_CLASSES).map(([name, mailClass]) => [name, { effect: MAIL_EFFECTS[mailClass] }])),
+}
+
+/** Whether this policy knows the tool. An unknown one requires approval, so a new tool with an effect is never allowed by default. */
 export function isDeclaredTool(toolName: string): boolean {
-  return UNGATED_TOOLS.has(toolName) || ALWAYS_REQUIRE_APPROVAL_TOOLS.has(toolName) || Object.prototype.hasOwnProperty.call(MAIL_TOOL_CLASSES, toolName)
+  return Object.prototype.hasOwnProperty.call(TOOL_MANIFEST, toolName)
+}
+
+const DECISIONS: Record<ToolGateResult['decision'], ToolPolicyDecision> = { allow: 'ALLOW', require_approval: 'REQUIRE_APPROVAL', deny: 'DENY' }
+
+function reasonFor(rule: ToolGateResult['rule'], input: ToolPolicyInput): string {
+  const { toolName, controlState, origin } = input
+  switch (rule) {
+    case 'outward':
+      return mailToolClass(toolName)
+        ? `${toolName} is outward or destructive mail action — always staged for approval of the concrete action, never auto-approved${origin === 'untrusted_mail' ? ' (proposed after reading untrusted mail)' : ''}`
+        : `${toolName} is a consequential tool — always staged for approval, independent of risk classification or control state`
+    case 'untrusted_origin':
+      return `${toolName} was proposed after reading untrusted mail — staged for approval, origin shown`
+    case 'control_deny':
+      return 'harness control state denies action this turn'
+    case 'escalation':
+      return `harness escalation state (${controlState?.escalation}) requires human review before continuing`
+    // A classifier failure (failSafeClassification) returns riskHint: 'UNKNOWN' — require approval rather than assume
+    // safety, same fail-safe direction turn-intent-classifier.ts's own requiresApproval: true already takes.
+    case 'unknown_risk':
+      return 'risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety'
+    case 'unlisted':
+      return `${toolName} is not a declared tool — requiring approval rather than assuming it only reads`
+    case 'allowed':
+      return controlState
+        ? `harness control state permits (execution_mode=${controlState.execution_mode})`
+        : 'no harness control state resolved yet this turn — allowed at the pre-evidence baseline'
+  }
 }
 
 export function evaluateToolPolicy(input: ToolPolicyInput): ToolPolicyResult {
-  const result = evaluateBase(input)
+  const { toolName } = input
+  // An unlisted `mail_*` name is gated as outward, though it stays undeclared.
+  const manifest: ToolManifest =
+    !isDeclaredTool(toolName) && mailToolClass(toolName) ? { [toolName]: { effect: MAIL_EFFECTS.outward_or_destructive } } : TOOL_MANIFEST
+  const gate = evaluateToolGate({
+    tool: toolName,
+    manifest,
+    risk: input.riskHint,
+    controlState: input.controlState,
+    origin: input.origin === 'untrusted_mail' ? 'untrusted' : input.origin,
+  })
+  const result: ToolPolicyResult = { decision: DECISIONS[gate.decision], reason: reasonFor(gate.rule, input) }
   return input.origin ? { ...result, origin: input.origin } : result
-}
-
-function evaluateBase(input: ToolPolicyInput): ToolPolicyResult {
-  const mailClass = mailToolClass(input.toolName)
-  if (mailClass === 'outward_or_destructive') {
-    return {
-      decision: 'REQUIRE_APPROVAL',
-      reason: `${input.toolName} is outward or destructive mail action — always staged for approval of the concrete action, never auto-approved${input.origin === 'untrusted_mail' ? ' (proposed after reading untrusted mail)' : ''}`,
-    }
-  }
-  if (mailClass && mailClass !== 'read_only' && input.origin === 'untrusted_mail') {
-    return { decision: 'REQUIRE_APPROVAL', reason: `${input.toolName} was proposed after reading untrusted mail — staged for approval, origin shown` }
-  }
-  if (ALWAYS_REQUIRE_APPROVAL_TOOLS.has(input.toolName)) {
-    return {
-      decision: 'REQUIRE_APPROVAL',
-      reason: `${input.toolName} is a consequential tool — always staged for approval, independent of risk classification or control state`,
-    }
-  }
-
-  if (input.controlState?.permission === 'DENY') {
-    return { decision: 'DENY', reason: 'harness control state denies action this turn' }
-  }
-
-  if (input.controlState?.escalation === 'HUMAN_REQUIRED' || input.controlState?.escalation === 'SYSTEM_BREAKING') {
-    return {
-      decision: 'REQUIRE_APPROVAL',
-      reason: `harness escalation state (${input.controlState.escalation}) requires human review before continuing`,
-    }
-  }
-
-  // A classifier failure (failSafeClassification) returns riskHint: 'UNKNOWN' — require approval
-  // rather than assume safety, same fail-safe direction turn-intent-classifier.ts's own
-  // requiresApproval: true already takes for the message-level gate.
-  if (input.riskHint === 'UNKNOWN') {
-    return { decision: 'REQUIRE_APPROVAL', reason: 'risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety' }
-  }
-
-  if (!isDeclaredTool(input.toolName)) {
-    return { decision: 'REQUIRE_APPROVAL', reason: `${input.toolName} is not a declared tool — requiring approval rather than assuming it only reads` }
-  }
-
-  return {
-    decision: 'ALLOW',
-    reason: input.controlState
-      ? `harness control state permits (execution_mode=${input.controlState.execution_mode})`
-      : 'no harness control state resolved yet this turn — allowed at the pre-evidence baseline',
-  }
 }

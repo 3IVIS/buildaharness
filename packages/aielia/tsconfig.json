@@ -11,7 +11,12 @@
     "resolveJsonModule": true,
     "types": ["vitest/globals", "node"],
     // A subpath with no imports of its own is read from source, so a checkout with an older runtime dist still resolves it.
-    "paths": { "@buildaharness/runtime/tool-args": ["../runtime/src/tool-args.ts"] }
+    "paths": {
+      "@buildaharness/runtime/tool-args": ["../runtime/src/tool-args.ts"],
+      // read from source, so type-check and tests need no build of app-node
+      "@buildaharness/app-node": ["../app-node/src/index.ts"],
+      "@buildaharness/runtime/web": ["../runtime/src/web.ts"]
+    }
   },
   "include": ["src", "scripts", "eval", "gate", "*.ts"],
   "exclude": ["node_modules", "dist"]

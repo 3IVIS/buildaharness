@@ -170,7 +170,7 @@ function makeFakeBackend(): FsBackend {
   }
 }
 
-/** In-memory ConfigStore mirroring NodeConfigStore's own merge/undefined-deletes semantics (see node-config-store.test.ts) without touching a real file. */
+/** In-memory ConfigStore mirroring jsonConfigStore's own merge/undefined-deletes semantics (see app-node) without touching a real file. */
 function makeConfigStore(initial: Partial<AssistantConfig> = {}): ConfigStore {
   let persisted: Partial<AssistantConfig> = { ...initial }
   return {

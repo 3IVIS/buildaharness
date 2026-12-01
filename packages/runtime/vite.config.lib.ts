@@ -13,6 +13,9 @@ export default defineConfig({
       // `export * from './runtime/src/index'` stub as dist/index.d.ts.
       entryRoot: resolve(__dirname, 'src'),
       insertTypesEntry: true,
+      // keep `@buildaharness/harness` as written in the declarations: rewritten to its source path they only work in this repository
+      pathsToAliases: false,
+      aliasesExclude: [/^@buildaharness\//],
       tsconfigPath: resolve(__dirname, 'tsconfig.json'),
     }),
   ],

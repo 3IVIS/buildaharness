@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { changedRange, litRange, checklistAt, elapsedText, stageSentence, workPlan } from './work-progress.js'
-import type { ResultLine } from './work-progress.js'
 
 describe('work progress', () => {
   it('marks earlier steps done, the current one current and the rest waiting', () => {
@@ -44,11 +43,5 @@ describe('claim results shown while a check runs', () => {
     expect(claimResultLine('contradicted', 'x'.repeat(100)).text).toBe(`Contradicted: ${'x'.repeat(69)}…`)
     expect(claimResultLine('no_source_found', 'a\n  b')).toMatchObject({ text: 'No source found: a b', tone: 'warn' })
     expect(claimResultLine('something_new', 'q').text).toBe('Checked: q')
-  })
-  it('keeps only the newest few', async () => {
-    const { recentResults } = await import('./work-progress.js')
-    let l: ResultLine[] = []
-    for (let i = 0; i < 7; i++) l = recentResults(l, { text: String(i), tone: 'good' })
-    expect(l.map((x) => x.text)).toEqual(['3', '4', '5', '6'])
   })
 })

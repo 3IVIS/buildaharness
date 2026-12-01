@@ -58,10 +58,10 @@ const CITED_SYMBOLS = [
   ['toTaskRiskLevel', 'packages/aielia/src/task-mapping.ts'],
   ['wrapUntrusted', 'packages/runtime/src/parts/untrusted.ts'],
   ['detectInjectionLikely', 'packages/aielia/src/trust-tagging.ts'],
-  ['assertPublicHttpUrl', 'packages/aielia/src/web-tools.ts'],
-  ['ALLOWED_ENV_VARS', 'packages/aielia/src/shell-executor.ts'],
-  ['allowlistedEnv', 'packages/aielia/src/shell-executor.ts'],
-  ['getNetworkContainmentProxy', 'packages/aielia/src/network-containment.ts'],
+  ['assertPublicHttpUrl', 'packages/runtime/src/web-address.ts'],
+  ['ALLOWED_ENV_VARS', 'packages/app-node/src/shell.ts'],
+  ['allowlistedEnv', 'packages/app-node/src/shell.ts'],
+  ['getNetworkContainmentProxy', 'packages/app-node/src/network-containment.ts'],
 ]
 
 if (threatModel !== null) {

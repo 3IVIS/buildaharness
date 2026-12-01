@@ -1,7 +1,7 @@
 /**
  * Shared configuration shape for PersonalAssistant, used identically by the CLI, plain-browser
  * chat-ui, and Tauri desktop front ends. Each surface supplies its own ConfigStore (a thin
- * persistence backend — see node-config-store.ts / browser-config-store.ts / tauri-config-store.ts)
+ * persistence backend — see jsonConfigStore in app-node / browser-config-store.ts / tauri-config-store.ts)
  * plus its own "overrides" (env vars for the CLI, VITE_* build-time vars for chat-ui); resolveConfig
  * applies one shared precedence rule so all three surfaces agree on what a given set of inputs means.
  */
@@ -17,6 +17,8 @@ import type { PlanGraphMode } from './plan-graph-flag.js'
 import type { LayerPolicyMode } from './layer-policy-flag.js'
 import type { GoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
 import type { MemoryWriteMode } from './memory-governance.js'
+import { SettingError, type ConfigStore as SettingsConfigStore } from '@buildaharness/runtime'
+import { SETTINGS } from './config-keys.js'
 
 export interface AssistantConfig {
   llmBackend: 'proxy' | 'claude-cli' | 'anthropic' | 'openai' | 'openrouter' | 'deepseek'
@@ -221,67 +223,14 @@ export interface AssistantConfig {
   layers?: Record<string, boolean>
 }
 
-/** Every AssistantConfig key, in the order every surface's settings UI/listing renders them. */
-export const CONFIG_KEYS: readonly (keyof AssistantConfig)[] = [
-  'llmBackend',
-  'proxyUrl',
-  'authToken',
-  'apiKey',
-  'model',
-  'enableWeb',
-  'braveApiKey',
-  'webBackend',
-  'enableShell',
-  'shellTimeoutMs',
-  'shellNetworkAllowlist',
-  'workspaceRoot',
-  'enableEmail',
-  'emailProvider',
-  'emailFrom',
-  'resendApiKey',
-  'smtpHost',
-  'smtpPort',
-  'smtpUser',
-  'smtpPass',
-  'dangerouslySkipPermissions',
-  'sessionCostLimitUsd',
-  'sessionCallLimit',
-  'memoryBudgetChars',
-  'memoryWriteMode',
-  'oneLoopMode',
-  'askMode',
-  'planMode',
-  'ambiguityGuardMode',
-  'tuiMode',
-  'updateCheck',
-  'theme',
-  'activeProject',
-  'goalGraphMode',
-  'planGraphMode',
-  'instructionFragmentsPath',
-  'layerPolicyMode',
-  'goalGraphSuggestMode',
-  'layers',
-]
+/** Every AssistantConfig key, in the order every surface's settings UI/listing renders them (config-keys.ts's table). */
+export const CONFIG_KEYS: readonly (keyof AssistantConfig)[] = SETTINGS.keys
 
-/** Matches today's actual hardcoded defaults (proxy backend, web/shell off) — this plan changes nothing for a caller that never touches config. */
-export const DEFAULT_CONFIG: AssistantConfig = {
-  llmBackend: 'proxy',
-  proxyUrl: 'http://localhost:8787',
-  authToken: '',
-  enableWeb: false,
-  webBackend: 'direct',
-  enableShell: false,
-  enableEmail: false,
-  dangerouslySkipPermissions: false,
-}
+/** The table's defaults (proxy backend, web/shell off). */
+export const DEFAULT_CONFIG: AssistantConfig = SETTINGS.resolve().config
 
 /** A persistence backend for AssistantConfig — one implementation per surface (Node JSON file, localStorage, Tauri fs). */
-export interface ConfigStore {
-  load(): Promise<Partial<AssistantConfig>>
-  /** Merges patch onto whatever is already persisted — never a blind overwrite of unrelated keys. */
-  save(patch: Partial<AssistantConfig>): Promise<void>
-}
+export type ConfigStore = SettingsConfigStore<AssistantConfig>
 
 export interface ResolvedConfig {
   config: AssistantConfig
@@ -292,31 +241,15 @@ export interface ResolvedConfig {
 /**
  * Precedence: overrides > persisted > DEFAULT_CONFIG, applied key by key. A key present in
  * `overrides` but set to `undefined` is treated as absent — it must never shadow a persisted
- * value, which is what would happen if this just did `{ ...DEFAULT_CONFIG, ...persisted, ...overrides }`.
+ * value.
  */
 export function resolveConfig(persisted: Partial<AssistantConfig> = {}, overrides: Partial<AssistantConfig> = {}): ResolvedConfig {
-  const config = { ...DEFAULT_CONFIG }
-  for (const key of Object.keys(persisted) as (keyof AssistantConfig)[]) {
-    if (!CONFIG_KEYS.includes(key)) continue // a hand-edited file's "__proto__"/unknown key must not reach Object.assign (a "__proto__" value would replace config's prototype)
-    const value = persisted[key]
-    if (value !== undefined) Object.assign(config, { [key]: value })
-  }
-
-  const overriddenKeys = new Set<keyof AssistantConfig>()
-  for (const key of Object.keys(overrides) as (keyof AssistantConfig)[]) {
-    if (!CONFIG_KEYS.includes(key)) continue
-    const value = overrides[key]
-    if (value !== undefined) {
-      Object.assign(config, { [key]: value })
-      overriddenKeys.add(key)
-    }
-  }
-
-  return { config, overriddenKeys }
+  const { config, overridden } = SETTINGS.resolve(persisted, overrides)
+  return { config, overriddenKeys: overridden }
 }
 
 /** Thrown by validateConfig instead of returning a falsy value, so callers can't accidentally persist a rejected patch. */
-export class ConfigValidationError extends Error {}
+export { SettingError as ConfigValidationError }
 
 /**
  * Validates a prospective patch against the config it would apply to (not just the patch in
@@ -324,28 +257,6 @@ export class ConfigValidationError extends Error {}
  * earlier `set`, and invalid if not. Callers (CLI's /config set, chat-ui's SettingsScreen) run
  * this before persisting, so a broken combination is rejected before it's ever written.
  */
-const DIRECT_API_BACKENDS: ReadonlySet<AssistantConfig['llmBackend']> = new Set(['anthropic', 'openai', 'openrouter', 'deepseek'])
-
 export function validateConfig(patch: Partial<AssistantConfig>, existing: AssistantConfig): void {
-  const merged = { ...existing, ...patch }
-  if (merged.enableWeb && !merged.braveApiKey) {
-    throw new ConfigValidationError('enableWeb requires braveApiKey to be set (Brave Search is the only backend).')
-  }
-  if (DIRECT_API_BACKENDS.has(merged.llmBackend) && !merged.apiKey) {
-    throw new ConfigValidationError(`llmBackend "${merged.llmBackend}" requires apiKey to be set.`)
-  }
-  if (merged.enableEmail) {
-    if (!merged.emailFrom) {
-      throw new ConfigValidationError('enableEmail requires emailFrom (the sender address) to be set.')
-    }
-    if (merged.emailProvider === 'resend' && !merged.resendApiKey) {
-      throw new ConfigValidationError('emailProvider "resend" requires resendApiKey to be set.')
-    }
-    if (merged.emailProvider === 'smtp' && (!merged.smtpHost || !merged.smtpPort)) {
-      throw new ConfigValidationError('emailProvider "smtp" requires smtpHost and smtpPort to be set.')
-    }
-    if (!merged.emailProvider) {
-      throw new ConfigValidationError('enableEmail requires emailProvider ("resend" or "smtp") to be set.')
-    }
-  }
+  SETTINGS.validate(patch, existing)
 }

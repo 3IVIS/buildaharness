@@ -210,7 +210,7 @@ export async function wakeDueSnoozes(d: Pick<OrganiseDeps, 'action' | 'snoozes'>
 
 /** `/email undo [id]` (shared): undoes one action, or the newest not yet undone. Also forgets snoozes the undo reverses. */
 export async function runEmailUndo(d: Pick<OrganiseDeps, 'action' | 'snoozes'>, actionId?: string): Promise<{ lines: string[]; result?: UndoResult }> {
-  const target = actionId ? d.action.log.get(actionId) : d.action.log.latestUndoable()
+  const target = actionId ? await d.action.log.get(actionId) : await d.action.log.latestUndoable()
   if (!target) return { lines: [actionId ? `No change ${actionId}.` : 'Nothing to undo.'] }
   try {
     const result = await undoAction(d.action, target.id)

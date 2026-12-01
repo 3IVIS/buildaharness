@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createJobRunner, TurnAbortedError, type Job } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
-import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, outlineOf, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type Section, type WritePermissions, type JobOutcome, type ResultLine, type ChatStageListener, type ChatTurn, claimResultLine, recentResults, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, outlineOf, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type Section, type WritePermissions, type ChatStageListener, type ChatTurn, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { readFileText } from './file-text'
-import { StoppedError, isStopped, type Step } from './work-step'
+import { applyJobEvent, isStopped, jobStep, type Step } from './work-step'
 import { RailNav } from '../shared-ui/RailNav'
 import { ChatPane, type ChatLine, type ChatMode, type WorkProgress } from './ChatPane'
 import { HistoryPanel, type VersionRow } from './HistoryPanel'
@@ -130,7 +131,7 @@ let lineId = 0
 export const CHAT_LINES_KEY = 'chat-lines'
 /** Everything the chat shows is stored; the cap only keeps a years-long chat from growing without end. */
 const MAX_SAVED_LINES = 5000
-/** The action running now, stored so that a page closed in the middle of it is told about it on the next start. */
+/** Where the job runner marks the action running now, so that a page closed in the middle of it is told about it on the next start. */
 const PENDING_KEY = 'chat-pending'
 /** Sizes the writer dragged the panes to, in pixels; a missing one is the pane's normal size. */
 interface Layout { panel?: number; chat?: number; dock?: number }
@@ -245,7 +246,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, [sayInChat])
   /** What a command sent through the chat is doing right now, shown as the last line of the chat until the result or the error replaces it. */
   const [progress, setProgress] = useState<WorkProgress | null>(null)
-  const stopRef = useRef<AbortController | null>(null)
+  const jobRef = useRef<Job<void> | null>(null)
+  // Stop, the interrupted marker, the activity record and the cost of each action are the shared job part's.
+  const jobs = useMemo(() => createJobRunner({ spend: services.spend, activity: services.activity, pending: { store: services.store, key: PENDING_KEY } }), [services.spend, services.activity, services.store])
   /** The text as it was when a job that changes the article began; when the article changes under it, the passage that changed is lit for a moment. */
   const flashFrom = useRef<string | null>(null)
   const lastTyped = useRef(0)
@@ -311,12 +314,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       const saved = Array.isArray(raw) ? raw.filter(isChatLine) : []
       lineId = Math.max(lineId, ...saved.map((l) => l.id))
       setChat((now) => [...saved, ...now])
-      return services.store.getSetting(PENDING_KEY).then((p) => {
-        if (live && typeof p === 'string' && p) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${p}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
+      return jobs.interrupted().then((cut) => {
+        if (live && cut?.label) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
       })
     }).catch(() => { if (live) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
     return () => { live = false }
-  }, [services.store])
+  }, [services.store, jobs])
   useEffect(() => {
     if (!chatRead.current) return
     void services.store.setSetting(CHAT_LINES_KEY, chat.slice(-MAX_SAVED_LINES)).then(() => { saveFailed.current = false }, (e) => {
@@ -345,37 +348,32 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const mark = lineId
     const before = services.spend.snapshot()
     const started = Date.now()
-    const ctl = new AbortController()
-    stopRef.current = ctl
     setBusy(label)
     setBannerText(null)
     setProgress({ kind, label, stage: 0, startedAt: started })
     // How long this kind of job usually takes for this writer, once there is enough history to say.
     void services.activity.read().then((r) => { const usually = usuallyText(typicalMs(r, kind)); if (usually) setProgress((p) => (p && p.startedAt === started ? { ...p, usually } : p)) }, () => undefined)
     if (CHANGES_TEXT.has(kind)) flashFrom.current = draftRef.current
-    void services.store.setSetting(PENDING_KEY, label).catch(() => undefined)
-    const quiet = (text: string, stage?: number, count?: readonly [number, number]): void => setProgress((p) => (p ? { ...p, detail: text || undefined, stage: stage ?? p.stage, count } : p))
-    const step = Object.assign(
-      (text: string, stage?: number, count?: readonly [number, number]): void => { if (ctl.signal.aborted) throw new StoppedError(); quiet(text, stage, count) },
-      { quiet, note: (line: ResultLine): void => setProgress((p) => (p ? { ...p, results: recentResults(p.results ?? [], line) } : p)), stopped: () => ctl.signal.aborted, signal: ctl.signal },
-    ) as Step
-    let ok = false
-    let outcome: JobOutcome = 'done'
+    // A new action replaces the note of one cut short by closing the page, which has been shown by now.
+    void jobs.clearInterrupted()
+    // Stop aborts the signal but waits for the work: a step that is already running finishes.
+    const running = jobs.start(kind, (ctx) => work(jobStep(ctx)), { label, onHardStop: 'wait' })
+    jobRef.current = running
+    running.subscribe((e) => setProgress((p) => (p ? applyJobEvent(p, e) : p)))
+    void running.recorded.then(() => setActivityTick((t) => t + 1))
+    const result = await running.done
     try {
-      await work(step)
-      ok = true
-      // An action that had nothing to say still says it is done.
-      if (lineId === mark && saysDone) sayInChat(`${label}: done.${doneNote}`)
-      // Stop was pressed while the last step was already running (a model call cannot be taken back), so the work finished: say so, so it does not look ignored.
-      if (ctl.signal.aborted) sayInChat('Stop came while the last step was already running, so it finished. If you did not want its result, the version saved before it is in History.')
-    } catch (err) {
-      outcome = isStopped(err) ? 'stopped' : 'failed'
-      if (isStopped(err)) {
+      if (result.status === 'done') {
+        // An action that had nothing to say still says it is done.
+        if (lineId === mark && saysDone) sayInChat(`${label}: done.${doneNote}`)
+        // Stop was pressed while the last step was already running (a model call cannot be taken back), so the work finished: say so, so it does not look ignored.
+        if (result.stopRequested) sayInChat('Stop came while the last step was already running, so it finished. If you did not want its result, the version saved before it is in History.')
+      } else if (result.status === 'stopped') {
         sayInChat(`${label}: stopped. What was done before that stays; nothing after it ran.`)
         // The work may have changed the article before it stopped, so the page shows it as it is now.
         const id = activeIdRef.current
         if (id) { try { await reload(id) } catch { /* the page keeps what it shows */ } }
-      } else sayInChat(`${label} did not finish: ${err instanceof Error ? err.message : String(err)}`)
+      } else sayInChat(`${label} did not finish: ${result.error instanceof Error ? result.error.message : String(result.error)}`)
     } finally {
       // The last thing said in this turn carries what the whole request used, in small type.
       const after = services.spend.snapshot()
@@ -384,25 +382,19 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       // A job that held its lines shows them in the chat only if it called the model after all.
       if (job?.mode === 'held' && after.calls > before.calls) { setChat((c) => [...c, ...job.held]); setBannerText(null) }
       const usage = usageText(Date.now() - started, { usd: after.usd - before.usd, inputTokens: after.inputTokens - before.inputTokens, outputTokens: after.outputTokens - before.outputTokens, calls: after.calls - before.calls, cachedTokens: after.cachedTokens === undefined ? undefined : after.cachedTokens - (before.cachedTokens ?? 0), estimatedInputTokens: (after.estimatedInputTokens ?? 0) - (before.estimatedInputTokens ?? 0) })
-      void services.activity.record({ at: new Date(started).toISOString(), kind, outcome, ms: Date.now() - started, usd: Math.max(0, after.usd - before.usd), calls: after.calls - before.calls }).then(() => setActivityTick((t) => t + 1))
       setChat((c) => { let i = -1; c.forEach((l, k) => { if (l.from === 'aielia' && l.id > mark) i = k }); return i < 0 ? c : c.map((l, k) => (k === i ? { ...l, usage } : l)) })
-      if (stopRef.current === ctl) stopRef.current = null
+      if (jobRef.current === running) jobRef.current = null
       setBusy(null)
       // A finished job ticks its last step and holds for a moment before it goes, so the end is seen; a stopped or failed one goes at once.
-      if (ok) {
+      if (result.status === 'done') {
         setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p))
         setTimeout(() => setProgress((p) => (p && p.startedAt === started ? null : p)), 700)
       } else setProgress(null)
       setTimeout(() => { flashFrom.current = null }, 800)
-      void services.store.setSetting(PENDING_KEY, '').catch(() => undefined)
     }
   }
   /** Stop was pressed: the work ends at its next step boundary, and the chat turn itself is cancelled. */
-  const stopWork = (): void => {
-    if (!stopRef.current || stopRef.current.signal.aborted) return
-    stopRef.current.abort()
-    setProgress((p) => (p ? { ...p, stopping: true } : p))
-  }
+  const stopWork = (): void => jobRef.current?.stop('hard')
   /** A command the writer sent through the chat: the writer's line is already there, so it is not repeated. */
   const chatRun = (label: string, work: (step: Step) => Promise<void>, kind: WorkKind = 'other', saysDone = true): Promise<void> => run(label, work, false, '', kind, saysDone)
 
@@ -1124,13 +1116,13 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
      const talk = async (id: string | undefined): Promise<{ reply: string; model: string }> => {
        const r = await services.chat(text, id, { signal: step.signal, onToken: live?.push })
        live?.end()
-       if (r.stopped) throw new StoppedError()
+       if (r.stopped) throw new TurnAbortedError()
        return r
      }
      // An edit, a draft or suggestions need only what the writer said kept in the article's record (one call), not a written reply (the rest of a turn).
      const noteIt = async (id: string | undefined): Promise<{ model: string; tail: string }> => {
        const r = await services.record(text, id, { signal: step.signal })
-       if (r.stopped) throw new StoppedError()
+       if (r.stopped) throw new TurnAbortedError()
        return { model: r.model, tail: r.recorded ? '' : '\n\nAny comments or corrections in your message were not added to the article\'s notes.' }
      }
      try {

@@ -1,20 +1,20 @@
-import { createServer, type Server } from 'node:http'
+import * as http from 'node:http'
+import * as https from 'node:https'
+import * as stream from 'node:stream'
+import * as zlib from 'node:zlib'
+import { createPinnedFetch, PrivateNetworkTargetError, type PinnedFetchOptions } from '@buildaharness/runtime/web'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { executeWebTool } from './web-tools.js'
-import { createPinnedFetch, PrivateNetworkTargetError } from './web-fetch-core.js'
-// @ts-expect-error -- plain .mjs server script without type declarations
-import { createPinnedFetch as createMcpPinnedFetch } from './file-tools-mcp-server.mjs'
 
-describe.each([
-  ['web-fetch-core', createPinnedFetch],
-  ['file-tools-mcp-server', createMcpPinnedFetch as typeof createPinnedFetch],
-])('%s connect-time address check', (_name, create) => {
-  let server: Server | undefined
+const create = (options: PinnedFetchOptions) => createPinnedFetch({ http, https, zlib, stream }, options)
+
+describe('connect-time address check', () => {
+  let server: http.Server | undefined
   afterEach(() => { server?.close(); server = undefined })
   let hits = 0
   const listen = async () => {
     hits = 0
-    server = createServer((req, res) => { hits++; res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`host ${req.headers.host}`) })
+    server = http.createServer((req, res) => { hits++; res.writeHead(200, { 'content-type': 'text/plain' }); res.end(`host ${req.headers.host}`) })
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
     return (server!.address() as { port: number }).port
   }
@@ -34,7 +34,7 @@ describe.each([
 
 describe('PrivateNetworkTargetError', () => {
   it('is what the connect-time check throws', async () => {
-    await expect(createPinnedFetch({ resolve: async () => ['10.0.0.1'] })('http://h.example/')).rejects.toBeInstanceOf(PrivateNetworkTargetError)
+    await expect(create({ resolve: async () => ['10.0.0.1'] })('http://h.example/')).rejects.toBeInstanceOf(PrivateNetworkTargetError)
   })
 })
 

@@ -1,7 +1,7 @@
 import type { EmailCache } from './cache.js'
 import type { Account, Folder, Message, Thread, Triage } from './model.js'
-import { mapList } from '../list-map.js'
-import { triageThreads, type TriageModel, type TriageStore, type TriageThread } from './triage.js'
+import { estimateBatch, mapList } from '../list-map.js'
+import { triageRecords, triageThreads, type TriageModel, type TriageStore, type TriageThread } from './triage.js'
 
 /**
  * The catch-up review (plans/aielia_email_capabilities_plan.html, C3): triage every thread in the review window that has no record yet,
@@ -89,10 +89,8 @@ export async function threadsToReview(deps: Pick<CatchUpDeps, 'account' | 'cache
 
 export async function estimateCatchUp(deps: Pick<CatchUpDeps, 'account' | 'cache' | 'store' | 'since' | 'batchSize'>): Promise<CatchUpEstimate> {
   const threads = await threadsToReview(deps)
-  let already = 0
-  for (const t of threads) if (await deps.store.get(t.id)) already++
-  const toReview = threads.length - already
-  return { inWindow: threads.length, alreadyReviewed: already, toReview, calls: Math.ceil(toReview / Math.max(1, deps.batchSize ?? BATCH)) }
+  const e = await estimateBatch(threads, { id: (t) => t.id }, triageRecords(deps.store), { batchSize: deps.batchSize ?? BATCH })
+  return { inWindow: e.total, alreadyReviewed: e.alreadyDone, toReview: e.toJudge, calls: e.calls }
 }
 
 export async function loadThread(cache: EmailCache, t: Thread, accountId: string): Promise<TriageThread> {

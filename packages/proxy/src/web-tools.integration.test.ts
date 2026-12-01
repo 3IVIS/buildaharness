@@ -204,6 +204,15 @@ describe('POST /web/fetch — SSRF guard (W2)', () => {
     expect(res.status).toBe(502)
   })
 
+  it('returns 502 naming only the status for an upstream 5xx', async () => {
+    const token = await getAuthToken()
+    await mockDns({ 'public.example': ['93.184.216.34'] })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('down', { status: 503, headers: { 'content-type': 'text/plain' } })))
+    const res = await fetchBody('http://public.example/', token)
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ error: 'upstream responded HTTP 503' })
+  })
+
   it('returns 200 with the fetched text and final URL for a public target', async () => {
     const token = await getAuthToken()
     await mockDns({ 'public.example': ['93.184.216.34'] })

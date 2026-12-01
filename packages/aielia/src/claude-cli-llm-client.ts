@@ -65,7 +65,7 @@ export interface ClaudeCliLLMClientOptions {
   /**
    * When set, also registers `web_search` on the same MCP server (started
    * whenever fileTools, shellTools, or webTools is configured), backed by the
-   * Brave Search API (the only backend — see web-search-provider.ts). Gated
+   * Brave Search API (the only backend; braveSearch in @buildaharness/runtime/web). Gated
    * behind the `BRAVE_SEARCH_API_KEY` env var passed to the server, the same
    * way shell is gated behind `ENABLE_SHELL_TOOLS`. `fetch_url` is registered
    * independently whenever the server runs at all — this option only adds the

@@ -1,5 +1,5 @@
 import {
-  createActivityLog,
+  ACTIVITY_KEY,
   type ActivityLog,
   type FolderReader,
   ArticleService,
@@ -26,7 +26,7 @@ import {
   type WritePermissions,
   type WriterChatPort,
 } from '@buildaharness/aielia'
-import { IndexedDBAdapter, type ILLMClient } from '@buildaharness/runtime'
+import { createActivityLog, IndexedDBAdapter, type ILLMClient } from '@buildaharness/runtime'
 import { getAssistantTestHooks } from '../assistant-test-hooks'
 import { createProxyWebTools, pageReader } from '../web-context'
 import { browserFolderPicker } from './folder-access'
@@ -261,7 +261,7 @@ export async function assembleWriteServices(parts: {
       assistant.setModel?.(defaults.chat)
       githubToken = parts.githubToken
     },
-    activity: createActivityLog(store),
+    activity: createActivityLog(store, ACTIVITY_KEY),
     spentUsd: () => meter.spentUsd(),
     spend: { snapshot: () => meter.snapshot(), subscribe: (l) => meter.subscribe(l) },
     spendByType: () => Object.entries(meter.byType()).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.usd - a.usd),

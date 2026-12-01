@@ -1,5 +1,5 @@
-import { mapLimit } from './concurrency.js'
-import { parseModelJson } from '../shared-parts.js'
+import { z } from 'zod'
+import { judgeBatch, memoryRecordStore, readBatchEntries, type JudgeSpec } from '../list-map.js'
 import { buildMailModelInput } from './model-input.js'
 import { folderExcluded, mayReadMessage } from './privacy.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
@@ -122,26 +122,28 @@ const validNewName = (s: string): string | undefined => {
   return name
 }
 
+interface Decision { folder: Folder | undefined; newName?: string; reason: string }
+
+/** Only the thread id has to be right; the rest is checked field by field in `decide`. */
+const EntrySchema = z.object({ threadId: z.string(), folder: z.unknown(), isNew: z.unknown(), reason: z.unknown() })
+
+/** One entry as a decision, checked against the real folders. */
+function decide({ folder, isNew, reason }: z.infer<typeof EntrySchema>, folders: readonly Folder[]): Decision {
+  const why = typeof reason === 'string' && reason.trim() ? clip(reason.trim(), 160) : 'Fits this folder.'
+  if (typeof folder !== 'string' || !folder.trim()) return { folder: undefined, reason: why }
+  const existing = folders.find((f) => DESTINATION_KINDS.has(f.kind) && f.name.toLowerCase() === folder.trim().toLowerCase())
+  if (existing) return { folder: existing, reason: why }
+  // A name that matches a folder the model may not use (Trash, Junk, Sent, Drafts, Inbox) is dropped, not made into a "new" folder.
+  if (folders.some((f) => f.name.toLowerCase() === folder.trim().toLowerCase())) return { folder: undefined, reason: why }
+  const name = isNew === true ? validNewName(folder) : undefined
+  return name ? { folder: undefined, newName: name, reason: why } : { folder: undefined, reason: why }
+}
+
 /** Pure: read the model's answer into decisions, each checked against the real folders. One bad entry loses only itself. */
-export function parseFilingAnswer(text: string, ids: ReadonlySet<string>, folders: readonly Folder[]): Map<string, { folder: Folder | undefined; newName?: string; reason: string }> {
-  const out = new Map<string, { folder: Folder | undefined; newName?: string; reason: string }>()
-  let raw: unknown
-  try { raw = parseModelJson(text) } catch { return out }
-  const list = raw && typeof raw === 'object' ? (raw as { filing?: unknown }).filing : undefined
-  if (!Array.isArray(list)) return out
-  const dest = folders.filter((f) => DESTINATION_KINDS.has(f.kind))
-  for (const e of list) {
-    if (!e || typeof e !== 'object') continue
-    const { threadId, folder, isNew, reason } = e as Record<string, unknown>
-    if (typeof threadId !== 'string' || !ids.has(threadId) || out.has(threadId)) continue
-    const why = typeof reason === 'string' && reason.trim() ? clip(reason.trim(), 160) : 'Fits this folder.'
-    if (typeof folder !== 'string' || !folder.trim()) { out.set(threadId, { folder: undefined, reason: why }); continue }
-    const existing = dest.find((f) => f.name.toLowerCase() === folder.trim().toLowerCase())
-    if (existing) { out.set(threadId, { folder: existing, reason: why }); continue }
-    // A name that matches a folder the model may not use (Trash, Junk, Sent, Drafts, Inbox) is dropped, not made into a "new" folder.
-    if (folders.some((f) => f.name.toLowerCase() === folder.trim().toLowerCase())) { out.set(threadId, { folder: undefined, reason: why }); continue }
-    const name = isNew === true ? validNewName(folder) : undefined
-    out.set(threadId, name ? { folder: undefined, newName: name, reason: why } : { folder: undefined, reason: why })
+export function parseFilingAnswer(text: string, ids: ReadonlySet<string>, folders: readonly Folder[]): Map<string, Decision> {
+  const out = new Map<string, Decision>()
+  for (const e of readBatchEntries(text, 'filing', EntrySchema)) {
+    if (ids.has(e.threadId) && !out.has(e.threadId)) out.set(e.threadId, decide(e, folders))
   }
   return out
 }
@@ -173,30 +175,54 @@ export async function suggestFiling(
     sendable.push({ item, text })
   }
   const hints = folderHints(deps.folders, deps.all, deps.account)
-  const size = Math.max(1, deps.batchSize ?? 20)
-  const batches: Array<typeof sendable> = []
-  for (let i = 0; i < sendable.length; i += size) batches.push(sendable.slice(i, i + size))
+  type Sendable = (typeof sendable)[number]
   const groups = new Map<string, FilingGroup>()
-  let settled = 0
-  await mapLimit(batches, deps.concurrency ?? 1, async (batch) => {
-    const ids = new Set(batch.map((b) => b.item.thread.id))
-    const tick = (): void => { settled += batch.length; deps.onProgress?.(settled, sendable.length) }
-    let answer: string
-    try { answer = await deps.model(FILING_SYSTEM_PROMPT, `The owner's folders:\n${hints}\n\nThreads:\n\n${batch.map((b) => b.text).join('\n\n=====\n\n')}`) } catch { view.failedCalls++; for (const b of batch) undecide(b.item, 'The model did not answer for this one.'); tick(); return }
-    const decisions = parseFilingAnswer(answer, ids, deps.folders)
-    if (decisions.size === 0) view.failedCalls++
-    for (const b of batch) {
-      const d = decisions.get(b.item.thread.id)
-      const name = d?.folder?.name ?? d?.newName
-      if (!d || !name) { undecide(b.item, d?.reason ?? 'No answer for this one.'); continue }
-      const key = `${d.folder ? 'f' : 'n'}:${name.toLowerCase()}`
-      const g = groups.get(key) ?? { folder: name, ...(d.folder ? { folderId: d.folder.id } : {}), isNew: !d.folder, rows: [] }
-      const last = b.item.messages[b.item.messages.length - 1]
-      g.rows.push({ threadId: b.item.thread.id, subject: clip((b.item.thread as Thread).subject, 90), sender: last?.from.address ?? '', reason: d.reason })
-      groups.set(key, g)
-    }
-    tick()
+  const decisions = memoryRecordStore<Decision>()
+  const spec: JudgeSpec<Sendable, z.infer<typeof EntrySchema>, Decision> = {
+    id: (s) => s.item.thread.id,
+    render: async (s) => ({ text: s.text }),
+    system: FILING_SYSTEM_PROMPT,
+    userMessage: (texts) => `The owner's folders:\n${hints}\n\nThreads:\n\n${texts.join('\n\n=====\n\n')}`,
+    listKey: 'filing',
+    entry: EntrySchema,
+    entryId: (e) => e.threadId,
+    toRecord: (e) => decide(e, deps.folders),
+  }
+  const place = async (b: Sendable): Promise<void> => {
+    const d = (await decisions.get(b.item.thread.id))?.record
+    const name = d?.folder?.name ?? d?.newName
+    if (!d || !name) { undecide(b.item, d?.reason ?? 'No answer for this one.'); return }
+    const key = `${d.folder ? 'f' : 'n'}:${name.toLowerCase()}`
+    const g = groups.get(key) ?? { folder: name, ...(d.folder ? { folderId: d.folder.id } : {}), isNew: !d.folder, rows: [] }
+    const last = b.item.messages[b.item.messages.length - 1]
+    g.rows.push({ threadId: b.item.thread.id, subject: clip((b.item.thread as Thread).subject, 90), sender: last?.from.address ?? '', reason: d.reason })
+    groups.set(key, g)
+  }
+  // Each batch is placed as it finishes, one after another, so the rows keep the order of their batch.
+  let placing: Promise<void> = Promise.resolve()
+  const run = await judgeBatch(sendable, spec, {
+    ask: (system, user) => deps.model(system, user),
+    store: decisions,
+    again: true,
+    ...(deps.batchSize !== undefined ? { batchSize: deps.batchSize } : {}),
+    ...(deps.concurrency !== undefined ? { concurrency: deps.concurrency } : {}),
+    onBatch: (batch, p) => {
+      if (batch.answered.length === 0) view.failedCalls++
+      placing = placing.then(async () => {
+        for (const b of batch.items) {
+          if (batch.failed) undecide(b.item, 'The model did not answer for this one.')
+          else await place(b)
+        }
+        deps.onProgress?.(p.done, p.total)
+      })
+    },
   })
+  await placing
+  if (run.status === 'spend_cap') {
+    view.failedCalls++
+    const never = new Set(run.notAsked)
+    for (const b of sendable) if (never.has(b.item.thread.id)) undecide(b.item, 'The model did not answer for this one.')
+  }
   view.groups = [...groups.values()].sort((a, b) => Number(a.isNew) - Number(b.isNew) || b.rows.length - a.rows.length)
   return view
 }

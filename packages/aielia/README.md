@@ -485,8 +485,8 @@ const assistant = new PersonalAssistant({
 ```
 
 `WebToolsContext.search` has no built-in default (the caller supplies a real
-backend, an API client, etc.) — `web-search-provider.ts` ships a ready-made
-one, wired in by the CLI when `ASSISTANT_ENABLE_WEB=1` is set (on the
+backend, an API client, etc.) — `braveSearch` (from `@buildaharness/runtime/web`,
+re-exported here) is a ready-made one, wired in by the CLI when `ASSISTANT_ENABLE_WEB=1` is set (on the
 `claude-cli` backend the same one runs inside the file-tools MCP server, since
 that backend's tools can't take an injected function):
 

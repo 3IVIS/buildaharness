@@ -10,13 +10,11 @@
  *
  * This file is plain Node ESM, not TypeScript: it's spawned directly via `node`
  * by ClaudeCliLLMClient, independent of this package's vite build, so it can't
- * statically import file-tools.ts's/web-tools.ts's/trust-tagging.ts's/
- * web-search-provider.ts's compiled output. It re-implements the same sandboxing
- * algorithm as file-tools.ts's resolveInWorkspace/assertRealPathInWorkspace, the
- * same untrusted-content wrapping/injection heuristic as trust-tagging.ts, the
- * same SSRF guard as web-tools.ts's assertPublicHttpUrl, and the same Brave
- * search parsing as web-search-provider.ts — keep all of them in sync if any
- * changes (the `--test` self-check below guards against them silently drifting).
+ * statically import file-tools.ts's/trust-tagging.ts's compiled output. It re-implements
+ * the same sandboxing algorithm as file-tools.ts's resolveInWorkspace/assertRealPathInWorkspace
+ * and the same untrusted-content wrapping/injection heuristic as trust-tagging.ts — keep them
+ * in sync if either changes (the `--test` self-check below guards against them silently
+ * drifting). Web fetch and search are not copies: they come from @buildaharness/runtime/web.
  *
  * web_search is registered only when BRAVE_SEARCH_API_KEY is set in the env (the
  * CLI sets it whenever `enableWeb` is on for the claude-cli backend) — gated the
@@ -94,11 +92,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { createConnection } from 'node:net'
 import { lookup as dnsLookup } from 'node:dns/promises'
-import { request as httpRequest } from 'node:http'
-import { request as httpsRequest } from 'node:https'
-import { pipeline, Readable } from 'node:stream'
-import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
+import * as nodeHttp from 'node:http'
+import * as nodeHttps from 'node:https'
+import * as nodeStream from 'node:stream'
+import * as nodeZlib from 'node:zlib'
 import { z } from 'zod'
+import {
+  assertPublicHttpUrl as assertPublicHttpUrlWith,
+  braveSearch,
+  createPinnedFetch,
+  fetchTextSafely,
+  formatSearchResults,
+  PrivateNetworkTargetError,
+} from '@buildaharness/runtime/web'
 
 // Resolves lexical pattern JSON files relative to this script's own location — see the
 // fact-markers/injection-patterns reads below (this file is a standalone script copied verbatim
@@ -435,290 +441,32 @@ function tagFetchedContent(text) {
   return wrapUntrusted(body)
 }
 
-// ── SSRF guard for fetch_url — same rules as web-fetch-core.ts's assertPublicHttpUrl (fetch-guard-parity.test.ts) ──
+// ── Web fetch and search — the shared safe web access (@buildaharness/runtime/web), with Node's DNS and sockets ──
 
-export class PrivateNetworkTargetError extends Error {
-  constructor(requestedUrl, detail) {
-    super(`Refusing to fetch "${requestedUrl}": ${detail}`)
-    this.name = 'PrivateNetworkTargetError'
-  }
+export { PrivateNetworkTargetError }
+
+const systemResolver = async (hostname) => (await dnsLookup(hostname, { all: true })).map((r) => r.address)
+const nodePlatform = { http: nodeHttp, https: nodeHttps, zlib: nodeZlib, stream: nodeStream }
+
+/** The shared address check, with the system resolver when none is given. */
+export function assertPublicHttpUrl(url, dns = systemResolver) {
+  return assertPublicHttpUrlWith(url, dns)
 }
 
-function stripBrackets(hostname) {
-  return hostname.replace(/^\[/, '').replace(/\]$/, '')
-}
-
-function isLiteralIpAddress(hostname) {
-  return /^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.includes(':')
-}
-
-function isPrivateIPv4(ip) {
-  const parts = ip.split('.').map(Number)
-  if (parts.length !== 4 || parts.some((p) => Number.isNaN(p) || p < 0 || p > 255)) return false
-  const [a, b] = parts
-  if (a === 127) return true // loopback
-  if (a === 10) return true // RFC1918
-  if (a === 172 && b >= 16 && b <= 31) return true // RFC1918
-  if (a === 192 && b === 168) return true // RFC1918
-  if (a === 169 && b === 254) return true // link-local, includes the 169.254.169.254 cloud metadata endpoint
-  if (a === 100 && b >= 64 && b <= 127) return true // carrier-grade NAT
-  if (a === 192 && b === 0 && parts[2] === 0) return true // IETF protocol assignments
-  if (a === 198 && (b === 18 || b === 19)) return true // benchmarking
-  if (a >= 224) return true // multicast, reserved, broadcast
-  if (a === 0) return true // "this network"
-  return false
-}
-
-// Same logic as web-fetch-core.ts's ipv6Groups/isPrivateIPv6 (kept in sync by hand, see file header).
-// Notably URL parsing serialises `[::ffff:127.0.0.1]` as `::ffff:7f00:1`, which the old dotted-quad-only
-// regex never matched — a literal-IP fetch of a mapped loopback address got through.
-function ipv6Groups(ip) {
-  let text = ip
-  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(text)
-  if (v4) {
-    const octets = v4[1].split('.').map(Number)
-    if (octets.some((o) => o > 255)) return null
-    text = `${text.slice(0, -v4[1].length)}${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`
-  }
-  const halves = text.split('::')
-  if (halves.length > 2) return null
-  const head = halves[0] === '' ? [] : halves[0].split(':')
-  const tail = halves.length === 2 && halves[1] !== '' ? halves[1].split(':') : []
-  const missing = 8 - head.length - tail.length
-  if (halves.length === 1 ? missing !== 0 : missing < 1) return null
-  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill('0'), ...tail].map((g) => parseInt(g, 16))
-  if (groups.length !== 8 || groups.some((g) => Number.isNaN(g) || g < 0 || g > 0xffff)) return null
-  return groups
-}
-
-function isPrivateIPv6(ip) {
-  const groups = ipv6Groups(ip.toLowerCase().split('%')[0])
-  if (!groups) return true // unparseable: refuse rather than guess
-  const embeddedV4 = `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`
-  const firstFiveZero = groups.slice(0, 5).every((g) => g === 0)
-  if (firstFiveZero && groups[5] === 0 && groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) return true // :: and ::1
-  if (firstFiveZero && (groups[5] === 0xffff || groups[5] === 0)) return isPrivateIPv4(embeddedV4) // mapped / compatible
-  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((g) => g === 0)) return isPrivateIPv4(embeddedV4) // NAT64
-  if ((groups[0] & 0xffc0) === 0xfe80) return true // link-local fe80::/10
-  if ((groups[0] & 0xffc0) === 0xfec0) return true // site-local fec0::/10 (deprecated)
-  if ((groups[0] & 0xfe00) === 0xfc00) return true // unique local fc00::/7
-  if ((groups[0] & 0xff00) === 0xff00) return true // multicast
-  return false
-}
-
-function isPrivateAddress(ip) {
-  return ip.includes(':') ? isPrivateIPv6(ip) : isPrivateIPv4(ip)
-}
-
-/** Resolves the hostname via node:dns/promises and throws PrivateNetworkTargetError if any resolved address is loopback/RFC1918/link-local/cloud-metadata. Re-called on every redirect hop by fetchUrlSafely below. */
-export async function assertPublicHttpUrl(url, dns) {
-  let parsed
-  try {
-    parsed = new URL(url)
-  } catch {
-    throw new PrivateNetworkTargetError(url, 'not a valid URL')
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new PrivateNetworkTargetError(url, `unsupported scheme "${parsed.protocol}"`)
-  }
-
-  if (parsed.username || parsed.password) {
-    throw new PrivateNetworkTargetError(url, 'credentials in the URL are not allowed')
-  }
-  if (parsed.port && parsed.port !== '80' && parsed.port !== '443') {
-    throw new PrivateNetworkTargetError(url, `port "${parsed.port}" is not allowed (only 80/443)`)
-  }
-
-  const hostname = stripBrackets(parsed.hostname)
-  if (hostname === 'localhost') {
-    throw new PrivateNetworkTargetError(url, '"localhost" resolves to a loopback address')
-  }
-  if (isLiteralIpAddress(hostname)) {
-    throw new PrivateNetworkTargetError(url, 'raw IP address targets are not allowed; a hostname is required')
-  }
-
-  const addresses = await (dns ?? systemResolver)(hostname)
-  if (addresses.length === 0) {
-    throw new PrivateNetworkTargetError(url, `could not resolve "${hostname}"`)
-  }
-  for (const address of addresses) {
-    if (isPrivateAddress(address)) {
-      throw new PrivateNetworkTargetError(url, `"${hostname}" resolves to private/loopback/link-local address "${address}"`)
-    }
-  }
-}
-
-async function systemResolver(hostname) {
-  return (await dnsLookup(hostname, { all: true })).map((r) => r.address)
-}
-
-/** Same as web-fetch-core.ts's createPinnedFetch (GET only): the socket's own name lookup is the check. */
-export function createPinnedFetch(options = {}) {
-  const resolve = options.resolve ?? systemResolver
-  const isBlocked = options.isBlocked ?? isPrivateAddress
-  return async (input, init = {}) => {
-    const url = new URL(String(input))
-    const lookup = (hostname, lookupOptions, callback) => {
-      resolve(hostname).then((addresses) => {
-        const blocked = addresses.find(isBlocked)
-        if (blocked !== undefined) return callback(new PrivateNetworkTargetError(url.href, `"${hostname}" resolves to private/loopback/link-local address "${blocked}"`))
-        if (addresses.length === 0) return callback(new Error(`could not resolve "${hostname}"`))
-        const records = addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }))
-        if (lookupOptions.all) callback(null, records)
-        else callback(null, records[0].address, records[0].family)
-      }, (error) => callback(error))
-    }
-    const headers = { accept: '*/*', 'accept-encoding': 'gzip, deflate, br', 'user-agent': 'node' }
-    return new Promise((done, fail) => {
-      const transport = url.protocol === 'https:' ? httpsRequest : httpRequest
-      // agent: false, so a connection that was never checked is not reused.
-      const request = transport(url, { headers, agent: false, signal: init.signal, lookup }, (incoming) => {
-        try {
-          const status = incoming.statusCode ?? 0
-          const replyHeaders = new Headers()
-          for (let i = 0; i < incoming.rawHeaders.length; i += 2) replyHeaders.append(incoming.rawHeaders[i], incoming.rawHeaders[i + 1])
-          if (status === 204 || status === 205 || status === 304) {
-            incoming.resume()
-            return done(new Response(null, { status, headers: replyHeaders }))
-          }
-          const encoding = (replyHeaders.get('content-encoding') ?? '').trim().toLowerCase()
-          const decoder = encoding === 'gzip' || encoding === 'x-gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined
-          const stream = decoder ? pipeline(incoming, decoder, () => {}) : incoming
-          done(new Response(Readable.toWeb(stream), { status, headers: replyHeaders }))
-        } catch (error) {
-          request.destroy()
-          fail(error)
-        }
-      })
-      request.on('error', fail)
-      request.end()
-    })
-  }
-}
-
-const MAX_REDIRECTS = 5
-
-/** Fetches `url`, following redirects manually so every hop gets its own assertPublicHttpUrl check — a public URL that 302s to a private target is rejected mid-fetch, not silently followed. */
-// Kept in sync by hand with web-tools.ts's own MAX_FETCH_CHARS/truncateFetchedText — see that
-// file's comment for why: on this claude-cli backend specifically, an untruncated large fetch_url
-// result gets written by the `claude -p` subprocess itself to a temp file, and the model falls back
-// to proposing a shell command (sed/grep) to page through it, turning a read-only fetch into an
-// unexplained shell-command approval prompt. Found live fetching a real Wikipedia article.
-const MAX_FETCH_CHARS = 15_000
-
-function truncateFetchedText(text) {
-  if (text.length <= MAX_FETCH_CHARS) return text
-  return `${text.slice(0, MAX_FETCH_CHARS)}\n\n[... truncated at ${MAX_FETCH_CHARS} characters; the page is longer than shown here ...]`
-}
-
-const FETCH_TIMEOUT_MS = 10_000
-// Streamed-read ceiling (a lying/absent Content-Length must not force an unbounded download); mirrors
-// web-fetch-core.ts's DEFAULT_MAX_FETCH_BYTES.
-const MAX_FETCH_BYTES = 4 * MAX_FETCH_CHARS
-
-async function readCappedText(response, signal) {
-  const reader = response.body?.getReader()
-  if (!reader) return (await response.text()).slice(0, MAX_FETCH_BYTES)
-  const chunks = []
-  let total = 0
-  try {
-    while (total < MAX_FETCH_BYTES) {
-      if (signal.aborted) throw new Error('aborted')
-      const { done, value } = await new Promise((resolve, reject) => {
-        const onAbort = () => reject(new Error('aborted'))
-        signal.addEventListener('abort', onAbort, { once: true })
-        reader.read().then(
-          (r) => { signal.removeEventListener('abort', onAbort); resolve(r) },
-          (e) => { signal.removeEventListener('abort', onAbort); reject(e) },
-        )
-      })
-      if (done) break
-      chunks.push(value)
-      total += value.byteLength
-    }
-  } finally {
-    void reader.cancel().catch(() => {})
-  }
-  const merged = new Uint8Array(Math.min(total, MAX_FETCH_BYTES))
-  let offset = 0
-  for (const chunk of chunks) {
-    const room = merged.length - offset
-    if (room <= 0) break
-    merged.set(chunk.subarray(0, room), offset)
-    offset += Math.min(chunk.length, room)
-  }
-  return new TextDecoder('utf-8', { fatal: false }).decode(merged)
-}
-
+/** The page behind `url` as capped text, over a connection pinned to the checked address. */
 export async function fetchUrlSafely(url, options = {}) {
-  let currentUrl = url
-  for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-    await assertPublicHttpUrl(currentUrl, options.dns)
-    // One timer bounds the headers and the body read, as in web-fetch-core.ts.
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
-    try {
-      const transport = options.fetchImpl ?? createPinnedFetch({ resolve: options.dns })
-      const response = await transport(currentUrl, { redirect: 'manual', signal: controller.signal })
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location')
-        await response.body?.cancel().catch(() => {})
-        if (!location) throw new Error(`Redirect response from "${currentUrl}" had no Location header`)
-        currentUrl = new URL(location, currentUrl).toString()
-        continue
-      }
-      const body = await readCappedText(response, controller.signal)
-      // Same rule as web-tools.ts's fetchUrlSafely: a 5xx is a server fault, not page content — an error the model and the
-      // parent's ControlState can see (a 4xx page stays content).
-      if (response.status >= 500) throw new Error(`HTTP ${response.status} from ${url}: ${body.slice(0, 200).trim()}`)
-      return truncateFetchedText(body)
-    } catch (err) {
-      if (controller.signal.aborted) throw new Error(`Timed out fetching "${currentUrl}" after ${FETCH_TIMEOUT_MS}ms`)
-      throw err
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  throw new Error(`Too many redirects while fetching "${url}"`)
+  const resolve = options.dns ?? systemResolver
+  const transport = options.fetchImpl ?? createPinnedFetch(nodePlatform, { resolve })
+  return (await fetchTextSafely({ url, resolve, fetch: transport })).text
 }
 
-// ── Web search — mirrors web-search-provider.ts's braveSearch ──
-// Ported by hand (not imported — see the file header) and kept in sync with
-// web-search-provider.ts. The result-text shape ("title\nurl\nsnippet" blocks,
-// "No results found." when empty) matches web-tools.ts's executeWebTool so this
-// backend's web_search reads identically to the proxy backend's. Brave is the
-// only backend — a prior DuckDuckGo-HTML-scraping backend was removed:
-// DuckDuckGo's HTML endpoint resets the TLS connection outright for any
-// non-browser client, a block beneath the HTTP layer no request header or retry
-// can work around (confirmed live during
-// the internal plan's W8).
-
-const WEB_SEARCH_MAX_RESULTS = 5
-const NO_WEB_RESULTS_LITERAL = 'No results found.'
-
-async function braveSearch(query, apiKey, fetchImpl = fetch) {
-  const url = new URL('https://api.search.brave.com/res/v1/web/search')
-  url.searchParams.set('q', query)
-  url.searchParams.set('count', String(WEB_SEARCH_MAX_RESULTS))
-  const response = await fetchImpl(url.toString(), {
-    headers: { Accept: 'application/json', 'X-Subscription-Token': apiKey },
-  })
-  if (!response.ok) throw new Error(`Brave web search failed with status ${response.status}`)
-  const body = await response.json()
-  return (body.web?.results ?? [])
-    .slice(0, WEB_SEARCH_MAX_RESULTS)
-    .map((r) => ({ title: r.title ?? '', url: r.url ?? '', snippet: r.description ?? '' }))
-}
-
-export function formatWebSearchResults(results) {
-  if (results.length === 0) return NO_WEB_RESULTS_LITERAL
-  return results.map((r) => `${r.title}\n${r.url}\n${r.snippet}`).join('\n\n')
-}
+// The result text ("title\nurl\nsnippet" blocks, "No results found." when empty) reads the same on every backend.
+export const formatWebSearchResults = formatSearchResults
 
 /** Runs a Brave web search and returns the result text already wrapped as untrusted external content (there is no outer loop here to tag it — same reason fetch_url is tagged in-server). */
 async function runWebSearch(query, fetchImpl = fetch) {
-  const results = await braveSearch(query, process.env.BRAVE_SEARCH_API_KEY ?? '', fetchImpl)
-  return wrapUntrusted(formatWebSearchResults(results))
+  const results = await braveSearch(query, process.env.BRAVE_SEARCH_API_KEY ?? '', { fetchImpl })
+  return wrapUntrusted(formatSearchResults(results))
 }
 
 // ── Reminders — file-backed so this subprocess and the parent PersonalAssistant

@@ -1,2 +1,10 @@
-/** Node.js ports for apps built from Build A Harness parts. No parts yet. */
-export {}
+/** Node.js ports for apps built from Build A Harness parts. */
+export { appPaths, BUILDAHARNESS_DIR } from './paths.js'
+export { nodeFsBackend } from './fs-backend.js'
+export { jsonConfigStore } from './json-config-store.js'
+export { runShellCommand } from './shell.js'
+export type { ShellCommandOptions } from './shell.js'
+export { startNetworkContainment, getNetworkContainmentProxy, resetNetworkContainmentProxiesForTests } from './network-containment.js'
+export type { NetworkContainmentProxy } from './network-containment.js'
+export { excludeFromGit } from './git-exclude.js'
+export { nodeResolver } from './resolver.js'

@@ -1,9 +1,8 @@
 import { z } from 'zod'
 import type { Account, Folder, Message } from './model.js'
-import { parseModelJson } from '../shared-parts.js'
+import { judgeBatch, readBatchEntries, type JudgeSpec } from '../list-map.js'
 import { buildMailModelInput } from './model-input.js'
 import { structuralMailFlags, MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
-import { mapLimit } from './concurrency.js'
 
 /**
  * Sender profiles: who the mail in a mailbox comes from, and what kind of sender each is. Built from structure first (counts, what the owner kept,
@@ -137,13 +136,7 @@ export type SenderModel = (system: string, user: string) => Promise<string>
 
 const EntrySchema = z.object({ sender: z.string().min(1), kind: SenderKindSchema, reason: z.string().min(1).max(400) })
 export function parseSenderAnswer(text: string): Array<z.infer<typeof EntrySchema>> {
-  let raw: unknown
-  try { raw = parseModelJson(text) } catch { return [] }
-  const list = (raw as { senders?: unknown } | undefined)?.senders
-  if (!Array.isArray(list)) return []
-  const out: Array<z.infer<typeof EntrySchema>> = []
-  for (const e of list) { const p = EntrySchema.safeParse(e); if (p.success) out.push(p.data) }
-  return out
+  return readBatchEntries(text, 'senders', EntrySchema)
 }
 
 export interface ClassifySendersOptions {
@@ -169,42 +162,36 @@ const yn = (b: boolean): string => (b ? 'yes' : 'no')
  */
 export async function classifySenders(profiles: readonly SenderProfile[], o: ClassifySendersOptions): Promise<ClassifySendersResult> {
   const now = o.now ?? (() => new Date().toISOString())
-  const result: ClassifySendersResult = { asked: 0, written: [], unanswered: [], failedCalls: 0, fromStructure: 0, remembered: 0 }
-  const todo: Array<{ sender: string; text: string }> = []
-  for (const p of profiles) {
-    if (await o.store.get(p.sender)) { result.remembered++; continue }
-    if (p.writtenTo) {
-      const r: SenderRecord = { sender: p.sender, kind: 'person', reason: 'You have written to this address.', basis: 'structure', judgedAt: now() }
-      await o.store.put(r); result.written.push(r); result.fromStructure++
-      continue
-    }
-    const input = buildMailModelInput(o.account as Account, { ...p.sample, textBody: p.sample.textBody.slice(0, o.maxBodyChars ?? 300) }, o.folders ?? [])
-    if (!input.ok) continue
-    const facts = `threads=${p.threads}, messages=${p.messages}, readByOwner=${p.kept}, inJunkFolder=${p.inJunk}, bulkListHeaders=${yn(p.listHeaders)}, authenticationFailed=${yn(p.authFailed)}, structuralFlags=${p.flags.length ? p.flags.join('+') : 'none'}`
-    todo.push({ sender: p.sender, text: `Sender ${JSON.stringify(p.sender)}: ${facts}\nNewest message:\n${input.text}` })
+  const spec: JudgeSpec<SenderProfile, z.infer<typeof EntrySchema>, SenderRecord> = {
+    id: (p) => p.sender,
+    settle: async (p) => (p.writtenTo ? { record: { sender: p.sender, kind: 'person', reason: 'You have written to this address.', basis: 'structure', judgedAt: now() } } : undefined),
+    render: async (p) => {
+      const input = buildMailModelInput(o.account as Account, { ...p.sample, textBody: p.sample.textBody.slice(0, o.maxBodyChars ?? 300) }, o.folders ?? [])
+      if (!input.ok) return { skip: input.reason }
+      const facts = `threads=${p.threads}, messages=${p.messages}, readByOwner=${p.kept}, inJunkFolder=${p.inJunk}, bulkListHeaders=${yn(p.listHeaders)}, authenticationFailed=${yn(p.authFailed)}, structuralFlags=${p.flags.length ? p.flags.join('+') : 'none'}`
+      return { text: `Sender ${JSON.stringify(p.sender)}: ${facts}\nNewest message:\n${input.text}` }
+    },
+    system: SENDER_SYSTEM_PROMPT,
+    listKey: 'senders',
+    entry: EntrySchema,
+    entryId: (e) => addr(e.sender),
+    toRecord: (e) => (e.kind === 'unknown' ? undefined : { sender: addr(e.sender), kind: e.kind, reason: e.reason, basis: 'model', judgedAt: now() }),
   }
-  const size = Math.max(1, o.batchSize ?? 30)
-  const batches: Array<typeof todo> = []
-  for (let i = 0; i < todo.length; i += size) batches.push(todo.slice(i, i + size))
-  await mapLimit(batches, o.concurrency ?? 1, async (batch) => {
-    result.asked += batch.length
-    const wanted = new Set(batch.map((b) => b.sender))
-    let answer: string
-    try { answer = await o.model(SENDER_SYSTEM_PROMPT, batch.map((b) => b.text).join('\n\n=====\n\n')) } catch { result.failedCalls++; return }
-    const entries = parseSenderAnswer(answer)
-    if (entries.length === 0) result.failedCalls++
-    const done = new Set<string>()
-    for (const e of entries) {
-      const key = addr(e.sender)
-      if (!wanted.has(key) || done.has(key)) continue
-      done.add(key)
-      if (e.kind === 'unknown') continue
-      const r: SenderRecord = { sender: key, kind: e.kind, reason: e.reason, basis: 'model', judgedAt: now() }
-      await o.store.put(r); result.written.push(r)
-    }
-    for (const s of wanted) if (!done.has(s)) result.unanswered.push(s)
+  let asked = 0
+  const r = await judgeBatch(profiles, spec, {
+    ask: (system, user) => o.model(system, user),
+    store: {
+      get: async (sender) => {
+        const record = await o.store.get(sender)
+        return record && { record, pinned: record.basis === 'user' }
+      },
+      put: (_sender, record) => o.store.put(record),
+    },
+    batchSize: o.batchSize ?? 30,
+    ...(o.concurrency !== undefined ? { concurrency: o.concurrency } : {}),
+    onBatch: (batch) => { asked += batch.items.length },
   })
-  return result
+  return { asked, written: r.written.map((w) => w.record), unanswered: r.unanswered, failedCalls: r.failedCalls, fromStructure: r.settled.length, remembered: r.alreadyDone.length }
 }
 
 /** The owner's own correction ("this sender is not that"): pins the kind so no later pass changes it. */

@@ -93,4 +93,23 @@ describe('one staged message is sent at most once', () => {
     expect(calls.send).toBe(2)
     expect(c.status(s.id)).toBe('staged')
   })
+
+  it('the warning survives a failed recipient lookup, and the new approval then sends', async () => {
+    const provider = new FakeEmailProvider(generateSyntheticMailbox({ seed: 3, perCategory: 1 }))
+    const threadId = (await provider.listMessages('fld-inbox', { limit: 1 })).items[0]!.threadId
+    const send = provider.send.bind(provider), getThread = provider.getThread.bind(provider)
+    let offline = false, calls = 0
+    provider.getThread = async (id) => { if (offline) throw new Error('offline'); return getThread(id) }
+    provider.send = async (id) => { if (++calls === 1) { offline = true; throw new Error('connection lost') } return send(id) }
+    const c = new SendCoordinator(provider)
+    const s = await c.stage({ ...msg(), threadId })
+    const e = (await c.approve(s.id, s.fingerprint).catch((x) => x)) as EmailSendError
+    expect(e.staged!.warnings).toEqual([expect.stringMatching(/may already have been sent/), ...s.warnings])
+    await expect(c.approve(s.id, e.staged!.fingerprint)).rejects.toThrow('offline')
+    expect(calls).toBe(1)
+    offline = false
+    await c.approve(s.id, e.staged!.fingerprint)
+    expect(calls).toBe(2)
+    expect(c.status(s.id)).toBe('sent')
+  })
 })
