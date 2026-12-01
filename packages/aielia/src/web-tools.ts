@@ -1,6 +1,6 @@
 import type { ToolDefinition } from '@buildaharness/runtime'
 import { requireStringArg } from './file-tools.js'
-import { fetchTextSafely, type DnsResolver } from './web-fetch-core.js'
+import { defaultTransport, fetchTextSafely, type DnsResolver } from './web-fetch-core.js'
 
 export interface WebSearchResult {
   title: string
@@ -63,7 +63,7 @@ async function fetchUrlSafely(ctx: WebToolsContext, url: string): Promise<string
   // fault, not content — surface it as a tool error (a 4xx page, e.g. a 404, stays content: a "not there" answer).
   // The status of the final response is read through a wrapper so the SSRF/redirect core stays untouched.
   let lastStatus = 200
-  const baseFetch: typeof fetch = ctx.fetchImpl ?? ((...args) => fetch(...args))
+  const baseFetch: typeof fetch = ctx.fetchImpl ?? defaultTransport(ctx.dns)
   const fetchImpl = (async (...args: Parameters<typeof fetch>) => {
     const response = await baseFetch(...args)
     lastStatus = response.status

@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { createExecutionContext, type ExecutionContext } from '../context'
+import { createExecutionContext, ToolRegistry, type ExecutionContext } from '../context'
+import { createFetchTool } from './built-ins'
 import { ToolRefusedError } from '../errors'
 import { callTool } from '../executors/call-tool'
 import type { ILLMClient } from '../llm-client'
 import type { ToolPolicy } from '../policy'
 
-const context = (toolPolicy?: ToolPolicy): ExecutionContext => createExecutionContext({ llmClient: {} as ILLMClient, toolPolicy })
+// The built-in tool with its transport and name lookup replaced, so these tests stay off the network.
+const context = (toolPolicy?: ToolPolicy): ExecutionContext => {
+  const toolRegistry = new ToolRegistry()
+  toolRegistry.register('fetch', createFetchTool({ fetchImpl: (...args) => fetch(...args), resolve: async () => ['93.184.216.34'] }))
+  return createExecutionContext({ llmClient: {} as ILLMClient, toolPolicy, toolRegistry })
+}
 const call = (args: Record<string, unknown>, policy?: ToolPolicy) => callTool(context(policy), 'n', 'fetch', { url: 'https://example.test/', ...args })
 
 describe('built-in fetch', () => {

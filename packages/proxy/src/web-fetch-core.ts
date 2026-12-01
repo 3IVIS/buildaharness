@@ -9,14 +9,9 @@
  * suggested gate script don't build before typechecking/testing packages/proxy). Keep the two
  * guards in sync by hand if either changes.
  *
- * DNS-rebinding note: this fetches with the platform's real DNS (node:dns/promises) and does not
- * pin the outbound TCP connection to the resolved+validated address — a real IP-pinning fetch
- * agent needs a live socket to test against, which isn't available in this sandbox, so it's
- * deferred rather than shipped untested. The behavioral guard below (scheme/credentials/port/
- * literal-IP/private-range rejection, re-checked per redirect hop) is what's actually exercised
- * by the vitest suite and is the bulk of the exploitable surface; the residual TOCTOU window
- * between resolve and connect is accepted for v1 the same way this plan already accepts it for
- * the Cloudflare Worker deploy target (which can't pin sockets at all).
+ * DNS-rebinding note: the check here resolves the name, and the connection resolves it again. The Node
+ * entry point (server.ts) closes that gap by installing pinned-fetch.ts, whose socket lookup is itself
+ * the check. The Cloudflare Worker target cannot hook name lookup, so the gap remains there.
  */
 import { htmlToMarkdown, looksLikeHtml } from './html-to-markdown'
 /**
@@ -117,7 +112,7 @@ function isPrivateIPv6(ip: string): boolean {
   return false
 }
 
-function isPrivateAddress(ip: string): boolean {
+export function isPrivateAddress(ip: string): boolean {
   return ip.includes(':') ? isPrivateIPv6(ip) : isPrivateIPv4(ip)
 }
 

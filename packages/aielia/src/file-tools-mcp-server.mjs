@@ -93,6 +93,11 @@ import { randomUUID } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, join } from 'node:path'
 import { createConnection } from 'node:net'
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { pipeline, Readable } from 'node:stream'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { z } from 'zod'
 
 // Resolves lexical pattern JSON files relative to this script's own location — see the
@@ -430,7 +435,7 @@ function tagFetchedContent(text) {
   return wrapUntrusted(body)
 }
 
-// ── SSRF guard for fetch_url — mirrors web-tools.ts's assertPublicHttpUrl ──
+// ── SSRF guard for fetch_url — same rules as web-fetch-core.ts's assertPublicHttpUrl (fetch-guard-parity.test.ts) ──
 
 export class PrivateNetworkTargetError extends Error {
   constructor(requestedUrl, detail) {
@@ -457,6 +462,7 @@ function isPrivateIPv4(ip) {
   if (a === 192 && b === 168) return true // RFC1918
   if (a === 169 && b === 254) return true // link-local, includes the 169.254.169.254 cloud metadata endpoint
   if (a === 100 && b >= 64 && b <= 127) return true // carrier-grade NAT
+  if (a === 192 && b === 0 && parts[2] === 0) return true // IETF protocol assignments
   if (a === 198 && (b === 18 || b === 19)) return true // benchmarking
   if (a >= 224) return true // multicast, reserved, broadcast
   if (a === 0) return true // "this network"
@@ -494,6 +500,7 @@ function isPrivateIPv6(ip) {
   if (firstFiveZero && (groups[5] === 0xffff || groups[5] === 0)) return isPrivateIPv4(embeddedV4) // mapped / compatible
   if (groups[0] === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((g) => g === 0)) return isPrivateIPv4(embeddedV4) // NAT64
   if ((groups[0] & 0xffc0) === 0xfe80) return true // link-local fe80::/10
+  if ((groups[0] & 0xffc0) === 0xfec0) return true // site-local fec0::/10 (deprecated)
   if ((groups[0] & 0xfe00) === 0xfc00) return true // unique local fc00::/7
   if ((groups[0] & 0xff00) === 0xff00) return true // multicast
   return false
@@ -504,7 +511,7 @@ function isPrivateAddress(ip) {
 }
 
 /** Resolves the hostname via node:dns/promises and throws PrivateNetworkTargetError if any resolved address is loopback/RFC1918/link-local/cloud-metadata. Re-called on every redirect hop by fetchUrlSafely below. */
-export async function assertPublicHttpUrl(url) {
+export async function assertPublicHttpUrl(url, dns) {
   let parsed
   try {
     parsed = new URL(url)
@@ -527,21 +534,65 @@ export async function assertPublicHttpUrl(url) {
     throw new PrivateNetworkTargetError(url, '"localhost" resolves to a loopback address')
   }
   if (isLiteralIpAddress(hostname)) {
-    if (isPrivateAddress(hostname)) {
-      throw new PrivateNetworkTargetError(url, `"${hostname}" is a private/loopback/link-local address`)
-    }
-    return
+    throw new PrivateNetworkTargetError(url, 'raw IP address targets are not allowed; a hostname is required')
   }
 
-  const { lookup } = await import('node:dns/promises')
-  const records = await lookup(hostname, { all: true })
-  if (records.length === 0) {
+  const addresses = await (dns ?? systemResolver)(hostname)
+  if (addresses.length === 0) {
     throw new PrivateNetworkTargetError(url, `could not resolve "${hostname}"`)
   }
-  for (const record of records) {
-    if (isPrivateAddress(record.address)) {
-      throw new PrivateNetworkTargetError(url, `"${hostname}" resolves to private/loopback/link-local address "${record.address}"`)
+  for (const address of addresses) {
+    if (isPrivateAddress(address)) {
+      throw new PrivateNetworkTargetError(url, `"${hostname}" resolves to private/loopback/link-local address "${address}"`)
     }
+  }
+}
+
+async function systemResolver(hostname) {
+  return (await dnsLookup(hostname, { all: true })).map((r) => r.address)
+}
+
+/** Same as web-fetch-core.ts's createPinnedFetch (GET only): the socket's own name lookup is the check. */
+export function createPinnedFetch(options = {}) {
+  const resolve = options.resolve ?? systemResolver
+  const isBlocked = options.isBlocked ?? isPrivateAddress
+  return async (input, init = {}) => {
+    const url = new URL(String(input))
+    const lookup = (hostname, lookupOptions, callback) => {
+      resolve(hostname).then((addresses) => {
+        const blocked = addresses.find(isBlocked)
+        if (blocked !== undefined) return callback(new PrivateNetworkTargetError(url.href, `"${hostname}" resolves to private/loopback/link-local address "${blocked}"`))
+        if (addresses.length === 0) return callback(new Error(`could not resolve "${hostname}"`))
+        const records = addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }))
+        if (lookupOptions.all) callback(null, records)
+        else callback(null, records[0].address, records[0].family)
+      }, (error) => callback(error))
+    }
+    const headers = { accept: '*/*', 'accept-encoding': 'gzip, deflate, br', 'user-agent': 'node' }
+    return new Promise((done, fail) => {
+      const transport = url.protocol === 'https:' ? httpsRequest : httpRequest
+      // agent: false, so a connection that was never checked is not reused.
+      const request = transport(url, { headers, agent: false, signal: init.signal, lookup }, (incoming) => {
+        try {
+          const status = incoming.statusCode ?? 0
+          const replyHeaders = new Headers()
+          for (let i = 0; i < incoming.rawHeaders.length; i += 2) replyHeaders.append(incoming.rawHeaders[i], incoming.rawHeaders[i + 1])
+          if (status === 204 || status === 205 || status === 304) {
+            incoming.resume()
+            return done(new Response(null, { status, headers: replyHeaders }))
+          }
+          const encoding = (replyHeaders.get('content-encoding') ?? '').trim().toLowerCase()
+          const decoder = encoding === 'gzip' || encoding === 'x-gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : undefined
+          const stream = decoder ? pipeline(incoming, decoder, () => {}) : incoming
+          done(new Response(Readable.toWeb(stream), { status, headers: replyHeaders }))
+        } catch (error) {
+          request.destroy()
+          fail(error)
+        }
+      })
+      request.on('error', fail)
+      request.end()
+    })
   }
 }
 
@@ -599,15 +650,16 @@ async function readCappedText(response, signal) {
   return new TextDecoder('utf-8', { fatal: false }).decode(merged)
 }
 
-export async function fetchUrlSafely(url) {
+export async function fetchUrlSafely(url, options = {}) {
   let currentUrl = url
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-    await assertPublicHttpUrl(currentUrl)
+    await assertPublicHttpUrl(currentUrl, options.dns)
     // One timer bounds the headers and the body read, as in web-fetch-core.ts.
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS)
     try {
-      const response = await fetch(currentUrl, { redirect: 'manual', signal: controller.signal })
+      const transport = options.fetchImpl ?? createPinnedFetch({ resolve: options.dns })
+      const response = await transport(currentUrl, { redirect: 'manual', signal: controller.signal })
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location')
         await response.body?.cancel().catch(() => {})
@@ -737,10 +789,10 @@ async function readRemindersFile(remindersFile) {
 }
 
 async function writeRemindersFile(remindersFile, reminders) {
-  await mkdir(remindersFile.slice(0, remindersFile.lastIndexOf('/')), { recursive: true })
+  await mkdir(remindersFile.slice(0, remindersFile.lastIndexOf('/')), { recursive: true, mode: 0o700 })
   // Write-then-rename so a crash mid-write cannot leave a truncated file that fails to parse on every later read.
   const tmp = `${remindersFile}.tmp-${randomUUID()}`
-  await writeFile(tmp, JSON.stringify({ key: REMINDERS_KEY, value: reminders }), 'utf-8')
+  await writeFile(tmp, JSON.stringify({ key: REMINDERS_KEY, value: reminders }), { encoding: 'utf-8', mode: 0o600 })
   await rename(tmp, remindersFile)
 }
 

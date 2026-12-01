@@ -25,6 +25,13 @@ export class UpstreamServerError extends Error {
   }
 }
 
+let nodeTransport: typeof fetch | undefined
+
+/** Installed by the Node entry point (see pinned-fetch.ts); unset on Workers, which use the platform fetch. */
+export function setWebFetchTransport(transport: typeof fetch | undefined): void {
+  nodeTransport = transport
+}
+
 /**
  * fetchTextSafely returns whatever body was served, whatever the status, so a 503 used to come back to the caller as
  * a 200 carrying the error page's text — indistinguishable from content, and counted as a success by the caller's
@@ -32,7 +39,7 @@ export class UpstreamServerError extends Error {
  * response is read through a wrapped fetch so the guard/redirect core stays byte-identical with the aielia copy.
  */
 export async function fetchTextRejectingServerErrors(url: string, opts: { fetchImpl?: typeof fetch; dns?: DnsResolver } = {}) {
-  const fetchImpl = opts.fetchImpl ?? fetch
+  const fetchImpl = opts.fetchImpl ?? nodeTransport ?? fetch
   let lastStatus = 200
   const wrapped = (async (...args: Parameters<typeof fetch>) => {
     const response = await fetchImpl(...args)
