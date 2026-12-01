@@ -116,6 +116,42 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
 
+## Documents of a folder
+
+```ts
+const folder: DocumentFolder = { fs, root, mayRead: excludingGate(['private', 'taxes.txt']), extractors: { '.docx': async (path) => wordText(path) } }
+const { documents, skipped, truncated } = await listDocuments(folder)
+const r = await judgeBatch(documents, { ...documentJudgeParts(folder), system, listKey, entry, entryId, toRecord }, { ask, store })
+const input = await documentModelInput(folder, documents[0]!)   // { ok: true, text } already wrapped, or { ok: false, reason }
+```
+
+- **List:** by name, so the same folder gives the same list. Skips, and reports, hidden names, `.git` and `node_modules` and the app's own folders, other extensions (default `.txt .md .markdown .html .htm`; an extractor adds its own), files over `maxFileBytes`, folders deeper than `maxDepth`, and names with `/`, `\` or NUL. Over `maxFiles` or `maxEntriesPerFolder` the listing is `truncated` and says why.
+- **Links:** never followed, inside the folder or not, dangling or looping: an entry whose real path is not its own place is skipped. Without `realpath` on the backend this check does nothing. Read checks the path again, so a file swapped for a link after listing is refused.
+- **Text:** plain text and markdown as written (byte-order mark, CR and control characters removed); HTML through `htmlToMarkdown` (scripts and styles dropped), read up to `maxHtmlChars` because that reader slows down quadratically on hostile markup. Cut at `maxChars` (`truncated: true`), never in a surrogate pair. A file with U+FFFD is `not text`.
+- **Word, PDF:** not read here. Give `extractors[ext] = (path, ref) => text`. chat-ui's `readFileText` (mammoth, pdf.js) works on a browser `File`, so it cannot be passed as is; an extractor reads the bytes itself.
+- **Outside content:** every name and text is outside content. `documentModelInput` is the one way to a model: it asks the gate, then reads, then wraps name and text together, with the name escaped by `escapeFileName` (hidden and reordering characters as `\u{..}`). A refused or unreadable document gives a reason and no text.
+- **Gate:** `mayRead` is the "may a model read this" rule (`ReadGate<DocumentRef>`), asked before listing and before every read. `excludingGate` refuses by folder name (any level), file name or path prefix, case-folded. Excluded paths still appear in `skipped` for the person; do not send `skipped` to a model.
+- **With `judgeBatch`:** `documentJudgeParts(folder)` gives `id` (the relative path), `basis` (the size: an edit that keeps the size is not noticed) and `render`. A refused document is a skip with the gate's reason.
+- **Not covered:** reading a binary file's bytes, watching a folder, following links on purpose.
+
+## Moving files
+
+```ts
+const mover = createFileMover({ fs, root, store: adapterLogStore(adapter, { prefix: 'moves:', retain: 20 }), fingerprint: nodeFileFingerprint })
+const approvals = createApprovals({ store: fileStore(fs, `${root}/.pending-actions`), kinds: { move: mover.moveKind, undo: mover.undoKind } })
+const p = await approvals.stage('move', { moves: [{ from: 'a.txt', to: 'done/a.txt' }] })   // show p.shown; nothing moved yet
+const r = await approvals.approve(p.id, p.fingerprint)                                       // applied: { actionId, moved, failed }
+const last = await mover.log.latestUndoable()
+const u = await approvals.stage('undo', { actionId: last!.actionId })                        // shown as "done/a.txt -> a.txt"
+```
+
+- **Staging refuses (throws):** a path outside the folder as text or after links, a link (as source, or in the way of the destination, dangling ones included), a folder, a missing source, a destination that exists (a move never replaces), the same source or destination twice, a destination that is another move's source, a path inside `.git`, `node_modules` or the app's own folders (`protectedFolders`), more than `maxMoves` (default 200), and a destination name with control, hidden or reordering characters, a backslash, a trailing dot or space, or over 255 characters per name.
+- **Shown:** `from -> to` for each file, with names escaped (`escapeFileName`), and each file as an item the person may untick. The fingerprint covers every source's content fingerprint, so a file edited, removed or replaced after staging makes `approve` answer `refused: changed`.
+- **Applied:** the plan is checked again, the intent is logged before the first rename, then each file is renamed (never copy-and-delete: a backend without `rename` is refused at `createFileMover`). A move that fails is reported in `failed` and the file stays where it was; the rest are kept and logged (`partial`). Nothing moved is `not_applied`.
+- **Undo:** `mover.undoKind`, or `mover.log.undo`. A file edited since (by content fingerprint), removed, or moved again is left alone and reported (`changed_since`, `not_found`); so is a move whose original place is now taken (`failed`). A log record is not trusted: both paths are checked again on each read and write.
+- **Fingerprint:** default is size and SHA-256 of the text reading, which is exact for text only. For Word, PDF and images pass `nodeFileFingerprint` from app-node (bytes).
+- **Limits:** one process. Another writer between the last check and the rename is not detected; where `rename` replaces an existing file, a destination created in that instant can be replaced. Folders made for a destination stay after an undo. Files only. Never offer `approve` to a model.
+
 ## Job with progress and stop
 
 ```ts

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile, readdir, unlink, realpath, stat, rename, chmod } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -77,5 +78,19 @@ export function nodeFsBackend(options: { privateRoots?: string[] } = {}): FsBack
     async rename(from, to) {
       await rename(from, to)
     },
+  }
+}
+
+/**
+ * Size and SHA-256 of a file's bytes, `undefined` when it does not exist. For `createFileMover`'s `fingerprint`: unlike a text reading it
+ * tells two different binary files (Word, PDF, images) apart. Reads the whole file, so the caller limits what it asks about.
+ */
+export async function nodeFileFingerprint(path: string): Promise<string | undefined> {
+  try {
+    const bytes = await readFile(path)
+    return `${bytes.length}:${createHash('sha256').update(bytes).digest('hex')}`
+  } catch (err) {
+    if (isEnoent(err)) return undefined
+    throw err
   }
 }

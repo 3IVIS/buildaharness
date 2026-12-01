@@ -3880,6 +3880,494 @@
         {
           "name": "fs",
           "type": "FsBackend",
+          "description": "The folder's files.",
+          "required": true,
+          "nodePort": "files"
+        },
+        {
+          "name": "mayRead",
+          "type": "DocumentGate",
+          "description": "The permission rule.",
+          "required": false
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "read",
+        "network": [],
+        "storage": [
+          "files under the folder"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.documents",
+      "description": "The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "listDocuments",
+          "readDocument",
+          "documentModelInput",
+          "documentJudgeParts",
+          "excludingGate",
+          "escapeFileName",
+          "DOCUMENT_DEFAULT_EXTENSIONS",
+          "DOCUMENT_DEFAULT_SKIP_FOLDERS"
+        ],
+        "types": [
+          "DocumentRef",
+          "DocumentText",
+          "DocumentGate",
+          "DocumentExtractor",
+          "DocumentFolder",
+          "DocumentListing",
+          "DocumentRead"
+        ]
+      },
+      "operations": [
+        {
+          "export": "listDocuments",
+          "description": "The documents under the folder, by name, with what was left out and why. Links are never followed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "extensions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "maxFiles": {
+                "type": "number"
+              },
+              "maxDepth": {
+                "type": "number"
+              },
+              "maxEntriesPerFolder": {
+                "type": "number"
+              },
+              "maxFileBytes": {
+                "type": "number"
+              },
+              "maxChars": {
+                "type": "number"
+              },
+              "maxHtmlChars": {
+                "type": "number"
+              },
+              "skipFolders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "includeHidden": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "root"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "extractors",
+              "description": "Readers for other formats by extension, e.g. Word: (path, ref) => text.",
+              "required": false
+            },
+            {
+              "name": "mayRead",
+              "description": "The permission rule, asked before a document is listed or read.",
+              "required": false,
+              "type": "DocumentGate"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "documents": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "extension": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "extension",
+                    "size"
+                  ]
+                }
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "truncated": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "documents",
+              "skipped"
+            ]
+          },
+          "returns": "DocumentListing"
+        },
+        {
+          "export": "readDocument",
+          "description": "One document as text. The gate is asked first and a refused document is never opened.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "extension": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "path",
+                  "name",
+                  "extension",
+                  "size"
+                ]
+              }
+            },
+            "required": [
+              "root",
+              "ref"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "extractors",
+              "description": "Readers for other formats by extension, e.g. Word: (path, ref) => text.",
+              "required": false
+            },
+            {
+              "name": "mayRead",
+              "description": "The permission rule, asked before a document is listed or read.",
+              "required": false,
+              "type": "DocumentGate"
+            },
+            {
+              "name": "ref",
+              "description": "The document, from listDocuments.",
+              "required": true,
+              "type": "DocumentRef"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "document": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "extension": {
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "path",
+                      "name",
+                      "extension",
+                      "size"
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "DocumentRead"
+        },
+        {
+          "export": "documentModelInput",
+          "description": "What a model is shown of one document: its escaped name and text inside the outside-content tags, or a refusal with no text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "extension": {
+                    "type": "string"
+                  },
+                  "size": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "path",
+                  "name",
+                  "extension",
+                  "size"
+                ]
+              }
+            },
+            "required": [
+              "root",
+              "ref"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "extractors",
+              "description": "Readers for other formats by extension, e.g. Word: (path, ref) => text.",
+              "required": false
+            },
+            {
+              "name": "mayRead",
+              "description": "The permission rule, asked before a document is listed or read.",
+              "required": false,
+              "type": "DocumentGate"
+            },
+            {
+              "name": "ref",
+              "description": "The document, from listDocuments.",
+              "required": true,
+              "type": "DocumentRef"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "ModelInput"
+        },
+        {
+          "export": "documentJudgeParts",
+          "description": "The id, basis and render of a batch judgement over documents.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "root"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "extractors",
+              "description": "Readers for other formats by extension, e.g. Word: (path, ref) => text.",
+              "required": false
+            },
+            {
+              "name": "mayRead",
+              "description": "The permission rule, asked before a document is listed or read.",
+              "required": false,
+              "type": "DocumentGate"
+            }
+          ]
+        },
+        {
+          "export": "excludingGate",
+          "description": "A gate that refuses documents by folder name, file name or path prefix.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "excluded": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "excluded"
+            ]
+          },
+          "code": [],
+          "returns": "DocumentGate"
+        },
+        {
+          "export": "escapeFileName",
+          "description": "A name safe to show: backslashes doubled, hidden and reordering characters as \\u{..}.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A document that cannot be read is a refusal with a reason, not a throw. listDocuments throws for a backend without stat or a folder that cannot be resolved. A listing that stopped early says so in `truncated`.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "document",
+          "wrapped": false
+        },
+        {
+          "field": "text",
+          "wrapped": true
+        }
+      ],
+      "limits": "No Word or PDF reader here: give `extractors`. Text files only through the backend. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is the size, so an edit that keeps the size is not noticed.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Documents of a folder"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "fs",
+          "type": "FsBackend",
           "description": "The workspace files.",
           "required": true,
           "nodePort": "files"
@@ -4091,6 +4579,127 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Change log and undo"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "fs",
+          "type": "FsBackend",
+          "description": "The folder's files.",
+          "required": true,
+          "nodePort": "files"
+        },
+        {
+          "name": "store",
+          "type": "ChangeLogStore",
+          "description": "Keeps the log.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "files under the folder, by rename; the log"
+        ]
+      },
+      "approval": "built_in",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.file_move",
+      "description": "Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createFileMover"
+        ],
+        "types": [
+          "MoveState",
+          "MoveRequest",
+          "MovePayload",
+          "MoveResult",
+          "FileMoverOptions",
+          "FileMover"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createFileMover",
+          "description": "The move kind and undo kind for approvals, and the log. The move kind takes {moves: [{from, to}]}; the undo kind {actionId}.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "maxMoves": {
+                "type": "number"
+              },
+              "protectedFolders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "root"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "The folder's files; it needs rename and stat, and realpath to see links.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "store",
+              "description": "Keeps the log.",
+              "required": true,
+              "type": "ChangeLogStore"
+            },
+            {
+              "name": "fingerprint",
+              "description": "What identifies a file's content; app-node has a byte-exact one.",
+              "required": false
+            },
+            {
+              "name": "now",
+              "description": "Clock.",
+              "required": false
+            },
+            {
+              "name": "newId",
+              "description": "Id maker.",
+              "required": false
+            }
+          ],
+          "returns": "FileMover"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Refused at staging with an error: a path outside the folder or through a link, a link, a folder, a missing file, a destination that exists, duplicates, chains, protected folders, an unsafe destination name. At approval: refused when anything changed, not_applied when nothing moved, a result with `failed` when some moves failed.",
+        "statuses": [],
+        "throws": [
+          "Error",
+          "NotAppliedError"
+        ]
+      },
+      "limits": "Only approval applies a move: use it through parts.approval, and never offer approve to a model. Files only, never overwriting. A backend without rename is refused. One process. A folder made for a destination is not removed by undo. A move onto a name taken after the last check can replace it on a backend whose rename replaces.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Moving files"
       }
     },
     {
@@ -5294,7 +5903,8 @@
       "implementation": {
         "import": "@buildaharness/app-node",
         "exports": [
-          "nodeFsBackend"
+          "nodeFsBackend",
+          "nodeFileFingerprint"
         ]
       },
       "operations": [

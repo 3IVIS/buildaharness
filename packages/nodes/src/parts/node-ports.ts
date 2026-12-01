@@ -27,7 +27,7 @@ export const nodePortParts = [
     description: 'A file backend over Node; files under private roots are owner-only.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: APP_NODE, exports: ['nodeFsBackend'] },
+    implementation: { import: APP_NODE, exports: ['nodeFsBackend', 'nodeFileFingerprint'] },
     operations: [{ export: 'nodeFsBackend', description: 'The backend.', input: obj({ privateRoots: list(str) }), code: [], returns: 'FsBackend' }],
     effects: effects('irreversible', ['any path the caller gives']),
     approval: 'caller',

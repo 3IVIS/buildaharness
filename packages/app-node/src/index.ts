@@ -1,6 +1,6 @@
 /** Node.js ports for apps built from Build A Harness parts. */
 export { appPaths, BUILDAHARNESS_DIR } from './paths.js'
-export { nodeFsBackend } from './fs-backend.js'
+export { nodeFsBackend, nodeFileFingerprint } from './fs-backend.js'
 export { jsonConfigStore } from './json-config-store.js'
 export { runShellCommand } from './shell.js'
 export type { ShellCommandOptions } from './shell.js'
