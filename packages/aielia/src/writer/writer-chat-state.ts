@@ -152,6 +152,48 @@ export function applyCaptureOps(state: WriterChatState, articleId: string, ops: 
   return { state: { ...state, comments, corrections }, applied, skipped }
 }
 
+/** The comments and corrections of one article. */
+export type ChatRecords = Pick<WriterChatState, 'comments' | 'corrections'>
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/** Items of `next` that `base` does not have are added to `current`; an id taken in the meantime gets the next free one. */
+function addNew<T extends { id: string }>(current: readonly T[], base: readonly T[], next: readonly T[], prefix: string, renamed: Map<string, string>): T[] {
+  const old = new Set(base.map((x) => x.id))
+  const out = [...current]
+  for (const item of next.filter((x) => !old.has(x.id))) {
+    const id = out.some((x) => x.id === item.id) ? nextId(prefix, [...out, ...next]) : item.id
+    if (id !== item.id) renamed.set(item.id, id)
+    out.push({ ...item, id })
+  }
+  return out
+}
+
+/**
+ * Puts what changed between `base` (what was read) and `next` (what is to be saved) onto `current` (what is stored now), so that a change made
+ * to the same article in between is kept. A comment removed in between stays removed; a field neither side touched is left as stored.
+ */
+export function mergeChatRecords(current: ChatRecords, base: ChatRecords, next: ChatRecords): ChatRecords {
+  const renamed = new Map<string, string>()
+  const comments = addNew(current.comments, base.comments, next.comments, 'wc', renamed)
+  const corrections = addNew(current.corrections, base.corrections, next.corrections, 'wx', new Map())
+  const to = (id: string): string => renamed.get(id) ?? id
+  const added = new Set(next.comments.filter((c) => !base.comments.some((b) => b.id === c.id)).map((c) => to(c.id)))
+  return {
+    corrections,
+    comments: comments.map((stored) => {
+      if (added.has(stored.id)) return { ...stored, conflictsWith: stored.conflictsWith.map(to) }
+      const was = base.comments.find((c) => c.id === stored.id)
+      const mine = next.comments.find((c) => c.id === stored.id)
+      if (!was || !mine || same(was, mine)) return stored
+      const changed = Object.fromEntries((Object.keys({ ...was, ...mine }) as (keyof WriterComment)[]).filter((k) => k !== 'conflictsWith' && !same(was[k], mine[k])).map((k) => [k, mine[k]]))
+      const dropped = new Set(was.conflictsWith.filter((x) => !mine.conflictsWith.includes(x)))
+      const gained = mine.conflictsWith.filter((x) => !was.conflictsWith.includes(x)).map(to)
+      return { ...stored, ...changed, conflictsWith: [...new Set([...stored.conflictsWith.filter((x) => !dropped.has(x)), ...gained])] }
+    }),
+  }
+}
+
 /**
  * The block added to the assistant's system prompt on every call: only the article under discussion, so work on one
  * article never leaks into another. Empty when there is nothing to say.

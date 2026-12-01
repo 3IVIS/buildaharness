@@ -34,6 +34,30 @@ describe('App: limits, /project and /undo-action (U4b, U8)', () => {
     localStorage.clear()
   })
 
+  it('a stored spend limit that is not a number stops turns and says why, instead of running unguarded', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ llmBackend: 'proxy', sessionCostLimitUsd: 'five' }))
+    const user = userEvent.setup()
+    render(<App />)
+    expect(await screen.findByText(/sessionCostLimitUsd must be a positive number/)).toBeInTheDocument()
+    await submit(user, 'first question')
+    expect(await screen.findAllByText(/sessionCostLimitUsd must be a positive number/)).toHaveLength(2)
+    expect(screen.queryByText('One.')).not.toBeInTheDocument()
+  })
+
+  it('a durable-plans choice saved in settings is still there after a reload', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ llmBackend: 'proxy' }))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: /Settings/ }))
+    await user.selectOptions(screen.getByLabelText('Durable plans'), 'gated')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(persisted()).toMatchObject({ planMode: 'gated' }))
+    cleanup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: /Settings/ }))
+    await waitFor(() => expect(screen.getByLabelText('Durable plans')).toHaveValue('gated'))
+  })
+
   it('/project shows, switches and clears the active project, and persists the choice', async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ llmBackend: 'proxy' }))
     const user = userEvent.setup()

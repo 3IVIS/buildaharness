@@ -11,6 +11,10 @@ describe('parseAmbiguityCheck', () => {
   it('treats an ambiguous verdict with no question as not ambiguous', () => {
     expect(parseAmbiguityCheck('{"ambiguous": true, "question": ""}')).toEqual({ ambiguous: false, question: '' })
   })
+  it('reads a verdict that has braces in the prose around it (parseModelJson, not a greedy brace match)', () => {
+    const reply = 'The paths in {workspace} are unclear.\n{"ambiguous": true, "question": "Which folder?"}'
+    expect(parseAmbiguityCheck(reply)).toEqual({ ambiguous: true, question: 'Which folder?' })
+  })
   it('returns null on malformed output', () => {
     expect(parseAmbiguityCheck('nope')).toBeNull()
     expect(parseAmbiguityCheck('{"ambiguous": "yes"}')).toBeNull()

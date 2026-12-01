@@ -1,4 +1,5 @@
 import type { ChatMessage, ILLMClient, TokenUsage } from '@buildaharness/runtime'
+import { parseModelJson } from './model-json.js'
 
 /**
  * AL3a — semantic pre-staging scope check. Root cause it addresses: the classifier gates a
@@ -48,11 +49,9 @@ const AMBIGUITY_SCHEMA = {
 const CONTEXT_TURNS = 4
 
 export function parseAmbiguityCheck(content: string): AmbiguityCheck | null {
-  const match = content.match(/\{[\s\S]*\}/)
-  if (!match) return null
   try {
-    const parsed = JSON.parse(match[0]) as { ambiguous?: unknown; question?: unknown }
-    if (typeof parsed.ambiguous !== 'boolean') return null
+    const parsed = parseModelJson(content) as { ambiguous?: unknown; question?: unknown } | null
+    if (typeof parsed?.ambiguous !== 'boolean') return null
     const question = typeof parsed.question === 'string' ? parsed.question.trim() : ''
     // An "ambiguous" verdict with no question can't be acted on — treat as not ambiguous rather than
     // returning an empty reply to the user.

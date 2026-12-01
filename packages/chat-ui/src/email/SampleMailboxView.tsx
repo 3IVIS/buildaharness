@@ -40,7 +40,7 @@ const matches = (m: Message, q: string): boolean => {
  * The sample mailbox: the Inbox of the invented mailbox, and a chat box whose every answer says this is a sample. It uses the same page shell as Write
  * (a title bar with the app switcher, the sample notice) around the three-column mail layout. No model is ever called.
  */
-export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] }: { sample: SampleMailbox; onConnect: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** What the capabilities are doing, newest last (live mailboxes with a model). */ activity?: readonly WorkbenchEvent[] }): React.JSX.Element {
+export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [], spendNotice }: { sample: SampleMailbox; onConnect: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** What the capabilities are doing, newest last (live mailboxes with a model). */ activity?: readonly WorkbenchEvent[]; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined }): React.JSX.Element {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [period, setPeriod] = useState<TaskDays>(7)
@@ -59,13 +59,15 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
   const [liveSpam, setLiveSpam] = useState<SpamView | undefined>()
   const say = (text: string, node?: React.ReactNode): void => setLines((l) => [...l, { id: next.current++, from: 'aielia', text, ...(node ? { node } : {}) }])
   const youSay = (text: string): void => setLines((l) => [...l, { id: next.current++, from: 'you', text }])
+  // A refused call is counted as a failed one deep inside a task, so the reason is said here.
+  const sayIfCapped = (): void => { const why = spendNotice?.(); if (why) say(`${why} Anything that needed the AI after that is missing.`) }
   // Where this task's events start in the activity list, so the chat shows only what the running task does.
   const runFrom = useRef(0)
   const runWb = async (what: string, fn: () => Promise<void>): Promise<void> => {
     if (running) return
     setRunning(what)
     runFrom.current = activity.length
-    try { await fn() } catch (e) { say(`${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { setRunning(undefined) }
+    try { await fn() } catch (e) { say(`${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { sayIfCapped(); setRunning(undefined) }
   }
   // The newest running count the task has reported since it started.
   const progress = (() => {
@@ -117,6 +119,8 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
     try {
       const r = await sample.ask(t)
       setLines((l) => [...l, { id: next.current++, from: 'aielia', text: r.reply }])
+    } catch (e) {
+      say(`That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
     } finally { setBusy(false) }
   }
 

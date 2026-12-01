@@ -19,10 +19,18 @@ export const MAIL_CALL_TYPES: readonly CallType[] = [
   { id: 'mail_rule_propose', label: 'Proposing filing rules', marker: 'You look at how the owner of a mailbox files their mail' },
   { id: 'mail_rule_match', label: 'Matching mail to filing rules', marker: 'You decide which email messages match which filing rules' },
   { id: 'mail_chat', label: 'Mail chat', marker: 'You help the user with their email' },
+  { id: 'mail_spam', label: 'Checking for spam', marker: 'You decide whether email threads are junk' },
+  { id: 'mail_sender', label: 'Sorting senders', marker: 'You profile the senders of one person' },
+  { id: 'mail_filing', label: 'Suggesting folders', marker: 'You suggest which folder informative email' },
+  { id: 'mail_folders', label: 'Reading folder names', marker: 'You label mail folders' },
+  { id: 'mail_ask', label: 'Questions about your mail', marker: 'You answer questions about the user\'s own mailbox' },
 ]
 
-/** Mail chat is a loop that sends the same conversation again at each step, so it is cached like the writer's chat. */
-export const MAIL_CACHED_TYPES: readonly string[] = ['chat', 'mail_chat']
+/** Mail chat and a question about the mailbox are loops that send the same conversation again at each step, so they are cached like the writer's chat. */
+export const MAIL_CACHED_TYPES: readonly string[] = ['chat', 'mail_chat', 'mail_ask']
+
+/** Where the running total of mail model calls is kept, apart from the writer's. */
+export const MAIL_SPEND_KEYS = { total: 'mail:spent-usd', byType: 'mail:spent-by-type' } as const
 
 export interface PromptMessage { role: string; content: string }
 

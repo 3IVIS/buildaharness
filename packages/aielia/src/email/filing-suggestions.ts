@@ -1,6 +1,7 @@
 import { mapLimit } from './concurrency.js'
 import { parseModelJson } from '../model-json.js'
 import { buildMailModelInput } from './model-input.js'
+import { folderExcluded, mayReadMessage } from './privacy.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import type { Account, Folder, Message, Thread, Triage } from './model.js'
 import type { TriageThread } from './triage.js'
@@ -86,13 +87,15 @@ const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n -
 const domainOf = (a: string): string => a.split('@')[1]?.toLowerCase() ?? ''
 
 /** What each destination folder already holds: its name and the sender domains most common in it. Names and domains only, no subjects or bodies. */
-export function folderHints(folders: readonly Folder[], all: readonly Message[]): string {
-  const dest = folders.filter((f) => DESTINATION_KINDS.has(f.kind))
+export function folderHints(folders: readonly Folder[], all: readonly Message[], account?: FilingDeps['account']): string {
+  // With an account, an excluded folder is not named and excluded mail adds no sender domain and no count.
+  const dest = folders.filter((f) => DESTINATION_KINDS.has(f.kind) && !(account && folderExcluded(account.excludedFolders, f)))
+  const readable = account ? all.filter((m) => mayReadMessage(account, m, folders)) : all
   const lines: string[] = []
   for (const f of dest) {
     const counts = new Map<string, number>()
     let n = 0
-    for (const m of all) {
+    for (const m of readable) {
       if (!m.folderIds.includes(f.id)) continue
       n++
       const d = domainOf(m.from.address)
@@ -169,7 +172,7 @@ export async function suggestFiling(
     if (!text) { undecide(item, 'Aielia could not read this one.'); continue }
     sendable.push({ item, text })
   }
-  const hints = folderHints(deps.folders, deps.all)
+  const hints = folderHints(deps.folders, deps.all, deps.account)
   const size = Math.max(1, deps.batchSize ?? 20)
   const batches: Array<typeof sendable> = []
   for (let i = 0; i < sendable.length; i += size) batches.push(sendable.slice(i, i + size))

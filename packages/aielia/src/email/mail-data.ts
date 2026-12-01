@@ -3,7 +3,8 @@ import type { SettingsStore } from '../writer/write-permissions.js'
 import type { EmailCache } from './cache.js'
 import type { SecretStore } from './secret-store.js'
 import type { ProviderKind } from './model.js'
-import { MAIL_ACTIVITY_KEY } from './mail-spend.js'
+import { MAIL_ACTIVITY_KEY, MAIL_SPEND_KEYS } from './mail-spend.js'
+import { reviewWindowKeys } from './review-window.js'
 
 /**
  * Settings and data controls for Email (U8): what Aielia may do on its own, the spending cap, "delete all data" and "disconnect
@@ -12,6 +13,8 @@ import { MAIL_ACTIVITY_KEY } from './mail-spend.js'
  */
 
 export const MailPermissionsSchema = z.object({
+  /** Check the facts of a reply draft against the thread (extra model calls). On when unset. */
+  checkDraftFacts: z.boolean().optional(),
   /** File, label and archive mail without asking each time (every change is still logged and can be undone). Off by default: each change is shown first. */
   organiseWithoutAsking: z.boolean(),
   /** Stop all model calls once this much has been spent, in US dollars. Unset means no cap. */
@@ -56,6 +59,10 @@ export interface MailDataDeps {
 }
 
 export const REVOKE_STEPS: Record<string, { where: string; url?: string; steps: string }> = {
+  apple_mail: {
+    where: 'this computer\'s privacy settings',
+    steps: 'Aielia had no sign-in of its own. To stop it reaching the mail on this computer, remove it under System Settings, Privacy & Security, Full Disk Access.',
+  },
   gmail: {
     where: 'your Google Account',
     url: 'https://myaccount.google.com/permissions',
@@ -89,6 +96,7 @@ export async function disconnectAccount(deps: MailDataDeps, account: { id: strin
   await deps.secrets.delete(account.id)
   await deps.cache.clearAccount(account.id)
   await removeKey(deps.settings, mailPrivacyKey(account.id))
+  for (const k of reviewWindowKeys(account.id)) await removeKey(deps.settings, k)
   await deps.clearAccountExtras?.(account.id)
   return { accountId: account.id, removed: ['token', 'cache', 'settings', 'extras'], revoke: revokeInstructions(account.provider) }
 }
@@ -100,6 +108,8 @@ export async function deleteAllMailData(deps: MailDataDeps, accounts: ReadonlyAr
   await removeKey(deps.settings, MAIL_PERMISSIONS_KEY)
   await removeKey(deps.settings, MAIL_ACTIVITY_KEY)
   deps.spend?.reset()
+  await removeKey(deps.settings, MAIL_SPEND_KEYS.total)
+  await removeKey(deps.settings, MAIL_SPEND_KEYS.byType)
   await deps.clearGlobalExtras?.()
   return results
 }

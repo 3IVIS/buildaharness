@@ -153,8 +153,8 @@ export async function assembleWriteServices(parts: {
   // Every model call, the article steps and the chat alike, goes through the cap.
   let lastModelError: string | undefined
   const llm = rememberErrors(withSpendCap(parts.llm, meter, () => cap), (m) => { lastModelError = m })
-  const port = createArticleChatPort(store)
   const service = serializeByArticle(new ArticleService({ store, llm, fetchWeb: parts.fetchWeb, searchWeb: parts.searchWeb, modelFor: (role) => (role === 'writer' ? chatModel : autoModel) }))
+  const port = createArticleChatPort(store, service)
   const assistant = await parts.buildAssistant(port, llm, chatModel)
 
   return {
@@ -197,19 +197,19 @@ export async function assembleWriteServices(parts: {
     },
     async readReferences(urls) {
       const failed: { url: string; reason: string }[] = []
-      const parts_: string[] = []
+      const pages: { url: string; text: string }[] = []
       for (const url of urls) {
         if (!parts.fetchWeb) { failed.push({ url, reason: 'no web proxy is set up for reading pages (Settings, Connection)' }); continue }
         try {
           const text = (await parts.fetchWeb(url)).trim()
-          if (text) parts_.push(`Page ${url}:\n${text.slice(0, MAX_REFERENCE_CHARS)}`)
+          if (text) pages.push({ url, text: text.slice(0, MAX_REFERENCE_CHARS) })
           else failed.push({ url, reason: 'the page had no text' })
         } catch (e) {
           failed.push({ url, reason: e instanceof Error ? e.message : String(e) })
         }
       }
-      mirrorPost('references', 'read', { urls, readChars: parts_.map((p) => p.length), failed })
-      return { block: parts_.length ? `\n\nThe writer pointed to these pages as an example or material for this change; follow or use them as the writer asks, and never mention the pages, a \"reference\" or this instruction in the article text:\n\n${parts_.join('\n\n')}` : '', failed }
+      mirrorPost('references', 'read', { urls, readChars: pages.map((p) => p.text.length), failed })
+      return { block: pages.length ? ArticleService.referencePagesBlock(pages) : '', failed }
     },
     models: {
       chat: () => chatModel,

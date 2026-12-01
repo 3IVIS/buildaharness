@@ -4,7 +4,7 @@ import { MEMORY_WRITE_MODES, resolveMemoryWriteMode } from './memory-governance.
 import { normalizeOneLoopMode } from './one-loop-flag.js'
 import { normalizeAskMode } from './ask-mode-flag.js'
 import { normalizeAmbiguityGuardMode } from './ambiguity-guard-flag.js'
-import { normalizePlanMode } from './plan-mode-flag.js'
+import { normalizePlanMode, PLAN_MODE_HELP } from './plan-mode-flag.js'
 import { normalizeTuiMode } from './tui-mode-flag.js'
 import { normalizeUpdateCheckMode } from './update-check-flag.js'
 import { normalizeGoalGraphMode } from './goal-graph-flag.js'
@@ -170,6 +170,37 @@ export const ENUM_CHOICES: Partial<Record<keyof AssistantConfig, readonly string
   planGraphMode: ['enabled', 'disabled'],
   layerPolicyMode: LAYER_POLICY_MODES,
   goalGraphSuggestMode: ['enabled', 'disabled'],
+}
+
+/** Plain-words explanations of settings whose values do not explain themselves. */
+export const CONFIG_KEY_HELP: Partial<Record<keyof AssistantConfig, string>> = {
+  planMode: PLAN_MODE_HELP,
+}
+
+/** Numeric settings that must be positive, finite numbers. */
+export const POSITIVE_NUMERIC_KEYS = ['sessionCostLimitUsd', 'sessionCallLimit', 'shellTimeoutMs', 'memoryBudgetChars', 'smtpPort'] as const
+
+/**
+ * An environment variable is parsed with a bare `Number(...)` (and a settings file can be edited by hand), so a bad
+ * value arrives as NaN or a string — and every `spent >= NaN` check is false, which silently turns a spending ceiling
+ * OFF. Returns the problems found (empty when all are fine) so a surface can refuse to run unguarded.
+ */
+export function findInvalidNumericSettings(
+  config: AssistantConfig,
+  surface: EnvSurface = 'cli',
+  keys: readonly (typeof POSITIVE_NUMERIC_KEYS)[number][] = POSITIVE_NUMERIC_KEYS,
+): string[] {
+  const envVars = envVarFor(surface)
+  const problems: string[] = []
+  for (const key of keys) {
+    const value = config[key]
+    if (value === undefined) continue
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+      const envVar = envVars[key]
+      problems.push(`${key} must be a positive number (got ${JSON.stringify(value)})${envVar ? `; check ${envVar}` : ''}.`)
+    }
+  }
+  return problems
 }
 
 /** `"a" or "b"`, or `"a", "b" or "c"`. */

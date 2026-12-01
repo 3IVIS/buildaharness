@@ -30,6 +30,8 @@ export function windowSince(w: ReviewWindow | 1, now: Date = new Date()): string
   return w === 'all' ? undefined : new Date(now.getTime() - w * DAY_MS).toISOString()
 }
 
+export const reviewWindowKeys = (accountId: string): string[] => [windowKey(accountId), coveredKey(accountId)]
+
 const windowKey = (accountId: string): string => `email:review-window:${accountId}`
 const coveredKey = (accountId: string): string => `email:window-covered:${accountId}`
 

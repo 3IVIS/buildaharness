@@ -54,8 +54,18 @@ describe('evaluateToolPolicy', () => {
   })
 
   it('allows a read-only tool at the pre-evidence baseline (no control state yet)', () => {
-    const result = evaluateToolPolicy({ toolName: 'list_files', riskHint: 'MEDIUM' })
+    const result = evaluateToolPolicy({ toolName: 'list_directory', riskHint: 'MEDIUM' })
     expect(result.decision).toBe('ALLOW')
+  })
+
+  it.each(['delete_everything', 'post_message', 'constructor', 'toString', ''])('requires approval for the undeclared tool "%s"', (toolName) => {
+    const result = evaluateToolPolicy({ toolName, riskHint: 'LOW', controlState: { permission: 'ALLOW', execution_mode: 'NORMAL', escalation: 'NONE' } })
+    expect(result.decision).toBe('REQUIRE_APPROVAL')
+  })
+
+  it('still denies an undeclared tool when the control state denies', () => {
+    const result = evaluateToolPolicy({ toolName: 'delete_everything', riskHint: 'LOW', controlState: { permission: 'DENY', execution_mode: 'RECOVERY', escalation: 'NONE' } })
+    expect(result.decision).toBe('DENY')
   })
 
   it('allows a read-only tool when the control state permits it', () => {

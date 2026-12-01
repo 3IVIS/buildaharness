@@ -3,7 +3,7 @@ import { render, screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { resolveConfig, SecretStoreError, SessionFallbackSecretStore } from '@buildaharness/aielia'
 import { availableApps, appSwitchHandler } from '../app-switch'
-import { EMAIL_CHAT_TOOLS, tauriNetworkPort, tauriSecretStore, NO_KEYRING_PREFIX, type Invoke } from './desktop-platform'
+import { EMAIL_CHAT_TOOLS, tauriSecretStore, NO_KEYRING_PREFIX, type Invoke } from './desktop-platform'
 
 const config = resolveConfig({ llmBackend: 'anthropic', apiKey: 'k' }).config
 const platform = vi.fn()
@@ -61,19 +61,7 @@ describe('the chat inside Email', () => {
   })
 })
 
-describe('the desktop mail ports', () => {
-  it('sends mail requests to the Rust command and hands back the response', async () => {
-    const invoke = vi.fn(async () => ({ status: 200, headers: { a: 'b' }, body: 'hi' })) as unknown as Invoke
-    const res = await tauriNetworkPort(invoke)({ url: 'https://gmail.googleapis.com/x' })
-    expect(invoke).toHaveBeenCalledWith('mail_request', { url: 'https://gmail.googleapis.com/x', method: 'GET', headers: {}, body: null })
-    expect(res.status).toBe(200)
-    expect(await res.text()).toBe('hi')
-  })
-  it('refuses an already cancelled request without calling Rust', async () => {
-    const invoke = vi.fn() as unknown as Invoke
-    await expect(tauriNetworkPort(invoke)({ url: 'https://x', signal: { aborted: true } })).rejects.toThrow('aborted')
-    expect(invoke).not.toHaveBeenCalled()
-  })
+describe('the desktop mail secret port', () => {
   it('maps the Rust no-keyring error to a typed error and keeps the token for the session only, never elsewhere', async () => {
     const calls: string[] = []
     const invoke = (async (c: string) => { calls.push(c); throw new Error(`${NO_KEYRING_PREFIX} no secret service`) }) as Invoke

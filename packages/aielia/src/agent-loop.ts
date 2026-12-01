@@ -21,7 +21,7 @@ import type { AssistantSource } from './assistant-source.js'
 import type { DebugLogEntry } from './debug-log.js'
 import type { TraceEvent } from './trace-events.js'
 import type { TurnIntentClassification, RiskLevel } from './turn-intent-classifier.js'
-import { evaluateToolPolicy } from './tool-policy.js'
+import { evaluateToolPolicy, isDeclaredTool } from './tool-policy.js'
 import { createTurnControlPlaneState, recordToolOutcome, moreRestrictiveControlState, controlStateToolPolicyEnabled, type TurnControlPlaneState } from './tool-control-plane.js'
 import { classifyToolYield, type ToolYield } from './tool-yield-classifier.js'
 import { FILE_TOOLS, executeFileTool, readCurrentFileContent, workspaceRelative, ToolNotFoundError, type FileToolsContext } from './file-tools.js'
@@ -1341,15 +1341,18 @@ export class AgentLoop {
         // tool-policy.ts. controlPlaneState?.controlState is the live ControlState built from
         // every earlier tool call this turn (see recordToolOutcome below) — undefined only for
         // this turn's very first tool call, or a caller that never wired one in.
-        const policy = this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState)
-        if (policy.decision === 'DENY') {
+        // A name that was never offered and is not a declared tool is a made-up one: nothing can run for it, so it goes
+        // back to the model as a tool error instead of asking the person to approve something that does not exist.
+        const madeUp = !isDeclaredTool(call.name) && !tools.some((tool) => tool.name === call.name)
+        const policy = madeUp ? undefined : this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState)
+        if (policy?.decision === 'DENY') {
           const resultText = `Denied by tool policy: ${policy.reason}`
           reportDenied(call.name, call.input, policy.reason)
           messages.push({ role: 'tool', content: resultText, toolCallId: call.id })
           this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false })
           continue
         }
-        if (policy.decision === 'REQUIRE_APPROVAL') {
+        if (policy?.decision === 'REQUIRE_APPROVAL') {
           // Unlike write_file/run_shell_command (which stage a concrete, resumable action by ID
           // — see file-tools.ts's stagePendingAction), a read-only tool call ToolPolicy flags here
           // has nothing concrete to stage: the harness's own control state, not a specific
@@ -1366,6 +1369,7 @@ export class AgentLoop {
         let toolOk = true
         let toolNegative = false
         try {
+          if (madeUp) throw new Error(`Unknown tool: ${call.name}`)
           resultText = await this.executeToolCall(call.name, call.input, userMessage, onUsage)
           this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: true })
           this.onDebugLog?.({

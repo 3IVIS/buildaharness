@@ -1,5 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { parseModelJson } from '../model-json.js'
+import { wrapUntrusted } from '../trust-tagging.js'
 import type { Claim, Section } from './article-model.js'
 import { editClaimText } from './article-rules.js'
 
@@ -113,7 +114,7 @@ export async function extractClaims(
       const response = await llmClient.callChatStructured(
         [
           { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: JSON.stringify({ sections: batch.map((s) => ({ id: s.id, heading: s.heading, text: input.markdown.slice(s.span.start, s.span.end) })), known }) },
+          { role: 'user', content: JSON.stringify({ sections: batch.map((s) => ({ id: s.id, heading: s.heading, text: wrapUntrusted(input.markdown.slice(s.span.start, s.span.end)) })), known }) },
         ],
         undefined,
         { model, onUsage, structuredOutput: { schema: SCHEMA } },

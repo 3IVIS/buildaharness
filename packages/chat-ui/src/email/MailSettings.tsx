@@ -11,6 +11,12 @@ interface Props {
   onReviewWindow?: (accountId: string, next: ReviewWindow) => void
   onDisconnect: (accountId: string) => Promise<DisconnectResult>
   onDeleteAll: () => Promise<void>
+  /** Offer "file and label without asking". Off unless the host has something that acts on it. */
+  offerOrganise?: boolean
+  /** Offer the facts check of reply drafts. */
+  offerFactsCheck?: boolean
+  /** What mail calls have cost so far, in dollars. */
+  spentUsd?: number
 }
 
 const list = (s: string): string[] => s.split(',').map((x) => x.trim()).filter(Boolean)
@@ -58,12 +64,14 @@ export function MailSettings(p: Props): React.JSX.Element {
           {revoke.revoke.url && <p><a href={revoke.revoke.url} target="_blank" rel="noreferrer noopener">{revoke.revoke.url}</a></p>}
         </div>
       )}
-      <fieldset aria-label="What Aielia may do alone">
-        <legend>What Aielia may do without asking</legend>
-        <label><input type="checkbox" checked={p.permissions.organiseWithoutAsking} onChange={(e) => p.onPermissions({ ...p.permissions, organiseWithoutAsking: e.target.checked })} /> File and label mail (each change is logged and can be undone)</label>
+      <fieldset aria-label="Aielia and spending">
+        <legend>Aielia and spending</legend>
+        {p.offerOrganise && <label><input type="checkbox" checked={p.permissions.organiseWithoutAsking} onChange={(e) => p.onPermissions({ ...p.permissions, organiseWithoutAsking: e.target.checked })} /> File and label mail without asking (each change is logged and can be undone)</label>}
+        {p.offerFactsCheck && <label><input type="checkbox" checked={p.permissions.checkDraftFacts !== false} onChange={(e) => p.onPermissions({ ...p.permissions, checkDraftFacts: e.target.checked })} /> Check the facts of reply drafts against the thread (extra AI calls)</label>}
         <p className="email-settings__note">Sending a message always needs your approval.</p>
+        {p.spentUsd !== undefined && <p className="email-settings__note">Spent on mail so far: ${p.spentUsd.toFixed(2)}</p>}
         <label>Spending cap in dollars (empty means none)
-          <input aria-label="Spending cap" inputMode="decimal" defaultValue={p.permissions.spendCapUsd ?? ''} onBlur={(e) => {
+          <input key={p.permissions.spendCapUsd ?? 'none'} aria-label="Spending cap" inputMode="decimal" defaultValue={p.permissions.spendCapUsd ?? ''} onBlur={(e) => {
             const n = Number(e.target.value)
             const { spendCapUsd: _drop, ...rest } = p.permissions
             p.onPermissions(e.target.value.trim() && Number.isFinite(n) && n > 0 ? { ...rest, spendCapUsd: n } : rest)

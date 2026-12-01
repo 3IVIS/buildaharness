@@ -6,6 +6,7 @@ import {
   CONFIG_KEYS,
   SETUP_GUIDES,
   formatMemorySummary,
+  PLAN_MODE_HELP,
   LAYER_SETTINGS,
   isToggleable,
   followersOf,
@@ -503,6 +504,22 @@ export function SettingsScreen({
               <option value="disabled">Off</option>
             </select>
           </FieldRow>
+        </section>
+
+        <section className="settings__section">
+          <h2>Plans</h2>
+          <FieldRow label="Durable plans" pinnedBy={pinned('planMode') ? ENV_VAR_FOR_CONFIG_KEY.planMode : undefined}>
+            <select
+              aria-label="Durable plans"
+              value={form.planMode ?? 'legacy'}
+              disabled={disabled || pinned('planMode')}
+              onChange={(e) => set('planMode', e.target.value as NonNullable<AssistantConfig['planMode']>)}
+            >
+              <option value="legacy">Off (default)</option>
+              <option value="gated">On: draft a plan and ask first</option>
+            </select>
+          </FieldRow>
+          <p className="settings__info">{PLAN_MODE_HELP}</p>
         </section>
 
         {isDesktop && (

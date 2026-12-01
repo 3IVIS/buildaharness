@@ -26,7 +26,8 @@ import { OfflineEmailSession } from './email/offline-session.js'
 import { parseUndoActionCommand } from './undo-action-command.js'
 import { createLlmClient } from './llm-client-factory.js'
 import type { GoalGraphState } from './goal-graph-service.js'
-import { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON } from './turn-presentation.js'
+import { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON } from './turn-presentation.js'
+import { canRememberApproval } from './turn-policy.js'
 import { buildAssistantOptions, CLI_FEATURES } from './assistant-options.js'
 import { withCostEstimate as sharedWithCostEstimate } from './turn-cost.js'
 import { planUndo } from './undo-plan.js'
@@ -1369,13 +1370,14 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
         console.log(stripTerminalControls(`\n[needs approval — ${result.riskLevel}] ${result.reason}`))
         printSafe(`  "${message}"`)
         let confirmed: boolean
-        if (result.riskLevel && rememberedRiskLevels.has(result.riskLevel)) {
+        const rememberable = canRememberApproval(result.riskLevel)
+        if (rememberable && result.riskLevel && rememberedRiskLevels.has(result.riskLevel)) {
           printSafe(`["don't ask again" active this session for risk level ${result.riskLevel} — auto-approved]`)
           confirmed = true
         } else {
-          const decision = await askSelect('Proceed?', APPROVAL_OPTIONS)
-          confirmed = decision === 'y' || decision === 'a'
-          if (decision === 'a' && result.riskLevel) rememberedRiskLevels.add(result.riskLevel)
+          const decision = await askSelect('Proceed?', rememberable ? APPROVAL_OPTIONS : APPROVAL_OPTIONS.filter((o) => o.key !== 'a'))
+          confirmed = decision === 'y' || (rememberable && decision === 'a')
+          if (decision === 'a' && rememberable && result.riskLevel) rememberedRiskLevels.add(result.riskLevel)
         }
         if (confirmed) {
           await handleTurn(message, true)
@@ -1391,7 +1393,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
           // see recordDeclinedRequest's doc comment for why this is safe unlike an eager append
           // inside runTurn. Without it, a later "did that actually happen?" question found no
           // trace of the request at all and confidently denied it was ever made.
-          await assistant.recordDeclinedRequest('cli', message, result.reason ?? 'This request needed approval.')
+          await assistant.recordDeclinedRequest('cli', message, result.reason ?? DEFAULT_APPROVAL_REASON)
           printSafe('Cancelled.\n')
         }
         return

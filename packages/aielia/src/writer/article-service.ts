@@ -30,12 +30,13 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '../html-to-markdown.js'
+import { wrapUntrusted } from '../trust-tagging.js'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
 import { loadPermissions } from './write-permissions.js'
 import type { WriterChatPort } from './writer-chat-turn.js'
-import { createEmptyWriterChatState, type ArticleRef, type CaptureOp, type WriterChatState } from './writer-chat-state.js'
+import { createEmptyWriterChatState, mergeChatRecords, type ChatRecords, type ArticleRef, type CaptureOp, type WriterChatState } from './writer-chat-state.js'
 
 /**
  * The article service: the operations the /write page and the terminal runner need, built from the pure pieces. Storage is
@@ -199,6 +200,20 @@ export class ArticleService {
 
   list(): Promise<ArticleRef[]> {
     return this.store.list()
+  }
+
+  /**
+   * The block added to a change instruction for the web pages the writer pointed to; '' when there are none. The page text is outside text, so
+   * it is wrapped as untrusted; the words around it are Write's own.
+   */
+  static referencePagesBlock(pages: readonly { url: string; text: string }[]): string {
+    if (pages.length === 0) return ''
+    return `\n\nThe writer pointed to these pages as an example or material for this change; follow or use them as the writer asks, and never mention the pages, a \"reference\" or this instruction in the article text:\n\n${pages.map((p) => `Page ${p.url}:\n${wrapUntrusted(p.text)}`).join('\n\n')}`
+  }
+
+  /** Saves what a chat message added to one article's comments and corrections. A method of the service so that it takes its turn in the article's queue. */
+  async saveChatRecords(id: string, next: ChatRecords, base?: ChatRecords): Promise<void> {
+    await writeChatRecords(this.store, id, next, base)
   }
 
   async get(id: string): Promise<ArticleBundle> {
@@ -1345,11 +1360,23 @@ export class ArticleService {
 const ACTIVE_KEY = 'writer:active-article'
 const PENDING_KEY = 'writer:pending-ops'
 
+/** Writes one article's comments and corrections. With `base` (what was read before the change), only the difference is applied to what is stored now. */
+async function writeChatRecords(store: ArticleStore, id: string, next: ChatRecords, base?: ChatRecords): Promise<void> {
+  const b = await store.load(id)
+  if (!b) return
+  const current: ChatRecords = { comments: b.meta.comments, corrections: b.meta.corrections }
+  const { comments, corrections } = base ? mergeChatRecords(current, base, next) : next
+  if (JSON.stringify(comments) === JSON.stringify(current.comments) && JSON.stringify(corrections) === JSON.stringify(current.corrections)) return
+  await store.save(id, { ...b, meta: { ...b.meta, comments, corrections } })
+}
+
 /**
  * The chat-held state port backed by the article store: each article's comments and corrections live in its own
  * metadata (so they travel with an export), the active article and any held items in the store's settings.
+ * A host that runs article steps passes its queued service (`serializeByArticle`) as `queued`: the record is then written in the article's turn,
+ * so a step that read the article earlier cannot save over it.
  */
-export function createArticleChatPort(store: ArticleStore): WriterChatPort {
+export function createArticleChatPort(store: ArticleStore, queued?: Pick<ArticleService, 'saveChatRecords'>): WriterChatPort {
   return {
     articles: () => store.list(),
     async openItemsText(articleId) {
@@ -1386,14 +1413,15 @@ export function createArticleChatPort(store: ArticleStore): WriterChatPort {
       }
       return state
     },
-    async save(state: WriterChatState): Promise<void> {
+    async save(state: WriterChatState, base?: WriterChatState): Promise<void> {
       for (const ref of await store.list()) {
-        const b = await store.load(ref.id)
-        if (!b) continue
-        const comments = state.comments.filter((c) => c.articleId === ref.id)
-        const corrections = state.corrections.filter((c) => c.articleId === ref.id)
-        if (JSON.stringify(comments) === JSON.stringify(b.meta.comments) && JSON.stringify(corrections) === JSON.stringify(b.meta.corrections)) continue
-        await store.save(ref.id, { ...b, meta: { ...b.meta, comments, corrections } })
+        const of = (s: WriterChatState): ChatRecords => ({ comments: s.comments.filter((c) => c.articleId === ref.id), corrections: s.corrections.filter((c) => c.articleId === ref.id) })
+        const next = of(state)
+        const was = base && of(base)
+        // An article the message did not touch is left alone, so a long step on it does not hold up the chat.
+        if (was && JSON.stringify(was) === JSON.stringify(next)) continue
+        if (queued) await queued.saveChatRecords(ref.id, next, was)
+        else await writeChatRecords(store, ref.id, next, was)
       }
     },
     async getActive() {

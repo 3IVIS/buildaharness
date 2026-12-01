@@ -1,7 +1,8 @@
 import type { SendEmail, SendEmailResult } from '../email.js'
 import { formatEmailApprovalReason } from '../email.js'
 import type { Address } from './model.js'
-import type { EmailProvider } from './provider.js'
+import { GAP_OPEN, findGaps } from './draft.js'
+import { EmailProviderError, type EmailProvider } from './provider.js'
 
 /**
  * Send through the account's own provider, behind staged approval (plans/aielia_email_plan.html, phase P3, decision 3).
@@ -9,7 +10,9 @@ import type { EmailProvider } from './provider.js'
  * Changing any recipient, the subject or the text after staging changes the fingerprint, so the old approval no longer
  * matches and the user must approve again. The approval text lists every recipient (Cc and Bcc included), and a recipient
  * who is not on the thread being replied to gets an extra warning. An optional delay holds an approved message as a
- * provider draft until it is released; undo inside the delay deletes the draft. Pure over the provider port and an
+ * provider draft until it is released; undo inside the delay deletes the draft. One staged message is sent at most once:
+ * it is claimed before the first wait, and a send that failed in a way that may still have delivered it needs a new
+ * approval that says so. Pure over the provider port and an
  * injected clock: no node:* and no DOM imports.
  */
 
@@ -23,16 +26,24 @@ export interface StagedMessage {
   textBody: string
 }
 
-export type SendErrorCode = 'unknown_staged' | 'needs_reapproval' | 'not_pending' | 'no_recipient' | 'bad_address'
+export type SendErrorCode = 'unknown_staged' | 'needs_reapproval' | 'not_pending' | 'no_recipient' | 'bad_address' | 'unfilled_gap' | 'maybe_sent'
 
 export class EmailSendError extends Error {
-  constructor(public readonly code: SendErrorCode, message: string) {
+  /** With `maybe_sent`: the message as it must now be approved again (new fingerprint, with the warning). */
+  constructor(public readonly code: SendErrorCode, message: string, public readonly staged?: StagedSend) {
     super(message)
     this.name = 'EmailSendError'
   }
 }
 
 const norm = (a: string): string => a.trim().toLowerCase()
+
+/** A draft with a fact still to be filled in must not leave. Any opening marker counts, closed or not (structure, not language). */
+function refuseGaps(subject: string, textBody: string): void {
+  if (!subject.includes(GAP_OPEN) && !textBody.includes(GAP_OPEN)) return
+  const asked = [...findGaps(subject), ...findGaps(textBody)].map((g) => g.question).join('; ')
+  throw new EmailSendError('unfilled_gap', `The message still has a gap to fill in${asked ? `: ${asked}` : ''}. Fill it in or remove it before sending.`)
+}
 
 /** Accepts "a@x.org" or a comma-separated list; refuses anything without one @ and a dotted domain. No regex. */
 export function parseAddressList(value: string | undefined): Address[] {
@@ -80,7 +91,7 @@ export interface StagedSend {
   approvalText: string
 }
 
-export type SendStatus = 'staged' | 'held' | 'sent' | 'undone'
+export type SendStatus = 'staged' | 'sending' | 'held' | 'sent' | 'undone'
 
 interface Entry {
   message: StagedMessage
@@ -89,7 +100,14 @@ interface Entry {
   draftId?: string
   releaseAt?: number
   sentId?: string
+  /** Sends of this message that failed after they may have delivered it. */
+  failedSends: number
 }
+
+const MAYBE_SENT_WARNING = 'An earlier attempt to send this failed part way: it may already have been sent. Check the Sent folder before approving again.'
+
+/** Refused by our own switch, before anything reached the server. Every other failure of `send` may have delivered the message. */
+const certainlyNotSent = (e: unknown): boolean => e instanceof EmailProviderError && e.code === 'not_permitted'
 
 export interface SendOptions {
   /** Seconds an approved message is held before it goes. Zero sends at once. */
@@ -108,6 +126,7 @@ export class SendCoordinator {
 
   async stage(message: StagedMessage): Promise<StagedSend> {
     if (message.to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
+    refuseGaps(message.subject, message.textBody)
     const id = `send-${++this.seq}`
     return this.record(id, structuredClone(message))
   }
@@ -117,14 +136,24 @@ export class SendCoordinator {
     const e = this.require(id)
     if (e.status !== 'staged') throw new EmailSendError('not_pending', `${id} is already ${e.status}`)
     if (message.to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
+    refuseGaps(message.subject, message.textBody)
     return this.record(id, structuredClone(message))
   }
 
   private async record(id: string, message: StagedMessage): Promise<StagedSend> {
-    const fingerprint = fingerprintMessage(message)
     const off = await offThreadRecipients(this.provider, message)
-    const warnings = off.map((a) => `${a} was not on this thread`)
-    this.entries.set(id, { message, fingerprint, status: 'staged' })
+    const before = this.entries.get(id)
+    // The message may have started going out while the recipients were looked up.
+    if (before && before.status !== 'staged') throw new EmailSendError('not_pending', `${id} is already ${before.status}`)
+    const failedSends = before?.failedSends ?? 0
+    const entry: Entry = { message, fingerprint: fingerprintMessage(message), status: 'staged', failedSends }
+    if (failedSends > 0) entry.fingerprint = `${entry.fingerprint}#after-failed-send-${failedSends}`
+    this.entries.set(id, entry)
+    return this.present(id, entry, off)
+  }
+
+  private present(id: string, { message, fingerprint, failedSends }: Entry, off: readonly string[]): StagedSend {
+    const warnings = [...(failedSends > 0 ? [MAYBE_SENT_WARNING] : []), ...off.map((a) => `${a} was not on this thread`)]
     const approvalText = formatEmailApprovalReason(
       { to: joinAddrs(message.to), cc: joinAddrs(message.cc) || undefined, bcc: joinAddrs(message.bcc) || undefined, subject: message.subject, body: message.textBody },
       warnings,
@@ -141,9 +170,17 @@ export class SendCoordinator {
     if (e.status !== 'staged') throw new EmailSendError('not_pending', `${id} is already ${e.status}`)
     if (approvedFingerprint !== e.fingerprint) throw new EmailSendError('needs_reapproval', `${id} changed after it was shown: approve it again`)
     const m = e.message
-    const draft = await this.provider.createDraft({
-      threadId: m.threadId, to: m.to, cc: m.cc.length ? m.cc : undefined, bcc: m.bcc.length ? m.bcc : undefined, subject: m.subject, textBody: m.textBody,
-    })
+    // Claimed before the first wait, so an overlapping approval, restage or release finds it taken.
+    e.status = 'sending'
+    let draft: { id: string }
+    try {
+      draft = await this.provider.createDraft({
+        threadId: m.threadId, to: m.to, cc: m.cc.length ? m.cc : undefined, bcc: m.bcc.length ? m.bcc : undefined, subject: m.subject, textBody: m.textBody,
+      })
+    } catch (err) {
+      e.status = 'staged' // nothing was sent
+      throw err
+    }
     const delay = this.opts.delaySeconds ?? 0
     if (delay > 0) {
       e.status = 'held'
@@ -151,23 +188,48 @@ export class SendCoordinator {
       e.releaseAt = this.clock() + delay * 1000
       return { status: 'held', messageId: draft.id, releaseAt: e.releaseAt }
     }
-    const sent = await this.provider.send(draft.id)
-    e.status = 'sent'
-    e.sentId = sent.id
-    return { status: 'sent', messageId: sent.id }
+    try {
+      const sent = await this.provider.send(draft.id)
+      e.status = 'sent'
+      e.sentId = sent.id
+      return { status: 'sent', messageId: sent.id }
+    } catch (err) {
+      if (certainlyNotSent(err)) { e.status = 'staged'; throw err }
+      throw await this.maybeSent(id, e, err)
+    }
   }
 
-  /** Sends every held message whose delay has passed. Returns the ids sent. */
+  /** Back to staged with a new fingerprint: only a fresh approval, shown the warning, can send it again. */
+  private async maybeSent(id: string, e: Entry, cause: unknown): Promise<EmailSendError> {
+    e.failedSends++
+    e.fingerprint = `${fingerprintMessage(e.message)}#after-failed-send-${e.failedSends}`
+    e.status = 'staged'
+    const off = await offThreadRecipients(this.provider, e.message).catch(() => [])
+    return new EmailSendError('maybe_sent', `${MAYBE_SENT_WARNING} (${cause instanceof Error ? cause.message : String(cause)})`, this.present(id, e, off))
+  }
+
+  /**
+   * Sends every held message whose delay has passed. Returns the ids sent. A failure does not stop the others; the first one is thrown
+   * afterwards. A refusal before the server leaves the message held; any other failure needs a fresh approval and is not retried.
+   */
   async releaseDue(): Promise<string[]> {
     const out: string[] = []
+    let failure: unknown
     for (const [id, e] of this.entries) {
       if (e.status === 'held' && e.draftId && e.releaseAt !== undefined && this.clock() >= e.releaseAt) {
-        const sent = await this.provider.send(e.draftId)
-        e.status = 'sent'
-        e.sentId = sent.id
-        out.push(id)
+        e.status = 'sending'
+        try {
+          const sent = await this.provider.send(e.draftId)
+          e.status = 'sent'
+          e.sentId = sent.id
+          out.push(id)
+        } catch (err) {
+          if (certainlyNotSent(err)) { e.status = 'held'; failure ??= err }
+          else failure ??= await this.maybeSent(id, e, err)
+        }
       }
     }
+    if (failure) throw failure
     return out
   }
 
@@ -198,6 +260,7 @@ export function createProviderSender(provider: EmailProvider): SendEmail {
     if (to.length === 0) throw new EmailSendError('no_recipient', 'A message needs at least one To recipient.')
     const cc = parseAddressList(message.cc)
     const bcc = parseAddressList(message.bcc)
+    refuseGaps(message.subject, message.body)
     const draft = await provider.createDraft({ to, cc: cc.length ? cc : undefined, bcc: bcc.length ? bcc : undefined, subject: message.subject, textBody: message.body })
     const sent = await provider.send(draft.id)
     return { provider: 'account', id: sent.id }

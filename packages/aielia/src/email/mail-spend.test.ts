@@ -10,6 +10,11 @@ import { VOICE_SYSTEM_PROMPT } from './voice.js'
 import { DRAFT_SYSTEM_PROMPT } from './draft.js'
 import { MAIL_INTENT_SYSTEM_PROMPT } from './mail-intent.js'
 import { MAIL_SUMMARISE_SYSTEM_PROMPT } from './mail-tools.js'
+import { JUNK_SYSTEM_PROMPT } from './junk.js'
+import { SENDER_SYSTEM_PROMPT } from './sender-profile.js'
+import { FILING_SYSTEM_PROMPT } from './filing-suggestions.js'
+import { RESOLVE_FOLDERS_SYSTEM_PROMPT } from './local-source.js'
+import { MAIL_ASK_SYSTEM_PROMPT } from './workbench.js'
 import { RULE_PROPOSE_SYSTEM_PROMPT, RULE_JUDGE_SYSTEM_PROMPT } from './rules.js'
 import { buildMailSystemPrompt } from './mail-chat.js'
 import {
@@ -45,6 +50,11 @@ describe('mail call types', () => {
     ['mail_rule_propose', RULE_PROPOSE_SYSTEM_PROMPT],
     ['mail_rule_match', RULE_JUDGE_SYSTEM_PROMPT],
     ['mail_chat', buildMailSystemPrompt()],
+    ['mail_spam', JUNK_SYSTEM_PROMPT],
+    ['mail_sender', SENDER_SYSTEM_PROMPT],
+    ['mail_filing', FILING_SYSTEM_PROMPT],
+    ['mail_folders', RESOLVE_FOLDERS_SYSTEM_PROMPT],
+    ['mail_ask', MAIL_ASK_SYSTEM_PROMPT],
     ['mail_chat', buildMailSystemPrompt([{ id: 'n', target: { kind: 'thread', threadId: 't1' }, text: 'a note', at: 'x' } as never])],
   ]
 

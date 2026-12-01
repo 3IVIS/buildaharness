@@ -295,6 +295,35 @@ describe('/layers settings|on|off|reset', () => {
 })
 
 describe('/config', () => {
+  it('explains planMode in the listing, and /config set planMode gated persists', async () => {
+    const { cli, configStore } = await setupCli()
+    const lines = captureOutput()
+
+    await cli.dispatchLine('/config set planMode gated')
+    expect(await configStore.load()).toMatchObject({ planMode: 'gated' })
+
+    lines.length = 0
+    await cli.dispatchLine('/config')
+    expect(lines.join('\n')).toMatch(/planMode\s+gated/)
+    expect(lines.join('\n')).toContain('Durable plans are off by default')
+  })
+
+  it('"don\'t ask again" is not offered or kept for a request that could not be risk-assessed (UNKNOWN)', async () => {
+    const assistant = new PersonalAssistant({ llmClient: new FakeLLMClient() })
+    vi.spyOn(assistant, 'turn').mockImplementation(async (_message, options) =>
+      options?.approved ? { status: 'ok', reply: 'done' } : { status: 'needs_approval', reply: null, riskLevel: 'UNKNOWN', reason: 'could not assess' },
+    )
+    const askSelect = vi.fn().mockResolvedValue('y')
+    const { cli } = await setupCli({ assistant, askSelect })
+    captureOutput()
+
+    await cli.dispatchLine('do the first thing')
+    await cli.dispatchLine('do the second thing')
+
+    expect(askSelect).toHaveBeenCalledTimes(2)
+    expect(askSelect.mock.calls[0]![1].map((o: { key: string }) => o.key)).toEqual(['y', 'n'])
+  })
+
   it('bare /config lists every key at its current (default) value', async () => {
     const { cli } = await setupCli()
     const lines = captureOutput()

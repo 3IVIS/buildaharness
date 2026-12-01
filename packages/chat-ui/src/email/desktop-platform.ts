@@ -3,8 +3,6 @@ import {
   SecretStoreError,
   SessionFallbackSecretStore,
   type AssistantConfig,
-  type NetworkPort,
-  type NetworkRequest,
   type SecretStore,
 } from '@buildaharness/aielia'
 import type { ILLMClient } from '@buildaharness/runtime'
@@ -20,28 +18,12 @@ export const EMAIL_CHAT_TOOLS: readonly string[] = []
 
 /** What Email needs from the desktop app, behind the interfaces of F7. */
 export interface EmailDesktopPlatform {
-  /** Mail network calls, made by Rust. The webview never holds a token and never gets a general fetch. */
-  network: NetworkPort
   /** Mail secrets, kept by Rust in the OS keychain by account id. */
   secrets: SecretStore
   /** The app's own model connection (no second sign-in), with no file or shell tools. */
   llm: ILLMClient
   tools: readonly string[]
   hostName: 'app'
-}
-
-/** Mail requests are made from Rust, which limits them to the mail providers' hosts; the page only describes the request. */
-export function tauriNetworkPort(invoke: Invoke): NetworkPort {
-  return async (req: NetworkRequest) => {
-    if (req.signal?.aborted) throw new Error('request aborted')
-    const res = await invoke<{ status: number; headers: Record<string, string>; body: string }>('mail_request', {
-      url: req.url,
-      method: req.method ?? 'GET',
-      headers: req.headers ?? {},
-      body: req.body ?? null,
-    })
-    return { status: res.status, headers: res.headers, text: async () => res.body }
-  }
 }
 
 /** Prefix of the Rust error that means there is no usable keyring (typically Linux without a Secret Service). */
@@ -71,7 +53,6 @@ export async function desktopEmailPlatform(config: AssistantConfig, invokeFn?: I
   const [{ TauriClaudeCliLLMClient }, core] = await Promise.all([import('../tauri-claude-cli-llm-client'), invokeFn ? Promise.resolve(undefined) : import('@tauri-apps/api/core')])
   const invoke = invokeFn ?? (core!.invoke as Invoke)
   return {
-    network: tauriNetworkPort(invoke),
     secrets: new SessionFallbackSecretStore(tauriSecretStore(invoke), onSessionOnly),
     llm: createLlmClient(config, { claudeCli: () => new TauriClaudeCliLLMClient() }),
     tools: EMAIL_CHAT_TOOLS,

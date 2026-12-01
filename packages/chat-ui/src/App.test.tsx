@@ -11,6 +11,8 @@ interface FakeTranscriptEntry {
   content: string
 }
 
+const { recordDeclinedRequest } = vi.hoisted(() => ({ recordDeclinedRequest: vi.fn(async (_sessionId: string, _message: string, _reason: string) => {}) }))
+
 vi.mock('@buildaharness/aielia', async () => {
   const actual = await vi.importActual<typeof import('@buildaharness/aielia')>('@buildaharness/aielia')
   return {
@@ -90,6 +92,11 @@ vi.mock('@buildaharness/aielia', async () => {
           getTranscript: vi.fn(async () => transcript),
           getPlanState: vi.fn(async () => null),
           clearSession: vi.fn(async () => { transcript = [] }),
+          recordDeclinedRequest: vi.fn(async (sessionId: string, message: string, reason: string) => {
+            await recordDeclinedRequest(sessionId, message, reason)
+            // The fake already holds the pending user message; the real one appends the pair here.
+            transcript.push({ role: 'assistant', content: `(Declined — ${reason} No action was taken.)` })
+          }),
           undoLastTurn: vi.fn(async () => {
             if (transcript.length === 0) return { undone: false }
             const dropCount = transcript[transcript.length - 1].role === 'assistant' ? 2 : 1
@@ -191,6 +198,35 @@ describe('App', () => {
   })
 
   describe('approval flow — pendingActionId threading for staged actions (T8)', () => {
+    it('Undo after a declined message-level approval removes that exchange, not the one before it', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+
+      await user.type(screen.getByPlaceholderText('Message Aielia…'), 'first message{Enter}')
+      await waitFor(() => expect(screen.getByText('echo: first message')).toBeInTheDocument())
+      await user.type(screen.getByPlaceholderText('Message Aielia…'), 'needs approval please{Enter}')
+      await waitFor(() => expect(screen.getByText('looks risky')).toBeInTheDocument())
+      await user.click(screen.getByRole('button', { name: 'Deny' }))
+      await waitFor(() => expect(recordDeclinedRequest).toHaveBeenCalled())
+      await user.click(screen.getByRole('button', { name: /Undo/ }))
+
+      await waitFor(() => expect(screen.queryByText('needs approval please')).not.toBeInTheDocument())
+      expect(screen.getByText('echo: first message')).toBeInTheDocument()
+    })
+
+    it('Deny on a message-level approval records the declined request, as the CLI does', async () => {
+      const user = userEvent.setup()
+      render(<App />)
+
+      await user.type(screen.getByPlaceholderText('Message Aielia…'), 'needs approval please')
+      await user.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(screen.getByText('looks risky')).toBeInTheDocument())
+      await user.click(screen.getByRole('button', { name: 'Deny' }))
+
+      await waitFor(() => expect(recordDeclinedRequest).toHaveBeenCalledWith(expect.any(String), 'needs approval please', 'looks risky'))
+      expect(recordDeclinedRequest).toHaveBeenCalledTimes(1)
+    })
+
     it('Approve on a staged write/shell/batch action resumes with pendingActionId and actually applies it', async () => {
       const user = userEvent.setup()
       render(<App />)

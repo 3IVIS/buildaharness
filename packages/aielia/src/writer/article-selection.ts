@@ -1,4 +1,5 @@
 import { sentenceAround } from './article-marks.js'
+import { parseSections } from './article-sections.js'
 
 /**
  * Growing a selection by units of writing: a sentence, then the paragraph, then the section (a heading and everything under it, down to the next
@@ -27,35 +28,22 @@ function paragraphAround(text: string, start: number, end: number): SelectionRan
   return trimmed(text, before === -1 ? 0 : before + 2, after === -1 ? text.length : after)
 }
 
-function headingLevel(line: string): number {
-  let n = 0
-  while (n < line.length && line[n] === '#') n++
-  return n > 0 && n <= 6 && line[n] === ' ' ? n : 0
-}
-
 /**
  * The sections that hold `start`, the deepest first: its own heading down to the next heading of the same or a higher level, then the section
  * that heading sits in, and so on up. The text before the first heading is a section of its own, and is the only one when there is no heading above `start`.
  */
 function sectionsAround(text: string, start: number): SelectionRange[] {
-  const lines: { at: number; level: number }[] = []
-  let at = 0
-  for (const line of text.split('\n')) {
-    lines.push({ at, level: headingLevel(line) })
-    at += line.length + 1
-  }
+  // The same headings the rest of Write reads: a # line inside fenced code is not one.
+  const lines = parseSections(text).filter((h) => h.level > 0).map((h) => ({ at: h.start, level: h.level }))
   let from = -1
-  for (let i = 0; i < lines.length; i++) if (lines[i].level > 0 && lines[i].at <= start) from = i
-  if (from === -1) {
-    const first = lines.find((l) => l.level > 0)
-    return [trimmed(text, 0, first ? first.at : text.length)]
-  }
+  for (let i = 0; i < lines.length; i++) if (lines[i].at <= start) from = i
+  if (from === -1) return [trimmed(text, 0, lines[0] ? lines[0].at : text.length)]
   const out: SelectionRange[] = []
   let level = Infinity
   for (let i = from; i >= 0; i--) {
-    if (lines[i].level === 0 || lines[i].level >= level) continue
+    if (lines[i].level >= level) continue
     level = lines[i].level
-    const next = lines.slice(i + 1).find((l) => l.level > 0 && l.level <= level)
+    const next = lines.slice(i + 1).find((l) => l.level <= level)
     out.push(trimmed(text, lines[i].at, next ? next.at : text.length))
   }
   return out

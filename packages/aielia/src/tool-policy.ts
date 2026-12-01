@@ -1,3 +1,4 @@
+import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import type { RiskLevel } from './turn-intent-classifier.js'
 
 /**
@@ -83,8 +84,7 @@ export const MAIL_TOOL_CLASSES: Readonly<Record<string, MailToolClass>> = {
 
 /** Class of a mail tool, or undefined for a non-mail tool. An unlisted `mail_*` name is treated as outward (fail safe). */
 export function mailToolClass(toolName: string): MailToolClass | undefined {
-  const known = MAIL_TOOL_CLASSES[toolName]
-  if (known) return known
+  if (Object.prototype.hasOwnProperty.call(MAIL_TOOL_CLASSES, toolName)) return MAIL_TOOL_CLASSES[toolName]
   return toolName.startsWith('mail_') ? 'outward_or_destructive' : undefined
 }
 
@@ -92,6 +92,24 @@ export function mailToolClass(toolName: string): MailToolClass | undefined {
  * control state — file-tools.ts's write_file/run_shell_command unconditional gate, expressed here
  * as policy data instead of duplicated per call site. */
 const ALWAYS_REQUIRE_APPROVAL_TOOLS: ReadonlySet<string> = new Set(['write_file', 'run_shell_command', 'send_email'])
+
+/**
+ * Tools that may run without approval (subject to control state and risk hint below): every tool whose effect class
+ * only reads (tool-effect-class.ts), plus create_reminder, which writes only the user's own reminder list.
+ */
+const UNGATED_TOOLS: ReadonlySet<string> = new Set([
+  ...Object.entries(TOOL_EFFECT_CLASS).filter(([, effect]) => effect === 'read' || effect === 'network').map(([name]) => name),
+  'create_reminder',
+])
+
+/**
+ * Whether this policy knows the tool. An unknown one requires approval, so a new tool with an effect is never
+ * allowed by default: declare it here (or in TOOL_EFFECT_CLASS / MAIL_TOOL_CLASSES). tool-declarations.test.ts
+ * fails for a tool definition that is not declared.
+ */
+export function isDeclaredTool(toolName: string): boolean {
+  return UNGATED_TOOLS.has(toolName) || ALWAYS_REQUIRE_APPROVAL_TOOLS.has(toolName) || Object.prototype.hasOwnProperty.call(MAIL_TOOL_CLASSES, toolName)
+}
 
 export function evaluateToolPolicy(input: ToolPolicyInput): ToolPolicyResult {
   const result = evaluateBase(input)
@@ -132,6 +150,10 @@ function evaluateBase(input: ToolPolicyInput): ToolPolicyResult {
   // requiresApproval: true already takes for the message-level gate.
   if (input.riskHint === 'UNKNOWN') {
     return { decision: 'REQUIRE_APPROVAL', reason: 'risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety' }
+  }
+
+  if (!isDeclaredTool(input.toolName)) {
+    return { decision: 'REQUIRE_APPROVAL', reason: `${input.toolName} is not a declared tool — requiring approval rather than assuming it only reads` }
   }
 
   return {

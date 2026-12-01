@@ -22,6 +22,12 @@ export type PlanRolloutMode = 'gated' | 'legacy'
 
 export const DEFAULT_PLAN_MODE: PlanRolloutMode = 'legacy'
 
+/** What the choice means, in plain words: shown by the CLI's /config and the apps' Settings screen. */
+export const PLAN_MODE_HELP =
+  'Durable plans are off by default ("legacy"): requests are handled directly and no new plan is saved. ' +
+  'With "gated", a request that needs several steps is first drafted as a plan; nothing in it runs until you approve it, ' +
+  'and its progress is saved. A plan you already have carries on either way.'
+
 /**
  * Value-level resolver, shared by every surface: `resolvePlanMode` (CLI, reads
  * `process.env.ASSISTANT_PLAN_MODE`) and chat-ui's `envOverridesFromImportMetaEnv` (browser

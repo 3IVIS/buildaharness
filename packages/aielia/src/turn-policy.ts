@@ -65,3 +65,8 @@ export interface AbandonPolicyInput {
 export function evaluateAbandonPolicy(input: AbandonPolicyInput): boolean {
   return input.hasActivePlan && input.abandonHint
 }
+
+/** Whether "don't ask again" may cover this gate. 'UNKNOWN' means the request could not be assessed at all, so each one is asked. */
+export function canRememberApproval(riskLevel: RiskLevel | undefined): boolean {
+  return riskLevel !== 'UNKNOWN'
+}

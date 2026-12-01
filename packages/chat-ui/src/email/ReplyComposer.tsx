@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { acceptDraftEdit, rejectDraftEdit, type EmailReplyDraft, type SendCoordinator, type StagedSend } from '@buildaharness/aielia'
+import { EmailSendError, acceptDraftEdit, rejectDraftEdit, type EmailReplyDraft, type SendCoordinator, type StagedSend } from '@buildaharness/aielia'
 import { pendingSuggestions, stagedFromDraft } from './reply-compose'
 
 interface ComposerProps {
@@ -51,7 +51,11 @@ export function ReplyComposer({ initial, coordinator, fullScreen, onSent, onClos
   }
   const approve = async (): Promise<void> => {
     if (!staged) return
-    try { const r = await coordinator.approve(staged.id, staged.fingerprint); setStaged(null); onSent?.(r) } catch (e) { setError((e as Error).message) }
+    try { const r = await coordinator.approve(staged.id, staged.fingerprint); setStaged(null); onSent?.(r) } catch (e) {
+      // A send that may have gone out comes back to be approved again, with the warning on it.
+      if (e instanceof EmailSendError && e.staged) setStaged(e.staged)
+      setError((e as Error).message)
+    }
   }
 
   return (

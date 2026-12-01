@@ -51,6 +51,11 @@ export interface WorkbenchOptions {
   window?: ReviewWindow
   now?: () => string
   onEvent?: (e: WorkbenchEvent) => void
+  /** The user's setting for the claim check behind a reply draft, read at each draft. On unless it says false. */
+  factsCheck?: () => boolean
+  /** The model client the claim check calls (the same capped one as `model`). Without it a draft that needs the check says it was not checked. */
+  claimsClient?: Parameters<typeof draftReply>[0]['claimsClient']
+  claimsModel?: string
 }
 
 export interface SpamRow { threadId: string; subject: string; sender: string; reason: string; basis: JunkVerdict['basis'] }
@@ -78,6 +83,9 @@ const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n -
 const MAX_TOOL_STEPS = 5
 /** Model calls in flight at once for the batch reviews: the mail is split into batches of about 20 threads and they are independent. */
 const PARALLEL_CALLS = 3
+
+/** The opening of the question prompt (`ask`); the tool list is added after it. */
+export const MAIL_ASK_SYSTEM_PROMPT = "You answer questions about the user's own mailbox. Tools you can call (read-only):\n"
 
 export class EmailWorkbench {
   readonly triage = new InMemoryTriageStore()
@@ -237,7 +245,7 @@ export class EmailWorkbench {
       // The owner's Junk folder is NOT shown as examples: it holds ordinary newsletters too, and the model copied that. Only not-junk examples are given.
       hamExamples: this.all.filter((m) => this.signals.correspondents.includes(m.from.address.toLowerCase())).slice(0, 20),
       // The reply guard: only the threads called spam are reviewed for replies, in one go.
-      review: async (flagged) => { this.label = 'review of flagged mail'; await triageThreads(flagged, { account: this.account, model: this.model, store: this.triage, concurrency: PARALLEL_CALLS, now: this.now }) },
+      review: async (flagged) => { this.label = 'review of flagged mail'; await triageThreads(flagged, { account: this.account, folders: this.folders, model: this.model, store: this.triage, concurrency: PARALLEL_CALLS, now: this.now }) },
     })
     const vs = (await Promise.all(recent.map((i) => this.junk.get(i.thread.id)))).filter((v): v is JunkVerdict => !!v)
     const rows: SpamRow[] = vs.filter((v) => v.verdict === 'likely_spam').map((v) => {
@@ -339,7 +347,7 @@ export class EmailWorkbench {
     const need: TriageThread[] = []
     for (const id of ids) { const i = this.items.find((x) => x.thread.id === id); if (i && !(await this.triage.get(id))) need.push(i) }
     this.label = 'review for the rule gate'
-    if (need.length) await triageThreads(need, { account: this.account, model: this.model, store: this.triage, concurrency: PARALLEL_CALLS, now: this.now })
+    if (need.length) await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, concurrency: PARALLEL_CALLS, now: this.now })
     const gate = createRuleGate(this.o.cache, { triage: this.triage, correspondents: await correspondentsOf(this.o.cache, this.account), ownAddresses: [this.account.address] })
     const sample = filed.filter((m) => ids.includes(m.threadId))
     const eligible = await eligibleMessageIds(sample, gate)
@@ -373,12 +381,12 @@ export class EmailWorkbench {
   async ask(question: string): Promise<AskResult> {
     this.label = 'chat'
     const tools = MAIL_READ_TOOLS.map((t) => `- ${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.input_schema.properties)}`).join('\n')
-    const system = `You answer questions about the user's own mailbox. Tools you can call (read-only):\n${tools}\n\n` +
+    const prompt = `${MAIL_ASK_SYSTEM_PROMPT}${tools}\n\n` +
       `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>"} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}`
     const transcript = [`Question: ${question}`]
     const cited = new Map<string, string>()
     for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
-      const text = await this.model(system, transcript.join('\n\n'))
+      const text = await this.model(prompt, transcript.join('\n\n'))
       let j: { tool?: unknown; args?: unknown; answer?: unknown }
       try { j = (parseModelJson(text) ?? {}) as typeof j } catch { j = { answer: text } }
       if (typeof j.answer === 'string') return { reply: j.answer, steps: step, cited: [...cited].map(([threadId, subject]) => ({ threadId, subject })) }
@@ -399,6 +407,10 @@ export class EmailWorkbench {
     const item = this.items.find((i) => i.thread.id === threadId)
     if (!item) return { ok: false, reason: 'That thread is not in the loaded mail.' }
     this.label = 'draft reply'
-    return draftReply({ account: this.account, folders: this.folders, thread: item.messages, model: this.model, told, factsCheck: 'off', now: this.now })
+    return draftReply({
+      account: this.account, folders: this.folders, thread: item.messages, model: this.model, told, now: this.now,
+      factsCheck: this.o.factsCheck?.() === false ? 'off' : 'auto',
+      ...(this.o.claimsClient ? { claimsClient: this.o.claimsClient } : {}), ...(this.o.claimsModel ? { claimsModel: this.o.claimsModel } : {}),
+    })
   }
 }

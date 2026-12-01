@@ -1,7 +1,7 @@
 import type { AssistantConfig } from './config.js'
 import { CONFIG_KEYS } from './config.js'
 import { redactUrlCredentials } from './redact-url.js'
-import { ENUM_CHOICES, envOverridesFrom, envVarFor, formatChoices, parseShellNetworkAllowlist } from './config-keys.js'
+import { CONFIG_KEY_HELP, ENUM_CHOICES, envOverridesFrom, envVarFor, formatChoices, parseShellNetworkAllowlist } from './config-keys.js'
 
 /**
  * Pure logic backing cli.ts's /config command family — split out so it's unit-testable in
@@ -11,6 +11,7 @@ import { ENUM_CHOICES, envOverridesFrom, envVarFor, formatChoices, parseShellNet
  */
 
 export { CONFIG_KEYS }
+export { findInvalidNumericSettings } from './config-keys.js'
 
 /** Never printed in full by formatConfigValue — /config shows these masked regardless of value. */
 export const SECRET_CONFIG_KEYS: ReadonlySet<keyof AssistantConfig> = new Set(['authToken', 'apiKey', 'braveApiKey', 'resendApiKey', 'smtpPass'])
@@ -30,27 +31,6 @@ export function isConfigKey(key: string): key is keyof AssistantConfig {
  */
 export function envOverridesFromProcessEnv(env: NodeJS.ProcessEnv): Partial<AssistantConfig> {
   return envOverridesFrom(env, 'cli')
-}
-
-/**
- * Numeric settings that must be positive, finite numbers. An environment variable is parsed with a bare
- * `Number(...)`, so `ASSISTANT_SESSION_COST_LIMIT_USD=abc` arrives as NaN — and every `spent >= NaN` check is
- * false, which silently turns a spending ceiling OFF. Returns the problems found (empty when all are fine) so
- * startup can refuse a broken limit instead of running unguarded.
- */
-const POSITIVE_NUMERIC_KEYS = ['sessionCostLimitUsd', 'sessionCallLimit', 'shellTimeoutMs', 'memoryBudgetChars', 'smtpPort'] as const
-
-export function findInvalidNumericSettings(config: AssistantConfig): string[] {
-  const problems: string[] = []
-  for (const key of POSITIVE_NUMERIC_KEYS) {
-    const value = config[key]
-    if (value === undefined) continue
-    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-      const envVar = ENV_VAR_FOR_CONFIG_KEY[key]
-      problems.push(`${key} must be a positive number (got ${JSON.stringify(value)})${envVar ? `; check ${envVar}` : ''}.`)
-    }
-  }
-  return problems
 }
 
 /** Thrown by parseConfigValue on a value that doesn't fit the target key's type — cli.ts reports .message and leaves the config unchanged. */
@@ -127,7 +107,8 @@ function formatConfigValue(key: keyof AssistantConfig, config: AssistantConfig):
 export function formatConfigListing(config: AssistantConfig, overriddenKeys: ReadonlySet<keyof AssistantConfig>): string {
   const lines = CONFIG_KEYS.map((key) => {
     const pin = overriddenKeys.has(key) ? `  (env-pinned: ${ENV_VAR_FOR_CONFIG_KEY[key]})` : ''
-    return `  ${key.padEnd(14)} ${formatConfigValue(key, config)}${pin}`
+    const help = CONFIG_KEY_HELP[key]
+    return `  ${key.padEnd(14)} ${formatConfigValue(key, config)}${pin}${help ? `\n      ${help}` : ''}`
   })
   return lines.join('\n')
 }

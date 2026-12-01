@@ -9,6 +9,7 @@ import {
   nodeDisplayName,
   classifyError,
   resolveConfig,
+  findInvalidNumericSettings,
   withCostEstimate as sharedWithCostEstimate,
   createLlmClient as createSharedLlmClient,
   checkProxyHealth,
@@ -291,6 +292,12 @@ async function buildAssistant(config: AssistantConfig): Promise<PersonalAssistan
   )
 }
 
+/** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */
+function spendLimitProblem(config: AssistantConfig): string | undefined {
+  const problems = findInvalidNumericSettings(config, 'vite', ['sessionCostLimitUsd', 'sessionCallLimit'])
+  return problems.length > 0 ? `${problems.join(' ')} Fix it under Settings → Limits (empty means no limit).` : undefined
+}
+
 function formatElapsed(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
@@ -392,6 +399,10 @@ export function App(): React.JSX.Element {
   const [goalGraphState, setGoalGraphState] = useState<GoalGraphState | null>(null)
   const assistantRef = useRef<PersonalAssistant | null>(null)
   const configStoreRef = useRef<ConfigStore | null>(null)
+  // Why there is no assistant when a saved spend limit is unusable (see spendLimitProblem).
+  const configProblemRef = useRef<string | undefined>(undefined)
+  // Message-level approvals declined while a turn was running: recorded when it ends, so the pair never lands inside that turn's own messages.
+  const pendingDeclinesRef = useRef<{ message: string; reason: string }[]>([])
   const [layerPins, setLayerPins] = useState<ReadonlySet<string>>(new Set())
   // One conversation per install: the id is remembered so a reload (or reopening the app) shows the chat again instead of starting a new, empty one. "New chat" clears this session's data, it does not need a new id.
   const sessionIdRef = useRef(rememberedSessionId())
@@ -651,7 +662,13 @@ export function App(): React.JSX.Element {
         const approvalIdx = kinds.lastIndexOf('approval')
         return approvalIdx === -1 ? prev : prev.filter((_, i) => i !== approvalIdx)
       }
-      const assistantIdx = kinds.lastIndexOf('assistant')
+      // A declined message-level gate is an exchange too: its card stands where the reply would be.
+      let assistantIdx = prev.length - 1
+      while (assistantIdx >= 0) {
+        const e = prev[assistantIdx]!
+        if (e.kind === 'assistant' || (e.kind === 'approval' && e.resolution === 'denied' && !e.pendingActionId)) break
+        assistantIdx--
+      }
       if (assistantIdx === -1) return prev
       let userIdx = assistantIdx - 1
       while (userIdx >= 0 && kinds[userIdx] !== 'user') userIdx--
@@ -680,6 +697,12 @@ export function App(): React.JSX.Element {
       setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
       if (store instanceof TauriConfigStore) setApiKeyMigrationNotice(store.consumeMigrationNotice())
       setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])))
+      configProblemRef.current = spendLimitProblem(resolved.config)
+      if (configProblemRef.current) {
+        const content = configProblemRef.current
+        setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }])
+        return
+      }
       const assistant = await buildAssistant(resolved.config)
       if (!cancelled) {
         assistantRef.current = assistant
@@ -715,7 +738,12 @@ export function App(): React.JSX.Element {
     setOverriddenKeys(resolved.overriddenKeys)
     // Before the rebuild: layers read their flags per turn, but a hook wired at build time must see the new choice too.
     setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
-    assistantRef.current = await buildAssistant(resolved.config)
+    configProblemRef.current = spendLimitProblem(resolved.config)
+    if (configProblemRef.current) {
+      const content = configProblemRef.current
+      setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }])
+    }
+    assistantRef.current = configProblemRef.current ? null : await buildAssistant(resolved.config)
     setNeedsSetup(false)
     setView('chat')
   }
@@ -757,7 +785,7 @@ export function App(): React.JSX.Element {
         {
           id: newId(),
           kind: 'error',
-          content: 'Aielia is still starting up — try again in a moment.',
+          content: configProblemRef.current ?? 'Aielia is still starting up — try again in a moment.',
           retryable: true,
           retryMessage: message,
           retryApproved: approved,
@@ -905,6 +933,7 @@ export function App(): React.JSX.Element {
         setQueuedUserMessages([])
         setEntries((prev) => [...prev, ...queuedMessages.map((m) => ({ id: m.id, kind: 'user' as const, content: m.content }))])
       }
+      for (const declined of pendingDeclinesRef.current.splice(0)) void recordDecline(declined.message, declined.reason)
       const queued = queuedSettingsRef.current
       queuedSettingsRef.current = null
       if (queued) void handleSaveSettings(queued)
@@ -1050,17 +1079,29 @@ export function App(): React.JSX.Element {
     void runTurn(pendingMessage, true, pendingActionId)
   }
 
-  function handleDeny(entryId: string, pendingMessage: string, pendingActionId?: string): void {
+  /** A declined message-level gate never re-enters turn(), so it is written to the transcript here, as the CLI does (assistant.recordDeclinedRequest). */
+  async function recordDecline(message: string, reason: string): Promise<void> {
+    try {
+      await assistantRef.current?.recordDeclinedRequest(sessionIdRef.current, message, reason)
+    } catch (err) {
+      console.error('[could not record the declined request]', err)
+    }
+  }
+
+  function handleDeny(entryId: string, pendingMessage: string, reason: string, pendingActionId?: string): void {
     setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'approval' ? { ...e, resolution: 'denied' } : e)))
-    // The message-level risk gate (no pendingActionId) never re-enters turn() on decline — see
-    // assistant.ts's own doc comment on that branch, and the local resolution flip above is the
-    // whole story for that case. A staged write/shell/batch-research action is different: it must
+    // The message-level risk gate (no pendingActionId) never re-enters turn() on decline; it is
+    // only recorded. A staged write/shell/batch-research action is different: it must
     // resume via turn({approved: false, pendingActionId}) to actually discard it (batch also needs
     // this to get back the real "here's what I found before stopping" reply) — without this call,
     // Deny only changed local UI state and left the staged action to rot, never applied or
     // discarded (T8).
     if (pendingActionId) {
       void runTurn(pendingMessage, false, pendingActionId)
+    } else if (turnAbortRef.current !== null) {
+      pendingDeclinesRef.current.push({ message: pendingMessage, reason })
+    } else {
+      void recordDecline(pendingMessage, reason)
     }
   }
 
@@ -1279,7 +1320,7 @@ export function App(): React.JSX.Element {
                   pendingActionKind={entry.pendingActionKind}
                   resolution={entry.resolution}
                   onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
-                  onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.pendingActionId)}
+                  onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
                 />
               )
             case 'clarification':

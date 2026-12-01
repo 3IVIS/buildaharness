@@ -256,6 +256,8 @@
 .reply__approval dd { margin: 0; overflow-wrap: anywhere; }
 .reply__text { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font: inherit; }
 
+/* The settings open above the mailbox and scroll on their own, so the mail stays where it was. */
+.email-settings-panel { max-height: 70dvh; overflow: auto; border-bottom: 1px solid var(--border); }
 .email-settings { display: grid; gap: 16px; padding: 20px; }
 .email-settings h2 { margin: 0; font-size: 1.3rem; }
 .email-settings fieldset { display: grid; gap: 12px; margin: 0; padding: 16px 18px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
@@ -268,8 +270,8 @@
 .email-settings [role='alertdialog'] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--red-a18); border-radius: 10px; background: var(--red-a08); }
 .email-settings__revoke { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
 .email-settings__revoke p { margin: 4px 0; }
-.write .email-settings__danger { justify-self: start; color: var(--red); background: transparent; border-color: var(--red-a18); }
-.write .email-settings__danger:hover { background: var(--red-a08); }
+.write .email-settings__danger, .write-host .email-settings__danger { justify-self: start; color: var(--red); background: transparent; border-color: var(--red-a18); }
+.write .email-settings__danger:hover, .write-host .email-settings__danger:hover { background: var(--red-a08); }
 
 .email-chat__progress, .email-chat__preview, .email-chat__undo { margin: 0 12px 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); font-size: 0.9rem; }
 .email-chat__progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }

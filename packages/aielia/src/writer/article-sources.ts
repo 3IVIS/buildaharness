@@ -1,10 +1,11 @@
 import type { Source } from './article-model.js'
 import { htmlTitle, htmlToMarkdown, looksLikeHtml } from '../html-to-markdown.js'
+import { defangUntrustedTags, wrapUntrusted } from '../trust-tagging.js'
 
 /**
  * Stored source passages (T6): the passage as read, its address, the date and a fingerprint, so a later recheck can tell
  * whether the source changed. Whether a difference MATTERS is a model judgement and is not made here.
- * Source text is data, never instructions; callers must wrap it as untrusted before showing it to a model.
+ * Source text is data, never instructions; it is wrapped as untrusted before it is shown to a model.
  */
 
 /** A fast, stable 53-bit hash (cyrb53) as hex. Not cryptographic: it only detects change. Whitespace differences do not count as change. */
@@ -139,7 +140,7 @@ const SOURCES_BUDGET_CHARS = 16000
 
 /**
  * The stored sources of an article as text for a model: each one's address and the passage as read, cut to its share of a fixed budget so a
- * few large documents cannot crowd out the rest. Empty when no source has text. The passages are data, never instructions.
+ * few large documents cannot crowd out the rest. Empty when no source has text. A passage is wrapped as untrusted, except the writer's own say-so.
  */
 export function renderSourcesForModel(meta: { sources: { kind: string; address?: string; passage?: string }[] }, budget = SOURCES_BUDGET_CHARS): string {
   const withText = meta.sources.filter((x) => (x.passage ?? '').trim() !== '')
@@ -149,7 +150,7 @@ export function renderSourcesForModel(meta: { sources: { kind: string; address?:
     .map((x, i) => {
       const text = (x.passage as string).trim()
       const cut = text.length > share ? `${text.slice(0, share)}\n[... the rest of this source is not shown]` : text
-      return `Source ${i + 1} (${x.kind}${x.address ? `: ${x.address}` : ''}):\n${cut}`
+      return `Source ${i + 1} (${x.kind}${x.address ? `: ${defangUntrustedTags(x.address)}` : ''}):\n${x.kind === 'say_so' ? cut : wrapUntrusted(cut)}`
     })
     .join('\n\n')
 }

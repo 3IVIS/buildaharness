@@ -1,5 +1,5 @@
 import type { ILLMClient } from '@buildaharness/runtime'
-import { InMemoryEmailCache, syncForWindow, type EmailProvider, type SettingsStore, type WorkbenchEvent } from '@buildaharness/aielia'
+import { InMemoryEmailCache, syncForWindow, type EmailProvider, type ReviewWindow, type SettingsStore, type WorkbenchEvent } from '@buildaharness/aielia'
 import { assembleMailbox } from './mailbox-assemble'
 import type { SampleMailbox } from './sample-mode'
 
@@ -13,7 +13,8 @@ export interface RemoteMailboxOptions {
   provider: EmailProvider
   /** What the screen calls this mailbox, for example "Fastmail: me@example.org". */
   label: string
-  windowDays?: 7 | 30 | 90 | 365
+  windowDays?: ReviewWindow
+  factsCheck?: () => boolean
   now?: Date
   llm?: ILLMClient
   /** The account's move switch, read each time. */
@@ -23,9 +24,6 @@ export interface RemoteMailboxOptions {
   onProgress?: (done: number, total: number) => void
 }
 
-const modelOf = (llm: ILLMClient) => async (system: string, user: string): Promise<string> =>
-  llm.callChatSync([{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens: 4000 })
-
 /**
  * The live mailbox for a signed-in account, in the same shape as the Apple Mail one: sync the review window into a cache, then hand over to the shared
  * `assembleMailbox`. The account's read switch decides whether the capabilities (and so the model) see this mailbox at all: with it off the mailbox
@@ -34,6 +32,6 @@ const modelOf = (llm: ILLMClient) => async (system: string, user: string): Promi
 export async function createRemoteMailbox(o: RemoteMailboxOptions): Promise<SampleMailbox> {
   const cache = new InMemoryEmailCache()
   await syncForWindow(o.provider, cache, sessionSettings(), o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
-  const model = o.llm && o.provider.account.aieliaMayRead ? modelOf(o.llm) : undefined
-  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(model ? { model } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.canMove ? { canMove: o.canMove } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
+  const llm = o.provider.account.aieliaMayRead ? o.llm : undefined
+  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(llm ? { llm } : {}), ...(o.factsCheck ? { factsCheck: o.factsCheck } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.canMove ? { canMove: o.canMove } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
 }

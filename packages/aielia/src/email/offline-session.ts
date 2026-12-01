@@ -51,9 +51,9 @@ export function sampleTriageModel(labels: Record<string, SyntheticCategory>): Tr
   }
 }
 
-/** The sample draft stand-in: a short fixed acknowledgement with a gap the user must fill. It reads no mail text. */
+/** The sample draft stand-in: a short fixed acknowledgement that states no fact, so it has no gap and can be staged. It reads no mail text. */
 export const sampleDraftModel: DraftModel = async () =>
-  JSON.stringify({ body: 'Thanks for your message. I will get back to you on the details by [[GAP:the date you can commit to]].', statesDatePriceOrCommitment: false })
+  JSON.stringify({ body: 'Thanks for your message. I will get back to you on the details.', statesDatePriceOrCommitment: false })
 
 /** The sample junk stand-in: calls a thread spam only when the generator labelled it a spoofed sender, otherwise unsure. It reads no mail text. */
 export function sampleJunkModel(labels: Record<string, SyntheticCategory>): JunkModel {
@@ -123,7 +123,7 @@ export class OfflineEmailSession {
   /** Triage every thread. Returns how many records were written. */
   async review(): Promise<{ written: number; lines: string[] }> {
     const items = await this.threads()
-    const res = await triageThreads(items, { account: this.provider.account, model: this.triageModel, store: this.store, now: this.now })
+    const res = await triageThreads(items, { account: this.provider.account, folders: await this.provider.listFolders(), model: this.triageModel, store: this.store, now: this.now })
     const lines = [`Reviewed ${items.length} thread(s): ${res.written.length} triaged, ${res.skipped.length} skipped, ${res.unanswered.length} unanswered.`]
     for (const w of res.written) {
       const subject = items.find((i) => i.thread.id === w.threadId)?.thread.subject ?? w.threadId
@@ -216,6 +216,7 @@ export class OfflineEmailSession {
     const r = await draftReply({ account: this.provider.account, folders, thread: messages, model: this.draftModel, now: this.now })
     if (!r.ok) return { lines: [r.reason] }
     await saveReplyDraft(this.provider, r.draft, this.now)
+    if (r.draft.gaps.length > 0) return { lines: ['Draft saved, not staged: it has gaps to fill in first.', r.draft.body, ...r.draft.gaps.map((g) => `- ${g.question}`)] }
     const staged = await this.sender.stage({ threadId: r.draft.threadId, to: r.draft.to, cc: [], bcc: [], subject: r.draft.subject, textBody: r.draft.body })
     this.staged.set(staged.id, staged)
     return { staged, lines: ['Draft staged. Nothing is sent until you approve:', staged.approvalText, `Approve with the fingerprint ${staged.fingerprint}.`] }

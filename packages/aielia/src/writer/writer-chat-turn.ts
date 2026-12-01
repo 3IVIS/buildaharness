@@ -19,7 +19,8 @@ import {
 export interface WriterChatPort {
   articles(): Promise<ArticleRef[]> | ArticleRef[]
   load(): Promise<WriterChatState>
-  save(state: WriterChatState): Promise<void>
+  /** `base` is the state as `load` returned it: given, only what changed since is written, so changes made in between are kept. */
+  save(state: WriterChatState, base?: WriterChatState): Promise<void>
   getActive(): Promise<string | undefined>
   setActive(articleId: string | undefined): Promise<void>
   getPending(): Promise<CaptureOp[] | undefined>
@@ -34,7 +35,7 @@ export interface WriterChatPort {
   styleText?(articleId: string): Promise<string>
   /** What is still open before the article is ready, as plain lines, or '' when nothing is. */
   openItemsText?(articleId: string): Promise<string>
-  /** The article's stored sources as text (address and passage), or '' when there are none. Shown to the answering model so it can use them. */
+  /** The article's stored sources as text (address and passage, outside text wrapped as untrusted), or '' when there are none. Shown to the answering model so it can use them. */
   sourcesText?(articleId: string): Promise<string>
 }
 
@@ -102,7 +103,8 @@ async function captureAndStore(
 ): Promise<CapturedMessage> {
   const { port } = input
   const articles = await port.articles()
-  let state = await port.load()
+  const loaded = await port.load()
+  let state = loaded
   let active = await port.getActive()
   const pending = await port.getPending()
 
@@ -123,7 +125,7 @@ async function captureAndStore(
       state = applied.state
       await port.setPending(undefined)
     }
-    if (result.applied.length > 0 || state !== result.state || (pending && pending.length > 0 && result.articleId)) await port.save(state)
+    if (result.applied.length > 0 || state !== result.state || (pending && pending.length > 0 && result.articleId)) await port.save(state, loaded)
     await port.setActive(active)
   }
   return { state, active, articles, note, status: capturing ? result.status : 'off' }

@@ -1,12 +1,19 @@
-import { EmailWorkbench, type EmailProvider, type InMemoryEmailCache, type Message, type WorkbenchEvent } from '@buildaharness/aielia'
+import type { ILLMClient } from '@buildaharness/runtime'
+import { EmailWorkbench, type EmailProvider, type InMemoryEmailCache, type Message, type ReviewWindow, type WorkbenchEvent } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 
 export interface MailboxPart { provider: EmailProvider; cache: InMemoryEmailCache; suffix: string }
 
+/** The app's model client as the one-call function the shared mail code takes. The host passes a client already wrapped in the spending cap. */
+export const modelOf = (llm: ILLMClient) => async (system: string, user: string): Promise<string> =>
+  llm.callChatSync([{ role: 'system', content: system }, { role: 'user', content: user }], { maxTokens: 4000 })
+
 export interface AssembleOptions {
   /** One model call: system prompt and user text in, the answer out. Without it the mailbox is read-only browsing and the chat says it is not connected. */
-  model?: (system: string, user: string) => Promise<string>
-  windowDays: 7 | 30 | 90 | 365 | 'all'
+  llm?: ILLMClient
+  /** The user's "check the facts of a draft" setting, read at each draft. */
+  factsCheck?: () => boolean
+  windowDays: ReviewWindow
   label: string
   /** True when the server can be asked to search (remote accounts). False for a local program's store. */
   serverSearch: boolean
@@ -32,8 +39,8 @@ export async function assembleMailbox(parts: MailboxPart[], o: AssembleOptions):
   const inbox = (await Promise.all(inboxes.map((f) => loadFolder(f.id)))).flat().sort((a, b) => b.date.localeCompare(a.date))
   const first: EmailProvider = parts[0]!.provider
   let workbench: EmailWorkbench | undefined
-  if (o.model) {
-    workbench = new EmailWorkbench({ provider: first, cache: parts[0]!.cache, model: o.model, window: o.windowDays, ...(o.onEvent ? { onEvent: o.onEvent } : {}), ...(o.now ? { now: () => o.now!.toISOString() } : {}) })
+  if (o.llm) {
+    workbench = new EmailWorkbench({ provider: first, cache: parts[0]!.cache, model: modelOf(o.llm), claimsClient: o.llm, ...(o.factsCheck ? { factsCheck: o.factsCheck } : {}), window: o.windowDays, ...(o.onEvent ? { onEvent: o.onEvent } : {}), ...(o.now ? { now: () => o.now!.toISOString() } : {}) })
     await workbench.refresh()
   }
   const wb = workbench
