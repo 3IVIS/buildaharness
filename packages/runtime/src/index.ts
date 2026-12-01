@@ -68,3 +68,9 @@ export type { InboxMessage, Delivery, InboxReconciler } from './inbox'
 // Progress a surface can render inline
 export { progressText, progressNodeEvent, progressOf } from './progress'
 export type { ProgressEvent, CountProgress, StageProgress, ProgressListener } from './progress'
+// Shared parts (src/parts/README.md)
+export { parseModelJson } from './parts/model-json'
+export { askModel, ModelAnswerError } from './parts/ask-model'
+export type { AskModelRequest, OnUnusable, UnusableAnswer, TextModel } from './parts/ask-model'
+export { UNTRUSTED_TAG, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted, defangUntrustedTags, judgeInjection, withInjectionWarning, buildModelInput } from './parts/untrusted'
+export type { InjectionDetection, JudgeInjectionOptions, ReadDecision, ReadGate, ModelInput } from './parts/untrusted'
