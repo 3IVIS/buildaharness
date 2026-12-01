@@ -299,6 +299,43 @@ jobs:
         working-directory: packages/app-node
         run: npm run build
 
+  doc-triage-reference-package:
+    name: '@buildaharness/doc-triage-reference — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # The app uses the libraries as a user gets them, through their built entry points (dist), so they are built first.
+      - name: Build the libraries it uses
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build:app-node
+
+      - name: Type-check
+        working-directory: packages/doc-triage-reference
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/doc-triage-reference
+        run: npm test
+
+      - name: Build
+        working-directory: packages/doc-triage-reference
+        run: npm run build
+
+      - name: Run the built command line
+        working-directory: packages/doc-triage-reference
+        run: node dist/main.js --version
+
   react-package:
     name: '@buildaharness/react — typecheck, test, build'
     runs-on: ubuntu-latest
@@ -495,6 +532,11 @@ jobs:
       - name: Verify schema.json is up to date
         working-directory: spec
         run: node scripts/gen-json-schema.mjs --check
+
+      # the app design file's schema; the check above has just built spec/dist
+      - name: Verify design.schema.json is up to date
+        working-directory: spec
+        run: node scripts/gen-design-schema.mjs --check
 
   mastra-runner:
     name: 'mastra-runner — build (tsc)'

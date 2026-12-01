@@ -8,6 +8,13 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ## [Unreleased]
 
+### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
+
+- `<id>.app.json`: an app as data. It contains flows (FlowSpec, unchanged) and adds what a flow cannot say: actions,
+  settings, folder and extractor ports, records, judgements, decisions that need a person's yes, hand-written steps.
+  Every object is strict (an unknown key is an error). `validateDesign(raw, catalogue)` also checks references against
+  the part descriptions and accepts only straight-line and if/else actions of shared parts. No change to FlowSpec.
+
 ### Added — `map_nodes`
 
 - Runs a chain of registered nodes once for each item of a list: `over`, `steps` (each a node with `input_map` from

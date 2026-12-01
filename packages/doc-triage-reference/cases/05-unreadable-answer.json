@@ -1,0 +1,28 @@
+{
+  "case_version": "0.1",
+  "name": "unreadable answer",
+  "files": {
+    "a.txt": "Pay by Friday."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": "Sorry, I cannot do that."
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.txt": "unanswered"
+      }
+    ],
+    "records": {}
+  }
+}

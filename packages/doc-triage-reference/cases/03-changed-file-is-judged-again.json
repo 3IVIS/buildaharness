@@ -1,0 +1,67 @@
+{
+  "case_version": "0.1",
+  "name": "changed file is judged again",
+  "files": {
+    "a.txt": "Pay by Friday.",
+    "b.txt": "Lunch notes."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You review documents"
+      },
+      "reply": {
+        "json": {
+          "judged": [
+            {
+              "documentId": "a.txt",
+              "needsAction": true,
+              "reason": "Payment due.",
+              "due": "Friday"
+            },
+            {
+              "documentId": "b.txt",
+              "needsAction": false,
+              "reason": "Only notes."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "review"
+    },
+    {
+      "write": {
+        "a.txt": "Pay by Friday, and by Monday too."
+      }
+    },
+    {
+      "run": "review"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {},
+      {
+        "user": "<untrusted_external_content>\nDocument: a.txt\n\nPay by Friday, and by Monday too.\n</untrusted_external_content>"
+      }
+    ],
+    "outcomes": [
+      {
+        "a.txt": "written",
+        "b.txt": "written"
+      },
+      {
+        "a.txt": "written",
+        "b.txt": "alreadyDone"
+      }
+    ],
+    "files": {
+      "a.txt": "Pay by Friday, and by Monday too.",
+      "b.txt": "Lunch notes."
+    }
+  }
+}

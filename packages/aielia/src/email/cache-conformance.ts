@@ -13,7 +13,8 @@ export interface CacheConformanceCheck {
 
 /** Time bound for listing a window out of `LARGE_CACHE_SIZE` messages on the in-memory cache. */
 export const LARGE_CACHE_SIZE = 50_000
-export const LARGE_WINDOW_BOUND_MS = 2_000
+// A bound that only catches a scan of every message (quadratic or full-table), not a benchmark: a loaded machine running the whole suite took over 2 s on the fake IndexedDB.
+export const LARGE_WINDOW_BOUND_MS = 5_000
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(`cache conformance: ${msg}`)

@@ -16,7 +16,10 @@
     "define.ts",
     "editor.ts",
     "editor-types.ts",
-    "support-matrix.ts"
+    "support-matrix.ts",
+    "design.ts",
+    "design-schema.ts",
+    "design-validate.ts"
   ],
   "exclude": [
     "dist",

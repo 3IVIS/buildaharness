@@ -47,6 +47,10 @@ jobs:
         working-directory: spec
         run: node scripts/gen-json-schema.mjs --check
 
+      - name: Verify design.schema.json is up to date
+        working-directory: spec
+        run: node scripts/gen-design-schema.mjs --check
+
       # ── Validate all 5 reference flows against the schema ────────────────
       - name: Validate reference flows
         run: npm test -- --reporter=verbose

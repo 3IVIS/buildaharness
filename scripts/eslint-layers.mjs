@@ -37,6 +37,12 @@ export const LAYERS = {
     name: '@buildaharness/node-service',
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node'],
   },
+  // A hand-written app on the shared parts, the target the generator's output is compared with. It uses only the libraries'
+  // published entry points; nothing imports it.
+  'packages/doc-triage-reference': {
+    name: '@buildaharness/doc-triage-reference',
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/app-node'],
+  },
   'packages/react': { name: '@buildaharness/react', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/canvas': { name: '@buildaharness/canvas', mayImport: ['spec', 'packages/nodes'] },
   'packages/compiler': { name: '@buildaharness/compiler', mayImport: ['spec', 'packages/nodes'] },

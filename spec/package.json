@@ -14,6 +14,12 @@
       "import": "./dist/esm/editor.js",
       "require": "./dist/cjs/editor.js",
       "default": "./dist/esm/editor.js"
+    },
+    "./design": {
+      "types": "./dist/cjs/design.d.ts",
+      "import": "./dist/esm/design.js",
+      "require": "./dist/cjs/design.js",
+      "default": "./dist/esm/design.js"
     }
   },
   "main": "./dist/cjs/schema.js",
@@ -23,6 +29,10 @@
     "schema.json",
     "schema.ts",
     "define.ts",
+    "design.ts",
+    "design-schema.ts",
+    "design-validate.ts",
+    "design.schema.json",
     "editor.ts",
     "editor-types.ts",
     "support-matrix.ts",
@@ -33,7 +43,8 @@
     "typecheck": "tsc -p tsconfig.build.json --noEmit",
     "gen:json-schema": "node scripts/gen-json-schema.mjs",
     "validate:example": "node scripts/validate-example.cjs",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "gen:design-schema": "node scripts/gen-design-schema.mjs"
   },
   "peerDependencies": {
     "zod": ">=3.22.0"
@@ -66,6 +77,9 @@
     "*": {
       "editor": [
         "./dist/cjs/editor.d.ts"
+      ],
+      "design": [
+        "./dist/cjs/design.d.ts"
       ]
     }
   }

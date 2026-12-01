@@ -22,6 +22,7 @@ export default defineConfig({
       '@buildaharness/runtime/approval': resolve(__dirname, 'packages/runtime/src/approval.ts'),
       '@buildaharness/runtime/changes': resolve(__dirname, 'packages/runtime/src/changes.ts'),
       '@buildaharness/runtime/app': resolve(__dirname, 'packages/runtime/src/app.ts'),
+      '@buildaharness/runtime/testkit': resolve(__dirname, 'packages/runtime/src/testkit.ts'),
       '@buildaharness/app-node': resolve(__dirname, 'packages/app-node/src/index.ts'),
       '@buildaharness/runtime': resolve(__dirname, 'packages/runtime/src/index.ts'),
       '@buildaharness/react': resolve(__dirname, 'packages/react/src/index.ts'),
