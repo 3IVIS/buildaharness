@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { SemanticHypothesisProposal } from '@buildaharness/harness'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 /** Marks a proposer-facing note that carries competing explanations (see AgentLoop.createHarnessProposer). */
 export const HYPOTHESIS_NOTE_PREFIX = '[hypotheses] '
@@ -80,33 +80,32 @@ export async function proposeCompetingExplanations(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<SemanticHypothesisProposal[] | null> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: PROPOSE_PROMPT },
-        { role: 'user', content: JSON.stringify({ request: input.request, observations: input.observations.slice(-12), beliefs: input.beliefs.slice(-12) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: PROPOSE_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { hypotheses?: unknown }
-    if (!Array.isArray(parsed.hypotheses)) return null
-    const out: SemanticHypothesisProposal[] = []
-    for (const h of parsed.hypotheses as Array<Record<string, unknown>>) {
-      if (typeof h?.explanation !== 'string' || !h.explanation.trim()) continue
-      out.push({
-        explanation: h.explanation.trim(),
-        predicted_observations: asStrings(h.predicted_observations),
-        ...(typeof h.separating_check === 'string' && h.separating_check.trim() ? { separating_check: h.separating_check.trim() } : {}),
-        ...(typeof h.confidence === 'number' && Number.isFinite(h.confidence) ? { confidence: Math.min(1, Math.max(0, h.confidence)) } : {}),
-      })
-      if (out.length === MAX_HYPOTHESES) break
-    }
-    // One explanation is not a competition.
-    return out.length >= 2 ? out : null
-  } catch {
-    return null
-  }
+  return askModel<SemanticHypothesisProposal[], null>({
+    client: llmClient,
+    system: PROPOSE_PROMPT,
+    input: { request: input.request, observations: input.observations.slice(-12), beliefs: input.beliefs.slice(-12) },
+    schema: PROPOSE_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { hypotheses } = parsed as { hypotheses?: unknown }
+      if (!Array.isArray(hypotheses)) return undefined
+      const out: SemanticHypothesisProposal[] = []
+      for (const h of hypotheses as Array<Record<string, unknown>>) {
+        if (typeof h?.explanation !== 'string' || !h.explanation.trim()) continue
+        out.push({
+          explanation: h.explanation.trim(),
+          predicted_observations: asStrings(h.predicted_observations),
+          ...(typeof h.separating_check === 'string' && h.separating_check.trim() ? { separating_check: h.separating_check.trim() } : {}),
+          ...(typeof h.confidence === 'number' && Number.isFinite(h.confidence) ? { confidence: Math.min(1, Math.max(0, h.confidence)) } : {}),
+        })
+        if (out.length === MAX_HYPOTHESES) break
+      }
+      // One explanation is not a competition.
+      return out.length >= 2 ? out : undefined
+    },
+    onUnusable: { failOpen: () => null },
+  })
 }
 
 /** One bounded LLM call: which of the explanations do these observations rule out? Fails open — null. */
@@ -117,27 +116,26 @@ export async function judgeHypothesesAgainstEvidence(
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<{ contradicted: Array<{ id: string; reason?: string }> } | null> {
   if (input.hypotheses.length === 0 || input.observations.length === 0) return null
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: JUDGE_PROMPT },
-        { role: 'user', content: JSON.stringify({ hypotheses: input.hypotheses, observations: input.observations.slice(-12) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: JUDGE_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { contradicted?: unknown }
-    if (!Array.isArray(parsed.contradicted)) return null
-    const known = new Set(input.hypotheses.map((h) => h.id))
-    const contradicted: Array<{ id: string; reason?: string }> = []
-    for (const c of parsed.contradicted as Array<Record<string, unknown>>) {
-      if (typeof c?.id !== 'string' || !known.has(c.id)) continue
-      contradicted.push({ id: c.id, ...(typeof c.reason === 'string' && c.reason.trim() ? { reason: c.reason.trim() } : {}) })
-    }
-    return { contradicted }
-  } catch {
-    return null
-  }
+  return askModel<{ contradicted: Array<{ id: string; reason?: string }> }, null>({
+    client: llmClient,
+    system: JUDGE_PROMPT,
+    input: { hypotheses: input.hypotheses, observations: input.observations.slice(-12) },
+    schema: JUDGE_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const answer = parsed as { contradicted?: unknown }
+      if (!Array.isArray(answer.contradicted)) return undefined
+      const known = new Set(input.hypotheses.map((h) => h.id))
+      const contradicted: Array<{ id: string; reason?: string }> = []
+      for (const c of answer.contradicted as Array<Record<string, unknown>>) {
+        if (typeof c?.id !== 'string' || !known.has(c.id)) continue
+        contradicted.push({ id: c.id, ...(typeof c.reason === 'string' && c.reason.trim() ? { reason: c.reason.trim() } : {}) })
+      }
+      return { contradicted }
+    },
+    onUnusable: { failOpen: () => null },
+  })
 }
 
 /** The proposer-facing note: the competing explanations and what would tell them apart. */

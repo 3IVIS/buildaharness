@@ -25,9 +25,16 @@ export default defineConfig({
 
   build: {
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      // one entry per `exports` subpath in package.json
+      entry: {
+        index: resolve(__dirname, 'src/index.ts'),
+        'tool-args': resolve(__dirname, 'src/tool-args.ts'),
+        web: resolve(__dirname, 'src/web.ts'),
+        approval: resolve(__dirname, 'src/approval.ts'),
+        changes: resolve(__dirname, 'src/changes.ts'),
+        app: resolve(__dirname, 'src/app.ts'),
+      },
       formats: ['es'],
-      fileName: 'index',
     },
     // Keep @buildaharness/harness a real runtime dependency rather than bundling
     // a second copy into this package's dist (class identity / instanceof would

@@ -54,3 +54,87 @@ if (input.ok) prompt.push(input.text)   // already wrapped
 ```
 
 A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
+
+## Model client with a spending cap
+
+```ts
+const meter = await createCapMeter(store, { backend, model }, { keys: { total: 'app:spent-usd', byType: 'app:spent-by-type' } })
+const llm = createCappedClient(client, meter, { getCapUsd: () => settings.capUsd, classify: (m) => callTypeByOpening(m, TYPES)?.id ?? 'chat', cachedTypes: ['chat'] })
+await askModel({ client: withCallType(llm, 'support'), ... })   // the caller names the call
+const model = textModelOf(llm)                                  // (system, user) => text, for code that must not hold a client
+meter.spentUsd(); meter.byType(); meter.unpricedModels()
+```
+
+- **Ports:** a `SettingsStore` (totals survive a restart), and the app's call types. The part knows none.
+- **Call type:** the name from `withCallType` wins; else `classify`; else the call counts in the total only.
+- **Failure:** once the total reaches the cap no call starts, with `SpendCapReachedError`. A call already running is not cut off, so the total can pass the cap by what is in flight.
+- **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. `'allow'` lets it run at $0; show `unpricedModels()`. The claude CLI is exempt.
+- **Not counted:** a client that reports no usage at all.
+- **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
+
+## Settings store
+
+`SettingsStore` is `getSetting(key)` / `setSetting(key, value)`, async. A key never written reads as undefined; what was written is read back as the caller stored it, so validate on read. `createMemorySettingsStore()` is the in-memory one, for tests and values rebuilt on the next start. Removing a key is not part of it.
+
+## Approval bound to what was shown
+
+```ts
+const approvals = createApprovals({
+  store: fileStore(fs, `${root}/.pending-actions`),     // or memoryStore()
+  kinds: { write: fileWriteKind(fs, root), shell: shellKind(fs, root, execute), send: mySendKind },
+})
+const p = await approvals.stage('write', { path: 'a.txt', content })   // show p.shown
+const r = await approvals.approve(p.id, p.fingerprint)                  // what was shown, and nothing else
+```
+
+- **A kind:** `parse` (the stored record is untrusted), `preview` (no effects; returns `shown` and `basis`), `apply`, and optionally `lockKey` and `maybeAppliedWarning`.
+- **Binding:** the fingerprint is SHA-256 of `{kind, payload, basis}`, so a kind must put into `basis` every state that must not move. Approval also asks again when a warning appears that was not shown, or the action stops being reversible. `get` and `list` compute the preview afresh; a stored preview is never shown for a record that can be approved.
+- **Items:** only ids that were shown are applied, and of those only the ones the preview still lists. Newly listed ones are not applied.
+- **Results:** `applied` (with `next` for a chain), `refused` (`unknown`, `in_progress`, `changed` with the new preview, `invalid`), `not_applied` (the kind threw `NotAppliedError`, or the signal had aborted; still pending), `outcome_unknown` (any other throw).
+- **May have happened:** after `outcome_unknown` the record is pending again with a warning and a new fingerprint, so only a new approval carrying the warning runs it. A claim left by a process that ended is never run; `recover(id)` makes it approvable with the same warning, and must only be called when nothing else can still be running it.
+- **Limits:** one winner per record across processes needs `FsBackend.rename`; `lockKey` orders actions within one `createApprovals` only. Never offer `approve` to a model as a tool. A kind's error text reaches the caller as is.
+- **Ports:** `PendingStore`, `FsBackend`, shell executor, clock. `fileStore`'s `decode` reads records written in another shape.
+
+## Change log and undo
+
+```ts
+const log = createChangeLog({
+  kind: 'file', subject: fileSubject(fs, root), ceiling: 200,
+  store: adapterLogStore(adapter, { prefix: 'changes:', retain: 20 }),
+})
+const preview = await log.preview([{ id: 'a.txt', next: () => 'new text' }])
+const done = await log.apply(preview, { label: 'write a.txt', confirmed: true })   // confirmed: needed above one item
+await log.undo((await log.latestUndoable())!.actionId)
+```
+
+- **Subject:** `read`, `write` (a result per change), `same`; optionally `halfway`, for a write of several steps whose own half-done state a later undo may continue from. `null` means "does not exist".
+- **Apply:** rows that changed since the preview are left alone and reported. The record is stored as `applying` before the write; if it cannot be stored, nothing is written. A failed write logs whatever did change.
+- **Undo:** an item that changed since is never overwritten; it is reported (`changed_since`, `not_found`, `failed`). Items already as they were count as restored, so a cut-off undo can be run again. A refusal is returned in `refused`.
+- **Interrupted record:** settled from the current state when next listed or undone. One that cannot be read stays `applying`.
+- **Effects done elsewhere** (a shell command): `workspaceSnapshot` before and after, `snapshotEntries`, then `log.record`. Entries marked `unchecked` are restored without the changed-since check, and the preview names them.
+- **As an approved action:** `undoKind(log)`, payload `{actionId}`.
+- **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
+- **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+## Job with progress and stop
+
+```ts
+const runner = createJobRunner({ spend: meter, activity: createActivityLog(store, 'app:activity'), pending: { store, key: 'app:pending' } })
+const job = runner.start('verify', async (ctx) => {
+  for (const [i, claim] of claims.entries()) {
+    ctx.checkpoint()
+    ctx.progress({ kind: 'count', label: 'Checking', done: i, total: claims.length })
+    await check(claim, ctx.signal)
+  }
+}, { label: 'Check claims' })
+job.subscribe(render)
+job.stop('soft')                   // or 'hard'
+const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, usd, calls; never rejects
+```
+
+- **Stop:** `soft` ends at the next `checkpoint`. `hard` also aborts `signal` and ends the wait at once; the work may still finish, its reports are dropped and its next `checkpoint` throws. With `onHardStop: 'wait'` a hard stop aborts the signal but waits for the work.
+- **Done despite a stop:** `stopRequested` is true.
+- **Records:** kind, end, time and cost only; never the label or an error. `job.recorded` resolves when written. A failed write never fails the job.
+- **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
+- **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
+- **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.

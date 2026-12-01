@@ -1,5 +1,5 @@
 import type { Message } from './model.js'
-import { defangUntrustedTags } from '../trust-tagging.js'
+import { defangUntrustedTags } from '../shared-parts.js'
 
 /**
  * Untrusted-mail flagging (F9). Wrapping itself happens at the F8 choke point (`buildMailModelInput` calls

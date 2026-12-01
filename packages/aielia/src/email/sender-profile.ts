@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Account, Folder, Message } from './model.js'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson } from '../shared-parts.js'
 import { buildMailModelInput } from './model-input.js'
 import { structuralMailFlags, MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import { mapLimit } from './concurrency.js'

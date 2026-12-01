@@ -1,12 +1,7 @@
-import type { ILLMClient } from '@buildaharness/runtime'
-import { InMemoryEmailCache, syncForWindow, type EmailProvider, type ReviewWindow, type SettingsStore, type WorkbenchEvent } from '@buildaharness/aielia'
+import { createMemorySettingsStore, type ILLMClient } from '@buildaharness/runtime'
+import { InMemoryEmailCache, syncForWindow, type EmailProvider, type ReviewWindow, type WorkbenchEvent } from '@buildaharness/aielia'
 import { assembleMailbox } from './mailbox-assemble'
 import type { SampleMailbox } from './sample-mode'
-
-const sessionSettings = (): SettingsStore => {
-  const m = new Map<string, unknown>()
-  return { getSetting: async (k: string) => m.get(k), setSetting: async (k: string, v: unknown) => { m.set(k, v) } }
-}
 
 export interface RemoteMailboxOptions {
   /** A provider for a signed-in account (IMAP, Graph, Gmail), already wrapped in `GuardedProvider` so a switched-off action is refused before it reaches the server. */
@@ -31,7 +26,7 @@ export interface RemoteMailboxOptions {
  */
 export async function createRemoteMailbox(o: RemoteMailboxOptions): Promise<SampleMailbox> {
   const cache = new InMemoryEmailCache()
-  await syncForWindow(o.provider, cache, sessionSettings(), o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
+  await syncForWindow(o.provider, cache, createMemorySettingsStore(), o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
   const llm = o.provider.account.aieliaMayRead ? o.llm : undefined
   return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(llm ? { llm } : {}), ...(o.factsCheck ? { factsCheck: o.factsCheck } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.canMove ? { canMove: o.canMove } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
 }

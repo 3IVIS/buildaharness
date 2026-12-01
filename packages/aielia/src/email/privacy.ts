@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { Account, Folder, Message } from './model.js'
-import type { SettingsStore } from '../writer/write-permissions.js'
+import type { SettingsStore } from '../shared-parts.js'
 
 /**
  * Privacy controls for mail (decision 6): whether Aielia may read an account at all, and exclusions by folder and by sender.

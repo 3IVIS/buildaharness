@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Link } from './article-model.js'
 
 /**
@@ -106,24 +106,14 @@ export async function proposeDependencies(
   if (meta.sections.length < 2) return { status: 'proposed', meta, added: [], skipped: [] }
   let list: unknown
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            sections: meta.sections.map((s) => {
-              const text = markdown.slice(s.span.start, s.span.end).trim()
-              return { id: s.id, heading: s.heading, text: wrapUntrusted(text.length > MAX_SECTION_CHARS ? `${text.slice(0, MAX_SECTION_CHARS)}…` : text) }
-            }),
-            links: meta.links.filter(isDependency).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind })),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    list = (parseModelJson(response.content) as { links?: unknown })?.links
+    const answer = await askJson(llmClient, 'links', { system: SYSTEM_PROMPT, input: {
+      sections: meta.sections.map((s) => {
+        const text = markdown.slice(s.span.start, s.span.end).trim()
+        return { id: s.id, heading: s.heading, text: wrapUntrusted(text.length > MAX_SECTION_CHARS ? `${text.slice(0, MAX_SECTION_CHARS)}…` : text) }
+      }),
+      links: meta.links.filter(isDependency).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind })),
+    }, schema: SCHEMA, model, onUsage })
+    list = (answer as { links?: unknown })?.links
   } catch (e) {
     return { ...failed, reason: e instanceof Error ? e.message : String(e) }
   }

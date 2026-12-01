@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { askJson } from './ask-json.js'
 import type { ArticleMeta } from './article-model.js'
 import { proposeSuggestion } from './article-suggestions.js'
 import { renderSourcesForModel } from './article-sources.js'
@@ -60,16 +60,8 @@ export async function suggestEdits(
       input.meta.id,
       [{ id: input.meta.id, title: input.meta.title }],
     )
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        ...chatHistoryMessages(input.history),
-        { role: 'user', content: JSON.stringify({ article: input.markdown, instruction: input.instruction, styleGuide: renderStyleGuide(input.meta) || undefined, sources: renderSourcesForModel(input.meta) || undefined, focus: input.focus ? input.markdown.slice(input.focus.start, input.focus.end) : undefined, writerRecord: record.trim(), ideas: (input.meta.ideas ?? []).filter((i) => input.ideaIds?.includes(i.id)).map((i) => ({ id: i.id, text: i.text, sectionId: i.sectionId })), comments: input.meta.comments.filter((c) => input.commentIds?.includes(c.id)).map((c) => ({ id: c.id, label: c.label, text: c.text, decision: c.decision })), sections: input.meta.sections.filter((x) => input.sectionIds?.includes(x.id)).map((x) => ({ id: x.id, heading: x.heading, reason: x.review.reason })) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    list = (parseModelJson(response.content) as { suggestions?: unknown })?.suggestions
+    const answer = await askJson(llmClient, 'edits', { system: SYSTEM_PROMPT, input: { article: input.markdown, instruction: input.instruction, styleGuide: renderStyleGuide(input.meta) || undefined, sources: renderSourcesForModel(input.meta) || undefined, focus: input.focus ? input.markdown.slice(input.focus.start, input.focus.end) : undefined, writerRecord: record.trim(), ideas: (input.meta.ideas ?? []).filter((i) => input.ideaIds?.includes(i.id)).map((i) => ({ id: i.id, text: i.text, sectionId: i.sectionId })), comments: input.meta.comments.filter((c) => input.commentIds?.includes(c.id)).map((c) => ({ id: c.id, label: c.label, text: c.text, decision: c.decision })), sections: input.meta.sections.filter((x) => input.sectionIds?.includes(x.id)).map((x) => ({ id: x.id, heading: x.heading, reason: x.review.reason })) }, schema: SCHEMA, model, onUsage, history: chatHistoryMessages(input.history) })
+    list = (answer as { suggestions?: unknown })?.suggestions
   } catch {
     return failed
   }

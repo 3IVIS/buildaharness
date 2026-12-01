@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { BeliefCandidate } from './contradiction-checker.js'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 const REVIEW_SCHEMA = {
   type: 'object',
@@ -72,19 +72,18 @@ export async function checkSemanticReviewConflict(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<{ conflict: boolean; reason?: string }> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ changeDescription, highConfidenceBeliefs, hypothesisPredictions }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: REVIEW_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { conflict?: unknown; reason?: unknown }
-    if (parsed.conflict !== true) return { conflict: false }
-    return { conflict: true, reason: typeof parsed.reason === 'string' ? parsed.reason : undefined }
-  } catch {
-    return { conflict: false }
-  }
+  return askModel<{ conflict: boolean; reason?: string }>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { changeDescription, highConfidenceBeliefs, hypothesisPredictions },
+    schema: REVIEW_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { conflict, reason } = parsed as { conflict?: unknown; reason?: unknown }
+      if (conflict !== true) return { conflict: false }
+      return { conflict: true, reason: typeof reason === 'string' ? reason : undefined }
+    },
+    onUnusable: { failOpen: () => ({ conflict: false }) },
+  })
 }

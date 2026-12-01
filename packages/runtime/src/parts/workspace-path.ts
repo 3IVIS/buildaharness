@@ -1,0 +1,52 @@
+// Keeping a path inside a workspace folder. Browser-safe: strings, plus the injected backend's `realpath`.
+import type { FsBackend } from '../memory/fs-backend'
+
+/** Thrown instead of returning a falsy value, so a caller cannot proceed past a rejected path by accident. */
+export class PathOutsideWorkspaceError extends Error {
+  constructor(public readonly requestedPath: string) {
+    super(`Path "${requestedPath}" resolves outside the workspace root.`)
+    this.name = 'PathOutsideWorkspaceError'
+  }
+}
+
+const isAbsolute = (path: string): boolean => /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('/') || path.startsWith('\\')
+
+/** Splits on `/` and `\` and knows a drive letter, so a Windows-style `..` is seen as `..`. Output uses forward slashes. */
+function normalizePath(path: string): string {
+  const drive = /^([A-Za-z]:)[\\/]/.exec(path)
+  const absolute = isAbsolute(path)
+  const segments: string[] = []
+  for (const part of (drive ? path.slice(drive[0].length) : path).split(/[\\/]/)) {
+    if (part === '' || part === '.') continue
+    if (part !== '..') segments.push(part)
+    else if (segments.length > 0 && segments[segments.length - 1] !== '..') segments.pop()
+    else if (!absolute) segments.push('..')
+  }
+  return (drive ? drive[1] : '') + (absolute ? '/' : '') + segments.join('/')
+}
+
+/** `requestedPath` resolved against the root; throws if it escapes. String-only: see assertRealPathInWorkspace for symlinks. */
+export function resolveInWorkspace(workspaceRoot: string, requestedPath: string): string {
+  const root = normalizePath(workspaceRoot)
+  const resolved = normalizePath(isAbsolute(requestedPath) ? requestedPath : `${root}/${requestedPath}`)
+  if (resolved !== root && !resolved.startsWith(`${root}/`)) throw new PathOutsideWorkspaceError(requestedPath)
+  return resolved
+}
+
+async function realpathOfNearestExisting(backend: FsBackend, path: string): Promise<string> {
+  try {
+    return await backend.realpath!(path)
+  } catch {
+    const parent = path.slice(0, path.lastIndexOf('/')) || '/'
+    if (parent === path) return path
+    return `${await realpathOfNearestExisting(backend, parent)}${path.slice(parent.length)}`
+  }
+}
+
+/** Follows symlinks on the nearest existing ancestor and checks it is still inside. Does nothing on a backend without `realpath`. */
+export async function assertRealPathInWorkspace(backend: FsBackend, workspaceRoot: string, resolvedPath: string): Promise<void> {
+  if (!backend.realpath) return
+  const realRoot = await backend.realpath(workspaceRoot).catch(() => workspaceRoot)
+  const realTarget = await realpathOfNearestExisting(backend, resolvedPath)
+  if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}/`)) throw new PathOutsideWorkspaceError(resolvedPath)
+}

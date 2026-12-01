@@ -1,5 +1,5 @@
 import type { ChatMessage, ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 import { excludeInjectedBlock, type MemoryService, type StageReviewerResult } from './memory-service.js'
 import type { UserFact, CandidateJudgement } from './fact-extraction.js'
 import type { FactCategory } from './turn-intent-classifier.js'
@@ -205,29 +205,25 @@ export async function proposeMemoryOps(
   const userMessages = buildUserDigest(input.transcript, input.injectedBlock)
   if (userMessages.length === 0) return []
   const lastAssistant = [...input.transcript].reverse().find((m) => m.role === 'assistant')
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: REVIEWER_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            userMessages,
-            lastAssistantReply: lastAssistant ? clip(excludeInjectedBlock(lastAssistant.content, input.injectedBlock), 600) : undefined,
-            existingFacts: input.existingFacts,
-            digests: input.digests,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: OP_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { ops?: unknown }
-    if (!Array.isArray(parsed.ops)) return []
-    return parsed.ops.map(sanitizeOp).filter((o): o is ReviewOp => o !== undefined && o.kind !== 'noop').slice(0, MAX_REVIEW_OPS)
-  } catch {
-    return []
-  }
+  return askModel<ReviewOp[]>({
+    client: llmClient,
+    system: REVIEWER_SYSTEM_PROMPT,
+    input: {
+      userMessages,
+      lastAssistantReply: lastAssistant ? clip(excludeInjectedBlock(lastAssistant.content, input.injectedBlock), 600) : undefined,
+      existingFacts: input.existingFacts,
+      digests: input.digests,
+    },
+    schema: OP_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { ops } = parsed as { ops?: unknown }
+      if (!Array.isArray(ops)) return undefined
+      return ops.map(sanitizeOp).filter((o): o is ReviewOp => o !== undefined && o.kind !== 'noop').slice(0, MAX_REVIEW_OPS)
+    },
+    onUnusable: { failClosed: () => [] },
+  })
 }
 
 /**
@@ -244,39 +240,35 @@ export async function verifyMemoryOps(
 ): Promise<VerifiedReviewOp[]> {
   const notChecked = ops.map((o): VerifiedReviewOp => ({ ...o, verification: 'not_checked' }))
   if (ops.length === 0) return []
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: VERIFIER_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            userMessages: buildUserDigest(input.transcript, input.injectedBlock),
-            ops: ops.map((o, index) => ({
-              index,
-              kind: o.kind,
-              text: o.text,
-              scope: o.scope,
-              evidence: o.evidence,
-              retires: o.kind === 'retire' ? input.existingFacts.find((f) => f.id === o.targetId)?.text : undefined,
-            })),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: VERDICT_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { verdicts?: unknown }
-    if (!Array.isArray(parsed.verdicts)) return notChecked
-    return ops.map((o, i): VerifiedReviewOp => {
-      const v = (parsed.verdicts as Array<Record<string, unknown>>).find((x) => x && x.index === i)
-      if (!v || typeof v.supported !== 'boolean' || typeof v.scopeFits !== 'boolean' || typeof v.generalisesOneOff !== 'boolean') return { ...o, verification: 'not_checked' }
-      const ok = v.supported && v.scopeFits && !v.generalisesOneOff
-      return { ...o, verification: ok ? 'supported' : 'unsupported', reason: !ok && typeof v.reason === 'string' ? v.reason : undefined }
-    })
-  } catch {
-    return notChecked
-  }
+  return askModel<VerifiedReviewOp[]>({
+    client: llmClient,
+    system: VERIFIER_SYSTEM_PROMPT,
+    input: {
+      userMessages: buildUserDigest(input.transcript, input.injectedBlock),
+      ops: ops.map((o, index) => ({
+        index,
+        kind: o.kind,
+        text: o.text,
+        scope: o.scope,
+        evidence: o.evidence,
+        retires: o.kind === 'retire' ? input.existingFacts.find((f) => f.id === o.targetId)?.text : undefined,
+      })),
+    },
+    schema: VERDICT_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { verdicts } = parsed as { verdicts?: unknown }
+      if (!Array.isArray(verdicts)) return undefined
+      return ops.map((o, i): VerifiedReviewOp => {
+        const v = (verdicts as Array<Record<string, unknown>>).find((x) => x && x.index === i)
+        if (!v || typeof v.supported !== 'boolean' || typeof v.scopeFits !== 'boolean' || typeof v.generalisesOneOff !== 'boolean') return { ...o, verification: 'not_checked' }
+        const ok = v.supported && v.scopeFits && !v.generalisesOneOff
+        return { ...o, verification: ok ? 'supported' : 'unsupported', reason: !ok && typeof v.reason === 'string' ? v.reason : undefined }
+      })
+    },
+    onUnusable: { failClosed: () => notChecked },
+  })
 }
 
 /** The facts the reviewer must read through `UserFact` shape — re-exported so the staging method has one type to take. */

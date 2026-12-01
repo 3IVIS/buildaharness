@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson, withCallType } from '@buildaharness/runtime'
 import type { ArticleMeta } from './article-model.js'
 import { renderSourcesForModel } from './article-sources.js'
 import { renderStyleGuide } from './article-style.js'
@@ -69,13 +69,13 @@ export async function draftArticle(input: { meta: ArticleMeta; instruction: stri
     if (onText) {
       content = ''
       let shown = ''
-      for await (const token of llmClient.callChat(messages, { model, onUsage })) {
+      for await (const token of withCallType(llmClient, 'draft').callChat(messages, { model, onUsage })) {
         content += token
         const so_far = partialJsonString(content, 'markdown')
         if (so_far !== undefined && so_far !== shown) { shown = so_far; onText(so_far) }
       }
     } else {
-      content = (await llmClient.callChatStructured(messages, undefined, { model, onUsage, structuredOutput: { schema: SCHEMA } })).content
+      content = (await withCallType(llmClient, 'draft').callChatStructured(messages, undefined, { model, onUsage, structuredOutput: { schema: SCHEMA } })).content
     }
     const parsed = parseModelJson(content) as { markdown?: unknown; name?: unknown } | null
     const markdown = parsed?.markdown

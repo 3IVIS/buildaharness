@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Idea } from './article-model.js'
 import { renderStyleGuide } from './article-style.js'
 
@@ -77,25 +77,15 @@ export async function suggestIdeas(
   const failed: IdeaSuggestion = { status: 'failed', meta: input.meta, added: [] }
   let list: unknown
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            article: input.markdown,
-            sections: input.meta.sections.map((s) => ({ id: s.id, heading: s.heading })),
-            sources: input.meta.sources.filter((s) => s.passage?.trim()).map((s) => ({ name: s.address ?? s.kind, passage: wrapUntrusted((s.passage as string).slice(0, 2000)) })),
-            ideas: (input.meta.ideas ?? []).filter((i) => i.state !== 'dropped').map((i) => i.text),
-            request: input.request?.trim() ?? '',
-            styleGuide: renderStyleGuide(input.meta) || undefined,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    list = (parseModelJson(response.content) as { ideas?: unknown })?.ideas
+    const answer = await askJson(llmClient, 'ideas', { system: SYSTEM_PROMPT, input: {
+      article: input.markdown,
+      sections: input.meta.sections.map((s) => ({ id: s.id, heading: s.heading })),
+      sources: input.meta.sources.filter((s) => s.passage?.trim()).map((s) => ({ name: s.address ?? s.kind, passage: wrapUntrusted((s.passage as string).slice(0, 2000)) })),
+      ideas: (input.meta.ideas ?? []).filter((i) => i.state !== 'dropped').map((i) => i.text),
+      request: input.request?.trim() ?? '',
+      styleGuide: renderStyleGuide(input.meta) || undefined,
+    }, schema: SCHEMA, model, onUsage })
+    list = (answer as { ideas?: unknown })?.ideas
   } catch {
     return failed
   }

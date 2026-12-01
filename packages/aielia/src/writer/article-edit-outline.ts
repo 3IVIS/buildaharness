@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { askJson } from './ask-json.js'
 import type { ArticleMeta } from './article-model.js'
 import { renderStyleGuide } from './article-style.js'
 import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from './writer-chat-history.js'
@@ -22,16 +22,8 @@ export type OutlineEdit = { status: 'edited'; outline: string } | { status: 'fai
 export async function editOutline(input: { meta: ArticleMeta; outline: string; instruction: string; history?: readonly ChatTurn[] }, llmClient: ILLMClient, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<OutlineEdit> {
   if (!input.instruction.trim()) return { status: 'failed', reason: 'There was nothing to do.' }
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        ...chatHistoryMessages(input.history),
-        { role: 'user', content: JSON.stringify({ outline: input.outline, instruction: input.instruction, styleGuide: renderStyleGuide(input.meta) || undefined }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    const outline = (parseModelJson(response.content) as { outline?: unknown } | null)?.outline
+    const answer = await askJson(llmClient, 'outline', { system: SYSTEM_PROMPT, input: { outline: input.outline, instruction: input.instruction, styleGuide: renderStyleGuide(input.meta) || undefined }, schema: SCHEMA, model, onUsage, history: chatHistoryMessages(input.history) })
+    const outline = (answer as { outline?: unknown } | null)?.outline
     if (typeof outline !== 'string' || !outline.trim()) return { status: 'failed', reason: 'The model did not give an outline back.' }
     return { status: 'edited', outline: outline.replace(/\r\n/g, '\n').trim() }
   } catch (e) {

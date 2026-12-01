@@ -1,5 +1,5 @@
 import type { ChatMessage, ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 import { shortenForCheck } from './task-completion-check.js'
 import { admitCandidate } from './memory-service.js'
 import type { UserFact } from './fact-extraction.js'
@@ -254,35 +254,34 @@ export async function callDigest(
   }
   if (kept.length === 0) return null
   const prior = input.prior ? { oneLine: input.prior.oneLine, objective: input.prior.objective, done: input.prior.done, decisions: input.prior.decisions, openItems: input.prior.openItems, nextStep: input.prior.nextStep } : undefined
-  try {
-    const response = await llm.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ messages: kept, priorDigest: prior, extractFacts: input.extractFacts }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: DIGEST_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as Record<string, unknown>
-    const body = readBody(parsed.digest)
-    if (!body) return null
-    if (typeof parsed.containsSecret !== 'boolean' || typeof parsed.looksLikeInstruction !== 'boolean') return null
-    const redactedBody = parsed.containsSecret ? readBody(parsed.redactedDigest) : null
-    const now = new Date().toISOString()
-    const decision = admitCandidate(
-      {
-        text: JSON.stringify(body), extractedAt: now, sourceTurn: input.digestId, durable: false, source: 'model_inferred', origin: 'agent',
-        judgement: { containsSecret: parsed.containsSecret, redactedText: redactedBody ? JSON.stringify(redactedBody) : '', looksLikeInstruction: parsed.looksLikeInstruction },
-      },
-      true,
-    )
-    if (decision.action === 'drop') return null
-    const finalBody = readBody(JSON.parse(decision.fact.text))
-    if (!finalBody) return null
-    return { body: finalBody, flagged: decision.action === 'flag', facts: input.extractFacts ? readFlushFacts(parsed.facts, input) : [] }
-  } catch {
-    return null
-  }
+  return askModel<DigestCallResult, null>({
+    client: llm,
+    system: SYSTEM_PROMPT,
+    input: { messages: kept, priorDigest: prior, extractFacts: input.extractFacts },
+    schema: DIGEST_SCHEMA,
+    model,
+    onUsage,
+    read: (raw) => {
+      const answer = raw as Record<string, unknown>
+      const body = readBody(answer.digest)
+      if (!body) return undefined
+      if (typeof answer.containsSecret !== 'boolean' || typeof answer.looksLikeInstruction !== 'boolean') return undefined
+      const redactedBody = answer.containsSecret ? readBody(answer.redactedDigest) : null
+      const now = new Date().toISOString()
+      const decision = admitCandidate(
+        {
+          text: JSON.stringify(body), extractedAt: now, sourceTurn: input.digestId, durable: false, source: 'model_inferred', origin: 'agent',
+          judgement: { containsSecret: answer.containsSecret, redactedText: redactedBody ? JSON.stringify(redactedBody) : '', looksLikeInstruction: answer.looksLikeInstruction },
+        },
+        true,
+      )
+      if (decision.action === 'drop') return undefined
+      const finalBody = readBody(JSON.parse(decision.fact.text))
+      if (!finalBody) return undefined
+      return { body: finalBody, flagged: decision.action === 'flag', facts: input.extractFacts ? readFlushFacts(answer.facts, input) : [] }
+    },
+    onUnusable: { failClosed: () => null },
+  })
 }
 
 /** Candidate facts from the flush call, each carrying its own judgement for the gate. Origin `user`: they are statements the user made. */

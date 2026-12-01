@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 // Phase 2 of plans/hierarchical_goal_tree_and_steering_plan.html. Resolves the plan's "Cross-turn
 // identity matcher" open decision (2026-09-22): a bounded structured-LLM call, same
@@ -65,23 +65,22 @@ export async function matchGoalIdentity(
 ): Promise<GoalIdentityMatchResult> {
   if (candidates.length === 0) return EMPTY_RESULT
 
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ message, candidates }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: GOAL_MATCH_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { matchedGoalId?: unknown; ambiguous?: unknown }
-    const candidateIds = new Set(candidates.map((c) => c.id))
-    const ambiguous = parsed.ambiguous === true
-    const rawMatchedGoalId = typeof parsed.matchedGoalId === 'string' && candidateIds.has(parsed.matchedGoalId) ? parsed.matchedGoalId : null
-    // Ambiguity always wins over a supplied id — a model that (incorrectly) names an id while
-    // also flagging ambiguous:true must not have that id treated as a confident match.
-    return { matchedGoalId: ambiguous ? null : rawMatchedGoalId, ambiguous }
-  } catch {
-    return EMPTY_RESULT
-  }
+  return askModel<GoalIdentityMatchResult>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { message, candidates },
+    schema: GOAL_MATCH_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const raw = parsed as { matchedGoalId?: unknown; ambiguous?: unknown }
+      const candidateIds = new Set(candidates.map((c) => c.id))
+      const ambiguous = raw.ambiguous === true
+      const rawMatchedGoalId = typeof raw.matchedGoalId === 'string' && candidateIds.has(raw.matchedGoalId) ? raw.matchedGoalId : null
+      // Ambiguity always wins over a supplied id — a model that (incorrectly) names an id while
+      // also flagging ambiguous:true must not have that id treated as a confident match.
+      return { matchedGoalId: ambiguous ? null : rawMatchedGoalId, ambiguous }
+    },
+    onUnusable: { failClosed: () => EMPTY_RESULT },
+  })
 }

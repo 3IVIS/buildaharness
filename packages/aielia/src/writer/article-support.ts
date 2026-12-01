@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Source, SourceStatus } from './article-model.js'
 
 /**
@@ -69,22 +69,12 @@ export async function checkClaimSupport(
 
   let parsed: { verdict?: unknown; reason?: unknown }
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            claim: claim.quote,
-            context: paragraphAround(input.markdown, claim.position),
-            sources: sources.map((s) => ({ id: s.id, kind: s.kind, address: s.address, lines: s.lines, passage: wrapUntrusted(s.passage as string) })),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    parsed = parseModelJson(response.content) as { verdict?: unknown; reason?: unknown }
+    const answer = await askJson(llmClient, 'support', { system: SYSTEM_PROMPT, input: {
+      claim: claim.quote,
+      context: paragraphAround(input.markdown, claim.position),
+      sources: sources.map((s) => ({ id: s.id, kind: s.kind, address: s.address, lines: s.lines, passage: wrapUntrusted(s.passage as string) })),
+    }, schema: SCHEMA, model, onUsage })
+    parsed = answer as { verdict?: unknown; reason?: unknown }
   } catch {
     return { status: 'not_checked', meta, reason: 'The check could not run.' }
   }

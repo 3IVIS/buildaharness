@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 export interface TaskCompletionResult {
   /** `false` only when the check positively judged the output did not accomplish the task. */
@@ -64,19 +64,18 @@ export async function checkTaskCompletion(
 ): Promise<TaskCompletionResult> {
   const text = typeof input.output === 'string' ? input.output : JSON.stringify(input.output ?? '')
   if (!text || !text.trim()) return { done: true }
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ task: input.taskDescription, output: shortenForCheck(text) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: TASK_COMPLETION_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { done?: unknown; reason?: unknown }
-    if (parsed.done === false) return { done: false, reason: typeof parsed.reason === 'string' ? parsed.reason : undefined }
-    return { done: true }
-  } catch {
-    return { done: true }
-  }
+  return askModel<TaskCompletionResult>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { task: input.taskDescription, output: shortenForCheck(text) },
+    schema: TASK_COMPLETION_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { done, reason } = parsed as { done?: unknown; reason?: unknown }
+      if (done === false) return { done: false, reason: typeof reason === 'string' ? reason : undefined }
+      return { done: true }
+    },
+    onUnusable: { failOpen: () => ({ done: true }) },
+  })
 }

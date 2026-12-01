@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { SupervisorDirectiveData, TrajectoryDigestData } from '@buildaharness/harness'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 /**
  * Trajectory Supervisor decider (S5 host wiring of
@@ -76,18 +76,15 @@ export async function decideSupervisorDirective(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<Partial<SupervisorDirectiveData> | null> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify(digest) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as Partial<SupervisorDirectiveData>
-    return parsed && typeof parsed === 'object' ? parsed : null
-  } catch {
-    return null // fail-safe → CONTINUE
-  }
+  // Unusable answer: null, which the harness takes as CONTINUE.
+  return askModel<Partial<SupervisorDirectiveData>, null>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: digest,
+    schema: SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => (parsed && typeof parsed === 'object' ? (parsed as Partial<SupervisorDirectiveData>) : undefined),
+    onUnusable: { failOpen: () => null },
+  })
 }

@@ -1,10 +1,10 @@
-import type { SettingsStore as KeyValueStore } from '../writer/write-permissions.js'
-import { CALL_TYPES, CHAT_CALL, type CallType } from '../writer/write-spend.js'
+import { callTypeByOpening, type CallType, type SettingsStore as KeyValueStore } from '../shared-parts.js'
+import { CALL_TYPES, CHAT_CALL } from '../writer/write-spend.js'
 import { MAX_ACTIVITY_RECORDS, addRecord, isJobRecord, type JobOutcome, type JobRecord } from '../writer/write-activity.js'
 
 /**
  * What a mail model call was for, so the spend badge can show where the money went (plans/aielia_email_plan.html, gap on spend).
- * Same method as `write-spend.ts`: the type is read from the opening words of the call's system prompt. A test runs every mail
+ * The mail modules call a plain `(system, user)` function, which cannot name a type, so it is read from the opening words of the system prompt. A test runs every mail
  * prompt through `classifyMailCall` and fails if one is not recognised, so a reworded prompt cannot silently move its cost to
  * "chat". The claim check behind a reply draft uses the writer's own steps, so those types are recognised here too.
  * Imports no LLM client (the F8 source scan); `withMailSpendCap` in `../mail-spend-bridge.ts` joins this to the cap.
@@ -36,8 +36,7 @@ export interface PromptMessage { role: string; content: string }
 
 /** A mail step, else one of the writer's steps (the draft's claim check), else the plain chat. */
 export function classifyMailCall(messages: readonly PromptMessage[]): CallType {
-  const text = messages.find((m) => m.role === 'system')?.content ?? ''
-  return MAIL_CALL_TYPES.find((t) => text.startsWith(t.marker)) ?? CALL_TYPES.find((t) => text.startsWith(t.marker)) ?? CHAT_CALL
+  return callTypeByOpening(messages, MAIL_CALL_TYPES) ?? callTypeByOpening(messages, CALL_TYPES) ?? CHAT_CALL
 }
 
 export function mailCallTypeLabel(id: string): string {

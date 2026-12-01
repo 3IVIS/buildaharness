@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson, withCallType } from '@buildaharness/runtime'
 
 /**
  * What a writer's chat message asks for, judged by a model (no word matching): change the text now, propose changes to review, or just
@@ -64,7 +64,7 @@ export async function readWriterIntent(
 ): Promise<WriterIntent> {
   if (!input.message.trim()) return { intent: 'answer', links: [], scope: 'text' }
   try {
-    const response = await llmClient.callChatStructured(
+    const response = await withCallType(llmClient, 'intent').callChatStructured(
       [
         { role: 'system', content: SYSTEM_PROMPT },
         {

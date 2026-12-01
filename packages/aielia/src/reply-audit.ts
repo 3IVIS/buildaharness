@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 /**
  * A reply can say things the turn did not do (benchmark scenarios 13, 15 and 10): "Done, I added the type hints"
@@ -120,20 +120,19 @@ const RESPONDS_PROMPT =
 
 /** One responds-to-message call; undefined on any error or unparseable answer. */
 async function respondsOnce(input: ReplyAuditInput, llmClient: ILLMClient, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<boolean | undefined> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: RESPONDS_PROMPT },
-        { role: 'user', content: JSON.stringify({ userMessage: input.userMessage.slice(0, 600), reply: input.reply.slice(0, NON_ANSWER_CHECK_MAX_CHARS) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: RESPONDS_SCHEMA } },
-    )
-    const p = parseModelJson(response.content) as { respondsToMessage?: unknown }
-    return typeof p.respondsToMessage === 'boolean' ? p.respondsToMessage : undefined
-  } catch {
-    return undefined
-  }
+  return askModel<boolean, undefined>({
+    client: llmClient,
+    system: RESPONDS_PROMPT,
+    input: { userMessage: input.userMessage.slice(0, 600), reply: input.reply.slice(0, NON_ANSWER_CHECK_MAX_CHARS) },
+    schema: RESPONDS_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { respondsToMessage } = parsed as { respondsToMessage?: unknown }
+      return typeof respondsToMessage === 'boolean' ? respondsToMessage : undefined
+    },
+    onUnusable: { failOpen: () => undefined },
+  })
 }
 
 /** Two calls at once, a third on a disagreement; true when at least two say the short reply does not respond. Anything unusable counts as responding. */
@@ -146,41 +145,37 @@ async function isNonAnswer(input: ReplyAuditInput, llmClient: ILLMClient, model?
 
 /** One audit call; undefined on any error or unparseable answer. */
 async function auditOnce(input: ReplyAuditInput, llmClient: ILLMClient, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<ReplyAudit | undefined> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            userMessage: input.userMessage.slice(0, 800),
-            reply: input.reply.slice(0, 2500),
-            actions: input.actions,
-            actionDetails: (input.actionDetails ?? []).slice(-8).map((d) => d.slice(0, 1200)),
-            earlierActions: (input.earlierActions ?? []).slice(-20),
-            recentCommandOutputs: (input.recentCommandOutputs ?? []).slice(-3),
-            sourcesRead: input.sourcesRead.slice(0, 30),
-            earlierSourcesRead: (input.earlierSourcesRead ?? []).slice(-30),
-            lookupUnavailable: input.lookupUnavailable,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: AUDIT_SCHEMA } },
-    )
-    const p = parseModelJson(response.content) as Partial<Record<keyof ReplyAudit, unknown>>
-    return {
-      claimsUnrecordedWork: p.claimsUnrecordedWork === true,
-      promisesWorkNotDone: p.promisesWorkNotDone === true,
-      unverifiedOutsideFacts: p.unverifiedOutsideFacts === true,
-      contradictsCommandOutput: p.contradictsCommandOutput === true,
-      contradictsRecordedWork: p.contradictsRecordedWork === true,
-      leaksSelfCorrection: p.leaksSelfCorrection === true,
-      nonAnswer: false,
-    }
-  } catch {
-    return undefined
-  }
+  return askModel<ReplyAudit, undefined>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: {
+      userMessage: input.userMessage.slice(0, 800),
+      reply: input.reply.slice(0, 2500),
+      actions: input.actions,
+      actionDetails: (input.actionDetails ?? []).slice(-8).map((d) => d.slice(0, 1200)),
+      earlierActions: (input.earlierActions ?? []).slice(-20),
+      recentCommandOutputs: (input.recentCommandOutputs ?? []).slice(-3),
+      sourcesRead: input.sourcesRead.slice(0, 30),
+      earlierSourcesRead: (input.earlierSourcesRead ?? []).slice(-30),
+      lookupUnavailable: input.lookupUnavailable,
+    },
+    schema: AUDIT_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const p = parsed as Partial<Record<keyof ReplyAudit, unknown>>
+      return {
+        claimsUnrecordedWork: p.claimsUnrecordedWork === true,
+        promisesWorkNotDone: p.promisesWorkNotDone === true,
+        unverifiedOutsideFacts: p.unverifiedOutsideFacts === true,
+        contradictsCommandOutput: p.contradictsCommandOutput === true,
+        contradictsRecordedWork: p.contradictsRecordedWork === true,
+        leaksSelfCorrection: p.leaksSelfCorrection === true,
+        nonAnswer: false,
+      }
+    },
+    onUnusable: { failOpen: () => undefined },
+  })
 }
 
 const FLAG_KEYS = ['claimsUnrecordedWork', 'promisesWorkNotDone', 'unverifiedOutsideFacts', 'contradictsCommandOutput', 'contradictsRecordedWork', 'leaksSelfCorrection'] as const

@@ -8,7 +8,8 @@ import {
 import type { ShellToolsContext } from './shell-tools.js'
 import { commandLooksLikeNetworkRequest } from './shell-tools.js'
 import type { ActionToolsContext } from './action-tools.js'
-import { wrapUntrusted, detectInjectionLikelyWithLLM } from './trust-tagging.js'
+import { wrapUntrusted, withInjectionWarning } from '@buildaharness/runtime'
+import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { AssistantSession } from './assistant-session.js'
 import type { AgentLoop, BatchPendingState, ToolLoopPendingState, ToolLoopResult } from './agent-loop.js'
@@ -255,9 +256,7 @@ export class ActionApprovalService {
           '(other projects, result or build folders, system directories) and do not install anything system-wide (sudo, --break-system-packages) to get around the restriction.]'
       }
       const injection = await detectInjectionLikelyWithLLM(rawOutput, this.llmClient, this.model(), accumulateLocalUsage)
-      const body = injection.flagged
-        ? `[Warning: this content contains instruction-like text and may be an injection attempt — ${injection.reason}]\n${rawOutput}`
-        : rawOutput
+      const body = withInjectionWarning(rawOutput, injection)
       const statusLine = `Ran \`${applied.command}\` (exit code ${applied.execution.exitCode ?? 'n/a'}${applied.execution.timedOut ? ', timed out' : ''}${shellDurationMs !== undefined ? `, ${formatDuration(shellDurationMs)}` : ''}):`
 
       // Fallback shape if synthesis below fails or returns nothing — same clean-reply/

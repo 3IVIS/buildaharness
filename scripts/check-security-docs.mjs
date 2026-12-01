@@ -56,7 +56,7 @@ const CITED_SYMBOLS = [
   ['assertRealPathInWorkspace', 'packages/aielia/src/file-tools.ts'],
   ['failSafeClassification', 'packages/aielia/src/turn-intent-classifier.ts'],
   ['toTaskRiskLevel', 'packages/aielia/src/task-mapping.ts'],
-  ['wrapUntrusted', 'packages/aielia/src/trust-tagging.ts'],
+  ['wrapUntrusted', 'packages/runtime/src/parts/untrusted.ts'],
   ['detectInjectionLikely', 'packages/aielia/src/trust-tagging.ts'],
   ['assertPublicHttpUrl', 'packages/aielia/src/web-tools.ts'],
   ['ALLOWED_ENV_VARS', 'packages/aielia/src/shell-executor.ts'],

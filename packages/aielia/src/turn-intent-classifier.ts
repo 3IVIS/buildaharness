@@ -2,7 +2,7 @@ import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { listTemplateNames } from './plan-templates/index.js'
 import type { DecomposedTaskSpec } from './decomposition-classifier.js'
 import { classifyError } from './error-classifier.js'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 import { memoryBudgetedRenderEnabled } from './memory-service.js'
 
 /**
@@ -539,8 +539,8 @@ function hasDependencyCycle(tasks: DecomposedTaskSpec[]): boolean {
   return tasks.some((t) => visit(t.id))
 }
 
-function parseTurnIntent(content: string, context: TurnIntentContext): TurnIntentClassification | null {
-  const parsed = parseModelJson(content) as RawTurnIntent
+function readTurnIntent(value: unknown, context: TurnIntentContext): TurnIntentClassification | null {
+  const parsed = value as RawTurnIntent
   if (parsed.riskLevel !== 'HIGH' && parsed.riskLevel !== 'MEDIUM' && parsed.riskLevel !== 'LOW') return null
   if (typeof parsed.isTrivial !== 'boolean') return null
   if (typeof parsed.isReminderRequest !== 'boolean') return null
@@ -683,18 +683,18 @@ export async function classifyTurnIntent(
         '\nWhen a fact in statesDurableFacts gives a new value for the SAME attribute as one of these (even if worded differently, ' +
         'e.g. a new city for a stored home city), reuse that exact key. Use a new key only for an attribute not listed here.'
       : ''
-    const ask = () => llmClient.callChatStructured(
-      [
-        { role: 'system', content: `${turnIntentSystemPrompt()}\n\n${contextNote}${standingNote}${knownKeysNote}` },
-        { role: 'user', content: message },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: turnIntentSchema() } },
-    )
     // A stalled call is asked once more by the assistant's side-call policy (side-call-policy.ts), not here: a second retry in this
     // function would multiply the waits. A failure that gets this far falls back to the UNKNOWN gate.
-    const response = await ask()
-    return parseTurnIntent(response.content, context) ?? failSafeClassification()
+    return await askModel<TurnIntentClassification>({
+      client: llmClient,
+      system: `${turnIntentSystemPrompt()}\n\n${contextNote}${standingNote}${knownKeysNote}`,
+      input: message,
+      schema: turnIntentSchema(),
+      model,
+      onUsage,
+      read: (parsed) => readTurnIntent(parsed, context) ?? undefined,
+      onUnusable: { failClosed: (failure) => failSafeClassification(failure.error) },
+    })
   } catch (err) {
     return failSafeClassification(err)
   }

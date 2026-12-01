@@ -96,9 +96,9 @@ unconditional; the *flagging* is a speed bump, not a filter:
 
 Content is always still returned to the model, flagged or not.
 
-- Enforced: `wrapUntrusted` / `detectInjectionLikely` (`trust-tagging.ts`),
-  mirrored in `file-tools-mcp-server.mjs`.
-- Tested: `trust-tagging.test.ts`, `file-tools-mcp-server.test.ts`.
+- Enforced: `wrapUntrusted` (`packages/runtime/src/parts/untrusted.ts`) and
+  `detectInjectionLikely` (`trust-tagging.ts`), mirrored in `file-tools-mcp-server.mjs`.
+- Tested: `parts/untrusted.test.ts`, `trust-tagging.test.ts`, `file-tools-mcp-server.test.ts`.
 
 ### 5. SSRF guard on URL fetches
 

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { mapLimit } from './concurrency.js'
 import { SENDER_KIND_LABEL, SPAM_KINDS, type SenderKind } from './sender-profile.js'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson } from '../shared-parts.js'
 import { buildMailModelInput } from './model-input.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import { previewChange, type ActionContext } from './action-log.js'

@@ -1,6 +1,6 @@
 import type { ToolDefinition } from '@buildaharness/runtime'
 import type { DigestStore, SessionDigest } from './episodic-digest.js'
-import { wrapUntrusted } from './trust-tagging.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 
 /**
  * Phase M3 (agent_memory_framework_plan.html), recall half: a read-only `recall_memory` tool over

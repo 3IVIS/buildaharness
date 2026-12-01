@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatOptions, ILLMClient, LLMStructuredResponse, ToolDefinition } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson } from '@buildaharness/runtime'
 
 /**
  * Tool use for a backend that cannot take tool definitions itself (the local `claude -p` client runs its own tool loop and hands back only text).

@@ -1,6 +1,5 @@
 import type { ChatMessage, ILLMClient, TokenUsage, ToolCallResult, ToolDefinition } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { parseModelJson, withCallType, wrapUntrusted } from '@buildaharness/runtime'
 import type { RepoIndex } from './repo-search.js'
 import { callWithTextTools, hasNativeToolCalls } from './text-tool-calls.js'
 
@@ -188,12 +187,13 @@ export async function verifyBatchWithTools(
   llm: ILLMClient,
   opts: LoopOptions = {},
 ): Promise<LoopResult[]> {
+  const named = withCallType(llm, 'repo_search')
   const ids = input.claims.map((c) => c.id)
   const messages: ChatMessage[] = [
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'user', content: `ARTICLE (for context only):\n${wrapUntrusted(input.articleText)}\n\nCLAIMS TO CHECK (every id needs an object):\n${input.claims.map((c) => `${c.id}: ${c.quote}`).join('\n')}` },
   ]
-  let results = checkAnswers(ids, await answer(messages, index, llm, opts), index)
+  let results = checkAnswers(ids, await answer(messages, index, named, opts), index)
   const gaps = results.filter((r) => r.problem)
   if (gaps.length > 0 && opts.gapPass !== false) {
     const quote = new Map(input.claims.map((c) => [c.id, c.quote]))
@@ -203,7 +203,7 @@ export async function verifyBatchWithTools(
         'Some claims are still unsettled or lack a usable quote. Check ONLY these now and answer with the JSON array for exactly these ids. Try different searches than before; if the repository really does not settle one, answer not_supported and list what you searched.\n' +
         gaps.map((g) => `${g.id}: ${quote.get(g.id)}\n   problem: ${g.problem}${g.searched.length ? `\n   already searched: ${g.searched.join('; ')}` : ''}`).join('\n'),
     })
-    const second = checkAnswers(gaps.map((g) => g.id), await answer(messages, index, llm, opts), index)
+    const second = checkAnswers(gaps.map((g) => g.id), await answer(messages, index, named, opts), index)
     const fixed = new Map(second.map((r) => [r.id, r]))
     results = results.map((r) => (r.problem ? (fixed.get(r.id) ?? r) : r))
   }

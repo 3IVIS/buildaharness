@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 // Phase 4 of plans/hierarchical_goal_tree_and_steering_plan.html — R4's scope×urgency classifier.
 // Every incoming mid-task steering message (drained from a LiveSteeringChannel, Phase 3) is
@@ -72,21 +72,20 @@ export async function classifyScopeUrgency(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<ScopeUrgencyClassification> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ message, currentGoal: context.currentGoalDescription }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCOPE_URGENCY_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { scopeRelation?: unknown; urgency?: unknown }
-    const scopeRelation = SCOPE_RELATIONS.includes(parsed.scopeRelation as ScopeRelation) ? (parsed.scopeRelation as ScopeRelation) : null
-    const urgency = URGENCIES.includes(parsed.urgency as Urgency) ? (parsed.urgency as Urgency) : null
-    if (!scopeRelation || !urgency) return FAIL_SAFE_CLASSIFICATION
-    return { scopeRelation, urgency: scopeRelation === 'SAME_TASK' ? 'IMMEDIATE' : urgency }
-  } catch {
-    return FAIL_SAFE_CLASSIFICATION
-  }
+  return askModel<ScopeUrgencyClassification>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { message, currentGoal: context.currentGoalDescription },
+    schema: SCOPE_URGENCY_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const raw = parsed as { scopeRelation?: unknown; urgency?: unknown }
+      const scopeRelation = SCOPE_RELATIONS.includes(raw.scopeRelation as ScopeRelation) ? (raw.scopeRelation as ScopeRelation) : null
+      const urgency = URGENCIES.includes(raw.urgency as Urgency) ? (raw.urgency as Urgency) : null
+      if (!scopeRelation || !urgency) return undefined
+      return { scopeRelation, urgency: scopeRelation === 'SAME_TASK' ? 'IMMEDIATE' : urgency }
+    },
+    onUnusable: { failClosed: () => FAIL_SAFE_CLASSIFICATION },
+  })
 }

@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Brief } from './article-model.js'
 import { applyProfile, cleanProfile, setBrief } from './article-style.js'
 
@@ -51,12 +51,8 @@ export async function deriveStyle(
   if (!markdown.trim()) return none
   let parsed: Record<string, unknown>
   try {
-    const response = await llmClient.callChatStructured(
-      [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ article: wrapUntrusted(markdown.slice(0, STYLE_DERIVE_MAX_CHARS)) }) }],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    parsed = parseModelJson(response.content) as Record<string, unknown>
+    const answer = await askJson(llmClient, 'style_derive', { system: SYSTEM_PROMPT, input: { article: wrapUntrusted(markdown.slice(0, STYLE_DERIVE_MAX_CHARS)) }, schema: SCHEMA, model, onUsage })
+    parsed = answer as Record<string, unknown>
   } catch (e) {
     return { ...none, reason: e instanceof Error ? e.message : String(e) }
   }

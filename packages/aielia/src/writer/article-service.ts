@@ -30,7 +30,7 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '../html-to-markdown.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { wrapUntrusted, type SettingsStore } from '@buildaharness/runtime'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
@@ -43,13 +43,11 @@ import { createEmptyWriterChatState, mergeChatRecords, type ChatRecords, type Ar
  * a port (the browser supplies IndexedDB, tests and the runner an in-memory store). The model clients are injected.
  */
 
-export interface ArticleStore {
+export interface ArticleStore extends SettingsStore {
   list(): Promise<ArticleRef[]>
   load(id: string): Promise<ArticleBundle | undefined>
   save(id: string, bundle: ArticleBundle): Promise<void>
   remove(id: string): Promise<void>
-  getSetting(key: string): Promise<unknown>
-  setSetting(key: string, value: unknown): Promise<void>
   /** Deletes every article and every setting this store holds. Optional: a store that cannot do it leaves the host to remove the articles one by one. */
   clearAll?(): Promise<void>
 }

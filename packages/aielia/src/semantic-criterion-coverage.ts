@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { Belief } from '@buildaharness/harness'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 /**
  * assistant.ts's single ad hoc/single-task turn always passes this exact sentence as its harness
@@ -74,18 +74,14 @@ export async function checkSemanticCriterionCoverage(
 ): Promise<boolean> {
   if (beliefs.length === 0 || criterion === NON_CHECKABLE_DEFAULT_CRITERION) return false
 
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ criterion, beliefs: beliefs.map((b) => ({ id: b.id, statement: b.statement })) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: COVERAGE_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { covered?: unknown }
-    return parsed.covered === true
-  } catch {
-    return false
-  }
+  return askModel<boolean>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { criterion, beliefs: beliefs.map((b) => ({ id: b.id, statement: b.statement })) },
+    schema: COVERAGE_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => (parsed as { covered?: unknown }).covered === true,
+    onUnusable: { failClosed: () => false },
+  })
 }

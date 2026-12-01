@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { parseModelJson } from '../model-json.js'
-import type { SettingsStore } from '../writer/write-permissions.js'
+import { askText } from '../shared-parts.js'
+import type { SettingsStore } from '../shared-parts.js'
 import { buildMailModelInput } from './model-input.js'
 import { senderExcluded } from './privacy.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
@@ -159,7 +159,7 @@ export async function deriveVoice(
   if (sample.used === 0) return { ...none, reason: input.account.aieliaMayRead ? 'There is no sent mail to learn from.' : 'Aielia may not read this account.' }
   let parsed: unknown
   try {
-    parsed = parseModelJson(await input.model(VOICE_SYSTEM_PROMPT, sample.items.join('\n\n')))
+    parsed = await askText<unknown, never>({ ask: input.model, system: VOICE_SYSTEM_PROMPT, input: sample.items.join('\n\n'), read: (p) => p, onUnusable: { failClosed: (f) => { throw f.error } } })
   } catch (e) {
     return { ...none, reason: e instanceof Error ? e.message : String(e) }
   }

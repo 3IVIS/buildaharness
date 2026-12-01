@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { PlanTaskRecord } from './plan-store.js'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 /**
  * P6 of the internal plan — runs between drafting (P1/P3) and staging
@@ -116,21 +116,19 @@ async function reviewPlanForCompleteness(
   model: string | undefined,
   onUsage: ((usage: TokenUsage) => void) | undefined,
 ): Promise<string[]> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: buildVerifySystemPrompt() },
-        { role: 'user', content: describePlanForVerification(tasks, successCriteria, rationale) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: VERIFY_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { findings?: unknown }
-    if (!Array.isArray(parsed.findings)) return []
-    return parsed.findings.filter((f): f is string => typeof f === 'string')
-  } catch {
-    return []
-  }
+  return askModel<string[]>({
+    client: llmClient,
+    system: buildVerifySystemPrompt(),
+    input: describePlanForVerification(tasks, successCriteria, rationale),
+    schema: VERIFY_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { findings } = parsed as { findings?: unknown }
+      return Array.isArray(findings) ? findings.filter((f): f is string => typeof f === 'string') : undefined
+    },
+    onUnusable: { failOpen: () => [] },
+  })
 }
 
 export type PlanVerificationOutcome =

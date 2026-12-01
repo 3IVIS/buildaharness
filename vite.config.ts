@@ -16,6 +16,13 @@ export default defineConfig({
       mammoth: 'mammoth/mammoth.browser.js',
       // Mirror packages/*/src/index.ts so vitest resolves packages from source
       // rather than requiring each package to be pre-built before running tests.
+      // subpaths first: the plain runtime alias below also matches by prefix
+      '@buildaharness/runtime/tool-args': resolve(__dirname, 'packages/runtime/src/tool-args.ts'),
+      '@buildaharness/runtime/web': resolve(__dirname, 'packages/runtime/src/web.ts'),
+      '@buildaharness/runtime/approval': resolve(__dirname, 'packages/runtime/src/approval.ts'),
+      '@buildaharness/runtime/changes': resolve(__dirname, 'packages/runtime/src/changes.ts'),
+      '@buildaharness/runtime/app': resolve(__dirname, 'packages/runtime/src/app.ts'),
+      '@buildaharness/app-node': resolve(__dirname, 'packages/app-node/src/index.ts'),
       '@buildaharness/runtime': resolve(__dirname, 'packages/runtime/src/index.ts'),
       '@buildaharness/react': resolve(__dirname, 'packages/react/src/index.ts'),
       '@buildaharness/harness': resolve(__dirname, 'packages/harness/src/index.ts'),

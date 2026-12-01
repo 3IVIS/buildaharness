@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta } from './article-model.js'
 import { setSectionReview } from './article-rules.js'
 
@@ -57,23 +57,13 @@ export async function checkConsistency(
 
   let parsed: { findings?: unknown }
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            sections: meta.sections.map((s) => ({ id: s.id, heading: s.heading, text: wrapUntrusted(markdown.slice(s.span.start, s.span.end)) })),
-            sources: meta.sources
-              .filter((s) => s.passage?.trim())
-              .map((s) => ({ id: s.id, what: `${s.kind}${s.address ? ` ${s.address}` : ''}`, text: wrapUntrusted((s.passage as string).slice(0, MAX_PASSAGE_CHARS)) })),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    parsed = parseModelJson(response.content) as { findings?: unknown }
+    const answer = await askJson(llmClient, 'consistency', { system: SYSTEM_PROMPT, input: {
+      sections: meta.sections.map((s) => ({ id: s.id, heading: s.heading, text: wrapUntrusted(markdown.slice(s.span.start, s.span.end)) })),
+      sources: meta.sources
+        .filter((s) => s.passage?.trim())
+        .map((s) => ({ id: s.id, what: `${s.kind}${s.address ? ` ${s.address}` : ''}`, text: wrapUntrusted((s.passage as string).slice(0, MAX_PASSAGE_CHARS)) })),
+    }, schema: SCHEMA, model, onUsage })
+    parsed = answer as { findings?: unknown }
   } catch {
     return none
   }

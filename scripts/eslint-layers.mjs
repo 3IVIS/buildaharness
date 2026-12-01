@@ -3,6 +3,8 @@
  *
  *   spec < harness < runtime < nodes < aielia < chat-ui
  *
+ * `app-node` sits above `runtime`, beside `nodes`: the Node-only half of the shared app parts.
+ *
  * `LAYERS` says, for every part of the repository, which other parts it may import. A lower layer never imports a higher
  * one. eslint.config.mjs applies the rule below; scripts/eslint-layers.test.mjs checks that the package.json files agree
  * and that a new package cannot appear without a place here.
@@ -20,16 +22,21 @@ export const LAYERS = {
   'packages/harness': { name: '@buildaharness/harness', mayImport: ['spec'], shared: true },
   'packages/runtime': { name: '@buildaharness/runtime', mayImport: ['spec', 'packages/harness'], shared: true },
   'packages/nodes': { name: '@buildaharness/nodes', mayImport: ['spec', 'packages/harness', 'packages/runtime'], shared: true },
+  // Node only (not `shared`, so it may import Node built-ins). Browser code must not import it.
+  'packages/app-node': { name: '@buildaharness/app-node', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/aielia': {
     name: '@buildaharness/aielia',
-    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes'],
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node'],
   },
   'packages/chat-ui': {
     name: '@buildaharness/chat-ui',
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/aielia'],
   },
   // Beside the stack. Nothing in the stack imports these.
-  'packages/node-service': { name: '@buildaharness/node-service', mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes'] },
+  'packages/node-service': {
+    name: '@buildaharness/node-service',
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node'],
+  },
   'packages/react': { name: '@buildaharness/react', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/canvas': { name: '@buildaharness/canvas', mayImport: ['spec', 'packages/nodes'] },
   'packages/compiler': { name: '@buildaharness/compiler', mayImport: ['spec', 'packages/nodes'] },

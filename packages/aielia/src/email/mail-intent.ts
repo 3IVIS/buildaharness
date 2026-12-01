@@ -1,4 +1,4 @@
-import { parseModelJson } from '../model-json.js'
+import { askText } from '../shared-parts.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 
 /**
@@ -40,18 +40,18 @@ export async function readMailIntent(
   ask: MailIntentModel,
 ): Promise<MailIntent> {
   if (!input.message.trim()) return 'answer'
-  try {
-    const content = await ask(
-      MAIL_INTENT_SYSTEM_PROMPT,
-      JSON.stringify({
-        message: input.message,
-        contextLabels: (input.contextLabels ?? []).slice(0, MAX_CHIPS),
-        assistantLastReply: input.lastReply ? input.lastReply.slice(0, MAX_REPLY_CHARS) : null,
-      }),
-    )
-    const raw = parseModelJson(content) as { intent?: unknown } | undefined
-    return raw?.intent === 'edit' || raw?.intent === 'propose' ? raw.intent : 'answer'
-  } catch {
-    return 'answer'
-  }
+  return askText<MailIntent>({
+    ask,
+    system: MAIL_INTENT_SYSTEM_PROMPT,
+    input: {
+      message: input.message,
+      contextLabels: (input.contextLabels ?? []).slice(0, MAX_CHIPS),
+      assistantLastReply: input.lastReply ? input.lastReply.slice(0, MAX_REPLY_CHARS) : null,
+    },
+    read: (parsed) => {
+      const raw = parsed as { intent?: unknown } | null
+      return raw?.intent === 'edit' || raw?.intent === 'propose' ? raw.intent : 'answer'
+    },
+    onUnusable: { failOpen: () => 'answer' },
+  })
 }

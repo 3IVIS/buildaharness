@@ -1,4 +1,5 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
+import { requireStringArg } from '@buildaharness/runtime/tool-args'
 import type { EmailMessage, SendEmail, SendEmailResult } from './email.js'
 import {
   snapshotBeforeWrite,
@@ -185,11 +186,7 @@ export type FileToolResult =
   | { kind: 'text'; text: string }
   | { kind: 'staged_write'; id: string; path: string; content: string }
 
-export function requireStringArg(input: Record<string, unknown>, key: string): string {
-  const value = input[key]
-  if (typeof value !== 'string') throw new Error(`"${key}" argument must be a string`)
-  return value
-}
+export { requireStringArg }
 
 /** A read that worked and found nothing there — an answer ("no such file"), not a tool fault. Typed so the turn's control plane can tell a probe from a broken tool without matching message text. */
 export class ToolNotFoundError extends Error {

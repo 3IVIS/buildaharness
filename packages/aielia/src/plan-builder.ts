@@ -1,7 +1,7 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { DecomposedTaskSpec } from './decomposition-classifier.js'
 import type { PlanTemplate } from './plan-templates/index.js'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 export interface Plan {
   templateName: string
@@ -96,23 +96,22 @@ export async function buildPlanFromTemplate(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<Plan | null> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: buildSystemPrompt(template) },
-        { role: 'user', content: message },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: PLAN_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { tasks?: unknown }
-    if (!Array.isArray(parsed.tasks)) return null
-    const rawTasks = parsed.tasks.filter(isRawPlanTask)
-    if (rawTasks.length <= 1) return null
-    const riskByTemplateId = new Map(template.tasks.map((t) => [t.id, t.risk_level]))
-    const tasks: DecomposedTaskSpec[] = rawTasks.map((t) => ({ ...t, riskLevel: riskByTemplateId.get(t.id) ?? 'LOW' }))
-    return { templateName: template.name, successCriteria: template.success_criteria, tasks }
-  } catch {
-    return null
-  }
+  return askModel<Plan, null>({
+    client: llmClient,
+    system: buildSystemPrompt(template),
+    input: message,
+    schema: PLAN_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { tasks: answered } = parsed as { tasks?: unknown }
+      if (!Array.isArray(answered)) return undefined
+      const rawTasks = answered.filter(isRawPlanTask)
+      if (rawTasks.length <= 1) return undefined
+      const riskByTemplateId = new Map(template.tasks.map((t) => [t.id, t.risk_level]))
+      const tasks: DecomposedTaskSpec[] = rawTasks.map((t) => ({ ...t, riskLevel: riskByTemplateId.get(t.id) ?? 'LOW' }))
+      return { templateName: template.name, successCriteria: template.success_criteria, tasks }
+    },
+    onUnusable: { failOpen: () => null },
+  })
 }

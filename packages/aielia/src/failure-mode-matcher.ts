@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { FailureModeEntry } from '@buildaharness/harness'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 const MATCH_SCHEMA = {
   type: 'object',
@@ -62,26 +62,25 @@ export async function checkSemanticFailureMatch(
 ): Promise<{ failure_class: string; confidence: number; matched_pattern: string } | null> {
   if (symptoms.length === 0 || libraryEntries.length === 0) return null
 
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ symptoms, libraryEntries }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: MATCH_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as {
-      matched?: unknown
-      matched_pattern?: unknown
-      confidence?: unknown
-    }
-    if (parsed.matched !== true) return null
-    const entry = libraryEntries.find((e) => e.id === parsed.matched_pattern)
-    if (!entry) return null
-    const confidence = typeof parsed.confidence === 'number' ? Math.min(1, Math.max(0, parsed.confidence)) : 0.5
-    return { failure_class: entry.failure_class, matched_pattern: entry.id, confidence }
-  } catch {
-    return null
-  }
+  return askModel<{ failure_class: string; confidence: number; matched_pattern: string } | null>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { symptoms, libraryEntries },
+    schema: MATCH_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { matched, matched_pattern, confidence } = parsed as {
+        matched?: unknown
+        matched_pattern?: unknown
+        confidence?: unknown
+      }
+      if (matched !== true) return null
+      const entry = libraryEntries.find((e) => e.id === matched_pattern)
+      if (!entry) return null
+      const bounded = typeof confidence === 'number' ? Math.min(1, Math.max(0, confidence)) : 0.5
+      return { failure_class: entry.failure_class, matched_pattern: entry.id, confidence: bounded }
+    },
+    onUnusable: { failOpen: () => null },
+  })
 }

@@ -16,7 +16,7 @@ import type {
   ToolDefinition,
   ReminderStore,
 } from '@buildaharness/runtime'
-import { mapList } from '@buildaharness/runtime'
+import { mapList, wrapUntrusted, withInjectionWarning } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
 import type { DebugLogEntry } from './debug-log.js'
 import type { TraceEvent } from './trace-events.js'
@@ -35,7 +35,7 @@ import { RECALL_TOOLS, executeRecallTool, recallToolEnabled, type DigestReader }
 
 /** How much of each tool result is kept on its AssistantSource for the answer-claim grounding check. */
 const GROUNDING_EXCERPT_CHARS = 6000
-import { wrapUntrusted, detectInjectionLikelyWithLLM } from './trust-tagging.js'
+import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import { summarizeToolStep, type AssistantToolStep } from './tool-step.js'
 import { REVIEW_NOTE_PREFIX } from './review-checker.js'
 import { optInLayerEnabled, type EscalationPlan } from './layer-policy-wiring.js'
@@ -1750,10 +1750,7 @@ export class AgentLoop {
       const injection = this.injectionDetectionGate && !this.injectionDetectionGate()
         ? { flagged: false, reason: '' }
         : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), onUsage)
-      const body = injection.flagged
-        ? `[Warning: this content contains instruction-like text and may be an injection attempt — ${injection.reason}]\n${text}`
-        : text
-      return wrapUntrusted(body)
+      return wrapUntrusted(withInjectionWarning(text, injection))
     }
     if (name === 'create_reminder' || name === 'list_reminders') {
       return executeReminderTool(this.reminderStore, name, input, userMessage)

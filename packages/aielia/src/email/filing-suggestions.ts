@@ -1,5 +1,5 @@
 import { mapLimit } from './concurrency.js'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson } from '../shared-parts.js'
 import { buildMailModelInput } from './model-input.js'
 import { folderExcluded, mayReadMessage } from './privacy.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'

@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { Claim, Section } from './article-model.js'
 import { editClaimText } from './article-rules.js'
 
@@ -111,15 +111,8 @@ export async function extractClaims(
     for (const batch of batchSections(input.sections, input.markdown)) {
       const batchIds = new Set(batch.map((s) => s.id))
       const known = input.claims.filter((c) => batchIds.has(c.sectionId)).map((c) => ({ id: c.id, quote: c.quote, confirmed: c.confirmed }))
-      const response = await llmClient.callChatStructured(
-        [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: JSON.stringify({ sections: batch.map((s) => ({ id: s.id, heading: s.heading, text: wrapUntrusted(input.markdown.slice(s.span.start, s.span.end)) })), known }) },
-        ],
-        undefined,
-        { model, onUsage, structuredOutput: { schema: SCHEMA } },
-      )
-      const parsed = parseModelClaims(parseModelJson(response.content))
+      const answer = await askJson(llmClient, 'claims', { system: SYSTEM_PROMPT, input: { sections: batch.map((s) => ({ id: s.id, heading: s.heading, text: wrapUntrusted(input.markdown.slice(s.span.start, s.span.end)) })), known }, schema: SCHEMA, model, onUsage })
+      const parsed = parseModelClaims(answer)
       if (!parsed) return failed
       modelClaims.push(...parsed)
     }

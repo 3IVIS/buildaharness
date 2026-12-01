@@ -1,5 +1,5 @@
 import type { ChatMessage } from '@buildaharness/runtime'
-import { defangUntrustedTags } from './trust-tagging.js'
+import { defangUntrustedTags } from '@buildaharness/runtime'
 
 // PersonalAssistant's persisted transcript only ever holds 'user'/'assistant'
 // text messages (see assistant.ts's memory.set calls) — the tool-loop's own

@@ -274,6 +274,31 @@ jobs:
         working-directory: packages/runtime
         run: npm run build
 
+  app-node-package:
+    name: '@buildaharness/app-node — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      - name: Type-check
+        working-directory: packages/app-node
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/app-node
+        run: npm test
+
+      - name: Build
+        working-directory: packages/app-node
+        run: npm run build
+
   react-package:
     name: '@buildaharness/react — typecheck, test, build'
     runs-on: ubuntu-latest

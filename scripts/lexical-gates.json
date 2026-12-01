@@ -736,6 +736,26 @@
       "batch": null,
       "rationale": "formal grammar of FlowSpec, not natural language",
       "class": "A"
+    },
+    {
+      "id": "pending-action-id",
+      "file": "packages/runtime/src/parts/approval-file-store.ts",
+      "line": 24,
+      "decides": "whether a string is a well-formed pending-action id before it is used as a file name",
+      "inputs": null,
+      "batch": null,
+      "rationale": "an identifier format, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "gitignore-glob",
+      "file": "packages/runtime/src/parts/file-changes.ts",
+      "line": 97,
+      "decides": "which file names a .gitignore wildcard pattern matches when snapshotting a workspace",
+      "inputs": null,
+      "batch": null,
+      "rationale": "file-name globs, not natural language",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -766,6 +786,8 @@
     "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2,
     "packages/aielia/src/email/imap-sign-in.ts": 1,
     "packages/aielia/src/email/sender-profile.ts": 1,
-    "packages/runtime/src/trace.ts": 1
+    "packages/runtime/src/trace.ts": 1,
+    "packages/runtime/src/parts/approval-file-store.ts": 1,
+    "packages/runtime/src/parts/file-changes.ts": 1
   }
 }

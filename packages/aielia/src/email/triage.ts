@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { mapLimit } from './concurrency.js'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson } from '../shared-parts.js'
 import { buildMailModelInput } from './model-input.js'
 import { MAIL_UNTRUSTED_PROMPT, structuralMailFlags, type MailFlag } from './untrusted.js'
 import { AddressSchema, TriageCategorySchema, parseTriage, type Account, type Folder, type Message, type Thread, type Triage } from './model.js'

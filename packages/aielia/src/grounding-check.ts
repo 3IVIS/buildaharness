@@ -1,7 +1,7 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
-import { wrapUntrusted } from './trust-tagging.js'
-import { parseModelJson } from './model-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
+import { askModel } from '@buildaharness/runtime'
 
 /**
  * - 'grounded': every specific claim in the reply that rests on the tool results matches them.
@@ -74,22 +74,21 @@ export async function checkReplyGrounding(
     .map((s) => ({ tool: s.tool, target: s.path, result: wrapUntrusted(s.excerpt as string) }))
   if (toolResults.length === 0 || !input.reply.trim()) return { verdict: 'not_checked' }
 
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ question: input.question, reply: input.reply, toolResults }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: GROUNDING_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { verdict?: unknown; discrepancy?: unknown }
-    if (parsed.verdict === 'grounded') return { verdict: 'grounded' }
-    if (parsed.verdict === 'ungrounded') {
-      return { verdict: 'ungrounded', discrepancy: typeof parsed.discrepancy === 'string' ? parsed.discrepancy : undefined }
-    }
-    return { verdict: 'not_checked' }
-  } catch {
-    return { verdict: 'not_checked' }
-  }
+  return askModel<GroundingResult>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { question: input.question, reply: input.reply, toolResults },
+    schema: GROUNDING_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { verdict, discrepancy } = parsed as { verdict?: unknown; discrepancy?: unknown }
+      if (verdict === 'grounded') return { verdict: 'grounded' }
+      if (verdict === 'ungrounded') {
+        return { verdict: 'ungrounded', discrepancy: typeof discrepancy === 'string' ? discrepancy : undefined }
+      }
+      return undefined
+    },
+    onUnusable: { failClosed: () => ({ verdict: 'not_checked' }) },
+  })
 }

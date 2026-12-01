@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 export type SourceReliability = 'HIGH' | 'MEDIUM' | 'LOW'
 
@@ -105,38 +105,34 @@ export async function assessSourceReliability(
 ): Promise<SourceWeighing | null> {
   const distinct = distinctSources(input.sources)
   if (distinct.length < 2 || !input.reply.trim()) return null
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            question: input.question,
-            sources: distinct.map((s) => ({ path: s.path, tool: s.tool, excerpt: s.excerpt ?? '' })),
-            reply: input.reply,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: WEIGHING_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { assessments?: unknown; weighed?: unknown; note?: unknown }
-    const known = new Set(distinct.map((s) => s.path))
-    const assessments: SourceAssessment[] = []
-    if (Array.isArray(parsed.assessments)) {
-      for (const a of parsed.assessments as Array<Record<string, unknown>>) {
-        if (typeof a?.path !== 'string' || !known.has(a.path)) continue
-        if (typeof a.reliability !== 'string' || !RELIABILITIES.has(a.reliability)) continue
-        assessments.push({ path: a.path, reliability: a.reliability as SourceReliability, reason: typeof a.reason === 'string' ? a.reason : '' })
+  return askModel<SourceWeighing, null>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: {
+      question: input.question,
+      sources: distinct.map((s) => ({ path: s.path, tool: s.tool, excerpt: s.excerpt ?? '' })),
+      reply: input.reply,
+    },
+    schema: WEIGHING_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const answer = parsed as { assessments?: unknown; weighed?: unknown; note?: unknown }
+      const known = new Set(distinct.map((s) => s.path))
+      const assessments: SourceAssessment[] = []
+      if (Array.isArray(answer.assessments)) {
+        for (const a of answer.assessments as Array<Record<string, unknown>>) {
+          if (typeof a?.path !== 'string' || !known.has(a.path)) continue
+          if (typeof a.reliability !== 'string' || !RELIABILITIES.has(a.reliability)) continue
+          assessments.push({ path: a.path, reliability: a.reliability as SourceReliability, reason: typeof a.reason === 'string' ? a.reason : '' })
+        }
       }
-    }
-    const note = typeof parsed.note === 'string' ? parsed.note.trim() : ''
-    // `weighed: false` with nothing to tell the assistant is not actionable — treat it as weighed.
-    return { assessments, weighed: parsed.weighed === false && note ? false : true, ...(note ? { note } : {}) }
-  } catch {
-    return null
-  }
+      const note = typeof answer.note === 'string' ? answer.note.trim() : ''
+      // `weighed: false` with nothing to tell the assistant is not actionable — treat it as weighed.
+      return { assessments, weighed: answer.weighed === false && note ? false : true, ...(note ? { note } : {}) }
+    },
+    onUnusable: { failOpen: () => null },
+  })
 }
 
 /** The minimal evidence-store surface this module writes to — both the harness's and the turn-local store satisfy it. */

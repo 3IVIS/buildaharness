@@ -4,6 +4,8 @@
  * in memory (`local-fixture-source.ts`). The shapes mirror the Rust structs one to one (camelCase). No `node:*` and no DOM imports.
  */
 
+import { parseModelJson } from '../shared-parts.js'
+
 export type LocalSourceErrorCode =
   | 'unsupported_platform' | 'not_found' | 'permission_denied' | 'unsupported_layout' | 'body_not_on_this_computer' | 'message_not_found' | 'other'
 
@@ -122,7 +124,7 @@ export async function resolveFolderKinds(
   let text: string
   try { text = await model(RESOLVE_FOLDERS_SYSTEM_PROMPT, JSON.stringify({ folders: unknown })) } catch { return out }
   let parsed: unknown
-  try { parsed = parseJsonLoose(text) } catch { return out }
+  try { parsed = parseModelJson(text) } catch { return out }
   const list = (parsed as { folders?: unknown } | undefined)?.folders
   if (!Array.isArray(list)) return out
   const known = new Set(unknown)
@@ -131,11 +133,6 @@ export async function resolveFolderKinds(
     if (typeof path === 'string' && known.has(path) && typeof kind === 'string' && (RESOLVABLE as readonly string[]).includes(kind) && kind !== 'custom') out.set(path, kind as LocalKind)
   }
   return out
-}
-
-function parseJsonLoose(text: string): unknown {
-  const start = text.indexOf('{'), end = text.lastIndexOf('}')
-  return JSON.parse(start >= 0 && end > start ? text.slice(start, end + 1) : text)
 }
 
 /**

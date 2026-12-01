@@ -1,0 +1,5 @@
+/** Change, log and undo (`@buildaharness/runtime/changes`). Browser-safe. */
+export { createChangeLog, adapterLogStore, undoKind } from './parts/change-log'
+export type { Subject, ChangeEntry, LogRecord, ChangeLogStore, ChangeLog, ChangePreview, ChangeResult, UndoPreview, UndoOutcome, UndoRefusal } from './parts/change-log'
+export { fileSubject, workspaceSnapshot, diffSnapshots, snapshotEntries, looksBinary, SNAPSHOT_MAX_FILE_BYTES, SNAPSHOT_MAX_FILES, SNAPSHOT_EXCLUDED_DIRS } from './parts/file-changes'
+export type { WorkspaceSnapshot, WorkspaceDiff } from './parts/file-changes'

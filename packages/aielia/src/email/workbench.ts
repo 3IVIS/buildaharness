@@ -16,7 +16,7 @@ import { groupConversations } from './conversation.js'
 import { InMemorySenderStore, SENDER_KINDS, SENDER_KIND_LABEL, buildSenderProfiles, classifySenders, type SenderKind } from './sender-profile.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import { filingSummary, suggestFiling, type FilingView } from './filing-suggestions.js'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson } from '../shared-parts.js'
 import type { CountProgress } from '../list-map.js'
 
 /**

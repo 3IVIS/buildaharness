@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Link } from './article-model.js'
 import { setSectionReview } from './article-rules.js'
 
@@ -72,26 +72,16 @@ export async function resolveChange(
 
   let parsed: { affected?: unknown; newLinks?: unknown }
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            change: change.kind === 'text_edited' ? { kind: change.kind, summary: change.summary } : { kind: change.kind, note: change.note, supersedes: change.supersedes },
-            changedSections: changed,
-            sections: meta.sections.map((s) => {
-              const text = markdown.slice(s.span.start, s.span.end)
-              return { id: s.id, heading: s.heading, text: wrapUntrusted(wholeArticle || changed.includes(s.id) || linked.has(s.id) ? text : opening(text)) }
-            }),
-            links: meta.links.filter((l) => LINKED_KINDS.includes(l.kind)).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind, origin: l.origin })),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    parsed = parseModelJson(response.content) as { affected?: unknown; newLinks?: unknown }
+    const answer = await askJson(llmClient, 'impact', { system: SYSTEM_PROMPT, input: {
+      change: change.kind === 'text_edited' ? { kind: change.kind, summary: change.summary } : { kind: change.kind, note: change.note, supersedes: change.supersedes },
+      changedSections: changed,
+      sections: meta.sections.map((s) => {
+        const text = markdown.slice(s.span.start, s.span.end)
+        return { id: s.id, heading: s.heading, text: wrapUntrusted(wholeArticle || changed.includes(s.id) || linked.has(s.id) ? text : opening(text)) }
+      }),
+      links: meta.links.filter((l) => LINKED_KINDS.includes(l.kind)).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind, origin: l.origin })),
+    }, schema: SCHEMA, model, onUsage })
+    parsed = answer as { affected?: unknown; newLinks?: unknown }
   } catch {
     return failed
   }
@@ -174,15 +164,8 @@ export async function assessSourceChange(
   if (claims.length === 0) return { status: 'assessed', meta, impacts: [] }
   let parsed: { impacts?: unknown }
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SOURCE_SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ before: wrapUntrusted(input.before), after: wrapUntrusted(input.after), claims: claims.map((c) => ({ id: c.id, text: c.quote })) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: { type: 'object', properties: { impacts: { type: 'array', items: { type: 'object' } } }, required: ['impacts'] } } },
-    )
-    parsed = parseModelJson(response.content) as { impacts?: unknown }
+    const answer = await askJson(llmClient, 'source_change', { system: SOURCE_SYSTEM_PROMPT, input: { before: wrapUntrusted(input.before), after: wrapUntrusted(input.after), claims: claims.map((c) => ({ id: c.id, text: c.quote })) }, schema: { type: 'object', properties: { impacts: { type: 'array', items: { type: 'object' } } }, required: ['impacts'] }, model, onUsage })
+    parsed = answer as { impacts?: unknown }
   } catch {
     return failed
   }

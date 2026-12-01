@@ -1,16 +1,10 @@
-import type { ILLMClient } from '@buildaharness/runtime'
+import { createMemorySettingsStore, type ILLMClient } from '@buildaharness/runtime'
 import {
   InMemoryEmailCache, LocalMailProvider, classifyLocalFolder, inferOwnAddress, resolveFolderKinds, syncForWindow,
-  type Account, type MailPrivacy, type ReviewWindow, type LocalMailActions, type LocalMailSource, type SettingsStore, type WorkbenchEvent,
+  type Account, type MailPrivacy, type ReviewWindow, type LocalMailActions, type LocalMailSource, type WorkbenchEvent,
 } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { assembleMailbox, modelOf } from './mailbox-assemble'
-
-/** A settings store that lives for the session (the review window and the covered range are re-derived on the next start). */
-const sessionSettings = (): SettingsStore => {
-  const m = new Map<string, unknown>()
-  return { getSetting: async (k: string) => m.get(k), setSetting: async (k: string, v: unknown) => { m.set(k, v) } }
-}
 
 export interface LocalMailboxOptions {
   source: LocalMailSource
@@ -38,7 +32,8 @@ export interface LocalMailboxOptions {
  * inferred from the Sent folder, so "people you have written to" works. The capabilities run on the FIRST chosen account.
  */
 export async function createLocalMailbox(o: LocalMailboxOptions): Promise<SampleMailbox> {
-  const settings = sessionSettings()
+  // Lives for the session: the review window and the covered range are re-derived on the next start.
+  const settings = createMemorySettingsStore()
   const mayRead = o.privacy?.aieliaMayRead ?? true
   // With the read switch off the model is not used at all, not even for folder names.
   const llm = mayRead ? o.llm : undefined

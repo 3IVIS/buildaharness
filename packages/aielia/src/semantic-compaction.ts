@@ -1,5 +1,5 @@
 import type { ChatMessage, ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 import { shortenForCheck } from './task-completion-check.js'
 
 const SUMMARY_SCHEMA = {
@@ -52,20 +52,19 @@ export async function summarizeOlderMessages(
   if (older.length === 0) return null
   const messages = older.map((m) => ({ role: m.role, content: shortenForCheck(m.content) }))
   if (messages.reduce((sum, m) => sum + m.content.length, 0) > MAX_INPUT_CHARS) return null
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ messages }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SUMMARY_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { summary?: unknown }
-    if (typeof parsed.summary !== 'string') return null
-    const summary = parsed.summary.trim()
-    return summary === '' ? null : summary.slice(0, MAX_SUMMARY_CHARS)
-  } catch {
-    return null
-  }
+  return askModel<string, null>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { messages },
+    schema: SUMMARY_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { summary } = parsed as { summary?: unknown }
+      if (typeof summary !== 'string') return undefined
+      const trimmed = summary.trim()
+      return trimmed === '' ? undefined : trimmed.slice(0, MAX_SUMMARY_CHARS)
+    },
+    onUnusable: { failOpen: () => null },
+  })
 }

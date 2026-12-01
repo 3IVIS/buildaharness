@@ -1,4 +1,5 @@
 import { normalisePermissions, type AccountPermissions } from './guarded-provider.js'
+import type { SettingsStore } from '../shared-parts.js'
 
 /**
  * The accounts the owner has connected (plans/aielia_email_sign_in_routes_plan.html, 5.3 and 5.4). A record holds what is needed to
@@ -26,11 +27,8 @@ export interface AccountRecord {
   createdAt: string
 }
 
-/** Where the list is kept: the app's settings (same shape as `SettingsStore` in sync.ts). */
-export interface AccountSettings {
-  getSetting(key: string): Promise<unknown>
-  setSetting(key: string, value: unknown): Promise<void>
-}
+/** Where the list is kept: the app's settings. */
+export type AccountSettings = SettingsStore
 
 const KEY = 'email.accounts.v1'
 /** A field that must never be stored. A record containing one is rejected on write and dropped on read. */

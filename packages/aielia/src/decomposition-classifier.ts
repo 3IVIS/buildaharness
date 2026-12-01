@@ -1,7 +1,7 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { getEnumerationPatterns, testAny } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 const enumeration = getEnumerationPatterns()
 
@@ -197,19 +197,18 @@ export async function reframeTaskDescriptionWithLLM(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<string | null> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: REFRAME_SYSTEM_PROMPT },
-        { role: 'user', content: message },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: REFRAME_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { description?: unknown }
-    if (typeof parsed.description !== 'string' || !parsed.description.trim()) return null
-    return parsed.description.trim()
-  } catch {
-    return null
-  }
+  return askModel<string, null>({
+    client: llmClient,
+    system: REFRAME_SYSTEM_PROMPT,
+    input: message,
+    schema: REFRAME_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { description } = parsed as { description?: unknown }
+      if (typeof description !== 'string' || !description.trim()) return undefined
+      return description.trim()
+    },
+    onUnusable: { failOpen: () => null },
+  })
 }

@@ -159,7 +159,7 @@ async function realpathOfNearestExistingAncestor(path) {
   }
 }
 
-async function assertRealPathInWorkspace(workspaceRoot, resolvedPath) {
+export async function assertRealPathInWorkspace(workspaceRoot, resolvedPath) {
   const realRoot = await fsRealpath(workspaceRoot).catch(() => workspaceRoot)
   const realTarget = await realpathOfNearestExistingAncestor(resolvedPath)
   if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}/`)) {

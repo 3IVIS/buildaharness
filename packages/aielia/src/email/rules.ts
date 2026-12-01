@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { parseModelJson } from '../model-json.js'
+import { parseModelJson } from '../shared-parts.js'
 import { buildMailModelInput } from './model-input.js'
 import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import { previewChange, undoAction, type ActionContext, type EmailChange } from './action-log.js'

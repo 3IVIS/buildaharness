@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { SettingsStore } from '../writer/write-permissions.js'
+import type { SettingsStore } from '../shared-parts.js'
 import type { EmailCache } from './cache.js'
 import type { EmailProvider } from './provider.js'
 import { backfillWindow, syncAccount, type SyncOptions, type SyncResult } from './sync.js'

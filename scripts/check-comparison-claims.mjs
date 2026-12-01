@@ -89,7 +89,8 @@ export const CLAIMS = [
     description: 'Web/shell output is wrapped as untrusted content the model is told not to obey.',
     expected: true,
     resolve: () =>
-      fileHas('packages/aielia/src/trust-tagging.ts', /export function wrapUntrusted\b/) &&
+      fileHas('packages/runtime/src/parts/untrusted.ts', /export function wrapUntrusted\b/) &&
+      fileHas('packages/aielia/src/agent-loop.ts', /\bwrapUntrusted\(/) &&
       fileHas('packages/aielia/src/system-prompt.ts', /untrusted_external_content/),
   },
   {

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { parseModelJson } from '../model-json.js'
+import { askText } from '../shared-parts.js'
 import { createArticleMeta, type ArticleMeta, type Source } from '../writer/article-model.js'
 import { extractClaims } from '../writer/article-claims.js'
 import { checkClaimSupport } from '../writer/article-support.js'
@@ -151,7 +151,7 @@ export async function draftReply(input: DraftReplyInput): Promise<DraftResult> {
 
   let answer: z.infer<typeof AnswerSchema>
   try {
-    const parsed = AnswerSchema.safeParse(parseModelJson(await input.model(DRAFT_SYSTEM_PROMPT, user)))
+    const parsed = AnswerSchema.safeParse(await askText<unknown, never>({ ask: input.model, system: DRAFT_SYSTEM_PROMPT, input: user, read: (p) => p, onUnusable: { failClosed: (f) => { throw f.error } } }))
     if (!parsed.success || !parsed.data.body.trim()) return { ok: false, reason: 'The draft could not be written: the answer could not be read.' }
     answer = parsed.data
   } catch (e) {

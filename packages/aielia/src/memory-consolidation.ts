@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { parseModelJson } from '@buildaharness/runtime'
 import type { UserFact } from './fact-extraction.js'
 
 /**

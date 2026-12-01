@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { askJson } from './ask-json.js'
 import { applyCaptureOps, type ArticleRef, type CaptureOp, type WriterChatState } from './writer-chat-state.js'
 
 /**
@@ -86,22 +86,12 @@ export async function captureChatState(
   const unchanged = (status: CaptureStatus, extra: Partial<CaptureResult> = {}): CaptureResult => ({ status, state: input.state, applied: [], skipped: [], ...extra })
   if (!input.message.trim()) return unchanged('captured')
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            articles: input.articles,
-            comments: input.state.comments.map((c) => ({ id: c.id, articleId: c.articleId, label: c.label, text: c.text, state: c.state })),
-            message: input.message,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: CAPTURE_SCHEMA } },
-    )
-    const parsed = parseOps(parseModelJson(response.content))
+    const answer = await askJson(llmClient, 'capture', { system: SYSTEM_PROMPT, input: {
+      articles: input.articles,
+      comments: input.state.comments.map((c) => ({ id: c.id, articleId: c.articleId, label: c.label, text: c.text, state: c.state })),
+      message: input.message,
+    }, schema: CAPTURE_SCHEMA, model, onUsage })
+    const parsed = parseOps(answer)
     if (!parsed) return unchanged('not_captured')
     if (parsed.ops.length === 0) return unchanged('captured', { articleId: parsed.articleId ?? undefined })
 

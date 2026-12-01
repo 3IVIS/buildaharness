@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Link } from './article-model.js'
 
 /**
@@ -143,15 +143,8 @@ export async function proposeSourceLinks(
   if (factual.length === 0) return { status: 'proposed', meta, added: [], skipped: [] }
   let list: unknown
   try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ source: wrapUntrusted(source.passage), claims: factual.map((c) => ({ id: c.id, text: c.quote })) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    list = (parseModelJson(response.content) as { claims?: unknown })?.claims
+    const answer = await askJson(llmClient, 'source_links', { system: SYSTEM_PROMPT, input: { source: wrapUntrusted(source.passage), claims: factual.map((c) => ({ id: c.id, text: c.quote })) }, schema: SCHEMA, model, onUsage })
+    list = (answer as { claims?: unknown })?.claims
   } catch {
     return failed
   }

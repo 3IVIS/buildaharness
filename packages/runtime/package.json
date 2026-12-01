@@ -25,6 +25,26 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./tool-args": {
+      "import": "./dist/tool-args.js",
+      "types": "./dist/tool-args.d.ts"
+    },
+    "./web": {
+      "import": "./dist/web.js",
+      "types": "./dist/web.d.ts"
+    },
+    "./approval": {
+      "import": "./dist/approval.js",
+      "types": "./dist/approval.d.ts"
+    },
+    "./changes": {
+      "import": "./dist/changes.js",
+      "types": "./dist/changes.d.ts"
+    },
+    "./app": {
+      "import": "./dist/app.js",
+      "types": "./dist/app.d.ts"
     }
   },
   "publishConfig": {

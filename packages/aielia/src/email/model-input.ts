@@ -1,7 +1,7 @@
 import type { Account, Message } from './model.js'
 import type { FolderRef } from './privacy.js'
 import { mayReadMessage } from './privacy.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { buildModelInput } from '../shared-parts.js'
 
 /**
  * The single choke point (F8): every later phase builds model input from mail through `buildMailModelInput`, and no other
@@ -19,12 +19,17 @@ export function buildMailModelInput(
   folders: readonly FolderRef[] = [],
   fields: readonly MailField[] = ['headers', 'body'],
 ): MailModelInput {
-  if (!mayReadMessage(account, message, folders)) return { ok: false, reason: account.aieliaMayRead ? 'excluded' : 'account_off' }
-  const parts: string[] = []
-  if (fields.includes('headers')) {
-    const from = message.from.name ? `${message.from.name} <${message.from.address}>` : message.from.address
-    parts.push(`From: ${from}`, `To: ${message.to.map((a) => a.address).join(', ')}`, `Date: ${message.date}`, `Subject: ${message.subject}`)
-  }
-  if (fields.includes('body')) parts.push('', message.textBody)
-  return { ok: true, text: wrapUntrusted(parts.join('\n')) }
+  return buildModelInput<Message, 'account_off' | 'excluded'>(
+    message,
+    (m) => (mayReadMessage(account, m, folders) ? { ok: true } : { ok: false, reason: account.aieliaMayRead ? 'excluded' : 'account_off' }),
+    (m) => {
+      const parts: string[] = []
+      if (fields.includes('headers')) {
+        const from = m.from.name ? `${m.from.name} <${m.from.address}>` : m.from.address
+        parts.push(`From: ${from}`, `To: ${m.to.map((a) => a.address).join(', ')}`, `Date: ${m.date}`, `Subject: ${m.subject}`)
+      }
+      if (fields.includes('body')) parts.push('', m.textBody)
+      return parts.join('\n')
+    },
+  )
 }

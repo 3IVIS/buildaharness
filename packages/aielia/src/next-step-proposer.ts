@@ -2,7 +2,7 @@ import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { GoalThread } from './goal-graph-store.js'
 import type { GoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
 import type { NextStepContext } from './next-step-context.js'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 
 // Phase 6 of plans/hierarchical_goal_tree_and_steering_plan.html — Tier 1.5's "next-step
 // proposer" (R7): when a GoalThread reaches DONE, propose plausible next steps as persistent
@@ -141,32 +141,28 @@ async function generateNextStepSuggestions(
   onUsage?: (usage: TokenUsage) => void,
   turnEnd = false,
 ): Promise<NextStepSuggestion[]> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: turnEnd ? SYSTEM_PROMPT + TURN_END_ADDENDUM : SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            writeIn: suggestionLanguage([
-              context.successCriteria,
-              ...(bigPicture?.conversation ?? []).filter((t) => t.role === 'user').map((t) => t.content),
-            ]),
-            ...context,
-            ...(bigPicture?.conversation ? { earlierConversation: bigPicture.conversation } : {}),
-            ...(bigPicture?.stepsThisTurn ? { stepsTaken: bigPicture.stepsThisTurn } : {}),
-            ...(bigPicture?.goals ? { goalGraph: bigPicture.goals } : {}),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: NEXT_STEP_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { suggestions?: unknown }
-    return Array.isArray(parsed.suggestions) ? parsed.suggestions.filter(isSuggestion) : EMPTY_SUGGESTIONS
-  } catch {
-    return EMPTY_SUGGESTIONS
-  }
+  return askModel<NextStepSuggestion[]>({
+    client: llmClient,
+    system: turnEnd ? SYSTEM_PROMPT + TURN_END_ADDENDUM : SYSTEM_PROMPT,
+    input: {
+      writeIn: suggestionLanguage([
+        context.successCriteria,
+        ...(bigPicture?.conversation ?? []).filter((t) => t.role === 'user').map((t) => t.content),
+      ]),
+      ...context,
+      ...(bigPicture?.conversation ? { earlierConversation: bigPicture.conversation } : {}),
+      ...(bigPicture?.stepsThisTurn ? { stepsTaken: bigPicture.stepsThisTurn } : {}),
+      ...(bigPicture?.goals ? { goalGraph: bigPicture.goals } : {}),
+    },
+    schema: NEXT_STEP_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { suggestions } = parsed as { suggestions?: unknown }
+      return Array.isArray(suggestions) ? suggestions.filter(isSuggestion) : undefined
+    },
+    onUnusable: { failOpen: () => EMPTY_SUGGESTIONS },
+  })
 }
 
 /** Q10's three-way policy shape, applied to this mechanism's own confidence rubric — see this module's doc comment on why the bands aren't reused from `shouldAutoPromote()`. */

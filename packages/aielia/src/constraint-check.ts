@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { askModel } from '@buildaharness/runtime'
 import { shortenForCheck } from './task-completion-check.js'
 
 export interface ConstraintViolation {
@@ -87,25 +87,24 @@ export async function checkConstraints(
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<{ violated: ConstraintViolation[] }> {
   if (input.constraints.length === 0 || !input.reply.trim()) return { violated: [] }
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ constraints: input.constraints, reply: shortenForCheck(input.reply) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: CONSTRAINT_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { violations?: unknown }
-    if (!Array.isArray(parsed.violations)) return { violated: [] }
-    const known = new Set(input.constraints)
-    const violated: ConstraintViolation[] = []
-    for (const v of parsed.violations as Array<{ constraint?: unknown; reason?: unknown }>) {
-      if (typeof v?.constraint !== 'string' || !known.has(v.constraint)) continue
-      violated.push({ constraint: v.constraint, reason: typeof v.reason === 'string' ? v.reason : undefined })
-    }
-    return { violated }
-  } catch {
-    return { violated: [] }
-  }
+  return askModel<{ violated: ConstraintViolation[] }>({
+    client: llmClient,
+    system: SYSTEM_PROMPT,
+    input: { constraints: input.constraints, reply: shortenForCheck(input.reply) },
+    schema: CONSTRAINT_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { violations } = parsed as { violations?: unknown }
+      if (!Array.isArray(violations)) return undefined
+      const known = new Set(input.constraints)
+      const violated: ConstraintViolation[] = []
+      for (const v of violations as Array<{ constraint?: unknown; reason?: unknown }>) {
+        if (typeof v?.constraint !== 'string' || !known.has(v.constraint)) continue
+        violated.push({ constraint: v.constraint, reason: typeof v.reason === 'string' ? v.reason : undefined })
+      }
+      return { violated }
+    },
+    onUnusable: { failOpen: () => ({ violated: [] }) },
+  })
 }
