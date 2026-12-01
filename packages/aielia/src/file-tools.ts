@@ -83,6 +83,9 @@ async function realpathOfNearestExistingAncestor(backend: FsBackend, path: strin
   } catch {
     const parent = path.slice(0, path.lastIndexOf('/')) || '/'
     if (parent === path) return path
+    // Something is there but cannot be followed (a link to a missing target): where it leads is unknown, so refuse.
+    const entries = await backend.readDir(parent).catch((): string[] => [])
+    if (entries.includes(path.slice(path.lastIndexOf('/') + 1))) throw new PathOutsideWorkspaceError(path)
     const realParent = await realpathOfNearestExistingAncestor(backend, parent)
     return `${realParent}${path.slice(parent.length)}`
   }

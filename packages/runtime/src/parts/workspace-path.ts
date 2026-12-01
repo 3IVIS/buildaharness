@@ -39,6 +39,9 @@ async function realpathOfNearestExisting(backend: FsBackend, path: string): Prom
   } catch {
     const parent = path.slice(0, path.lastIndexOf('/')) || '/'
     if (parent === path) return path
+    // Something is there but cannot be followed (a link to a missing target): where it leads is unknown, so refuse.
+    const entries = await backend.readDir(parent).catch((): string[] => [])
+    if (entries.includes(path.slice(path.lastIndexOf('/') + 1))) throw new PathOutsideWorkspaceError(path)
     return `${await realpathOfNearestExisting(backend, parent)}${path.slice(parent.length)}`
   }
 }

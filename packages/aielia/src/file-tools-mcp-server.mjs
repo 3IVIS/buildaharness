@@ -160,6 +160,9 @@ async function realpathOfNearestExistingAncestor(path) {
   } catch {
     const parent = path.slice(0, path.lastIndexOf('/')) || '/'
     if (parent === path) return path
+    // Something is there but cannot be followed (a link to a missing target): where it leads is unknown, so refuse.
+    const entries = await readdir(parent).catch(() => [])
+    if (entries.includes(path.slice(path.lastIndexOf('/') + 1))) throw new PathOutsideWorkspaceError(path)
     const realParent = await realpathOfNearestExistingAncestor(parent)
     return `${realParent}${path.slice(parent.length)}`
   }
