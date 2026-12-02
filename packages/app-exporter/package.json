@@ -4,6 +4,12 @@
   "private": true,
   "description": "Writes a framework export (LangGraph, CrewAI, Microsoft Agent Framework) from an app design file: per-action flows lowered to node types the compilers handle, and one bundle of steps.",
   "license": "Apache-2.0",
+  "homepage": "https://buildaharness.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3IVIS/buildaharness.git",
+    "directory": "packages/app-exporter"
+  },
   "type": "module",
   "bin": {
     "buildaharness-export": "dist/cli.js"
@@ -36,5 +42,8 @@
     "@types/node": "^20.14.0",
     "typescript": "^5.4.5",
     "vitest": "^1.6.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

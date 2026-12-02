@@ -15,6 +15,20 @@ export function findCheckout(from: string = dirname(fileURLToPath(import.meta.ur
   }
 }
 
+/** Mastra: the steps module only, built from host/mastra-steps.ts; no node service is involved. */
+export async function bundleMastraSteps(out: string): Promise<{ steps: string }> {
+  const checkout = findCheckout()
+  if (!checkout) throw new ExportError('The steps cannot be bundled:', [{ path: '--bundle', message: 'needs a checkout of buildaharness with its packages built' }])
+  const { build } = await import('esbuild')
+  const root = resolve(out)
+  try {
+    await build({ entryPoints: [join(root, 'host', 'mastra-steps.ts')], outfile: join(root, 'host', 'mastra-steps.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node20', nodePaths: [join(checkout, 'node_modules')], logLevel: 'silent' })
+  } catch (e) {
+    throw new ExportError('The steps cannot be bundled:', [{ path: 'host/mastra-steps.ts', message: e instanceof Error ? e.message : String(e) }])
+  }
+  return { steps: 'host/mastra-steps.mjs' }
+}
+
 export async function bundleHost(out: string): Promise<{ host: string; service: string; client: string }> {
   const checkout = findCheckout()
   const service = checkout && join(checkout, 'packages', 'node-service', 'dist', 'service.mjs')

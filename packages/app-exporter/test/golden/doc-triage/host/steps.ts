@@ -84,7 +84,7 @@ export const STEPS: StepsDesign = {
   "support": {
     "langgraph": "partial",
     "crewai": "partial",
-    "mastra": "missing",
+    "mastra": "partial",
     "microsoft_agent_framework": "partial"
   }
 }

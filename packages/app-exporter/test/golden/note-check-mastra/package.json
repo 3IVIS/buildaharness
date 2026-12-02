@@ -1,0 +1,12 @@
+{
+  "name": "note-check-mastra-export",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/openai": "^0.0.66",
+    "@mastra/core": "^0.10.0",
+    "ai": "^3.3.0",
+    "zod": "^3.23.8"
+  }
+}

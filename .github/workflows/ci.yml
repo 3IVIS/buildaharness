@@ -689,9 +689,11 @@ jobs:
         run: npm ci && npm run build
       - name: Build the node service
         run: npm run build -w spec && npm run build:harness && npm run build:runtime && npm run build -w packages/nodes && npm run build -w packages/node-service
+      - name: Build the app exporter
+        run: npm run build -w packages/compiler && npm run build -w packages/app-node && npm run build:app-exporter
       # Compiles each case, runs the generated code against a scripted local model and compares with spec/support.json.
       - name: Run the exports
-        run: cd adapter && pytest tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py -v
+        run: cd adapter && pytest tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py tests/test_export_app_design.py tests/test_export_app_design_mastra.py -v
         env:
           EXPORT_BASELINE: '1'
           JWT_SECRET: test-secret-for-ci-only

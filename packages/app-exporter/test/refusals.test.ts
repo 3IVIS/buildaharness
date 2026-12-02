@@ -16,13 +16,15 @@ function refused(design: unknown, options: Parameters<typeof exportDesign>[1] = 
 const paths = (e: ExportError): string[] => e.issues.map((i) => i.path)
 
 describe('the framework', () => {
-  it('refuses Mastra: it imports the steps, which needs an option the compiler does not have yet', () => {
-    expect(refused(docTriage(), { runtime: 'mastra' }).issues).toEqual([{ path: '--runtime', message: expect.stringContaining('mastra is not written yet') }])
+  it('refuses a Mastra export of an action with a decision: an imported step cannot ask for approval', () => {
+    const issues = refused(docTriage(), { runtime: 'mastra' }).issues
+    expect(issues.map((i) => i.path)).toEqual(['actions.move', 'actions.undo'])
+    expect(issues.every((i) => i.message.includes('cannot ask for'))).toBe(true)
   })
 
   it('refuses a name that is no framework, and lists the ones there are', () => {
     const e = refused(docTriage(), { runtime: 'autogen' })
-    expect(e.issues[0]!.message).toContain('langgraph, crewai, microsoft_agent_framework')
+    expect(e.issues[0]!.message).toContain('langgraph, crewai, microsoft_agent_framework, mastra')
   })
 })
 

@@ -44,8 +44,11 @@ def _plugin_tool_impls() -> dict[str, Any]:
     return impls
 
 
-def _request(spec: dict, runtime: str) -> dict[str, Any]:
+def _request(spec: dict, runtime: str, code_nodes: dict[str, Any] | None = None) -> dict[str, Any]:
     request: dict[str, Any] = {"spec": spec, "runtime": runtime, "codegen_only": True}
+    if code_nodes is not None:
+        # Mastra only: import the code steps from a module instead of calling the node service
+        request["code_nodes"] = code_nodes
     if runtime == "microsoft_agent_framework":
         request["extra_tool_impls"] = _plugin_tool_impls()
     return request
@@ -82,8 +85,8 @@ def _result(reply: dict[str, Any]) -> tuple[str, list[str]]:
     return reply["code"], reply["warnings"]
 
 
-def _compile(spec: dict, runtime: str) -> tuple[str, list[str]]:
-    return _result(_run(_request(spec, runtime), _TIMEOUT_S))
+def _compile(spec: dict, runtime: str, code_nodes: dict[str, Any] | None = None) -> tuple[str, list[str]]:
+    return _result(_run(_request(spec, runtime, code_nodes), _TIMEOUT_S))
 
 
 def compile_many(specs: list[dict], runtime: str) -> list[tuple[str, list[str]] | CompilerError]:
@@ -100,8 +103,8 @@ def compile_crewai(spec: dict) -> tuple[str, list[str]]:
     return _compile(spec, "crewai")
 
 
-def compile_mastra(spec: dict) -> tuple[str, list[str]]:
-    return _compile(spec, "mastra")
+def compile_mastra(spec: dict, code_nodes: dict[str, Any] | None = None) -> tuple[str, list[str]]:
+    return _compile(spec, "mastra", code_nodes)
 
 
 def compile_maf(spec: dict) -> tuple[str, list[str]]:

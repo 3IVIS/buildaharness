@@ -14,6 +14,7 @@ import { DeploymentPanel }     from './components/DeploymentPanel'
 import { FeedbackBar }        from './components/FeedbackBar'
 import { ErrorBanner }        from './components/ErrorBanner'
 import { FlowLibraryPanel }   from './components/FlowLibraryPanel'
+import { DesignSurface }      from './design/DesignSurface'
 import { useCanvasStore }     from './store'
 import { useAuthStore }       from './store/auth'
 import { useRunPoller }       from './services/runPoller'
@@ -267,7 +268,18 @@ function useCollab() {
 
 // ─── App ─────────────────────────────────────────────────────────────────────
 
+/** `#design` opens the app design surface (src/design) instead of the flow canvas. */
 export function App() {
+  const [hash, setHash] = useState(() => window.location.hash)
+  useEffect(() => {
+    const on = () => setHash(window.location.hash)
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  return hash === '#design' ? <DesignSurface /> : <CanvasApp />
+}
+
+function CanvasApp() {
   const {
     isPanelOpen, isEdgePanelOpen, isProblemsOpen,
     closePanel, closeEdgePanel, closeSettings, isSettingsOpen,

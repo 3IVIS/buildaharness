@@ -3,7 +3,7 @@
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { bundleHost } from './bundle.js'
+import { bundleHost, bundleMastraSteps } from './bundle.js'
 import { ExportError } from './errors.js'
 import { exportFromFile } from './from-file.js'
 import { EXPORT_RUNTIMES, EXPORTER_VERSION } from './version.js'
@@ -16,7 +16,7 @@ Writes a framework export from an app design file (<id>.app.json): one flow per 
   -r, --runtime <name>  ${EXPORT_RUNTIMES.join(' | ')}
   -o, --out <dir>       where to write it: a new or empty folder. Nothing is ever overwritten.
       --only <a,b>      export only these actions; the README lists what is left out. Without it, every action must be exportable.
-      --bundle          also build host/host.mjs and copy in the node service and its Python client (needs a checkout of buildaharness)
+      --bundle          also build host/host.mjs and copy in the node service and its Python client (Mastra: host/mastra-steps.mjs only; needs a checkout of buildaharness)
       --check           only check that the design can be exported; write nothing
   -h, --help
   -v, --version
@@ -49,7 +49,7 @@ export async function main(argv: string[], write: (text: string) => void = (t) =
     const left = result.leftOut.length ? `; left out: ${result.leftOut.join(', ')}` : ''
     if (values.check) return write(`${result.id}: the design can be exported to ${result.runtime} (${result.flows.length} flows${left}). Nothing was written.\n`), 0
     await writeExport(result.files, values.out!)
-    if (values.bundle) await bundleHost(values.out!)
+    if (values.bundle) await (result.runtime === 'mastra' ? bundleMastraSteps(values.out!) : bundleHost(values.out!))
     write(`${result.id}: wrote ${result.files.length} files (${result.flows.length} flows${left}) to ${values.out}\n`)
     for (const w of result.warnings) write(`warning: ${w}\n`)
     return 0

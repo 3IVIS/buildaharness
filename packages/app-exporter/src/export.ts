@@ -10,8 +10,8 @@ import { lowerAction, type LoweredFlow } from './lower.js'
 import { planSteps } from './plan.js'
 import { createSteps } from './lib/steps-lib.js'
 import { STEPS_LIB_SOURCE } from './lib-source.generated.js'
-import { hostFile, readmeFile, stepsFile } from './emit.js'
-import { EXPORT_RUNTIMES, EXPORTER_VERSION, type ExportRuntime } from './version.js'
+import { hostFile, mastraPackageFile, mastraStepsFile, readmeFile, stepsFile, stepExportName } from './emit.js'
+import { EXPORT_RUNTIMES, EXPORTER_VERSION, MASTRA_STEPS_MODULE, type ExportRuntime } from './version.js'
 
 export interface ExportFile {
   /** Relative to the export folder, with `/`. */
@@ -50,6 +50,11 @@ const ALLOWED_WARNINGS = [/the export runs one item at a time/]
 /** What the compilers write where they could not (design 5: an app export treats any stub as an error). */
 const STUBS = [/raise NotImplementedError\('Implement /, /is not yet configured in this runtime/, /# stub for unsupported type/, /stub node emitted/, /stub task emitted/]
 
+/** What the compiled Mastra code uses without importing (the repository's runner supplies it; an export imports it). */
+const MASTRA_CORE_IMPORT = "import { createStep, createWorkflow } from '@mastra/core'"
+/** The code steps of the manifest: the ones a flow runs as functions. The model node's answer is generated code, not a step. */
+const codeStepIds = (manifest: { nodes: { id: string; kind: string }[] }): string[] => manifest.nodes.filter((n) => n.kind === 'code').map((n) => n.id).sort()
+
 const isRuntime = (r: string): r is ExportRuntime => (EXPORT_RUNTIMES as readonly string[]).includes(r)
 const json = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`
 
@@ -73,9 +78,6 @@ function forSelection(issues: readonly Issue[], design: AppDesign, selected: Rea
 
 export function exportDesign(raw: unknown, options: ExportOptions): ExportResult {
   const runtime = options.runtime
-  if (runtime === 'mastra') {
-    throw new ExportError('The design cannot be exported:', [{ path: '--runtime', message: 'mastra is not written yet: it imports the steps instead of calling the node service, which needs an option in the compiler that is not built' }])
-  }
   if (!isRuntime(runtime)) {
     throw new ExportError('The design cannot be exported:', [{ path: '--runtime', message: `"${runtime}" is not a framework. Choose one of: ${EXPORT_RUNTIMES.join(', ')}` }])
   }
@@ -120,26 +122,44 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
     if (other) issues.push({ path: `actions.${f.action}`, message: `would be exported as "${f.name}", which "${other}" already is. Rename one action.` })
     seen.set(f.name, f.action)
   }
+  if (runtime === 'mastra') {
+    for (const f of flows) {
+      if (f.role === 'apply') issues.push({ path: `actions.${f.action}`, message: `a decision needs a person's approval, which a step imported into Mastra cannot ask for; export the action without its decision (--only) or choose another framework` })
+    }
+  }
   if (issues.length) throw new ExportError('The design cannot be exported:', issues)
 
   // the manifest the compilers read is made by the same steps that run
   const registry = createRegistry(createSteps(planned.steps))
-  const manifest = JSON.parse(JSON.stringify(buildManifest(registry))) as { nodes: never[] }
+  const manifest = JSON.parse(JSON.stringify(buildManifest(registry))) as { nodes: { id: string; kind: string }[] }
 
   const files: ExportFile[] = []
   const exported: ExportedFlow[] = []
   const compileIssues: Issue[] = []
+  // Mastra imports its code steps from one module; the names the module exports are the ones the compiler would pick, given anyway so they never drift
+  const codeNodes = runtime === 'mastra' ? { mode: 'import' as const, module: MASTRA_STEPS_MODULE, exports: Object.fromEntries(codeStepIds(manifest).map((id) => [id, stepExportName(id)])) } : undefined
+  if (codeNodes) {
+    const names = new Map<string, string>()
+    for (const id of codeStepIds(manifest)) {
+      const name = stepExportName(id)
+      const other = names.get(name)
+      if (other) compileIssues.push({ path: 'steps', message: `"${id}" and "${other}" would both be exported from the steps module as ${name}` })
+      names.set(name, id)
+    }
+  }
+  const ext = runtime === 'mastra' ? 'mjs' : 'py'
   for (const f of flows) {
     const at = `actions.${f.action}`
     try {
-      const out = compileSpec(f.spec, runtime, manifest as never)
+      const out = compileSpec(f.spec, runtime, manifest as never, codeNodes)
       const bad = out.warnings.filter((w) => !ALLOWED_WARNINGS.some((p) => p.test(w)))
       for (const w of bad) compileIssues.push({ path: at, message: `${f.name}: the compiler warned: ${w}` })
       const stub = STUBS.find((p) => p.test(out.code))
       if (stub) compileIssues.push({ path: at, message: `${f.name}: the compiled code holds a placeholder (${stub.source}); an export has none` })
       for (const w of out.warnings.filter((x) => ALLOWED_WARNINGS.some((p) => p.test(x)))) if (!warnings.includes(`${f.name}: ${w}`)) warnings.push(`${f.name}: ${w}`)
-      const file = `${runtime}/${f.name}.py`
-      files.push({ path: file, content: out.code.endsWith('\n') ? out.code : `${out.code}\n` })
+      const file = `${runtime}/${f.name}.${ext}`
+      const code = runtime === 'mastra' ? `${MASTRA_CORE_IMPORT}\n${out.code}` : out.code
+      files.push({ path: file, content: code.endsWith('\n') ? code : `${code}\n` })
       files.push({ path: `flows/${f.name}.flow.json`, content: json(f.spec) })
       exported.push({ name: f.name, action: f.action, role: f.role, file })
     } catch (e) {
@@ -155,7 +175,10 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   files.push({ path: 'manifest.json', content: json(manifest) })
   files.push({ path: 'host/steps-lib.ts', content: STEPS_LIB_SOURCE })
   files.push({ path: 'host/steps.ts', content: stepsFile(planned.steps, id) })
-  files.push({ path: 'host/host.ts', content: hostFile() })
+  if (runtime === 'mastra') {
+    files.push({ path: 'host/mastra-steps.ts', content: mastraStepsFile(codeStepIds(manifest).map((id) => ({ id, name: stepExportName(id) }))) })
+    files.push({ path: 'package.json', content: mastraPackageFile(id) })
+  } else files.push({ path: 'host/host.ts', content: hostFile() })
   files.push({ path: 'export.json', content: json({ exporter: EXPORTER_VERSION, runtime, app: id, designSha256: designSha, flows: exported, leftOut, warnings }) })
   files.push({ path: 'README.md', content: readmeFile({ design: d, steps: planned.steps, runtime, flows: exported, leftOut, warnings }) })
   files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))

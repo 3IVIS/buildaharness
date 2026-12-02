@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { exportDesign, writeExport, EXPORT_RUNTIMES } from '../src/index.js'
+import { exportDesign, writeExport, SERVICE_RUNTIMES } from '../src/index.js'
 import { STEPS_LIB_SOURCE } from '../src/lib-source.generated.js'
 import { docTriage, notes } from './designs.js'
 
@@ -20,7 +20,7 @@ const file = (r: { files: { path: string; content: string }[] }, path: string): 
 describe('the export of the document app', () => {
   const doc = docTriage()
 
-  it.each(EXPORT_RUNTIMES)('has one flow per action, and a plan and an apply flow for each decision: %s', (runtime) => {
+  it.each(SERVICE_RUNTIMES)('has one flow per action, and a plan and an apply flow for each decision: %s', (runtime) => {
     const r = exportDesign(doc, { runtime })
     expect(r.id).toBe('doc-triage')
     expect(r.flows.map((f) => [f.name, f.role])).toEqual([
@@ -45,7 +45,7 @@ describe('the export of the document app', () => {
     )
   })
 
-  it.each(EXPORT_RUNTIMES)('compiles to code that parses and holds no placeholder: %s', (runtime) => {
+  it.each(SERVICE_RUNTIMES)('compiles to code that parses and holds no placeholder: %s', (runtime) => {
     const r = exportDesign(doc, { runtime })
     for (const f of r.files.filter((x) => x.path.endsWith('.py'))) {
       expect(f.content, f.path).not.toMatch(/NotImplementedError|not yet configured|stub/)

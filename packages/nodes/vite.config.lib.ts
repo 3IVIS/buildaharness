@@ -10,6 +10,8 @@ export default defineConfig({
       // the source aliases below would otherwise move the declaration root up to packages/
       entryRoot: resolve(__dirname, 'src'),
       tsconfigPath: resolve(__dirname, 'tsconfig.json'),
+      // leave the package names in the declarations: a path to ../../runtime/src does not exist where the package is installed
+      aliasesExclude: [/^@buildaharness\//],
     }),
   ],
 

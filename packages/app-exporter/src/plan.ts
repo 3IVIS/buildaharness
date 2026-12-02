@@ -97,7 +97,7 @@ export function planSteps(d: AppDesign): StepsPlan {
   }
 
   // `partial` for every framework the exporter writes, so a flow lowered for one compiles for another from the same manifest.
-  const support: StepsDesign['support'] = { langgraph: 'partial', crewai: 'partial', mastra: 'missing', microsoft_agent_framework: 'partial' }
+  const support: StepsDesign['support'] = { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' }
 
   return {
     steps: { appId: d.identity.id, dataEnv: `${d.identity.envPrefix}_DATA_DIR`, ports, judgements, decisions, support },
