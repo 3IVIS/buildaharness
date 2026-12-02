@@ -4553,6 +4553,32 @@
           "Error"
         ]
       },
+      "codegen": [
+        {
+          "template": "step.list_documents",
+          "use": "step",
+          "operation": "listDocuments",
+          "config": {
+            "port": "folder_port"
+          },
+          "supplied": [
+            "root",
+            "extensions",
+            "maxFiles",
+            "maxDepth",
+            "maxEntriesPerFolder",
+            "maxFileBytes",
+            "maxChars",
+            "maxHtmlChars",
+            "skipFolders",
+            "includeHidden"
+          ],
+          "provides": [
+            "FsBackend",
+            "DocumentGate"
+          ]
+        }
+      ],
       "outsideText": [
         {
           "field": "document",
@@ -5005,6 +5031,17 @@
           "NotAppliedError"
         ]
       },
+      "codegen": [
+        {
+          "template": "decision.file_move",
+          "use": "decision",
+          "operation": "createFileMover",
+          "provides": [
+            "FsBackend",
+            "ChangeLogStore"
+          ]
+        }
+      ],
       "limits": "Only approval applies a move: use it through parts.approval, and never offer approve to a model. Files only, never overwriting. A backend without rename is refused. One process. A folder made for a destination is not removed by undo. A move onto a name taken after the last check can replace it on a backend whose rename replaces.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
@@ -5823,6 +5860,26 @@
         ],
         "throws": []
       },
+      "codegen": [
+        {
+          "template": "step.judge_batch",
+          "use": "step",
+          "operation": "judgeBatch",
+          "config": {
+            "judgement": "judgement"
+          },
+          "supplied": [
+            "system",
+            "listKey",
+            "batchSize",
+            "concurrency"
+          ],
+          "provides": [
+            "RecordStore",
+            "TextModel"
+          ]
+        }
+      ],
       "limits": "A caller that must fail on a particular error (a missing key) checks before the run or reads firstError: the run itself never throws for it. render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",

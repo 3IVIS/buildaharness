@@ -15,16 +15,17 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "parts.json"
   ],
   "scripts": {
+    "sync:parts": "node -e \"require('fs').copyFileSync('../nodes/parts.json','parts.json')\"",
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@buildaharness/flow-spec": "^1.1.0",
-    "@buildaharness/nodes": "^0.1.0",
     "@buildaharness/runtime": "^0.3.4"
   },
   "devDependencies": {

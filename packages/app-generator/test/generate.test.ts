@@ -6,7 +6,7 @@ import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { GENERATOR_VERSION, GeneratorError, LIBRARIES, generateProject, writeProject, type CaseFile } from '../src/index.js'
+import { GENERATOR_TEMPLATES, GENERATOR_VERSION, GeneratorError, LIBRARIES, generateProject, loadCatalogue, writeProject, type CaseFile } from '../src/index.js'
 import { main } from '../src/cli.js'
 import { documentCases, documentDesign, kitchenSinkDesign, listOnlyDesign } from './designs.js'
 import { REFERENCE, REPO } from './support.js'
@@ -98,6 +98,28 @@ describe('what the generator writes', () => {
   it('names nothing twice and writes each file once', () => {
     const paths = generate(kitchenSinkDesign(), []).map((f) => f.path)
     expect(new Set(paths).size).toBe(paths.length)
+  })
+})
+
+describe('the code templates of the part descriptions', () => {
+  const catalogue = loadCatalogue() as unknown as { parts: { id: string; codegen?: { template: string }[] }[] }
+
+  it('are read from a copy of the manifest of @buildaharness/nodes that is current', () => {
+    // out of date? npm run sync:parts -w packages/app-generator
+    expect(JSON.parse(readFileSync(join(REPO, 'packages/app-generator/parts.json'), 'utf8'))).toEqual(JSON.parse(readFileSync(join(REPO, 'packages/nodes/parts.json'), 'utf8')))
+    expect(JSON.parse(JSON.stringify(loadCatalogue()))).toEqual(JSON.parse(readFileSync(join(REPO, 'packages/nodes/parts.json'), 'utf8')))
+  })
+
+  it('are exactly the ones the generator has', () => {
+    const described = catalogue.parts.flatMap((p) => (p.codegen ?? []).map((c) => c.template))
+    expect([...described].sort()).toEqual([...GENERATOR_TEMPLATES].sort())
+  })
+
+  it('refuse a part whose description has no template, and a template the generator lacks', () => {
+    const without = { parts: catalogue.parts.map((p) => (p.id === 'parts.judge_batch' ? { ...p, codegen: undefined } : p)) }
+    expect(() => generateProject(documentDesign(), { cases: documentCases(), catalogue: without as never })).toThrow(/parts\.judge_batch" has no code template/)
+    const foreign = { parts: catalogue.parts.map((p) => (p.id === 'parts.judge_batch' ? { ...p, codegen: p.codegen!.map((c) => ({ ...c, template: 'step.other' })) } : p)) }
+    expect(() => generateProject(documentDesign(), { cases: documentCases(), catalogue: foreign as never })).toThrow(/does not have/)
   })
 })
 

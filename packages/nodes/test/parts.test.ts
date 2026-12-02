@@ -243,6 +243,47 @@ describe('shared part descriptions', () => {
     for (const name of ['judgeNothing', 'volume', 'verdict', 'NoSuchClient', 'exploded', 'NoSuchError', 'mastra', 'No such heading']) expect(found).toContain(name)
   })
 
+  it('agree with the per-part support table of spec/support.json', () => {
+    const table = JSON.parse(readFileSync(join(ROOT, 'spec/support.json'), 'utf8')) as {
+      runtimes: string[]
+      parts: Record<string, Record<string, string>>
+      part_cases?: Record<string, Record<string, string>>
+    }
+    // every part has a row, every row a part
+    expect(Object.keys(table.parts).sort()).toEqual(parts.map((p) => p.id).sort())
+    for (const part of parts) {
+      const row = table.parts[part.id]!
+      expect(Object.keys(row).sort(), part.id).toEqual([...table.runtimes].sort())
+      // the description says what the table says, and cites the same test
+      expect(part.support, part.id).toEqual(row)
+      expect(part.supportCases ?? {}, part.id).toEqual(table.part_cases?.[part.id] ?? {})
+      for (const [framework, level] of Object.entries(row)) {
+        expect(['full', 'partial', 'missing'], `${part.id} ${framework}`).toContain(level)
+        const file = table.part_cases?.[part.id]?.[framework]
+        // a claim above `missing` names a test file that exists and names the part; nothing else is claimed
+        if (level === 'missing') expect(file, `${part.id} ${framework}`).toBeUndefined()
+        else {
+          expect(file && existsSync(join(ROOT, file)), `${part.id} ${framework}: "${level}" needs a test file`).toBe(true)
+          expect(readFileSync(join(ROOT, file!), 'utf8'), `${part.id} ${framework}`).toContain(part.id)
+        }
+      }
+    }
+    expect(Object.keys(table.part_cases ?? {}).filter((id) => !table.parts[id])).toEqual([])
+  })
+
+  it('give every code template once, and only where a step or decision can use it', () => {
+    const templates = parts.flatMap((p) => (p.codegen ?? []).map((c) => ({ part: p, ...c })))
+    expect(templates.map((t) => t.template).filter((t, i, all) => all.indexOf(t) !== i)).toEqual([])
+    for (const t of templates) {
+      expect(t.template.startsWith(`${t.use}.`), t.template).toBe(true)
+      expect(t.part.role, t.template).toBe('step')
+      expect(t.part.operations.some((o) => o.export === t.operation && o.method === undefined), `${t.template}: no operation ${t.operation}`).toBe(true)
+      const op = t.part.operations.find((o) => o.export === t.operation && o.method === undefined)!
+      for (const key of t.supplied ?? []) expect(inputNames(op), `${t.template}: supplies unknown input ${key}`).toContain(key)
+      for (const type of t.provides) expect(t.part.ports.some((p) => p.type === type), `${t.template}: no port of type ${type}`).toBe(true)
+    }
+  })
+
   it('match the committed parts.json', () => {
     const committed = JSON.parse(readFileSync(join(ROOT, 'packages/nodes/parts.json'), 'utf8'))
     // out of date? npm run gen:parts -w packages/nodes

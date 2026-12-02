@@ -57,6 +57,25 @@ export interface PartFailure {
   throws: string[]
 }
 
+/**
+ * One reviewed code template a generator holds for a part. A part with no entry cannot be generated: a design that uses it is
+ * refused. The id names the template; a generator lists the ids it has and a test compares both lists.
+ */
+export interface PartCodegen {
+  /** `step.list_documents`: the template's id, `<use>.<name>`. */
+  template: string
+  /** step: a node of an action's flow. decision: a part used through a decision, never as a step. */
+  use: 'step' | 'decision'
+  /** The operation (export) the template calls. */
+  operation: string
+  /** step only: config keys besides `operation`, and what each names in the design. */
+  config?: Record<string, 'folder_port' | 'judgement'>
+  /** step only: inputs of the operation the design supplies itself (from the port, the judgement), so a flow does not wire them. */
+  supplied?: string[]
+  /** Port types of the part the design can supply for this use. */
+  provides: string[]
+}
+
 export interface PartDescription {
   id: string
   version: number
@@ -86,6 +105,8 @@ export interface PartDescription {
   failure: PartFailure
   /** Results that hold text from outside, and whether the part already wrapped it. `(value)` is the whole result. */
   outsideText?: { field: string; wrapped: boolean }[]
+  /** The code templates a generator has for the part. Absent: the part cannot be generated (wiring and helper parts included). */
+  codegen?: PartCodegen[]
   /** What the shape above does not carry. */
   limits?: string
   /** `missing` unless a test runs the part in that framework. */

@@ -33,6 +33,18 @@ export interface CataloguePart {
   operations: { export: string; method?: string; input?: unknown; output?: unknown }[]
   /** Per framework: `full`, `partial` or `missing`. */
   support?: Record<string, string>
+  /** The reviewed code templates a generator has for the part. A part with none cannot be used in a design. */
+  codegen?: CodegenEntry[]
+}
+
+/** One code template of a part (`PartCodegen` of @buildaharness/nodes). */
+export interface CodegenEntry {
+  template: string
+  use: 'step' | 'decision'
+  operation: string
+  config?: Record<string, 'folder_port' | 'judgement'>
+  supplied?: string[]
+  provides: string[]
 }
 
 export interface PartCatalogue {
@@ -45,33 +57,15 @@ export interface ValidateOptions {
 }
 
 // ---------------------------------------------------------------------------
-// What the generator has a reviewed code template for
+// What the generator has a reviewed code template for: read from `codegen` of the part descriptions
 // ---------------------------------------------------------------------------
 
-interface StepTemplate {
-  /** Config keys besides `operation`, and what each names. */
-  config: Record<string, 'folder_port' | 'judgement'>
-  /** Inputs of the operation the design supplies itself (from the port, the judgement), so a flow does not wire them. */
-  supplied: string[]
-  /** Port types of the part the design can supply for this use. */
-  provides: string[]
-}
+/** The step templates of a part by operation, as the description gives them. */
+const stepTemplates = (part: CataloguePart): Record<string, CodegenEntry> =>
+  Object.fromEntries((part.codegen ?? []).filter((c) => c.use === 'step').map((c) => [c.operation, c]))
 
-const FOLDER_LIMITS = ['root', 'extensions', 'maxFiles', 'maxDepth', 'maxEntriesPerFolder', 'maxFileBytes', 'maxChars', 'maxHtmlChars', 'skipFolders', 'includeHidden']
-
-/**
- * Part descriptions do not carry a code template id yet (design 2.2, `codegen`), so the list is here: a part, or an
- * operation of it, that is not in these tables is refused as "no code template".
- */
-const STEP_TEMPLATES: Record<string, Record<string, StepTemplate>> = {
-  'parts.documents': { listDocuments: { config: { port: 'folder_port' }, supplied: FOLDER_LIMITS, provides: ['FsBackend', 'DocumentGate'] } },
-  'parts.judge_batch': { judgeBatch: { config: { judgement: 'judgement' }, supplied: ['system', 'listKey', 'batchSize', 'concurrency'], provides: ['RecordStore', 'TextModel'] } },
-}
-
-/** Parts used through a decision, never as a step. The move part supplies its own change log. */
-const DECISION_TEMPLATES: Record<string, { operation: string; provides: string[] }> = {
-  'parts.file_move': { operation: 'createFileMover', provides: ['FsBackend', 'ChangeLogStore'] },
-}
+/** The decision template of a part, if it has one. */
+const decisionTemplate = (part: CataloguePart): CodegenEntry | undefined => (part.codegen ?? []).find((c) => c.use === 'decision')
 
 const RESERVED_ACTIONS = ['config', 'help', 'version', 'resolve', 'answer']
 const RESERVED_NAMES = ['constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']
@@ -378,13 +372,18 @@ class Checker {
     return part
   }
 
+  /** The ids of the parts that have a code template of this use. */
+  private templateParts(use: 'step' | 'decision'): string[] {
+    return this.catalogue.parts.filter((p) => (p.codegen ?? []).some((c) => c.use === use)).map((p) => p.id)
+  }
+
   private decisions(): void {
     const decisions = this.d.decisions ?? {}
     for (const [name, dec] of Object.entries(decisions)) {
       const at = `decisions.${name}`
       const part = this.partRef(dec.part, `${at}.part`)
-      const template = DECISION_TEMPLATES[dec.part.split('@')[0]!]
-      if (part && !template) this.bad(`${at}.part`, `"${part.id}" has no code template as a decision (available: ${Object.keys(DECISION_TEMPLATES).join(', ')})`)
+      const template = part && decisionTemplate(part)
+      if (part && !template) this.bad(`${at}.part`, `"${part.id}" has no code template as a decision (available: ${this.templateParts('decision').join(', ')})`)
       if (part && template) {
         if (part.approval !== 'built_in') this.bad(`${at}.part`, `"${part.id}" is not an approval step, so a person would not see what it does first`)
         if (!part.operations.some((o) => o.export === template.operation)) this.bad(`${at}.part`, `"${part.id}" has no operation ${template.operation}`)
@@ -673,10 +672,10 @@ class Checker {
     }
     const config = n.config ?? {}
     const operation = String(config.operation ?? '')
-    const templates = STEP_TEMPLATES[part.id]
-    const template = templates?.[operation]
-    if (!templates) {
-      this.bad(`${at}.node_id`, `"${part.id}" has no code template (available: ${Object.keys(STEP_TEMPLATES).join(', ')})`)
+    const templates = stepTemplates(part)
+    const template = templates[operation]
+    if (Object.keys(templates).length === 0) {
+      this.bad(`${at}.node_id`, `"${part.id}" has no code template (available: ${this.templateParts('step').join(', ')})`)
       return
     }
     if (!template) {
@@ -688,11 +687,11 @@ class Checker {
       this.bad(`${at}.config.operation`, `"${part.id}" has no operation "${operation}"`)
       return
     }
-    for (const key of Object.keys(config)) if (key !== 'operation' && !(key in template.config)) this.bad(`${at}.config.${key}`, `unknown config key "${key}" (this step takes: operation, ${Object.keys(template.config).join(', ')})`)
+    for (const key of Object.keys(config)) if (key !== 'operation' && !(key in (template.config ?? {}))) this.bad(`${at}.config.${key}`, `unknown config key "${key}" (this step takes: operation, ${Object.keys((template.config ?? {})).join(', ')})`)
 
     let port: string | undefined
     let judgement: DesignJudgement | undefined
-    for (const [key, kind] of Object.entries(template.config)) {
+    for (const [key, kind] of Object.entries((template.config ?? {}))) {
       const v = config[key]
       if (typeof v !== 'string') { this.bad(`${at}.config.${key}`, `is required: the name of a ${kind === 'folder_port' ? 'folder port' : 'judgement'}`); continue }
       if (kind === 'folder_port') {
@@ -714,7 +713,7 @@ class Checker {
     const mapped = n.input_map ?? {}
     for (const [key, ref] of Object.entries(mapped)) {
       if (!(key in props)) { this.bad(`${at}.input_map.${key}`, `"${part.id}" has no input "${key}" (inputs: ${Object.keys(props).join(', ')})`); continue }
-      if (template.supplied.includes(key)) this.bad(`${at}.input_map.${key}`, `"${key}" comes from the design (${judgement ? 'the judgement' : 'the port'}); do not wire it`)
+      if ((template.supplied ?? []).includes(key)) this.bad(`${at}.input_map.${key}`, `"${key}" comes from the design (${judgement ? 'the judgement' : 'the port'}); do not wire it`)
       const stateKey = read(ref, `input_map.${key}`)
       if (!stateKey || !stateProps[stateKey]) continue
       if (!typesAgree(stateType(stateKey), asObject(props[key]).type)) this.bad(`${at}.input_map.${key}`, `"${stateKey}" is a ${JSON.stringify(stateType(stateKey))} but "${key}" takes a ${String(asObject(props[key]).type)}`)
@@ -727,7 +726,7 @@ class Checker {
     }
     for (const required of asArray(inputSchema.required)) {
       const key = String(required)
-      if (!(key in mapped) && !template.supplied.includes(key)) this.bad(`${at}.input_map`, `required input "${key}" of "${part.id}" is not wired`)
+      if (!(key in mapped) && !(template.supplied ?? []).includes(key)) this.bad(`${at}.input_map`, `required input "${key}" of "${part.id}" is not wired`)
     }
 
     // outputs

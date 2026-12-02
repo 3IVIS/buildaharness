@@ -114,6 +114,16 @@ export const modelParts = [
     modelCalls: 'one per batch (batchSize, default 20)',
     effects: effects('reversible', ['one record per item, in the record store']),
     failure: reports('A model failure never throws: it is reported per item, and `firstError` gives the first error text and kind (call_failed, spend_cap, unreadable; the text is outside text). A reached spending cap stops the run. A store or callback failure throws.', ['stopped', 'aborted', 'budget_exhausted', 'spend_cap', 'unanswered', 'failed', 'notAsked', 'skipped', 'failedCalls', 'firstError']),
+    codegen: [
+      {
+        template: 'step.judge_batch',
+        use: 'step',
+        operation: 'judgeBatch',
+        config: { judgement: 'judgement' },
+        supplied: ['system', 'listKey', 'batchSize', 'concurrency'],
+        provides: ['RecordStore', 'TextModel'],
+      },
+    ],
     limits: 'A caller that must fail on a particular error (a missing key) checks before the run or reads firstError: the run itself never throws for it. render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.',
     docs: note('Batch judgement'),
   }),

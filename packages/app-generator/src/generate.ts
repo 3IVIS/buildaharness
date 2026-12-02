@@ -2,7 +2,7 @@
 // behind. The same design and the same generator version give the same bytes: no clock, no random, no machine paths.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { validateDesign, type PartCatalogue } from '@buildaharness/flow-spec/design'
 import { parseCase } from '@buildaharness/runtime/testkit'
 import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFile, portsFile, settingsFile } from './emit-core.js'
@@ -11,6 +11,7 @@ import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vit
 import { appTestFile, casesTestFile, cliTestFile } from './emit-tests.js'
 import { compileAction, type ActionCode } from './flow.js'
 import { GeneratorError, buildModel, refuseWhatCannotBeGenerated, type Issue } from './model.js'
+import { missingTemplates } from './templates.js'
 import { kebab } from './text.js'
 
 export interface GeneratedFile {
@@ -28,16 +29,19 @@ export interface CaseFile {
 export interface GenerateOptions {
   /** The design's behaviour cases (the files of its `cases` folder). Required when the design names a folder of cases. */
   cases?: readonly CaseFile[]
-  /** The part descriptions to check the design against. Default: the ones shipped in `@buildaharness/nodes`. */
+  /** The part descriptions to check the design against. Default: the ones shipped with the generator (`parts.json`). */
   catalogue?: PartCatalogue
 }
 
 let shipped: PartCatalogue | undefined
 
-/** The part descriptions of `@buildaharness/nodes` (`parts.json`). */
+/**
+ * The part descriptions the generator ships with: `parts.json` next to `dist`, a copy of `packages/nodes/parts.json` (a test holds
+ * the two equal; `npm run sync:parts` refreshes it). The generator needs only this manifest, not the nodes package.
+ */
 export function loadCatalogue(): PartCatalogue {
   if (!shipped) {
-    const path = createRequire(import.meta.url).resolve('@buildaharness/nodes/parts.json')
+    const path = fileURLToPath(new URL('../parts.json', import.meta.url))
     shipped = JSON.parse(readFileSync(path, 'utf8')) as PartCatalogue
   }
   return shipped
@@ -76,8 +80,11 @@ function checkCases(m: ReturnType<typeof buildModel>, cases: readonly CaseFile[]
  * valid, or is valid but has something this generator cannot write.
  */
 export function generateProject(design: unknown, options: GenerateOptions = {}): GeneratedFile[] {
-  const result = validateDesign(design, options.catalogue ?? loadCatalogue())
+  const catalogue = options.catalogue ?? loadCatalogue()
+  const result = validateDesign(design, catalogue)
   if (!result.ok) throw new GeneratorError('The design is not valid:', result.issues)
+  const noTemplate = missingTemplates(result.design, catalogue)
+  if (noTemplate.length) throw new GeneratorError('The design cannot be generated:', noTemplate)
   const m = buildModel(result.design)
   refuseWhatCannotBeGenerated(m)
 
