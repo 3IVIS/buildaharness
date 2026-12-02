@@ -11,6 +11,7 @@ export interface CatalogueNode {
   id: string
   version: number
   kind: string
+  approval?: string
   support: Record<string, string>
   prompts?: Record<string, { text: string; slots: string[] }>
   answer?: { system: string; user: string; list: string; output: string; maxTokens: number }
@@ -44,6 +45,67 @@ export function withCatalogue<T>(catalogue: NodeCatalogue, work: () => T): T {
   }
 }
 
+/**
+ * Code nodes imported instead of called over HTTP (Mastra only). `module` is the specifier written into the export's
+ * `import`; `exports` maps `<node id>` or `<node id>@<version>` to the name of the function the module exports (default:
+ * the node id with every character outside [A-Za-z0-9_$] written as `_`, so `docs.select` is `docs_select`).
+ * A step function is `(input, { config, run_id, step }) => output | Promise<output>`.
+ */
+export interface CodeNodesImport {
+  mode: 'import'
+  module: string
+  exports?: Record<string, string>
+}
+
+export function checkCodeNodes(option: unknown): CodeNodesImport | undefined {
+  if (option === undefined || option === null) return undefined
+  if (!isObject(option) || option['mode'] !== 'import') throw new SpecError("code_nodes must be an object {mode: 'import', module, exports?}")
+  const { module, exports = {} } = option as { module?: unknown; exports?: unknown }
+  if (typeof module !== 'string' || !module || module.length > 512 || /[\u0000-\u001f\u007f]/.test(module)) {
+    throw new SpecError('code_nodes.module must be a module specifier of at most 512 characters, without control characters')
+  }
+  if (!isObject(exports)) throw new SpecError('code_nodes.exports must map node ids to export names')
+  for (const [key, name] of Object.entries(exports)) {
+    if (typeof name !== 'string' || !/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(name)) throw new SpecError(`code_nodes.exports '${key}' must be an identifier`)
+  }
+  return { mode: 'import', module, exports: exports as Record<string, string> }
+}
+
+let codeImport: (CodeNodesImport & { used: boolean }) | undefined
+
+/** Runs `work` with code nodes imported; `used` says whether the generated code needs the import. */
+export function withCodeNodes<T>(option: CodeNodesImport | undefined, work: () => T): { result: T; used: boolean } {
+  const before = codeImport
+  const mine = option ? { ...option, used: false } : undefined
+  codeImport = mine
+  try {
+    const result = work()
+    return { result, used: mine?.used ?? false }
+  } finally {
+    codeImport = before
+  }
+}
+
+const exportName = (id: string, version: unknown, exports: Record<string, string> | undefined) =>
+  exports?.[`${id}@${version}`] ?? exports?.[id] ?? id.replace(/[^A-Za-z0-9_$]/g, '_')
+
+/** `call(node, version, input, config, step)` that runs the imported function of the node, for the nodes named. */
+function importedCall(uses: Node[]): string {
+  const option = codeImport!
+  option.used = true
+  const names = Object.fromEntries(uses.map((use) => [`${use['node_id']}@${use['node_version']}`, exportName(String(use['node_id']), use['node_version'], option.exports)]))
+  return `    const names = ${dumps(names)}
+    const runId = process.env.BUILDAHARNESS_RUN_ID || (globalThis.__bahRunId ??= String(Date.now()) + '-' + String(Math.random()).slice(2))
+    const call = async (node, version, input, config, step) => {
+      // fatal: a step that is not exported fails the flow, also inside a map
+      const fn = _codeNodes[names[node + '@' + version]]
+      if (typeof fn !== 'function') throw Object.assign(new Error('the module has no step function ' + names[node + '@' + version] + ' for ' + node + '@' + version), { fatal: true })
+      const output = await fn(structuredClone(input), { config, run_id: runId, step })
+      if (output === null || typeof output !== 'object' || Array.isArray(output)) throw new Error(node + ' did not answer with an object')
+      return output
+    }`
+}
+
 const find = (catalogue: NodeCatalogue, use: Node) => catalogue.nodes.find((n) => n.id === use['node_id'] && n.version === use['node_version'])
 
 /** Only what the generated validator reads; anything else in a schema would be a check the export silently left out. */
@@ -69,7 +131,7 @@ function checkSchema(schema: unknown, where: string, fail: (detail: string) => n
 }
 
 /** Throws unless every registered_node and map_nodes of the spec can be exported to `runtime`. */
-export function checkRegisteredNodes(spec: Record<string, any>, runtime: string, catalogue: NodeCatalogue): void {
+export function checkRegisteredNodes(spec: Record<string, any>, runtime: string, catalogue: NodeCatalogue, importing = false): void {
   const nodes: Node[] = Array.isArray(spec?.['nodes']) ? spec['nodes'] : []
   const stateKeys = new Set(Object.keys(isObject(spec?.['state_schema']?.properties) ? spec['state_schema'].properties : {}))
   for (const node of nodes) {
@@ -83,6 +145,7 @@ export function checkRegisteredNodes(spec: Record<string, any>, runtime: string,
       if (!found) return fail(`there is no registered node ${ref}`)
       if ((found.support[runtime] ?? 'missing') === 'missing') fail(`${ref} does not support ${runtime}`)
       if (use['config'] !== undefined && !isObject(use['config'])) fail('config must be an object')
+      if (importing && found.kind === 'code' && found.approval && found.approval !== 'none') fail(`${ref} needs approval, which an imported step cannot ask for`)
       return found
     }
 
@@ -334,9 +397,9 @@ const present = (entries: string[]) => `Object.fromEntries([${entries.join(', ')
 /** The body of a Mastra step. `value` reads a state path from the step's `state`. */
 export function mastraNodeStep(node: Node, value: (path: string) => string): string {
   const taken = outputs(node).map(([field, key]) => `[${dumps(field)}, ${dumps(key)}]`)
-  return `    // registered node, run by the node service
+  return `    // registered node, ${codeImport ? 'imported from the host module' : 'run by the node service'}
     const state = inputData ?? {}
-${MASTRA_CALL}
+${codeImport ? importedCall([node]) : MASTRA_CALL}
     const input = ${present(given(node, value))}
     const output = await call(${dumps(node['node_id'])}, ${dumps(node['node_version'])}, input, ${dumps(node['config'] ?? {})}, ${dumps(node['id'])})
     const updates = Object.fromEntries([${taken.join(', ')}].filter(([f]) => f in output).map(([f, k]) => [k, output[f]]))
@@ -399,9 +462,10 @@ export function mastraMapStep(node: Node, value: (path: string) => string, ask: 
       `}`,
     ]
   })
+  const codeUses = resolveSteps(node).filter(({ model }) => !model).map(({ use }) => use)
   return `    // map_nodes: the same steps for each item, one item at a time
     const state = inputData ?? {}
-${MASTRA_CALL}
+${codeImport ? (codeUses.length ? importedCall(codeUses) : '') : MASTRA_CALL}
 ${MASTRA_READERS}
     const items = ${value(node['over'])}
     if (!Array.isArray(items)) throw new Error(${dumps(`node '${node['id']}': ${node['over']} is not a list`)})

@@ -3,7 +3,7 @@
 //
 // The input is the spec as written, not as a schema would normalise it: a missing key and a key with a default are
 // different things to the generated code, so the compiler reads it the way the Python did.
-import { mastraMapStep, mastraNodeStep } from './registered-nodes.js'
+import { mastraMapStep, mastraNodeStep, withCodeNodes, type CodeNodesImport } from './registered-nodes.js'
 import { checkShape } from './check-shape.js'
 import { prepareForCodegen } from './codegen-guard.js'
 import { parseExpression, toJavaScript, terminationKeyword } from './expression.js'
@@ -1341,7 +1341,17 @@ function routedChain(spec: RawSpec, warnings: string[], routes: Map<string, stri
   return [definitions.join('\n'), lines.join('\n')]
 }
 
-export function compileMastra(input: RawSpec): CompileResult {
+/** With `codeNodes`, code steps are imported from that module instead of called on the node service. */
+export function compileMastra(input: RawSpec, codeNodes?: CodeNodesImport): CompileResult {
+  const { result, used } = withCodeNodes(codeNodes, () => compileMastraSpec(input))
+  if (!used) return result
+  // the import goes with the others, after the header comment
+  const at = result.code.indexOf("\nimport { z } from 'zod'\n") + "\nimport { z } from 'zod'\n".length
+  const line = codeNodes ? `import * as _codeNodes from ${dumps(codeNodes.module)}\n` : ''
+  return { ...result, code: result.code.slice(0, at) + line + result.code.slice(at) }
+}
+
+function compileMastraSpec(input: RawSpec): CompileResult {
   checkShape(input)
   const spec = prepareForCodegen(input)
   const warnings: string[] = []

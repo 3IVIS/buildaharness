@@ -174,3 +174,67 @@ def test_without_the_service_nothing_is_asked(runtime: str, host: Path, model, t
     result = _export(runtime, host, tmp_path, base_url, service=False)
     assert result["status"] == "error", result
     assert _asked(requests[before:]) == []
+
+
+MASTRA_MODULES = ROOT / "mastra-runner" / "node_modules"
+
+
+def _imported_export(host: Path, tmp_path: Path, base_url: str) -> dict:
+    """The Mastra export with its code steps imported from the bundled steps module: no node service anywhere."""
+    steps = tmp_path / "steps.mjs"
+    subprocess.run(
+        [
+            str(ROOT / "node_modules" / ".bin" / "esbuild"),
+            str(EXAMPLE / "steps.ts"),
+            "--bundle",
+            "--platform=node",
+            "--format=esm",
+            f"--outfile={steps}",
+        ],
+        check=True,
+        cwd=ROOT / "packages" / "node-service",
+        capture_output=True,
+    )
+    manifest = subprocess.run(
+        [
+            "node",
+            "--input-type=module",
+            "-e",
+            f"import {{manifest}} from {json.dumps(host.as_uri())}; console.log(JSON.stringify(manifest))",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    request = {
+        "spec": json.loads((EXAMPLE / "flow.json").read_text()),
+        "runtime": "mastra",
+        "node_manifest": json.loads(manifest),
+        "code_nodes": {"mode": "import", "module": "./steps.mjs"},
+    }
+    compiler = ROOT / "packages" / "compiler" / "dist" / "buildaharness-compile.mjs"
+    reply = json.loads(
+        subprocess.run(
+            ["node", str(compiler)], input=json.dumps(request), capture_output=True, text=True, check=True
+        ).stdout
+    )
+    assert reply["ok"], reply
+    assert "NODE_SERVICE" not in reply["code"] and "/v1/run" not in reply["code"]
+    # the generated code uses createStep and createWorkflow without importing them: the runner supplies them
+    (tmp_path / "flow.mjs").write_text("import { createStep, createWorkflow } from '@mastra/core'\n" + reply["code"])
+    (tmp_path / "run.mjs").write_text((EXPORTS / "run_mastra_import.mjs").read_text())
+    (tmp_path / "node_modules").symlink_to(MASTRA_MODULES)
+    env = _environment(str(tmp_path), base_url)  # no NODE_SERVICE_URL, no PYTHONPATH: nothing to call
+    command = ["node", str(tmp_path / "run.mjs"), str(tmp_path / "flow.mjs"), json.dumps(INPUTS)]
+    return _result(command, env, tmp_path)
+
+
+def test_mastra_with_imported_steps_does_what_the_runtime_does(host: Path, here, model, tmp_path: Path) -> None:
+    reviews, asked = here
+    base_url, requests = model
+    before = len(requests)
+    result = _imported_export(host, tmp_path, base_url)
+    assert result["status"] == "done", result
+    state = json.loads(result["output"])
+    assert _asked(requests[before:]) == asked
+    assert _comparable(state["reviews"]) == reviews

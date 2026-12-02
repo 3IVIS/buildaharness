@@ -6,7 +6,8 @@ import { compileMaf, type MafToolImpl } from './maf.js'
 import { compileMastra } from './mastra.js'
 import shipped from '@buildaharness/nodes/manifest.json' with { type: 'json' }
 import { get, repr, str, truthy } from './python.js'
-import { checkRegisteredNodes, withCatalogue, type NodeCatalogue } from './registered-nodes.js'
+import { SpecError } from './check-shape.js'
+import { checkCodeNodes, checkRegisteredNodes, withCatalogue, type CodeNodesImport, type NodeCatalogue } from './registered-nodes.js'
 import { RUNTIME_CAPABILITIES } from './support-generated.js'
 import type { CompileResult, RawSpec } from './types.js'
 import { validateSpec } from './validate.js'
@@ -14,7 +15,7 @@ import { validateSpec } from './validate.js'
 const COMPILERS: Record<string, { name: string; compile: (spec: RawSpec, extraToolImpls?: ExtraToolImpls) => CompileResult }> = {
   langgraph: { name: 'LangGraph', compile: compileLangGraph },
   crewai: { name: 'CrewAI', compile: compileCrewAI },
-  mastra: { name: 'Mastra', compile: compileMastra },
+  mastra: { name: 'Mastra', compile: (spec) => compileMastra(spec) },
   microsoft_agent_framework: { name: 'MAF', compile: compileMaf },
 }
 export const RUNTIMES = ['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework']
@@ -50,23 +51,31 @@ export function requiredCapabilities(spec: RawSpec): Set<string> {
 const atLevel = (spec: RawSpec, runtime: string, level: 'partial' | 'missing') =>
   [...requiredCapabilities(spec)].filter((c) => (RUNTIME_CAPABILITIES[runtime]?.[c] ?? 'missing') === level).sort()
 
+/** `code_nodes` of a request: only Mastra can import its code steps. */
+function importOption(option: unknown, runtime: string): CodeNodesImport | undefined {
+  const imported = checkCodeNodes(option)
+  if (imported && runtime !== 'mastra') throw new SpecError(`code_nodes: importing code steps is only exported for mastra, not ${runtime}`)
+  return imported
+}
+
 /**
  * Code generation alone, for a caller that has already validated the spec: the guards inside each compiler still run.
  * `extraToolImpls` comes from the server's own plugins, never from a spec; only Microsoft Agent Framework uses it.
  */
-export function generateCode(spec: unknown, runtime: string, extraToolImpls: ExtraToolImpls = {}, catalogue: NodeCatalogue = shipped): CompileResult {
+export function generateCode(spec: unknown, runtime: string, extraToolImpls: ExtraToolImpls = {}, catalogue: NodeCatalogue = shipped, codeNodes?: unknown): CompileResult {
   const target = Object.prototype.hasOwnProperty.call(COMPILERS, runtime) ? COMPILERS[runtime] : undefined
   if (!target) throw new CompileError(400, `Unknown runtime '${runtime}'. Supported: ${repr(RUNTIMES)}`)
   try {
-    checkRegisteredNodes(spec as RawSpec, runtime, catalogue)
-    return withCatalogue(catalogue, () => target.compile(spec as RawSpec, extraToolImpls))
+    const imported = importOption(codeNodes, runtime)
+    checkRegisteredNodes(spec as RawSpec, runtime, catalogue, !!imported)
+    return withCatalogue(catalogue, () => (imported ? compileMastra(spec as RawSpec, imported) : target.compile(spec as RawSpec, extraToolImpls)))
   } catch (error) {
     throw new CompileError(422, error instanceof Error ? error.message : String(error))
   }
 }
 
 /** Validates, checks the runtime can do what the spec needs, and compiles. */
-export function compileSpec(spec: unknown, requested?: string | null, catalogue: NodeCatalogue = shipped): CompileResult & { runtime: string } {
+export function compileSpec(spec: unknown, requested?: string | null, catalogue: NodeCatalogue = shipped, codeNodes?: unknown): CompileResult & { runtime: string } {
   validateSpec(spec)
   const hints: any = get(spec, 'runtime_hints', {})
   const runtime = str(requested || get(hints, 'preferred_adapter', 'langgraph')).toLowerCase()
@@ -83,8 +92,9 @@ export function compileSpec(spec: unknown, requested?: string | null, catalogue:
     (c) => `Runtime '${runtime}' only partially supports required capability '${c}' — see capability_manifest.py's RUNTIME_CAPABILITIES for specifics.`,
   )
   try {
-    checkRegisteredNodes(spec as RawSpec, runtime, catalogue)
-    const result = withCatalogue(catalogue, () => target.compile(spec))
+    const imported = importOption(codeNodes, runtime)
+    checkRegisteredNodes(spec as RawSpec, runtime, catalogue, !!imported)
+    const result = withCatalogue(catalogue, () => (imported ? compileMastra(spec as RawSpec, imported) : target.compile(spec)))
     const sequential = ((spec as RawSpec).nodes as Record<string, any>[] | undefined)?.filter((n) => n?.['type'] === 'map_nodes' && n['concurrency'] > 1) ?? []
     for (const n of sequential) warnings.push(`map_nodes '${n['id']}': the export runs one item at a time`)
     return { runtime, code: result.code, warnings: [...warnings, ...result.warnings] }

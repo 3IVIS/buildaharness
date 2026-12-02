@@ -49,3 +49,65 @@ describe.each(RUNTIMES)('registered_node in %s', (runtime) => {
     expect(refusal(flow({ ...step, output_map: { total: 'elsewhere' } }), runtime)).toContain('state_schema.properties')
   })
 })
+
+describe('code steps imported into the Mastra export (code_nodes)', () => {
+  const imported = { mode: 'import' as const, module: './steps.mjs' }
+  const map = {
+    id: 'each',
+    type: 'map_nodes',
+    over: '$.state.names',
+    output_key: 'total',
+    steps: [{ id: 'one', node_id: 'test.counter', node_version: 1, input_map: { name: '$.item' } }],
+  }
+  const mapFlow = () => ({ ...flow(map), state_schema: { type: 'object', properties: { names: { type: 'array' }, total: { type: 'array' } } } })
+
+  it('is the default to call the service; the option replaces the call by an import', () => {
+    const service = compileSpec(flow(), 'mastra', catalogue).code
+    const { code } = compileSpec(flow(), 'mastra', catalogue, imported)
+    expect(service).toContain('/v1/run')
+    expect(service).not.toContain('_codeNodes')
+    expect(code).toContain('import * as _codeNodes from "./steps.mjs"')
+    expect(code).toContain('"test.counter@1": "test_counter"')
+    expect(code).not.toContain('/v1/run')
+    expect(code).not.toContain('NODE_SERVICE')
+  })
+
+  it('names the export per node, by id and version', () => {
+    const named = (exports: Record<string, string>) => compileSpec(flow(), 'mastra', catalogue, { ...imported, exports }).code
+    expect(named({ 'test.counter': 'counter' })).toContain('"test.counter@1": "counter"')
+    expect(named({ 'test.counter': 'a', 'test.counter@1': 'b' })).toContain('"test.counter@1": "b"')
+  })
+
+  it('imports for a map_nodes code step too', () => {
+    const { code } = compileSpec(mapFlow(), 'mastra', catalogue, imported)
+    expect(code).toContain('import * as _codeNodes')
+    expect(code).not.toContain('/v1/run')
+  })
+
+  it('writes no import when the flow has no code step', () => {
+    const none = { ...flow(), nodes: [{ id: 'input', type: 'input' }, { id: 'output', type: 'output' }], edges: [{ type: 'direct', from: 'input', to: 'output' }] }
+    expect(compileSpec(none, 'mastra', catalogue, imported).code).not.toContain('_codeNodes')
+  })
+
+  it('refuses other targets, a bad option, and a step that needs approval', () => {
+    const refused = (runtime: string, option: unknown, nodes = catalogue) => {
+      try {
+        compileSpec(flow(), runtime, nodes, option)
+      } catch (error) {
+        return (error as CompileError).message
+      }
+      throw new Error('it compiled')
+    }
+    for (const runtime of ['langgraph', 'crewai', 'microsoft_agent_framework']) expect(refused(runtime, imported)).toContain('only exported for mastra')
+    expect(refused('mastra', 'import')).toContain('code_nodes must be an object')
+    expect(refused('mastra', { mode: 'import' })).toContain('code_nodes.module')
+    expect(refused('mastra', { ...imported, module: './a\nb' })).toContain('code_nodes.module')
+    expect(refused('mastra', { ...imported, exports: { 'test.counter': 'a-b' } })).toContain('must be an identifier')
+    expect(refused('mastra', imported, { nodes: [{ ...catalogue.nodes[0]!, approval: 'required' }] })).toContain('needs approval')
+  })
+
+  it('writes a hostile module specifier as a string, not as code', () => {
+    const { code } = compileSpec(flow(), 'mastra', catalogue, { ...imported, module: './x"; process.exit(1); //' })
+    expect(code).toContain('from "./x\\"; process.exit(1); //"')
+  })
+})
