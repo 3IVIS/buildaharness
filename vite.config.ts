@@ -56,6 +56,9 @@ export default defineConfig({
       // Vitest runner, so the blanket root run must skip them just as chat-ui's own vitest.config.ts
       // does. They run via `npm run test:e2e` / phase B4's CI job. See the internal plan B2.
       'packages/*/e2e/**',
+      // The exporter runs the built compiler, nodes, runtime and node service (the libraries as a user gets them); a root run
+      // on a clean checkout has none of them built. It has its own job (`npm run test:app-exporter`) after the builds.
+      'packages/app-exporter/**',
       // tui-input.test.tsx renders real `ink` components through ink's own React 19 reconciler.
       // ink/react are deliberately nested under packages/aielia only (root pins React
       // 18 for the rest of the repo — see ink-test-render.ts's header comment). Root's blanket run
