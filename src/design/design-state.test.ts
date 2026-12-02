@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import partsFile from '@buildaharness/nodes/parts.json'
 import {
-  describeParts, designFileName, designReducer, explainRefusal, initialState, isLinearFlow, issuesUnder, parseDesignFile,
+  describeParts, designFileName, exportChecks, fieldChoices, partApproval, starterDraft, designReducer, explainRefusal, initialState, isLinearFlow, issuesUnder, parseDesignFile,
   serialiseDesign, stepConfigKeys, validateDraft,
 } from './design-state'
 import type { DesignAction, Draft } from './design-state'
@@ -96,5 +96,83 @@ describe('validation and files', () => {
     expect(parseDesignFile('[]').ok).toBe(false)
     expect(designFileName(initialState().draft)).toBe('my-app.app.json')
     expect(serialiseDesign({ a: 1 })).toBe('{\n  "a": 1\n}\n')
+  })
+})
+
+describe('sections added in step E', () => {
+  it('starts a new design that is valid', () => {
+    const s = designReducer(initialState(), { type: 'new' })
+    expect(Object.keys(s.draft.actions as object)).toEqual(['hello'])
+    expect(s.selectedAction).toBe('hello')
+    expect(validateDraft(starterDraft(), catalogue).ok).toBe(true)
+    expect(validateDraft(starterDraft(), catalogue, ['langgraph', 'crewai']).ok).toBe(true)
+  })
+  it('adds a model with the settings it names', () => {
+    const s = run([{ type: 'addModel' }])
+    expect((s.draft.model as any).cap_setting).toBe('capUsd')
+    expect(Object.keys(s.draft.settings as object)).toEqual(['backend', 'apiKey', 'capUsd'])
+    expect(validateDraft(s.draft, catalogue).ok).toBe(true)
+    expect(designReducer(s, { type: 'addModel' })).toBe(s)
+  })
+  it('adds records, extractors, app steps and decisions with checks on names', () => {
+    const s = run([
+      { type: 'addSetting', name: 'folder' }, { type: 'addPort', name: 'docs' }, { type: 'addRecords', name: 'judged' },
+      { type: 'addExtractor', name: 'word' }, { type: 'addAppStep', name: 'tidy' },
+      { type: 'addDecision', name: 'move', operation: 'move' }, { type: 'addDecision', name: 'undo', operation: 'undo' },
+    ])
+    expect((s.draft.records as any).judged).toEqual({ persist: true })
+    expect((s.draft.ports as any).word.kind).toBe('extractor')
+    expect((s.draft.app_steps as any).tidy.input.type).toBe('object')
+    expect((s.draft.decisions as any).move.port).toBe('docs')
+    expect((s.draft.decisions as any).move.plan.records).toBe('judged')
+    expect((s.draft.decisions as any).undo.of).toBe('move')
+    for (const a of [
+      { type: 'addRecords', name: 'judged' }, { type: 'addExtractor', name: 'word' }, { type: 'addAppStep', name: 'tidy' },
+      { type: 'addDecision', name: 'move', operation: 'move' }, { type: 'addRecords', name: 'Bad' },
+    ] as DesignAction[]) expect(designReducer(s, a)).toBe(s)
+  })
+  it('adds properties to a schema and appends to arrays', () => {
+    const s = run([
+      { type: 'addAppStep', name: 'tidy' },
+      { type: 'addProperty', path: ['app_steps', 'tidy', 'input', 'properties'], name: 'path' },
+      { type: 'append', path: ['identity', 'tags'], value: 'x' },
+      { type: 'set', path: ['identity', 'tags'], value: [{ a: 1 }] },
+      { type: 'append', path: ['identity', 'tags'], value: { a: 2 } },
+    ])
+    expect((s.draft.app_steps as any).tidy.input.properties.path).toEqual({ type: 'string' })
+    expect((s.draft.identity as any).tags).toEqual([{ a: 1 }, { a: 2 }])
+    expect(designReducer(s, { type: 'addProperty', path: ['nowhere'], name: 'x' })).toBe(s)
+    expect(designReducer(s, { type: 'addProperty', path: ['app_steps'], name: 'Bad' })).toBe(s)
+    expect(designReducer(s, { type: 'append', path: ['identity', 'name'], value: 1 })).toBe(s)
+  })
+  it('toggles exports in catalogue order', () => {
+    const s = run([{ type: 'toggleExport', framework: 'mastra' }, { type: 'toggleExport', framework: 'langgraph' }])
+    expect(s.draft.exports).toEqual(['langgraph', 'mastra'])
+    expect(run([{ type: 'toggleExport', framework: 'mastra' }], s).draft.exports).toEqual(['langgraph'])
+  })
+  it('offers choices drawn from the design', () => {
+    const s = run([{ type: 'addSetting', name: 'folder' }, { type: 'addPort', name: 'docs' }, { type: 'addRecords', name: 'judged' }, { type: 'addDecision', name: 'move', operation: 'move' }])
+    expect(fieldChoices(s.draft, catalogue, ['ports', 'docs', 'root_setting'])).toEqual(['folder'])
+    expect(fieldChoices(s.draft, catalogue, ['decisions', 'move', 'port'])).toEqual(['docs'])
+    expect(fieldChoices(s.draft, catalogue, ['decisions', 'move', 'part'])).toContain('parts.file_move@1')
+    expect(fieldChoices(s.draft, catalogue, ['app_steps', 'a', 'input', 'properties', 'p', 'type'])).toContain('integer')
+    expect(fieldChoices(s.draft, catalogue, ['identity', 'name'])).toBeUndefined()
+    expect(partApproval(catalogue, 'parts.file_move@1')).toBeDefined()
+    expect(partApproval(catalogue, 'parts.nope@1')).toBeUndefined()
+  })
+  it('says per framework why an export is not yet possible', () => {
+    const s = run([{ type: 'addAppStep', name: 'tidy' }])
+    const checks = exportChecks(s.draft, catalogue)
+    expect(checks.map((c) => c.framework)).toEqual(['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework'])
+    expect(checks.every((c) => !c.ok && c.reasons.some((r) => r.path === 'app_steps'))).toBe(true)
+    expect(exportChecks(starterDraft(), catalogue).every((c) => c.ok && c.reasons.length === 0)).toBe(true)
+    // a framework a used part lacks is reported only for that framework
+    const lacking = catalogue.parts.find((p) => (p.codegen ?? []).some((c) => c.use === 'step') && Object.values(p.support ?? {}).includes('missing'))
+    if (lacking) {
+      const op = lacking.codegen!.find((c) => c.use === 'step')!.operation
+      const t = run([{ type: 'addAction', name: 'x' }, { type: 'addStep', action: 'x', part: lacking, operation: op }])
+      const missing = Object.entries(lacking.support!).filter(([, l]) => l === 'missing').map(([f]) => f)
+      for (const c of exportChecks(t.draft, catalogue)) if (missing.includes(c.framework)) expect(c.ok).toBe(false)
+    }
   })
 })

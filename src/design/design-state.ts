@@ -36,6 +36,13 @@ export function emptyDraft(): Draft {
   }
 }
 
+/** A valid minimal design: one action whose flow goes straight from its input to its output. */
+export function starterDraft(): Draft {
+  const draft = emptyDraft()
+  draft.actions = { hello: { description: 'Say hello.', stop: 'none', flow: emptyFlow('hello') } }
+  return draft
+}
+
 export function initialState(draft: Draft = emptyDraft()): DesignState {
   return { draft, selectedAction: firstKey(draft.actions), dirty: false }
 }
@@ -157,6 +164,16 @@ export type DesignAction =
   | { type: 'addPort'; name: string }
   | { type: 'addJudgement'; name: string }
   | { type: 'addAction'; name: string }
+  | { type: 'addModel' }
+  | { type: 'addRecords'; name: string }
+  | { type: 'addExtractor'; name: string }
+  | { type: 'addAppStep'; name: string }
+  | { type: 'addDecision'; name: string; operation: 'move' | 'undo' }
+  /** Add a scalar property to a schema's `properties` object (a judgement entry, an app step's input or output). */
+  | { type: 'addProperty'; path: (string | number)[]; name: string }
+  /** Append an item to the array at `path`. */
+  | { type: 'append'; path: (string | number)[]; value: Json }
+  | { type: 'toggleExport'; framework: string }
   | { type: 'removeAction'; name: string }
   | { type: 'selectAction'; name: string | null }
   | { type: 'addStep'; action: string; part: CataloguePart; operation: string }
@@ -211,7 +228,7 @@ export function designReducer(state: DesignState, action: DesignAction): DesignS
     case 'load':
       return initialState(action.draft)
     case 'new':
-      return initialState()
+      return { ...initialState(starterDraft()), dirty: true }
     case 'selectAction':
       return { ...state, selectedAction: action.name }
     default:
@@ -258,6 +275,61 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
     case 'addAction':
       section(draft, 'actions')[action.name] = { stop: 'none', flow: emptyFlow(action.name) }
       return true
+    case 'addModel': {
+      const settings = section(draft, 'settings')
+      const take = (name: string, def: Json) => { if (!(name in settings)) settings[name] = def }
+      take('backend', { type: 'enum', choices: ['anthropic'], default: 'anthropic' })
+      take('apiKey', { type: 'string', secret: true })
+      take('capUsd', { type: 'positive', default: 5 })
+      draft.model = { backends: ['anthropic'], backend_setting: 'backend', key_setting: 'apiKey', cap_setting: 'capUsd', export_model: 'gpt-5-mini' }
+      return true
+    }
+    case 'addRecords':
+      section(draft, 'records')[action.name] = { persist: true }
+      return true
+    case 'addExtractor':
+      section(draft, 'ports')[action.name] = { kind: 'extractor', extension: '.docx', format: 'word' }
+      return true
+    case 'addAppStep':
+      section(draft, 'app_steps')[action.name] = {
+        description: 'Say what this step does.',
+        input: { type: 'object', properties: {} },
+        output: { type: 'object', properties: {} },
+      }
+      return true
+    case 'addDecision': {
+      const ports = isObject(draft.ports) ? Object.entries(draft.ports).filter(([, p]) => isObject(p) && p.kind === 'folder').map(([k]) => k) : []
+      const moves = isObject(draft.decisions) ? Object.entries(draft.decisions).filter(([, d]) => isObject(d) && d.operation === 'move').map(([k]) => k) : []
+      const records = isObject(draft.records) ? Object.keys(draft.records) : []
+      section(draft, 'decisions')[action.name] =
+        action.operation === 'undo'
+          ? { part: 'parts.file_move@1', operation: 'undo', needs: 'approval', of: moves[0] ?? '' }
+          : {
+              part: 'parts.file_move@1', operation: 'move', needs: 'approval', port: ports[0] ?? '', fingerprint: 'text', maxMoves: 100,
+              plan: { from_state: 'documents', records: records[0] ?? '', where: { field: 'needsAction', equals: true }, to: 'needs-action/{id}' },
+            }
+      return true
+    }
+    case 'addProperty': {
+      let cursor: Json | undefined = draft
+      for (const key of action.path) cursor = Array.isArray(cursor) && typeof key === 'number' ? cursor[key] : isObject(cursor) && typeof key === 'string' ? cursor[key] : undefined
+      if (!isObject(cursor)) return false
+      cursor[action.name] = { type: 'string' }
+      return true
+    }
+    case 'append': {
+      let cursor: Json | undefined = draft
+      for (const key of action.path) cursor = Array.isArray(cursor) && typeof key === 'number' ? cursor[key] : isObject(cursor) && typeof key === 'string' ? cursor[key] : undefined
+      if (!Array.isArray(cursor)) return false
+      cursor.push(clone(action.value))
+      return true
+    }
+    case 'toggleExport': {
+      const current = Array.isArray(draft.exports) ? draft.exports.filter((x): x is string => typeof x === 'string') : []
+      const next = current.includes(action.framework) ? current.filter((x) => x !== action.framework) : FRAMEWORKS.filter((f) => f === action.framework || current.includes(f))
+      draft.exports = next
+      return true
+    }
     case 'removeAction':
       delete section(draft, 'actions')[action.name]
       return true
@@ -325,6 +397,22 @@ export function explainRefusal(state: DesignState, action: DesignAction): string
     case 'addAction':
       if (!KEBAB.test(action.name)) return 'An action name is lower-case words joined by hyphens, such as "review-notes".'
       return names('actions').includes(action.name) ? `There is already an action "${action.name}".` : null
+    case 'addRecords':
+      if (!IDENT.test(action.name)) return 'A records name starts with a lower-case letter and uses letters, digits and _.'
+      return names('records').includes(action.name) ? `There are already records "${action.name}".` : null
+    case 'addExtractor':
+      if (!IDENT.test(action.name)) return 'An extractor name starts with a lower-case letter and uses letters, digits and _.'
+      return names('ports').includes(action.name) ? `There is already a port "${action.name}".` : null
+    case 'addAppStep':
+      if (!IDENT.test(action.name)) return 'A step name starts with a lower-case letter and uses letters, digits and _.'
+      return names('app_steps').includes(action.name) ? `There is already a step "${action.name}".` : null
+    case 'addDecision':
+      if (!IDENT.test(action.name)) return 'A decision name starts with a lower-case letter and uses letters, digits and _.'
+      return names('decisions').includes(action.name) ? `There is already a decision "${action.name}".` : null
+    case 'addModel':
+      return isObject(state.draft.model) ? 'The design already has a model.' : null
+    case 'addProperty':
+      return IDENT.test(action.name) ? null : 'A property name starts with a lower-case letter and uses letters, digits and _.'
     case 'addStep':
     case 'removeStep':
     case 'moveStep':
@@ -355,6 +443,58 @@ export function validateDraft(draft: Draft, catalogue: PartCatalogue, exportTo?:
   } catch (error) {
     return { ok: false, issues: [{ path: '(design)', message: error instanceof Error ? error.message : String(error) }] }
   }
+}
+
+const SCALAR_TYPES = ['string', 'boolean', 'number', 'integer']
+
+/**
+ * The values a field can take when they come from the rest of the design (a port name, a setting name) or are a fixed set,
+ * or undefined when the field is free text. `path` is the field's full path in the draft.
+ */
+export function fieldChoices(draft: Draft, catalogue: PartCatalogue, path: readonly (string | number)[]): string[] | undefined {
+  const p = path.join('.')
+  const names = (key: string, only?: (v: { [k: string]: Json }) => boolean): string[] => {
+    const v = draft[key]
+    return isObject(v) ? Object.entries(v).filter(([, x]) => !only || (isObject(x) && only(x))).map(([k]) => k) : []
+  }
+  if (/^ports\.[^.]+\.root_setting$/.test(p) || /^model\.(backend|key|cap)_setting$/.test(p)) return names('settings')
+  if (/^ports\.[^.]+\.format$/.test(p)) return ['word', 'pdf']
+  if (/^judgements\.[^.]+\.source\.port$/.test(p) || /^decisions\.[^.]+\.port$/.test(p)) return names('ports', (x) => x.kind === 'folder')
+  if (/^judgements\.[^.]+\.records$/.test(p) || /^decisions\.[^.]+\.plan\.records$/.test(p)) return names('records')
+  if (/^decisions\.[^.]+\.of$/.test(p)) return names('decisions', (x) => x.operation === 'move')
+  if (/^decisions\.[^.]+\.fingerprint$/.test(p)) return ['text', 'bytes']
+  if (/^decisions\.[^.]+\.part$/.test(p)) return catalogue.parts.filter((x) => (x.codegen ?? []).some((c) => c.use === 'decision')).map((x) => `${x.id}@${x.version}`)
+  if (/^actions\.[^.]+\.decision$/.test(p)) return names('decisions')
+  if (/^settings\.[^.]+\.type$/.test(p)) return ['string', 'number', 'positive', 'boolean', 'enum', 'list']
+  if (/properties\.[^.]+\.type$/.test(p)) return SCALAR_TYPES
+  return undefined
+}
+
+/** How a decision's part asks for approval (`none`, `built_in`, `caller`), or undefined for a part the catalogue lacks. */
+export function partApproval(catalogue: PartCatalogue, partRef: string): CataloguePart['approval'] | undefined {
+  const id = partRef.split('@')[0]
+  return catalogue.parts.find((x) => x.id === id)?.approval
+}
+
+export interface ExportCheck {
+  framework: string
+  ok: boolean
+  /** Problems that only exist because of this target (a part not supported there, a hand-written step). */
+  reasons: DesignIssue[]
+}
+
+/**
+ * For each framework: can the design be exported there? The reasons are the validator's `exportTo` problems that the plain
+ * check does not already have, so a design that is wrong everywhere is not reported as unsupported everywhere.
+ */
+export function exportChecks(draft: Draft, catalogue: PartCatalogue): ExportCheck[] {
+  const base = validateDraft(draft, catalogue).issues
+  const key = (i: DesignIssue) => `${i.path}\u0000${i.message}`
+  const known = new Set(base.map(key))
+  return FRAMEWORKS.map((framework) => {
+    const reasons = validateDraft(draft, catalogue, [framework]).issues.filter((i) => !known.has(key(i)))
+    return { framework, ok: reasons.length === 0, reasons }
+  })
 }
 
 /** The issues whose path is at or below `prefix` (`actions.review`). */

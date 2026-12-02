@@ -3,12 +3,13 @@
  * edit it). Right: the problems the validator finds, live. One primary button per section; everything else is a click on
  * the thing itself or an icon.
  */
-import { useMemo, useReducer, useRef, useState } from 'react'
+import type React from 'react'
+import { createContext, useContext, useMemo, useReducer, useRef, useState } from 'react'
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import partsFile from '@buildaharness/nodes/parts.json'
 import {
-  designFileName, designReducer, describeParts, explainRefusal, initialState, isLinearFlow, issuesUnder, parseDesignFile,
-  serialiseDesign, stepConfigKeys, validateDraft,
+  designFileName, designReducer, describeParts, exportChecks, explainRefusal, fieldChoices, FRAMEWORKS, initialState, isLinearFlow,
+  issuesUnder, parseDesignFile, partApproval, serialiseDesign, stepConfigKeys, validateDraft,
 } from './design-state'
 import type { DesignAction, DesignState, Json, PartSummary } from './design-state'
 
@@ -46,26 +47,89 @@ function Editable({ value, onCommit, label }: { value: Json | undefined; onCommi
   )
 }
 
-/** Scalar and list leaves of an object, editable; nested objects indent. */
-function Fields({ value, path, dispatch }: { value: { [k: string]: Json }; path: (string | number)[]; dispatch: Dispatch }) {
+/** What Fields needs from the surface: the design (for choices) and where to send changes. */
+const FieldsContext = createContext<{ state: DesignState; cat: PartCatalogue; send: Dispatch } | null>(null)
+
+const isScalar = (v: Json): boolean => v === null || typeof v !== 'object'
+
+/** A fixed or design-derived choice; a value that is not among the choices stays selectable so nothing is silently lost. */
+function Choice({ value, options, label, onPick }: { value: Json | undefined; options: string[]; label: string; onPick: (v: string) => void }) {
+  const current = value === undefined ? '' : String(value)
+  const all = current && !options.includes(current) ? [current, ...options] : options
+  return (
+    <select aria-label={label} value={current} onChange={(e) => onPick(e.target.value)}>
+      {current === '' && <option value="">choose</option>}
+      {all.map((o) => <option key={o}>{o}</option>)}
+    </select>
+  )
+}
+
+/** The `properties` of a schema: each property is a small object with a remove icon; a name box adds one. */
+function SchemaProperties({ value, path }: { value: { [k: string]: Json }; path: (string | number)[] }) {
+  const ctx = useContext(FieldsContext)!
+  return (
+    <div className="ds-nest">
+      {Object.entries(value).map(([name, v]) => (
+        <details key={name}>
+          <summary>
+            {name} <span className="ds-muted">{isObj(v) ? String(v.type ?? '') : ''}</span>
+            <button className="btn btn--icon" aria-label={`Remove property ${path.join('.')}.${name}`} onClick={() => ctx.send({ type: 'remove', path: [...path, name] })}>×</button>
+          </summary>
+          {isObj(v) && <Fields value={v} path={[...path, name]} />}
+        </details>
+      ))}
+      <AddByName placeholder={`New property of ${path[path.length - 2] ?? 'schema'}`} state={ctx.state} onAdd={ctx.send} make={(name) => ({ type: 'addProperty', path, name })} />
+    </div>
+  )
+}
+
+/** Leaves of an object, editable; nested objects indent; arrays of objects list their items. */
+function Fields({ value, path }: { value: { [k: string]: Json }; path: (string | number)[] }) {
+  const ctx = useContext(FieldsContext)!
+  const { send } = ctx
+  const change = (at: (string | number)[], next: Json | undefined) => send(next === undefined ? { type: 'remove', path: at } : { type: 'set', path: at, value: next })
   return (
     <div className="ds-fields">
-      {Object.entries(value).map(([key, v]) =>
-        isObj(v) ? (
-          <div key={key}>
-            <div className="ds-key">{key}</div>
-            <div className="ds-nest"><Fields value={v} path={[...path, key]} dispatch={dispatch} /></div>
-          </div>
-        ) : (
+      {Object.entries(value).map(([key, v]) => {
+        const at = [...path, key]
+        const label = at.join('.')
+        if (key === 'properties' && isObj(v)) return <div key={key}><div className="ds-key">{key}</div><SchemaProperties value={v} path={at} /></div>
+        if (isObj(v)) return <div key={key}><div className="ds-key">{key}</div><div className="ds-nest"><Fields value={v} path={at} /></div></div>
+        if (Array.isArray(v) && !v.every(isScalar)) {
+          return (
+            <div key={key}>
+              <div className="ds-key">
+                {key}
+                <button className="btn btn--icon" aria-label={`Add item to ${label}`} onClick={() => send({ type: 'append', path: at, value: v[v.length - 1] ?? {} })}>+</button>
+              </div>
+              <div className="ds-nest">
+                {v.map((item, i) => (
+                  <details key={i}>
+                    <summary>
+                      {key} {i + 1}
+                      <button className="btn btn--icon" aria-label={`Remove ${label}.${i}`} onClick={() => send({ type: 'remove', path: [...at, i] })}>×</button>
+                    </summary>
+                    {isObj(item) ? <Fields value={item} path={[...at, i]} /> : <Editable label={`${label}.${i}`} value={item} onCommit={(n) => change([...at, i], n)} />}
+                  </details>
+                ))}
+              </div>
+            </div>
+          )
+        }
+        const choices = fieldChoices(ctx.state.draft, ctx.cat, at)
+        return (
           <div key={key} className="ds-row">
             <span className="ds-key">{key}</span>
-            <Editable
-              label={[...path, key].join('.')} value={v}
-              onCommit={(next) => dispatch(next === undefined ? { type: 'remove', path: [...path, key] } : { type: 'set', path: [...path, key], value: next })}
-            />
+            {choices ? (
+              <Choice label={label} value={v} options={choices} onPick={(next) => change(at, next)} />
+            ) : typeof v === 'boolean' ? (
+              <input type="checkbox" aria-label={label} checked={v} onChange={(e) => change(at, e.target.checked)} />
+            ) : (
+              <Editable label={label} value={v} onCommit={(next) => change(at, next)} />
+            )}
           </div>
-        ),
-      )}
+        )
+      })}
     </div>
   )
 }
@@ -152,7 +216,11 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
     if (result.ok) { dispatch({ type: 'load', draft: result.draft }); setMessage(null) } else setMessage(result.message)
   }
 
-  const section = (key: string, title: string, make: (n: string) => DesignAction, placeholder: string) => {
+  const [decisionKind, setDecisionKind] = useState<'move' | 'undo'>('move')
+  const exports = useMemo(() => exportChecks(state.draft, cat), [state.draft, cat])
+  const chosenExports = Array.isArray(draft.exports) ? draft.exports : []
+
+  const section = (key: string, title: string, make: (n: string) => DesignAction, placeholder: string, extra?: React.ReactNode) => {
     const value = draft[key]
     return (
       <section className="ds-block" aria-label={title}>
@@ -163,21 +231,28 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
               {name}
               <button className="btn btn--icon" aria-label={`Remove ${name}`} onClick={() => dispatch({ type: 'remove', path: [key, name] })}>×</button>
             </summary>
-            {isObj(v) && <Fields value={v} path={[key, name]} dispatch={send} />}
+            {isObj(v) && key === 'decisions' && typeof v.part === 'string' && (
+              <p className="ds-muted">Approval kind of {v.part.split('@')[0]}: {partApproval(cat, v.part) ?? 'unknown part'}; this decision needs {String(v.needs)}.</p>
+            )}
+            {isObj(v) && <Fields value={v} path={[key, name]} />}
           </details>
         ))}
         <AddByName placeholder={placeholder} state={state} onAdd={send} make={make} />
+        {extra}
       </section>
     )
   }
 
   return (
+    <FieldsContext.Provider value={{ state, cat, send }}>
     <div className="ds-root">
       <style>{CSS}</style>
       <header className="ds-head">
         <h1>Design an app</h1>
         <span className="ds-muted">{draft.identity && isObj(draft.identity) ? String(draft.identity.name) : ''}{state.dirty ? ' (unsaved)' : ''}</span>
         <span className="ds-spacer" />
+        <a className="btn" href="#" aria-label="Back to the flow canvas">Canvas</a>
+        <button className="btn" onClick={() => { if (!state.dirty || window.confirm('Discard the unsaved design?')) dispatch({ type: 'new' }) }}>New</button>
         <button className="btn" onClick={() => fileInput.current?.click()}>Open</button>
         <input ref={fileInput} type="file" accept=".json,application/json" hidden aria-label="Open design file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void load(f); e.target.value = '' }} />
@@ -192,11 +267,37 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
         <main className="ds-col" aria-label="Design">
           <section className="ds-block" aria-label="Identity">
             <h3>Identity</h3>
-            {isObj(draft.identity) && <Fields value={draft.identity} path={['identity']} dispatch={send} />}
+            {isObj(draft.identity) && <Fields value={draft.identity} path={['identity']} />}
+          </section>
+          <section className="ds-block" aria-label="Model">
+            <h3>Model</h3>
+            {isObj(draft.model) ? (
+              <>
+                <Fields value={draft.model} path={['model']} />
+                <button className="btn btn--icon" aria-label="Remove model" onClick={() => dispatch({ type: 'remove', path: ['model'] })}>×</button>
+              </>
+            ) : (
+              <button className="btn" onClick={() => send({ type: 'addModel' })}>Add model</button>
+            )}
           </section>
           {section('settings', 'Settings', (name) => ({ type: 'addSetting', name }), 'New setting name')}
-          {section('ports', 'Ports', (name) => ({ type: 'addPort', name }), 'New folder port name')}
+          {section('ports', 'Ports', (name) => ({ type: 'addPort', name }), 'New folder port name',
+            <AddByName placeholder="New extractor name" state={state} onAdd={send} make={(name) => ({ type: 'addExtractor', name })} />)}
+          {section('records', 'Records', (name) => ({ type: 'addRecords', name }), 'New records name')}
           {section('judgements', 'Judgements', (name) => ({ type: 'addJudgement', name }), 'New judgement name')}
+          {section('decisions', 'Decisions', (name) => ({ type: 'addDecision', name, operation: decisionKind }), 'New decision name',
+            <select aria-label="Decision kind" value={decisionKind} onChange={(e) => setDecisionKind(e.target.value as 'move' | 'undo')}>
+              <option value="move">move (needs approval)</option><option value="undo">undo (of a move)</option>
+            </select>)}
+          {section('app_steps', 'App steps', (name) => ({ type: 'addAppStep', name }), 'New app step name')}
+          <section className="ds-block" aria-label="Exports">
+            <h3>Exports</h3>
+            {FRAMEWORKS.map((f) => (
+              <label key={f} className="ds-row">
+                <input type="checkbox" checked={chosenExports.includes(f)} onChange={() => send({ type: 'toggleExport', framework: f })} /> {f}
+              </label>
+            ))}
+          </section>
           <section className="ds-block" aria-label="Actions">
             <h3>Actions</h3>
             <div className="ds-tabs" role="tablist">
@@ -213,6 +314,14 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
                 <div className="ds-row"><span className="ds-key">stop</span>
                   <select aria-label="stop" value={String(selectedAction.stop)} onChange={(e) => send({ type: 'set', path: ['actions', selected, 'stop'], value: e.target.value })}>
                     <option>none</option><option>soft</option><option>hard</option></select></div>
+                {Object.keys(isObj(draft.decisions) ? draft.decisions : {}).length > 0 && (
+                  <div className="ds-row"><span className="ds-key">decision</span>
+                    <select aria-label="decision" value={String(selectedAction.decision ?? '')}
+                      onChange={(e) => send(e.target.value === '' ? { type: 'remove', path: ['actions', selected, 'decision'] } : { type: 'set', path: ['actions', selected, 'decision'], value: e.target.value })}>
+                      <option value="">none</option>
+                      {Object.keys(draft.decisions as object).map((d) => <option key={d}>{d}</option>)}
+                    </select></div>
+                )}
                 <div className="ds-row"><span className="ds-key">returns</span>
                   <Editable label="returns" value={selectedAction.returns ?? []} onCommit={(v) => send(v === undefined ? { type: 'remove', path: ['actions', selected, 'returns'] } : { type: 'set', path: ['actions', selected, 'returns'], value: v })} /></div>
                 {!linear && <p className="ds-refusal">This flow has branches or other nodes. Its steps are not editable here; use the design file.</p>}
@@ -254,9 +363,20 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
           <ul className="ds-list">
             {validation.issues.map((i, n) => <li key={n}><code>{i.path}</code> {i.message}</li>)}
           </ul>
+          <h2>Export check</h2>
+          <ul className="ds-list" aria-label="Export check">
+            {exports.map((c) => (
+              <li key={c.framework} data-framework={c.framework}>
+                {c.ok
+                  ? <span>can export to: <strong>{c.framework}</strong></span>
+                  : <span>not yet: <strong>{c.framework}</strong> because {c.reasons.map((r) => `${r.path}: ${r.message}`).join('; ')}</span>}
+              </li>
+            ))}
+          </ul>
         </aside>
       </div>
     </div>
+    </FieldsContext.Provider>
   )
 }
 

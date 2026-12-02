@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { DesignSurface } from './DesignSurface'
 
@@ -22,5 +22,64 @@ describe('DesignSurface', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(screen.getByText('Renamed')).toBeTruthy()
     expect(screen.getByText(/unsaved/)).toBeTruthy()
+  })
+  const add = (placeholder: string, name: string) => {
+    fireEvent.change(screen.getByLabelText(placeholder), { target: { value: name } })
+    fireEvent.keyDown(screen.getByLabelText(placeholder), { key: 'Enter' })
+  }
+  it('adds a model and edits it with choices from the settings', () => {
+    render(<DesignSurface />)
+    fireEvent.click(screen.getByText('Add model'))
+    expect(screen.getByLabelText('model.key_setting')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('model.key_setting'), { target: { value: 'backend' } })
+    expect((screen.getByLabelText('model.key_setting') as HTMLSelectElement).value).toBe('backend')
+    fireEvent.click(screen.getByLabelText('Remove model'))
+    expect(screen.getByText('Add model')).toBeTruthy()
+  })
+  it('adds records, a decision and an extractor, and shows the part approval kind', () => {
+    render(<DesignSurface />)
+    add('New records name', 'judged')
+    add('New extractor name', 'word')
+    add('New decision name', 'move')
+    expect(screen.getByLabelText('Remove judged')).toBeTruthy()
+    expect(screen.getByLabelText('Remove word')).toBeTruthy()
+    expect(screen.getByLabelText('decisions.move.part')).toBeTruthy()
+    expect(screen.getByText(/Approval kind of parts.file_move/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Decision kind'), { target: { value: 'undo' } })
+    add('New decision name', 'back')
+    expect(screen.getByLabelText('decisions.back.of')).toBeTruthy()
+  })
+  it('adds an app step and its schema properties', () => {
+    render(<DesignSurface />)
+    add('New app step name', 'tidy')
+    add('New property of input', 'path')
+    expect(screen.getByLabelText('Remove property app_steps.tidy.input.properties.path')).toBeTruthy()
+    expect(screen.getByLabelText('app_steps.tidy.input.properties.path.type')).toBeTruthy()
+  })
+  it('edits judgement entry properties and lists array items', () => {
+    render(<DesignSurface />)
+    add('New judgement name', 'triage')
+    expect(screen.getByLabelText('judgements.triage.entry.properties.path.type')).toBeTruthy()
+    add('New property of entry', 'needsAction')
+    fireEvent.change(screen.getByLabelText('judgements.triage.entry.properties.needsAction.type'), { target: { value: 'boolean' } })
+    expect((screen.getByLabelText('judgements.triage.entry.properties.needsAction.type') as HTMLSelectElement).value).toBe('boolean')
+    fireEvent.click(screen.getByLabelText('Remove property judgements.triage.entry.properties.needsAction'))
+    expect(screen.queryByLabelText('judgements.triage.entry.properties.needsAction.type')).toBeNull()
+  })
+  it('explains per framework what can and cannot be exported', () => {
+    render(<DesignSurface />)
+    const list = screen.getByLabelText('Export check')
+    expect(list.textContent).toMatch(/can export to: langgraph/)
+    add('New app step name', 'tidy')
+    expect(list.textContent).toMatch(/not yet: langgraph because app_steps/)
+  })
+  it('chooses exports and starts a new design', () => {
+    render(<DesignSurface />)
+    fireEvent.click(screen.getByLabelText(/^langgraph$/))
+    expect((screen.getByLabelText(/^langgraph$/) as HTMLInputElement).checked).toBe(true)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    fireEvent.click(screen.getByText('New'))
+    expect(screen.getByRole('tab', { name: 'hello' })).toBeTruthy()
+    expect(screen.getByLabelText('Back to the flow canvas').getAttribute('href')).toBe('#')
   })
 })
