@@ -32,23 +32,27 @@ describe('the framework', () => {
 })
 
 describe('parts and support', () => {
-  it('refuses a part whose support is missing in the shipped descriptions: parts.file_move has no case in any framework', () => {
-    const e = refused(docTriage(), { runtime: 'langgraph', catalogue: loadPartCatalogue() })
-    expect(paths(e)).toEqual(['decisions.move.part', 'decisions.undo.part'])
-    expect(e.issues[0]!.message).toContain('not supported in langgraph')
+  it('exports the document app to LangGraph and CrewAI with the shipped descriptions: parts.file_move has its decision cases there', () => {
+    for (const runtime of ['langgraph', 'crewai'] as const) {
+      expect(exportDesign(docTriage(), { runtime, catalogue: loadPartCatalogue() }).flows.map((f) => f.name)).toContain('apply_move')
+    }
   })
 
-  it('refuses Microsoft Agent Framework, which no case has run: the message says so', () => {
-    const d = notes()
-    d.judgements.keep_or_drop.temperature = 0
-    const e = refused(d, { runtime: 'microsoft_agent_framework', ...shipped() })
+  it('refuses a part whose support is missing in the shipped descriptions: parts.file_move has no case in Mastra', () => {
+    const e = refused(docTriage(), { runtime: 'mastra', catalogue: loadPartCatalogue() })
+    expect(paths(e)).toEqual(['decisions.move.part', 'decisions.undo.part'])
+    expect(e.issues[0]!.message).toContain('not supported in mastra')
+  })
+
+  it('refuses a part no case has run in Microsoft Agent Framework: the message says so', () => {
+    const e = refused(docTriage(), { runtime: 'microsoft_agent_framework', ...shipped() })
     expect(e.issues.length).toBeGreaterThan(0)
-    expect(paths(e).every((p) => p.startsWith('actions.'))).toBe(true)
+    expect(paths(e)).toEqual(['decisions.move.part', 'decisions.undo.part'])
     expect(e.issues.every((i) => i.message.includes('not supported in microsoft_agent_framework (support: missing)'))).toBe(true)
     expect(e.issues.every((i) => i.message.includes('no test has run it in microsoft_agent_framework yet'))).toBe(true)
   })
 
-  it.each(['langgraph', 'crewai', 'mastra'] as const)('exports the note-check design to %s with the shipped descriptions', (runtime) => {
+  it.each(['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework'] as const)('exports the note-check design to %s with the shipped descriptions', (runtime) => {
     const d = notes()
     d.judgements.keep_or_drop.temperature = 0
     expect(exportDesign(d, { runtime, ...shipped() }).flows.length).toBeGreaterThan(0)

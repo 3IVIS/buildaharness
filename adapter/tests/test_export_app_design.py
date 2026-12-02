@@ -10,7 +10,7 @@ Designs: the guide's note-check (docs/app-from-parts/README.md section 3) and th
 ask the model at temperature 0.2, which an export cannot carry (the compilers ask at 0), so they are exported with 0
 and no call may ask for more.
 
-Runs the shared parts parts.documents and parts.judge_batch in LangGraph and CrewAI
+Runs the shared parts parts.documents and parts.judge_batch in LangGraph, CrewAI and Microsoft Agent Framework
 (spec/support.json part_cases cites this file;
 the level is `partial`, never `supported`: temperature is fixed at 0 and CrewAI sends no token limit).
 
@@ -52,7 +52,7 @@ BUILT = [
     EXPORTER,
 ]
 # the framework's Python package, to know whether it is installed
-FRAMEWORKS = {"langgraph": "langgraph", "crewai": "crewai", "microsoft_agent_framework": "agent_framework"}
+FRAMEWORKS = {"langgraph": "langgraph", "crewai": "crewai", "microsoft_agent_framework": "semantic_kernel"}
 
 # The CrewAI compiler's model object takes neither temperature nor max tokens, so a limit in the design never
 # reaches the model.

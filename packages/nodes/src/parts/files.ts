@@ -5,6 +5,8 @@ const documentRef = obj({ id: str, path: str, name: str, extension: str, size: n
 const folderInputs = obj({ root: str, extensions: list(str), maxFiles: num, maxDepth: num, maxEntriesPerFolder: num, maxFileBytes: num, maxChars: num, maxHtmlChars: num, skipFolders: list(str), includeHidden: bool }, ['root'])
 const folderCode = [code('fs', 'The folder\'s files; it needs stat, and realpath to see links.', 'FsBackend'), optional('extractors', 'Readers for other formats by extension, e.g. Word: (path, ref) => text.'), optional('mayRead', 'The permission rule, asked before a document is listed or read.', 'DocumentGate')]
 
+const DECISION_CASES = 'adapter/tests/test_export_app_design_decisions.py'
+
 export const filesParts = [
   part({
     id: 'parts.documents',
@@ -71,6 +73,11 @@ export const filesParts = [
   }),
   part({
     id: 'parts.file_move',
+    // Only the two Python frameworks have run it: the decision cases of the document app (move approved, declined, refused after a change, undo,
+    // undo leaves an edited file alone) through the exported plan_* and apply_* flows, with approval in the node service. Mastra cannot ask a
+    // person for approval from an imported step, and Microsoft Agent Framework has no case yet.
+    support: { langgraph: 'partial', crewai: 'partial', mastra: 'missing', microsoft_agent_framework: 'missing' },
+    supportCases: { langgraph: DECISION_CASES, crewai: DECISION_CASES },
     description: 'Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it.',
     kind: 'code',
     role: 'step',

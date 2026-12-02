@@ -4091,13 +4091,14 @@
         "langgraph": "partial",
         "crewai": "partial",
         "mastra": "partial",
-        "microsoft_agent_framework": "missing"
+        "microsoft_agent_framework": "partial"
       },
       "id": "parts.documents",
       "supportCases": {
         "langgraph": "adapter/tests/test_export_app_design.py",
         "crewai": "adapter/tests/test_export_app_design.py",
-        "mastra": "adapter/tests/test_export_app_design_mastra.py"
+        "mastra": "adapter/tests/test_export_app_design_mastra.py",
+        "microsoft_agent_framework": "adapter/tests/test_export_app_design.py"
       },
       "description": "The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read.",
       "kind": "code",
@@ -4846,12 +4847,16 @@
       },
       "approval": "built_in",
       "support": {
-        "langgraph": "missing",
-        "crewai": "missing",
+        "langgraph": "partial",
+        "crewai": "partial",
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.file_move",
+      "supportCases": {
+        "langgraph": "adapter/tests/test_export_app_design_decisions.py",
+        "crewai": "adapter/tests/test_export_app_design_decisions.py"
+      },
       "description": "Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it.",
       "kind": "code",
       "role": "step",
@@ -5475,13 +5480,14 @@
         "langgraph": "partial",
         "crewai": "partial",
         "mastra": "partial",
-        "microsoft_agent_framework": "missing"
+        "microsoft_agent_framework": "partial"
       },
       "id": "parts.judge_batch",
       "supportCases": {
         "langgraph": "adapter/tests/test_export_app_design.py",
         "crewai": "adapter/tests/test_export_app_design.py",
-        "mastra": "adapter/tests/test_export_app_design_mastra.py"
+        "mastra": "adapter/tests/test_export_app_design_mastra.py",
+        "microsoft_agent_framework": "adapter/tests/test_export_app_design.py"
       },
       "description": "Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged.",
       "kind": "code",

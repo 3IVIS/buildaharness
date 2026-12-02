@@ -36,9 +36,9 @@ type Defaulted = 'version' | 'support' | 'ports' | 'modelCalls' | 'effects' | 'a
 export type PartInput = Omit<PartDescription, Defaulted> & Partial<Pick<PartDescription, Defaulted>>
 
 /** The cases of the app exporter: the part runs in the real framework inside an exported app design. Never `supported`: the export asks the model at temperature 0, CrewAI sends no token limit, Mastra has no decisions. */
-export const EXPORT_CASES = { langgraph: 'adapter/tests/test_export_app_design.py', crewai: 'adapter/tests/test_export_app_design.py', mastra: 'adapter/tests/test_export_app_design_mastra.py' } as const
+export const EXPORT_CASES = { langgraph: 'adapter/tests/test_export_app_design.py', crewai: 'adapter/tests/test_export_app_design.py', mastra: 'adapter/tests/test_export_app_design_mastra.py', microsoft_agent_framework: 'adapter/tests/test_export_app_design.py' } as const
 export const exported = (): Pick<PartDescription, 'support' | 'supportCases'> => ({
-  support: { ...UNSUPPORTED, langgraph: 'partial', crewai: 'partial', mastra: 'partial' },
+  support: { ...UNSUPPORTED, langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' },
   supportCases: { ...EXPORT_CASES },
 })
 
