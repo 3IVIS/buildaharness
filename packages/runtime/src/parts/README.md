@@ -77,6 +77,10 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 
 `SettingsStore` is `getSetting(key)` / `setSetting(key, value)`, async. A key never written reads as undefined; what was written is read back as the caller stored it, so validate on read. `createMemorySettingsStore()` is the in-memory one, for tests and values rebuilt on the next start. Removing a key is not part of it. A file-backed one for Node is `fileSettingsStore(path)` in `@buildaharness/app-node`.
 
+## Keyed record store
+
+`createKeyedRecordStore({ backend, dir, suffix, validate?, upgrade?, versionField? })` keeps one JSON file per key, `<dir>/<safeFileStem(key)><suffix>`. `put` makes the folder and writes through a temporary file and a rename (`atomicWriteText`; a plain write when the backend cannot rename), indented two spaces with no trailing newline. `get` returns `ok`, `missing` or `corrupt` (`invalid`: parsed but `validate` said no; `unreadable`: could not be read, is not JSON, or `upgrade`/`validate` threw); a corrupt file is never rewritten or deleted, so a hand edit can be mended. `upgrade(value, version)` runs before `validate`, with the value of `versionField` when one is set; reading does not rewrite the file. `list()` reads every file with the suffix. `safeFileStem` keeps a safe id and gives one that needed rewriting a hash of the original, so two ids never share a file. One writer per key: there is no lock.
+
 ## Approval bound to what was shown
 
 ```ts
@@ -194,6 +198,20 @@ const policy = toolPolicyFrom(manifest, () => ({ controlState: current }), askTh
 - **Not this:** it decides on the tool's name only, never its arguments, and runs nothing. Binding a yes to what was shown is the approval part.
 - **In a flow:** the policy can only add to what a tool or node itself declares.
 
+## Tool control plane
+
+```ts
+const state = createTurnControlPlaneState(['read_file', 'fetch_url'])        // once per turn
+const cs = recordToolOutcome(state, { toolName, ok, negative, callKey, summary })   // after each call
+evaluateToolGate({ tool, manifest, controlState: moreRestrictiveControlState(state.controlState, harnessState) })
+```
+
+- **What it does:** turns one turn's tool outcomes into a live harness `ControlState`, so the gate can refuse a retry loop. Pure and in memory; the state is the caller's value and is lost at the end of the turn.
+- **Outcome:** `ok` false is a failure. `negative` (a call that worked and found nothing) is free twice for the same `callKey`, then counts. Eight counted failures deny; the ninth call is refused.
+- **`pinNormal`:** records everything but never restricts (for comparing with the gate off). The app decides from its own settings; this part reads no environment.
+- **`moreRestrictiveControlState(a, b)`:** whichever of two states restricts more; ties keep `a`.
+- **Not this:** it does not decide (that is the gate) and does not persist a state across a resume.
+
 ## Batch judgement
 
 ```ts
@@ -291,3 +309,31 @@ session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerpr
 - **Kept:** approvals use their store; questions and decisions survive a restart only with persistent stores. Jobs do not.
 - **Not covered:** state queries (make them actions), change subscriptions, a transport.
 
+
+## Versioned formats
+
+```ts
+const articleFormat = defineFormat({ name: 'metadata file', current: 2, schema: MetaSchema, steps: { 1: (raw) => ({ ...raw, tags: [] }) }, settle: [repairIds] })
+const read = articleFormat.read(JSON.parse(text))   // { ok: true, value, from, migrated } or { ok: false, code, reason }
+const json = articleFormat.write(value)             // plain JSON stamped with the current version
+```
+
+- **Order:** steps run on the raw value, version by version (`steps[n]` turns n into n+1), then the schema checks it, then the `settle` repairs run. Repairs belong to the current version, must be safe to run again, and never change the version.
+- **Refuses, never partial:** not an object, no version, a version newer than `current` ("Update the app to open it"), a failed check (names the field), a throwing or missing step. Nothing throws on bad data.
+- **Unknown fields** are kept unless `keepUnknown: false` (an app whose stored form has always dropped them keeps that).
+- `olderWithoutStep: 'accept'` reads an older version that has no step as it is, keeping its stored version; the default refuses it.
+- `messages` replaces the wording of any refusal, so an app keeps the sentences its tests pin.
+
+## Mail contract
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.

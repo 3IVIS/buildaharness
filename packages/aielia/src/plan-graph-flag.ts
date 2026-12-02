@@ -8,6 +8,9 @@
  * DEFAULT_CONFIG (undefined = "the package owns the default"), so consumers go through
  * `isPlanGraphEnabled` rather than comparing against a possibly-undefined value.
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type PlanGraphMode = 'enabled' | 'disabled'
 
 export const DEFAULT_PLAN_GRAPH_MODE: PlanGraphMode = 'disabled'
@@ -22,10 +25,7 @@ export function isPlanGraphEnabled(mode: PlanGraphMode | undefined): boolean {
  * falls back silently; an unrecognized value falls back with a warning naming `varName`.
  */
 export function normalizePlanGraphMode(raw: string | undefined, varName = 'ASSISTANT_PLAN_GRAPH'): PlanGraphMode {
-  if (raw === undefined || raw === '') return DEFAULT_PLAN_GRAPH_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_PLAN_GRAPH_MODE}).`)
-  return DEFAULT_PLAN_GRAPH_MODE
+  return modeFromEnv<PlanGraphMode>(MODE_FEATURES.planGraphMode, raw, varName)
 }
 
 export function resolvePlanGraphMode(env: NodeJS.ProcessEnv): PlanGraphMode {

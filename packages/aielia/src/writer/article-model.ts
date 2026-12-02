@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { defineFormat } from '@buildaharness/runtime'
 import { commentIdOf, correctionIdOf, WriterCommentSchema, WriterCorrectionSchema } from './writer-chat-state.js'
 
 /**
@@ -224,16 +225,23 @@ export function migrateCorrectionIds(meta: ArticleMeta): ArticleMeta {
 
 export type LoadResult = { ok: true; meta: ArticleMeta } | { ok: false; reason: string }
 
+/**
+ * The stored form of `article.meta.json` on the shared `parts.versioned_format` (share: the version check, the refusal of a newer one and the
+ * idempotent repairs are mechanical; keep: the schema and the two id migrations are the article's own). The version stays 1: the two id
+ * migrations are repairs inside version 1 (`settle`), run after the check as they always were. Fields the schema does not know are dropped,
+ * as before (`keepUnknown: false`), and a file of an older version is read as it is (`olderWithoutStep`), so no stored byte changes.
+ */
+const articleMetaFormat = defineFormat<ArticleMeta>({
+  name: 'metadata file',
+  current: ARTICLE_META_VERSION,
+  schema: ArticleMetaSchema,
+  settle: [migrateCommentIds, migrateCorrectionIds],
+  keepUnknown: false,
+  olderWithoutStep: 'accept',
+})
+
 /** Loads a metadata file's JSON. Refuses what it cannot read completely, with a message; never loads partially. */
 export function parseArticleMeta(raw: unknown): LoadResult {
-  if (!raw || typeof raw !== 'object') return { ok: false, reason: 'The metadata file is not a JSON object.' }
-  const version = (raw as { formatVersion?: unknown }).formatVersion
-  if (typeof version !== 'number') return { ok: false, reason: 'The metadata file has no format version.' }
-  if (version > ARTICLE_META_VERSION) return { ok: false, reason: `The metadata file is format version ${version}, newer than this app understands (${ARTICLE_META_VERSION}). Update the app to open it.` }
-  const parsed = ArticleMetaSchema.safeParse(raw)
-  if (!parsed.success) {
-    const first = parsed.error.issues[0]
-    return { ok: false, reason: `The metadata file is damaged at ${first.path.join('.') || 'the top level'}: ${first.message}.` }
-  }
-  return { ok: true, meta: migrateCorrectionIds(migrateCommentIds(parsed.data)) }
+  const read = articleMetaFormat.read(raw)
+  return read.ok ? { ok: true, meta: read.value } : { ok: false, reason: read.reason }
 }

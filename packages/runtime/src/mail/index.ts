@@ -1,0 +1,10 @@
+// The mail contract (`@buildaharness/runtime/mail`): the shared mail records, the provider interface every backend implements, the
+// read side (`MailSource`) and write side (`MailWriter`) of it, the guarded provider that refuses switched-off actions before
+// they reach a server, and the privacy gate that decides what a model may read. Browser-safe, no node:* imports.
+export * from './model'
+export * from './provider'
+export * from './guarded-provider'
+export * from './privacy'
+export * from './item-source'
+export * from './mail-source'
+export * from './memory-mail'

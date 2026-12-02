@@ -8,6 +8,8 @@ import { parseCase } from '@buildaharness/runtime/testkit'
 import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFile, portsFile, settingsFile } from './emit-core.js'
 import { compileCustom } from './emit-custom.js'
 import { featuresFile } from './emit-features.js'
+import { mailboxesFile, mailboxPorts } from './emit-mailbox.js'
+import { toolsFile } from './emit-tools.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
 import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vitestConfig } from './emit-project.js'
 import { appTestFile, casesTestFile, cliTestFile } from './emit-tests.js'
@@ -128,6 +130,8 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   add('src/ports.ts', portsFile(m, header))
   if (m.hasModel) add('src/model.ts', modelFile(m, header))
   if (m.hasFeatures) add('src/features.ts', featuresFile(m, header))
+  if (mailboxPorts(d).length) add('src/mailboxes.ts', mailboxesFile(d, header))
+  if (Object.keys(d.tools ?? {}).length) add('src/tools.ts', toolsFile(d, header))
   for (const j of m.judgements.values()) add(`src/judgements/${j.file}.ts`, judgementFile(j, header))
   for (const mv of m.moves.values()) add(`src/decisions/${mv.file}.ts`, moveFile(mv, header))
   if (m.hasDecisions) add('src/decisions/approvals.ts', approvalsFile(m, header))

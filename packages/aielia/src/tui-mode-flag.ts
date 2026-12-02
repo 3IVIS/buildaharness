@@ -13,6 +13,9 @@
  * affects `runCli()` when called directly with test-only options, since that call site is
  * `cli.test.ts`/`non-interactive-mode.ts`'s own, not `main()`'s.
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type TuiMode = 'enabled' | 'disabled'
 
 export const DEFAULT_TUI_MODE: TuiMode = 'enabled'
@@ -26,10 +29,7 @@ export const DEFAULT_TUI_MODE: TuiMode = 'enabled'
  * convention `normalizeOneLoopMode`/`normalizeAskMode`/`normalizePlanMode` use.
  */
 export function normalizeTuiMode(raw: string | undefined, varName = 'ASSISTANT_TUI'): TuiMode {
-  if (raw === undefined || raw === '') return DEFAULT_TUI_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_TUI_MODE}).`)
-  return DEFAULT_TUI_MODE
+  return modeFromEnv<TuiMode>(MODE_FEATURES.tuiMode, raw, varName)
 }
 
 export function resolveTuiMode(env: NodeJS.ProcessEnv): TuiMode {

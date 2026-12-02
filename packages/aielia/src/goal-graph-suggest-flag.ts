@@ -21,6 +21,9 @@
  * Default OFF ('disabled'): `next-step-proposer.ts`'s `proposeNextSteps()` returns `[]` without
  * making any LLM call, so a flag-off session sees zero behavior change (INV-43).
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type GoalGraphSuggestMode = 'enabled' | 'disabled'
 
 export const DEFAULT_GOAL_GRAPH_SUGGEST_MODE: GoalGraphSuggestMode = 'enabled'
@@ -36,10 +39,7 @@ export function isGoalGraphSuggestEnabled(mode: GoalGraphSuggestMode | undefined
  * a startup warning naming `varName`.
  */
 export function normalizeGoalGraphSuggestMode(raw: string | undefined, varName = 'ASSISTANT_GOAL_GRAPH_SUGGEST'): GoalGraphSuggestMode {
-  if (raw === undefined || raw === '') return DEFAULT_GOAL_GRAPH_SUGGEST_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_GOAL_GRAPH_SUGGEST_MODE}).`)
-  return DEFAULT_GOAL_GRAPH_SUGGEST_MODE
+  return modeFromEnv<GoalGraphSuggestMode>(MODE_FEATURES.goalGraphSuggestMode, raw, varName)
 }
 
 export function resolveGoalGraphSuggestMode(env: NodeJS.ProcessEnv): GoalGraphSuggestMode {

@@ -34,6 +34,10 @@
       "import": "./dist/web.js",
       "types": "./dist/web.d.ts"
     },
+    "./mail": {
+      "import": "./dist/mail.js",
+      "types": "./dist/mail.d.ts"
+    },
     "./approval": {
       "import": "./dist/approval.js",
       "types": "./dist/approval.d.ts"

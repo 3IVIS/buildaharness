@@ -7,6 +7,7 @@ export default defineConfig({
     alias: {
       '@buildaharness/runtime/tool-args': resolve(__dirname, '../runtime/src/tool-args.ts'),
       '@buildaharness/app-node': resolve(__dirname, '../app-node/src/index.ts'),
+      '@buildaharness/runtime/mail': resolve(__dirname, '../runtime/src/mail.ts'),
       '@buildaharness/runtime/web': resolve(__dirname, '../runtime/src/web.ts'),
     },
   },

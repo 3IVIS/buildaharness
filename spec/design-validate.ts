@@ -7,7 +7,7 @@
  * steps that are shared parts. Anything else is refused, never approximated.
  */
 import { AppDesign } from './design-schema.js'
-import type { AppDesign as AppDesignType, DesignDecision, DesignFolderPort, DesignJudgement, DesignMoveDecision } from './design-schema.js'
+import type { AppDesign as AppDesignType, DesignDecision, DesignFolderPort, DesignMailboxPort, DesignJudgement, DesignMoveDecision } from './design-schema.js'
 
 export interface DesignIssue {
   /** Where in the design: `actions.review.flow.nodes[2].config.judgement`. */
@@ -239,6 +239,7 @@ class Checker {
     this.names()
     this.settings()
     this.features()
+    this.tools()
     this.model()
     this.ports()
     this.records()
@@ -285,6 +286,17 @@ class Checker {
     for (const name of Object.keys(this.d.actions)) {
       if (this.d.features && name === 'features') this.bad(`actions.${name}`, '"features" is the command that lists and switches the design\'s features. Choose another name.')
       if (RESERVED_ACTIONS.includes(name)) this.bad(`actions.${name}`, `"${name}" is a command the app already has (${RESERVED_ACTIONS.join(', ')}). Choose another name.`)
+    }
+  }
+
+  // -- tools ---------------------------------------------------------------------
+
+  private tools(): void {
+    for (const [name, tool] of Object.entries(this.d.tools ?? {})) {
+      const at = `tools.${name}`
+      if (tool.effect === 'outward' && !tool.stage) this.bad(at, 'is outward (it leaves the machine, destroys, writes files or runs code), so it needs `stage`: the decision that holds the call until a person approves it')
+      if (tool.stage && !this.d.decisions?.[tool.stage.decision]) this.bad(`${at}.stage.decision`, `"${tool.stage.decision}" is not one of the design's decisions`)
+      if (tool.enabled_by && !this.d.features?.some((f) => f.id === tool.enabled_by)) this.bad(`${at}.enabled_by`, `"${tool.enabled_by}" is not one of the design's features`)
     }
   }
 
@@ -442,6 +454,10 @@ class Checker {
     for (const [name, p] of Object.entries(this.d.ports ?? {})) {
       const at = `ports.${name}`
       if (p.kind === 'extractor') continue
+      if (p.kind === 'mailbox') {
+        this.mailboxPort(name, p)
+        continue
+      }
       const root = this.d.settings[p.root_setting]
       if (!root) this.bad(`${at}.root_setting`, `"${p.root_setting}" is not a setting`)
       else if (root.type !== 'string') this.bad(`${at}.root_setting`, `"${p.root_setting}" must be a string setting: the folder`)
@@ -453,6 +469,24 @@ class Checker {
       }
       for (const f of p.skipFolders ?? []) if (/[/\\]/.test(f) || f === '..') this.bad(`${at}.skipFolders`, `"${f}" must be a folder name, not a path`)
     }
+  }
+
+  /** A mailbox is read only while its setting is on, and that setting starts off: the same default as the mail privacy gate. */
+  private mailboxPort(name: string, p: DesignMailboxPort): void {
+    const at = `ports.${name}`
+    const read = this.d.settings[p.read_setting]
+    if (!read) this.bad(`${at}.read_setting`, `"${p.read_setting}" is not a setting`)
+    else if (read.type !== 'boolean') this.bad(`${at}.read_setting`, `"${p.read_setting}" must be a boolean setting`)
+    else if (read.default === true) this.bad(`${at}.read_setting`, `"${p.read_setting}" must not default to on: a model reads no mail until its owner says so`)
+    for (const [key, list] of [['exclude_folders', p.exclude_folders], ['exclude_senders', p.exclude_senders]] as const) {
+      const seen = new Set<string>()
+      for (const e of list ?? []) {
+        if (seen.has(e.trim().toLowerCase())) this.bad(`${at}.${key}`, `"${e}" is listed twice`)
+        seen.add(e.trim().toLowerCase())
+      }
+    }
+    for (const e of p.exclude_senders ?? []) if (!/^@?[^\s@]+(@[^\s@]+)?$/.test(e)) this.bad(`${at}.exclude_senders`, `"${e}" must be an address or @domain`)
+    // a mailbox is not a folder: a judgement or decision that names one as its folder is refused where it is checked (folderPort)
   }
 
   private records(): void {
@@ -926,6 +960,7 @@ class Checker {
   private exportRules(): void {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
+    if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
     if (this.d.features) this.bad('features', 'exports do not carry features: an exported flow has no settings of its own to switch them with. Remove `features` (and `needs_features`) to export, or use the generated project')
     if (Object.keys(this.d.app_steps ?? {}).length) this.bad('app_steps', 'exports refuse a hand-written step: an export is made from the design alone, and would lack it')
     for (const name of Object.keys(this.d.custom_actions ?? {})) this.bad(`custom_actions.${name}`, 'exports refuse a hand-written action: an export is made from the design alone, and would lack its body')

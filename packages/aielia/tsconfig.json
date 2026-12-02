@@ -15,6 +15,7 @@
       "@buildaharness/runtime/tool-args": ["../runtime/src/tool-args.ts"],
       // read from source, so type-check and tests need no build of app-node
       "@buildaharness/app-node": ["../app-node/src/index.ts"],
+      "@buildaharness/runtime/mail": ["../runtime/src/mail.ts"],
       "@buildaharness/runtime/web": ["../runtime/src/web.ts"]
     }
   },

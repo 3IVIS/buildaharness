@@ -1,4 +1,4 @@
-import type { FsBackend, MemoryAdapter } from '@buildaharness/runtime'
+import { atomicWriteText, createKeyedRecordStore, safeFileStem, type FsBackend, type KeyedRecordStore, type MemoryAdapter } from '@buildaharness/runtime'
 import { containsCJK, tokenize, type TaskStatus } from '@buildaharness/harness'
 import type { Plan } from './plan-builder.js'
 import { getTaskCancelPatterns, testAny } from './lexical/patterns.js'
@@ -140,35 +140,26 @@ export interface PlanFsPersistence {
 
 function planFilePaths(workspaceRoot: string, sessionId: string): { dir: string; json: string; md: string } {
   // sessionId is an API-level identifier, not sandboxed user input the way write_file's `path`
-  // arg is — but it still flows into a filesystem path, so strip anything that could traverse
-  // out of the plans directory rather than trusting it's always a plain slug.
-  let safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  // Sanitising is lossy ("a/b" and "a_b" both give "a_b"), which made two sessions share one plan file,
-  // and the file wins over the per-session record on load. An id that needed rewriting gets a hash of
-  // the original appended (same scheme as goal-graph-store.ts); already-safe ids keep their file name.
-  if (safeId !== sessionId) {
-    let h = 0x811c9dc5
-    for (let i = 0; i < sessionId.length; i++) h = Math.imul(h ^ sessionId.charCodeAt(i), 0x01000193) >>> 0
-    safeId = `${safeId}-${h.toString(16)}`
-  }
+  // arg is — but it still flows into a filesystem path, so safeFileStem strips anything that could
+  // traverse out of the plans directory, and appends a hash of the original id when it had to
+  // rewrite it (sanitising is lossy: "a/b" and "a_b" would otherwise share one plan file).
+  const safeId = safeFileStem(sessionId)
   const dir = `${workspaceRoot}/.buildaharness/plans`
   return { dir, json: `${dir}/${safeId}.plan.json`, md: `${dir}/${safeId}.plan.md` }
 }
 
-/**
- * Writes `contents` to `path` via write-tmp-then-rename when the backend supports `rename`
- * (real disk backends — see FsBackend.rename's doc comment), mirroring
- * adapter/harness/plan_store.py's `tmp.write_text(...); os.replace(tmp, final)` reference
- * design. Falls back to a plain (non-atomic) write when the backend can't rename.
- */
-async function atomicWriteFile(backend: FsBackend, path: string, contents: string): Promise<void> {
-  if (!backend.rename) {
-    await backend.writeTextFile(path, contents)
-    return
-  }
-  const tmp = `${path}.tmp-${crypto.randomUUID()}`
-  await backend.writeTextFile(tmp, contents)
-  await backend.rename(tmp, path)
+/** The keyed record store (shared part) holding the plan JSON files of one workspace. */
+function planFileStore(fsPersistence: PlanFsPersistence): KeyedRecordStore<PlanRecord> {
+  return createKeyedRecordStore<PlanRecord>({
+    backend: fsPersistence.backend,
+    dir: `${fsPersistence.workspaceRoot}/.buildaharness/plans`,
+    suffix: '.plan.json',
+    // The file is hand-editable, so a syntactically valid but wrong-shaped document ({}, a list of
+    // strings, tasks without ids) must fall back to the Dexie record rather than crash every later
+    // `plan.tasks.map(...)`.
+    validate: hasPlanShape,
+    upgrade: (value) => (hasPlanShape(value) ? migratePlanRecord(value as PlanRecord | LegacyPlanRecordShape) : value),
+  })
 }
 
 /**
@@ -202,10 +193,9 @@ function formatPlanFileMarkdown(plan: PlanRecord): string {
 async function writePlanFiles(fsPersistence: PlanFsPersistence, sessionId: string, plan: PlanRecord): Promise<void> {
   try {
     const { backend, workspaceRoot } = fsPersistence
-    const { dir, json, md } = planFilePaths(workspaceRoot, sessionId)
-    await backend.mkdir(dir)
-    await atomicWriteFile(backend, json, JSON.stringify(plan, null, 2))
-    await atomicWriteFile(backend, md, formatPlanFileMarkdown(plan))
+    const { md } = planFilePaths(workspaceRoot, sessionId)
+    await planFileStore(fsPersistence).put(sessionId, plan)
+    await atomicWriteText(backend, md, formatPlanFileMarkdown(plan))
   } catch (err) {
     console.error(`plan-store: writing plan files for session ${sessionId} failed:`, err)
   }
@@ -217,8 +207,8 @@ async function writePlanFiles(fsPersistence: PlanFsPersistence, sessionId: strin
  */
 export async function deletePlanFiles(fsPersistence: PlanFsPersistence, sessionId: string): Promise<void> {
   try {
-    const { json, md } = planFilePaths(fsPersistence.workspaceRoot, sessionId)
-    await fsPersistence.backend.removeFile(json)
+    const { md } = planFilePaths(fsPersistence.workspaceRoot, sessionId)
+    await planFileStore(fsPersistence).remove(sessionId)
     await fsPersistence.backend.removeFile(md)
   } catch (err) {
     console.error(`plan-store: removing plan files for session ${sessionId} failed:`, err)
@@ -244,23 +234,13 @@ function hasPlanShape(value: unknown): boolean {
  */
 async function readPlanFile(fsPersistence: PlanFsPersistence | undefined, sessionId: string): Promise<PlanRecord | undefined> {
   if (!fsPersistence) return undefined
-  try {
-    const { json } = planFilePaths(fsPersistence.workspaceRoot, sessionId)
-    const raw = await fsPersistence.backend.readTextFile(json)
-    if (raw === undefined) return undefined
-    const parsed: unknown = JSON.parse(raw)
-    // The file is hand-editable, so a syntactically valid but wrong-shaped document ({}, a list of
-    // strings, tasks without ids) must fall back to the Dexie record rather than crash every later
-    // `plan.tasks.map(...)`.
-    if (!hasPlanShape(parsed)) {
-      console.error(`plan-store: plan file for session ${sessionId} has an invalid shape; ignoring it`)
-      return undefined
-    }
-    return migratePlanRecord(parsed as PlanRecord | LegacyPlanRecordShape)
-  } catch (err) {
-    console.error(`plan-store: reading plan file for session ${sessionId} failed:`, err)
-    return undefined
+  const read = await planFileStore(fsPersistence).get(sessionId)
+  if (read.status === 'ok') return read.value
+  if (read.status === 'corrupt') {
+    if (read.reason === 'invalid') console.error(`plan-store: plan file for session ${sessionId} has an invalid shape; ignoring it`)
+    else console.error(`plan-store: reading plan file for session ${sessionId} failed:`, read.error)
   }
+  return undefined
 }
 
 /**

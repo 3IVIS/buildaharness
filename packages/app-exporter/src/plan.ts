@@ -31,6 +31,10 @@ export function planSteps(d: AppDesign): StepsPlan {
 
   const ports: Record<string, StepsPort> = {}
   for (const [name, p] of Object.entries(d.ports ?? {})) {
+    if (p.kind === 'mailbox') {
+      bad(`ports.${name}`, 'a mailbox is read through a mail provider the host supplies (IMAP, Apple Mail); an export has no place for one. Mail apps are not exported')
+      continue
+    }
     if (p.kind !== 'folder') {
       bad(`ports.${name}`, 'an extractor (Word, PDF) is platform code written by hand for the app; an export has no place for it')
       continue

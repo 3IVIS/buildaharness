@@ -33,6 +33,7 @@ export default defineConfig({
         index: resolve(__dirname, 'src/index.ts'),
         'tool-args': resolve(__dirname, 'src/tool-args.ts'),
         web: resolve(__dirname, 'src/web.ts'),
+        mail: resolve(__dirname, 'src/mail.ts'),
         approval: resolve(__dirname, 'src/approval.ts'),
         changes: resolve(__dirname, 'src/changes.ts'),
         app: resolve(__dirname, 'src/app.ts'),

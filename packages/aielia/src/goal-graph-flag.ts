@@ -24,6 +24,9 @@
  * for it inside the harness's iteration loop (Phase 4 wires that in via the scope×urgency
  * classifier) — see that phase's own notes for the actual reconciliation behavior.
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type GoalGraphMode = 'enabled' | 'disabled'
 
 export const DEFAULT_GOAL_GRAPH_MODE: GoalGraphMode = 'enabled'
@@ -46,10 +49,7 @@ export function isGoalGraphEnabled(mode: GoalGraphMode | undefined): boolean {
  * use.
  */
 export function normalizeGoalGraphMode(raw: string | undefined, varName = 'ASSISTANT_GOAL_GRAPH'): GoalGraphMode {
-  if (raw === undefined || raw === '') return DEFAULT_GOAL_GRAPH_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_GOAL_GRAPH_MODE}).`)
-  return DEFAULT_GOAL_GRAPH_MODE
+  return modeFromEnv<GoalGraphMode>(MODE_FEATURES.goalGraphMode, raw, varName)
 }
 
 export function resolveGoalGraphMode(env: NodeJS.ProcessEnv): GoalGraphMode {

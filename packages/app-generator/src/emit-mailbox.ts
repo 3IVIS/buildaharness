@@ -1,0 +1,59 @@
+// What a design's `mailbox` ports become: src/mailboxes.ts. The file holds what the design says about each mailbox (route, what no
+// model may read, window) and one function that turns a host-supplied provider into the items a judgement reads, behind the shared
+// privacy gate. The provider itself (IMAP, Apple Mail and so on) is platform code the host writes; nothing here opens a connection.
+// Nothing is written for a design that has no mailbox port.
+import type { AppDesign, DesignMailboxPort } from '@buildaharness/flow-spec/design'
+import { Lines, importsUsed, prop, str, type ImportCandidate } from './text.js'
+
+const MAIL = '@buildaharness/runtime/mail'
+
+export const mailboxPorts = (d: Pick<AppDesign, 'ports'>): [string, DesignMailboxPort][] =>
+  Object.entries(d.ports ?? {}).flatMap(([name, p]) => (p.kind === 'mailbox' ? [[name, p] as [string, DesignMailboxPort]] : []))
+
+export function mailboxesFile(d: Pick<AppDesign, 'ports'>, header: string): string {
+  const code = new Lines()
+  code.push('/** What the design says about each mailbox. The setting named here must be on before a model reads any mail from it. */')
+  code.block('export const MAILBOXES = {', () => {
+    for (const [name, p] of mailboxPorts(d)) {
+      const parts = [
+        `route: ${str(p.route)}`,
+        `readSetting: ${str(p.read_setting)}`,
+        `excludeFolders: [${(p.exclude_folders ?? []).map(str).join(', ')}]`,
+        `excludeSenders: [${(p.exclude_senders ?? []).map(str).join(', ')}]`,
+        ...(p.folder ? [`folder: ${str(p.folder)}`] : []),
+        ...(p.window_days !== undefined ? [`windowDays: ${p.window_days}`] : []),
+        ...(p.maxThreads !== undefined ? [`maxThreads: ${p.maxThreads}`] : []),
+      ]
+      code.push(`${prop(name)}: { ${parts.join(', ')} },`)
+    }
+  }, '} as const')
+  code.blank()
+  code.push('export type MailboxName = keyof typeof MAILBOXES', '')
+  code.push('/** Written by the host: the provider for a route. Never opened here. */')
+  code.block('export interface MailboxHost {', () => {
+    code.push('provider(name: MailboxName, route: (typeof MAILBOXES)[MailboxName][\'route\']): EmailProvider')
+  })
+  code.blank()
+  code.push('/**', ' * The threads of a mailbox as items a judgement can read. Only reads: no change to the mail is reachable from it. While `mayRead` is false,', ' * or for a folder, sender or domain the design excludes, no thread is listed and none is returned by id.', ' */')
+  code.block('export function openMailbox(host: MailboxHost, name: MailboxName, mayRead: boolean, now: () => number = Date.now): ItemSource<Thread> {', () => {
+    code.push('const def = MAILBOXES[name]')
+    code.push('const provider = host.provider(name, def.route)')
+    code.push('const account = { ...provider.account, aieliaMayRead: mayRead, excludedFolders: [...def.excludeFolders], excludedSenders: [...def.excludeSenders] }')
+    code.push('const source = { ...mailSourceOf(provider), account }')
+    code.push("const inner = mailThreadSource(source, { folderId: 'folder' in def ? def.folder : undefined })")
+    code.push("const windowStart = (): string | undefined => ('windowDays' in def ? new Date(now() - def.windowDays * 86_400_000).toISOString() : undefined)")
+    code.block('return {', () => {
+      code.push('...inner,')
+      code.push("list: (options = {}) => inner.list({ since: windowStart(), ...('maxThreads' in def ? { limit: def.maxThreads } : {}), ...options }),")
+    }, '}')
+  })
+  const candidates: ImportCandidate[] = [
+    { module: MAIL, name: 'mailSourceOf' },
+    { module: MAIL, name: 'mailThreadSource' },
+    { module: MAIL, name: 'EmailProvider', type: true },
+    { module: MAIL, name: 'ItemSource', type: true },
+    { module: MAIL, name: 'Thread', type: true },
+  ]
+  const imports = importsUsed(code.toString(), candidates).render()
+  return `${header}\n\n${imports}\n\n${code.toString()}\n`
+}

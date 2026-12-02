@@ -35,6 +35,9 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.json_config_store`](#partsjson_config_store) | code / wiring | Settings kept in one JSON file: merged on save, written whole and owner-only. |
 | [`parts.judge_batch`](#partsjudge_batch) | code / step | Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged. |
 | [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
+| [`parts.keyed_record`](#partskeyed_record) | code / wiring | Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is. |
+| [`parts.mail_source`](#partsmail_source) | code / wiring | The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail. |
+| [`parts.mail_writer`](#partsmail_writer) | code / wiring | The write side of a mail provider behind the account's switches: moving, labelling, starring, marking read and saving a draft are allowed by default; sending and permanent deletion are off until the owner turns them on. A refused action never reaches the server, and the switches are read on every call. |
 | [`parts.map_list`](#partsmap_list) | code / helper | Runs a function over a list with bounded concurrency, per-item failure, stop, budget and partial results. |
 | [`parts.model_client`](#partsmodel_client) | code / wiring | Builds the model client for a chosen backend, and puts hedging and a spending cap around it. |
 | [`parts.network_containment`](#partsnetwork_containment) | code / wiring | A loopback proxy that lets through only allowlisted hosts, for programs that honour the proxy variables. |
@@ -49,8 +52,10 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
 | [`parts.shell_command`](#partsshell_command) | code / wiring | Runs an already approved shell command with a reduced environment, a time limit and limited network. |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
+| [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_gate`](#partstool_gate) | code / wiring | Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call. |
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
+| [`parts.versioned_format`](#partsversioned_format) | code / wiring | A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again. |
 | [`parts.web_address`](#partsweb_address) | code / helper | Checks that a URL points to a public address. |
 | [`parts.web_html`](#partsweb_html) | code / helper | HTML as markdown, and the title of a page. |
 | [`parts.web_tools`](#partsweb_tools) | code / step | Web search and page fetch as two tools, with the address check on every redirect and size and type limits. |
@@ -1111,6 +1116,106 @@ if (input.ok) prompt.push(input.text)   // already wrapped
 
 A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
 
+## parts.keyed_record
+
+Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is.
+
+- **Import:** `@buildaharness/runtime`: `createKeyedRecordStore`, `atomicWriteText`, `safeFileStem`
+- **Types:** `KeyedRecordStore`, `KeyedRecordStoreOptions`, `KeyedRecordRead`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: one JSON file per record in the folder
+- **Ports it needs:** `backend` (FsBackend, required): The files.
+- **Failure:** reports. get reports a corrupt record instead of throwing; put and remove throw when the files cannot be written. A failed write leaves the old file whole. Statuses: `corrupt`. Throws: `Error`.
+- **Limits:** One writer at a time per key: there is no lock, so two writers racing on one key keep the later rename. The key is the file name, so a list returns the name stems, not the original ids.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createKeyedRecordStore` | The store of one folder. | dir: string, suffix: string, versionField?: string, indent?: number | KeyedRecordStore |
+| `createKeyedRecordStore` | One record: ok, missing, or corrupt (invalid, or unreadable). A corrupt file is not touched. | key: string | status: "ok" \| "missing" \| "corrupt", value?: any, reason?: "invalid" \| "unreadable" |
+| `createKeyedRecordStore` | Write a record atomically, making the folder first. | key: string, value: any |  |
+| `createKeyedRecordStore` | Delete a record; quiet when there is none. | key: string |  |
+| `createKeyedRecordStore` | Every record of the folder with its key and how it read. |  | array |
+| `createKeyedRecordStore` | The path of a key's file. | key: string | string |
+| `atomicWriteText` | Write a text file through a temporary file and a rename (a plain write when the backend cannot rename). | path: string, contents: string |  |
+| `safeFileStem` | A file name stem for an id: unsafe characters become _, and an id that needed that gets a hash of the original appended, so two ids never share a file. | id: string | string |
+
+### Usage note
+
+`createKeyedRecordStore({ backend, dir, suffix, validate?, upgrade?, versionField? })` keeps one JSON file per key, `<dir>/<safeFileStem(key)><suffix>`. `put` makes the folder and writes through a temporary file and a rename (`atomicWriteText`; a plain write when the backend cannot rename), indented two spaces with no trailing newline. `get` returns `ok`, `missing` or `corrupt` (`invalid`: parsed but `validate` said no; `unreadable`: could not be read, is not JSON, or `upgrade`/`validate` threw); a corrupt file is never rewritten or deleted, so a hand edit can be mended. `upgrade(value, version)` runs before `validate`, with the value of `versionField` when one is set; reading does not rewrite the file. `list()` reads every file with the suffix. `safeFileStem` keeps a safe id and gives one that needed rewriting a hash of the original, so two ids never share a file. One writer per key: there is no lock.
+
+## parts.mail_source
+
+The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail.
+
+- **Import:** `@buildaharness/runtime/mail`: `mailSourceOf`, `mailThreadSource`, `listAllItems`, `mayReadText`, `mayReadMessage`, `senderExcluded`, `folderExcluded`, `loadMailPrivacy`, `saveMailPrivacy`, `applyMailPrivacy`
+- **Types:** `MailSource`, `ItemSource`, `ItemPage`, `ItemListOptions`, `ItemChanges`, `MailThreadSourceOptions`, `MailPrivacy`, `EmailProvider`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; network: the mail server the provider talks to
+- **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host for the route the design names.
+- **Failure:** reports. A provider failure is a rejected promise with an EmailProviderError (not_found, unauthorized, rate_limited, unavailable). A thread the gate refuses is absent, not an error. Throws: `EmailProviderError`.
+- **Outside text:** [{"field":"subject","wrapped":false}]
+- **Limits:** Subjects and bodies are outside text: wrap them before a model reads them. The gate is checked on every listing and every get; a message of a thread that fails it hides the whole thread.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `mailSourceOf` | The read side of a provider. |  | MailSource |
+| `mailThreadSource` | The threads of one folder (default the inbox) as an ItemSource. | folderId?: string | ItemSource |
+| `mailThreadSource` | One page of readable threads. | pageToken?: string, limit?: number, since?: string | items: array<object>, nextPageToken?: string |
+| `mailThreadSource` | One readable thread, or nothing. | id: string | id: string, accountId: string, subject: string, messageIds: array<string>, folderIds?: array<string>, lastMessageAt: string, unread?: boolean |
+| `listAllItems` | Every item of a source, following the cursor. | since?: string, pageSize?: number, maxPages?: number | none |
+| `mayReadText` | May the text of mail from a sender in a folder be given to a model? | folder: string, sender: string | boolean |
+| `senderExcluded` | Is a sender excluded, by address or @domain? | excludedSenders: array<string>, sender: string | boolean |
+| `folderExcluded` | Is a folder excluded, by id or name? | excludedFolders: array<string>, folder: string | boolean |
+| `loadMailPrivacy` | The privacy settings of an account; off when never set. | accountId: string | MailPrivacy |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_writer
+
+The write side of a mail provider behind the account's switches: moving, labelling, starring, marking read and saving a draft are allowed by default; sending and permanent deletion are off until the owner turns them on. A refused action never reaches the server, and the switches are read on every call.
+
+- **Import:** `@buildaharness/runtime/mail`: `mailWriterOf`, `GuardedProvider`, `normalisePermissions`, `DEFAULT_PERMISSIONS`, `EmailProviderError`
+- **Types:** `MailWriter`, `AccountPermissions`, `EmailProvider`, `DraftInput`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; network: the mail server the provider talks to
+- **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host.
+- **Failure:** reports. A switched-off action rejects with an EmailProviderError of code not_permitted before the provider is called. Throws: `EmailProviderError`.
+- **Limits:** It enforces the switches, not the approval: a send or a move of several messages is shown to the person and approved by the app before it calls this.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `mailWriterOf` | The write side of a provider, guarded. |  | MailWriter |
+| `mailWriterOf` | Move messages so their only folder is the one given. | messageIds: array<string>, folderId: string |  |
+| `mailWriterOf` | Send a saved draft, if the send switch is on. | draftId: string |  |
+| `mailWriterOf` | Move to Trash; remove for good only if the delete switch is on. | messageIds: array<string> |  |
+| `normalisePermissions` | Fill the defaults: move on, send off, delete off. | move?: boolean, send?: boolean, delete?: boolean | move: boolean, send: boolean, delete: boolean |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
 ## parts.map_list
 
 Runs a function over a list with bounded concurrency, per-item failure, stop, budget and partial results.
@@ -1415,6 +1520,39 @@ Reads a string argument of a model's tool call.
 |---|---|---|---|
 | `requireStringArg` | The argument. | input: object, key: string | string |
 
+## parts.tool_control_plane
+
+Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts.
+
+- **Import:** `@buildaharness/runtime`: `createTurnControlPlaneState`, `recordToolOutcome`, `moreRestrictiveControlState`, `toolAvailabilityManifest`, `toolManifestFromDesign`
+- **Types:** `TurnControlPlaneState`, `ToolOutcome`, `DesignedTool`, `ControlState`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. Never throws for a tool outcome. With pinNormal the state records but stays at allow.
+- **Limits:** In memory and for one turn: a resumed turn starts again. It does not decide; the tool gate does.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createTurnControlPlaneState` | A fresh state for one turn, over the names of the tools the turn may use. | toolNames: array<string>, pinNormal?: boolean | TurnControlPlaneState |
+| `recordToolOutcome` | Record one call's outcome and resolve the control state again. | outcome: object | permission?: "ALLOW" \| "DENY", execution_mode?: string, escalation?: string |
+| `moreRestrictiveControlState` | Whichever of two control states restricts tool use more; a tie keeps the first. | a: object, b: object | ControlState |
+| `toolManifestFromDesign` | The tool manifest the tool gate reads, from the `tools` section of a design: each tool with its effect and its effect class. | tools: object |  |
+| `toolAvailabilityManifest` | Every named tool as available. | toolNames: array<string> |  |
+
+### Usage note
+
+```ts
+const state = createTurnControlPlaneState(['read_file', 'fetch_url'])        // once per turn
+const cs = recordToolOutcome(state, { toolName, ok, negative, callKey, summary })   // after each call
+evaluateToolGate({ tool, manifest, controlState: moreRestrictiveControlState(state.controlState, harnessState) })
+```
+
+- **What it does:** turns one turn's tool outcomes into a live harness `ControlState`, so the gate can refuse a retry loop. Pure and in memory; the state is the caller's value and is lost at the end of the turn.
+- **Outcome:** `ok` false is a failure. `negative` (a call that worked and found nothing) is free twice for the same `callKey`, then counts. Eight counted failures deny; the ninth call is refused.
+- **`pinNormal`:** records everything but never restricts (for comparing with the gate off). The app decides from its own settings; this part reads no environment.
+- **`moreRestrictiveControlState(a, b)`:** whichever of two states restricts more; ties keep `a`.
+- **Not this:** it does not decide (that is the gate) and does not persist a state across a resume.
+
 ## parts.tool_gate
 
 Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call.
@@ -1462,6 +1600,37 @@ Remembers which URLs the user typed, for a host that lets only those be fetched.
 | `createUrlProvenance` | The memory. |  |  |
 | `createUrlProvenance` | Note the URLs of the user's text. | userText: string |  |
 | `createUrlProvenance` | Did the user type it? | url: string | boolean |
+
+## parts.versioned_format
+
+A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again.
+
+- **Import:** `@buildaharness/runtime`: `defineFormat`
+- **Types:** `Format`, `FormatDefinition`, `FormatRead`, `FormatSchema`, `FormatMessages`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. read returns ok false with a code and a reason for something that is not an object, has no version, is newer than the app, fails the check, or whose step throws or is missing; it never throws on bad data and never returns part of a value. Statuses: `not_object`, `no_version`, `newer`, `damaged`, `step_failed`, `missing_step`.
+- **Limits:** It reads one value; where the value is kept and how its folder or key is laid out is the app's. Exports to a framework do not carry stored formats.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `defineFormat` | Define a format: its name, the current version, the check, the upgrade steps and the repairs. | name: string, current: number, versionField?: string | Format |
+| `defineFormat` | Read a stored value: the value, the version it had and whether it was upgraded, or a reason it was refused. | raw: any | ok: boolean, value?: any, from?: number, migrated?: boolean, reason?: string, code?: "not_object" \| "no_version" \| "newer" \| "damaged" \| "step_failed" \| "missing_step" |
+| `defineFormat` | Plain JSON of a value, stamped with the current version. | value: any | none |
+
+### Usage note
+
+```ts
+const articleFormat = defineFormat({ name: 'metadata file', current: 2, schema: MetaSchema, steps: { 1: (raw) => ({ ...raw, tags: [] }) }, settle: [repairIds] })
+const read = articleFormat.read(JSON.parse(text))   // { ok: true, value, from, migrated } or { ok: false, code, reason }
+const json = articleFormat.write(value)             // plain JSON stamped with the current version
+```
+
+- **Order:** steps run on the raw value, version by version (`steps[n]` turns n into n+1), then the schema checks it, then the `settle` repairs run. Repairs belong to the current version, must be safe to run again, and never change the version.
+- **Refuses, never partial:** not an object, no version, a version newer than `current` ("Update the app to open it"), a failed check (names the field), a throwing or missing step. Nothing throws on bad data.
+- **Unknown fields** are kept unless `keepUnknown: false` (an app whose stored form has always dropped them keeps that).
+- `olderWithoutStep: 'accept'` reads an older version that has no step as it is, keeping its stored version; the default refuses it.
+- `messages` replaces the wording of any refusal, so an app keeps the sentences its tests pin.
 
 ## parts.web_address
 

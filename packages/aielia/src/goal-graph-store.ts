@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { FsBackend, MemoryAdapter } from '@buildaharness/runtime'
+import { createKeyedRecordStore, type KeyedRecordStore, type MemoryAdapter } from '@buildaharness/runtime'
 import { loadPlanRecord, type PlanFsPersistence, type PlanRecord } from './plan-store.js'
 
 // Storage-taxonomy note (Phase 1 of plans/hierarchical_goal_tree_and_steering_plan.html): this is
@@ -108,36 +108,23 @@ function goalGraphKey(sessionId: string): string {
   return `goalgraph:${sessionId}`
 }
 
-function goalGraphFilePath(workspaceRoot: string, sessionId: string): string {
-  let safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  // Sanitising is lossy ("a/b" and "a_b" both give "a_b"), which made two sessions share one file —
-  // and the file wins over the per-session memory record on load. An id that needed rewriting gets a
-  // hash of the original appended; ids that were already safe keep their existing file name.
-  if (safeId !== sessionId) {
-    let h = 0x811c9dc5
-    for (let i = 0; i < sessionId.length; i++) h = Math.imul(h ^ sessionId.charCodeAt(i), 0x01000193) >>> 0
-    safeId = `${safeId}-${h.toString(16)}`
-  }
-  return `${workspaceRoot}/.buildaharness/goals/${safeId}.goalgraph.json`
-}
-
-/** Write-tmp-then-rename when the backend supports it — mirrors plan-store.ts's atomicWriteFile. */
-async function atomicWriteFile(backend: FsBackend, path: string, contents: string): Promise<void> {
-  if (!backend.rename) {
-    await backend.writeTextFile(path, contents)
-    return
-  }
-  const tmp = `${path}.tmp-${crypto.randomUUID()}`
-  await backend.writeTextFile(tmp, contents)
-  await backend.rename(tmp, path)
+/**
+ * The keyed record store (shared part) holding the goal graph JSON files of one workspace. The file name is the session id made
+ * safe, with a hash of the original appended when it had to be rewritten (`safeFileStem`), so two sessions never share a file —
+ * the file wins over the per-session memory record on load.
+ */
+function goalGraphFileStore(fsPersistence: GoalGraphFsPersistence): KeyedRecordStore<GoalGraphRecord> {
+  return createKeyedRecordStore<GoalGraphRecord>({
+    backend: fsPersistence.backend,
+    dir: `${fsPersistence.workspaceRoot}/.buildaharness/goals`,
+    suffix: '.goalgraph.json',
+    upgrade: (value) => GoalGraphRecordSchema.parse(value),
+  })
 }
 
 async function writeGoalGraphFile(fsPersistence: GoalGraphFsPersistence, sessionId: string, record: GoalGraphRecord): Promise<void> {
   try {
-    const { backend, workspaceRoot } = fsPersistence
-    const path = goalGraphFilePath(workspaceRoot, sessionId)
-    await backend.mkdir(`${workspaceRoot}/.buildaharness/goals`)
-    await atomicWriteFile(backend, path, JSON.stringify(record, null, 2))
+    await goalGraphFileStore(fsPersistence).put(sessionId, record)
   } catch (err) {
     console.error(`goal-graph-store: writing goal graph file for session ${sessionId} failed:`, err)
   }
@@ -145,14 +132,10 @@ async function writeGoalGraphFile(fsPersistence: GoalGraphFsPersistence, session
 
 async function readGoalGraphFile(fsPersistence: GoalGraphFsPersistence | undefined, sessionId: string): Promise<GoalGraphRecord | undefined> {
   if (!fsPersistence) return undefined
-  try {
-    const raw = await fsPersistence.backend.readTextFile(goalGraphFilePath(fsPersistence.workspaceRoot, sessionId))
-    if (raw === undefined) return undefined
-    return GoalGraphRecordSchema.parse(JSON.parse(raw))
-  } catch (err) {
-    console.error(`goal-graph-store: reading goal graph file for session ${sessionId} failed:`, err)
-    return undefined
-  }
+  const read = await goalGraphFileStore(fsPersistence).get(sessionId)
+  if (read.status === 'ok') return read.value
+  if (read.status === 'corrupt') console.error(`goal-graph-store: reading goal graph file for session ${sessionId} failed:`, read.error)
+  return undefined
 }
 
 /**
@@ -302,7 +285,7 @@ export async function deleteGoalGraphRecord(memory: MemoryAdapter, sessionId: st
   await memory.delete(goalGraphKey(sessionId))
   if (!fsPersistence) return
   try {
-    await fsPersistence.backend.removeFile(goalGraphFilePath(fsPersistence.workspaceRoot, sessionId))
+    await goalGraphFileStore(fsPersistence).remove(sessionId)
   } catch (err) {
     console.error(`goal-graph-store: removing goal graph file for session ${sessionId} failed:`, err)
   }

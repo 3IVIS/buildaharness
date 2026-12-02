@@ -1,6 +1,7 @@
-import { evaluateToolGate, type ToolEffect, type ToolGateResult, type ToolManifest } from '@buildaharness/runtime'
+import { evaluateToolGate, toolManifestFromDesign, type DesignedTool, type ToolEffect, type ToolGateResult, type ToolManifest } from '@buildaharness/runtime'
 import type { ToolEffectClass } from '@buildaharness/harness'
 import type { RiskLevel } from './turn-intent-classifier.js'
+import chatToolsDesign from './chat-tools.design.json'
 
 /**
  * Phase 4 of the internal plan: the deterministic,
@@ -93,24 +94,12 @@ export function mailToolClass(toolName: string): MailToolClass | undefined {
 }
 
 /**
- * The chat tools. `effect` decides the gate; `effectClass` is the harness's view (AL5a: a non-linguistic source for
+ * The chat tools, read from the design description `chat-tools.design.json` (the `tools` section of an app design). `effect` decides the gate; `effectClass` is the harness's view (AL5a: a non-linguistic source for
  * which tools a turn may use to change the world, see tool-effect-class.ts). `network` there is outbound read-only
  * egress. Keep in step with the tool definitions in file-tools.ts, web-tools.ts, shell-tools.ts, reminder-tools.ts,
  * recall-tool.ts and action-tools.ts. A tool missing here needs approval; tool-declarations.test.ts fails for one.
  */
-export const CHAT_TOOL_MANIFEST: Readonly<Record<string, { effect: ToolEffect; effectClass: ToolEffectClass }>> = {
-  read_file: { effect: 'read', effectClass: 'read' },
-  list_directory: { effect: 'read', effectClass: 'read' },
-  list_reminders: { effect: 'read', effectClass: 'read' },
-  recall_memory: { effect: 'read', effectClass: 'read' },
-  web_search: { effect: 'read', effectClass: 'network' },
-  fetch_url: { effect: 'read', effectClass: 'network' },
-  write_file: { effect: 'outward', effectClass: 'write' },
-  // Writes only the user's own reminder list.
-  create_reminder: { effect: 'local', effectClass: 'write' },
-  send_email: { effect: 'outward', effectClass: 'write' },
-  run_shell_command: { effect: 'outward', effectClass: 'execute' },
-}
+export const CHAT_TOOL_MANIFEST: Readonly<Record<string, { effect: ToolEffect; effectClass: ToolEffectClass }>> = toolManifestFromDesign(chatToolsDesign.tools as Record<string, DesignedTool>)
 
 const MAIL_EFFECTS: Record<MailToolClass, ToolEffect> = {
   read_only: 'read',

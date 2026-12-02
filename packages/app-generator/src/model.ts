@@ -144,7 +144,7 @@ export function refuseWhatCannotBeGenerated(m: Model): void {
 
   for (const [name, port] of Object.entries(d.ports ?? {})) {
     if (port.kind === 'extractor') bad(`ports.${name}`, 'an extractor (Word, PDF) is platform code written by hand; the generator would have to leave a gap in the project. Remove it, or write the app by hand.')
-    else if (port.extractors?.length) bad(`ports.${name}.extractors`, 'readers for Word and PDF are not generated yet')
+    else if (port.kind === 'folder' && port.extractors?.length) bad(`ports.${name}.extractors`, 'readers for Word and PDF are not generated yet')
   }
   for (const name of Object.keys(d.app_steps ?? {})) bad(`app_steps.${name}`, 'a hand-written step is not generated in this version (it would be a stub that throws). Use shared parts, or write this step in the app by hand.')
   if (d.model) {

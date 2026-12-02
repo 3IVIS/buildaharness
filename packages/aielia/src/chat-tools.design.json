@@ -1,0 +1,56 @@
+{
+  "tools": {
+    "read_file": {
+      "effect": "read",
+      "harness_class": "read"
+    },
+    "list_directory": {
+      "effect": "read",
+      "harness_class": "read"
+    },
+    "list_reminders": {
+      "effect": "read",
+      "harness_class": "read"
+    },
+    "recall_memory": {
+      "effect": "read",
+      "harness_class": "read",
+      "enabled_by": "recall_tool"
+    },
+    "web_search": {
+      "effect": "read",
+      "harness_class": "network",
+      "output": "untrusted"
+    },
+    "fetch_url": {
+      "effect": "read",
+      "harness_class": "network",
+      "output": "untrusted"
+    },
+    "write_file": {
+      "effect": "outward",
+      "harness_class": "write",
+      "stage": {
+        "decision": "write_file"
+      }
+    },
+    "create_reminder": {
+      "effect": "local",
+      "harness_class": "write"
+    },
+    "send_email": {
+      "effect": "outward",
+      "harness_class": "write",
+      "stage": {
+        "decision": "send_email"
+      }
+    },
+    "run_shell_command": {
+      "effect": "outward",
+      "harness_class": "execute",
+      "stage": {
+        "decision": "shell"
+      }
+    }
+  }
+}

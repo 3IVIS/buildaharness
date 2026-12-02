@@ -245,6 +245,89 @@
           "minItems": 1,
           "description": "Features a person or an operator can switch, with defaults, limits and what each needs."
         },
+        "tools": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "effect": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "local",
+                  "review",
+                  "reversible",
+                  "outward"
+                ],
+                "description": "The effect the tool gate decides on: read (changes nothing), local (the app's own small records), review (a draft), reversible (move, label), outward (leaves the machine, destroys, writes files, runs code)."
+              },
+              "harness_class": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write",
+                  "execute",
+                  "network"
+                ],
+                "description": "The harness's view of which tools may change the world. `network` is outbound read-only access."
+              },
+              "output": {
+                "type": "string",
+                "enum": [
+                  "data",
+                  "untrusted"
+                ],
+                "description": "`untrusted`: the answer is outside content, wrapped and never taken as instructions."
+              },
+              "enabled_by": {
+                "type": "string",
+                "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                "description": "A feature that must be on for the tool to exist."
+              },
+              "stage": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                  }
+                },
+                "required": [
+                  "decision"
+                ],
+                "additionalProperties": false,
+                "description": "The decision that holds the call until a person approves it. An outward tool needs one."
+              },
+              "use": {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "app"
+                ],
+                "additionalProperties": false,
+                "description": "A hand-written function that runs the tool. Refused by exports."
+              }
+            },
+            "required": [
+              "effect",
+              "harness_class"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "The tools the model may call: each one's effect, harness class and approval."
+        },
         "ports": {
           "type": "object",
           "additionalProperties": {
@@ -353,6 +436,67 @@
                   "kind",
                   "extension",
                   "format"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "mailbox"
+                  },
+                  "route": {
+                    "type": "string",
+                    "enum": [
+                      "imap",
+                      "apple_mail",
+                      "gmail",
+                      "graph"
+                    ],
+                    "description": "How the host reaches the mail. The host writes this code; the design only names it."
+                  },
+                  "read_setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The boolean setting that lets a model read this mailbox. It must default to off."
+                  },
+                  "exclude_folders": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "Folder ids or names whose mail no model may read (compared case-insensitively)."
+                  },
+                  "exclude_senders": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "Sender addresses, or `@domain` for a whole domain, whose mail no model may read."
+                  },
+                  "folder": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The folder judged by default. Default: the inbox."
+                  },
+                  "window_days": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "description": "Only mail from this many days back is listed."
+                  },
+                  "maxThreads": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "description": "Threads in one listing."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "route",
+                  "read_setting"
                 ],
                 "additionalProperties": false
               }

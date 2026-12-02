@@ -18,6 +18,9 @@
  * production caller today independent of P3 (see `enterPlanMode`'s own doc comment) — there is
  * nothing for 'legacy' to preserve byte-identically there. 'gated' lets P3's auto-trigger run.
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type PlanRolloutMode = 'gated' | 'legacy'
 
 export const DEFAULT_PLAN_MODE: PlanRolloutMode = 'legacy'
@@ -39,10 +42,7 @@ export const PLAN_MODE_HELP =
  * planning loop at all).
  */
 export function normalizePlanMode(raw: string | undefined, varName = 'ASSISTANT_PLAN_MODE'): PlanRolloutMode {
-  if (raw === undefined || raw === '') return DEFAULT_PLAN_MODE
-  if (raw === 'gated' || raw === 'legacy') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "gated" or "legacy" — using the default (${DEFAULT_PLAN_MODE}).`)
-  return DEFAULT_PLAN_MODE
+  return modeFromEnv<PlanRolloutMode>(MODE_FEATURES.planMode, raw, varName)
 }
 
 export function resolvePlanMode(env: NodeJS.ProcessEnv): PlanRolloutMode {

@@ -180,7 +180,26 @@ const ExtractorPort = z
   })
   .strict()
 
-const Port = z.discriminatedUnion('kind', [FolderPort, ExtractorPort])
+/**
+ * A mailbox: mail the app reads through the shared mail contract (`MailSource`, `@buildaharness/runtime/mail`). The host supplies the
+ * provider (IMAP, Apple Mail and so on) as it supplies an extractor; the design says which route, how far back, and what no model may
+ * read. Mail text reaches a model only through the privacy gate, and only while the `read_setting` is on (a boolean setting that must
+ * start off). Refused by exports.
+ */
+const MailboxPort = z
+  .object({
+    kind: z.literal('mailbox'),
+    route: z.enum(['imap', 'apple_mail', 'gmail', 'graph']).describe('How the host reaches the mail. The host writes this code; the design only names it.'),
+    read_setting: Ident.describe('The boolean setting that lets a model read this mailbox. It must default to off.'),
+    exclude_folders: z.array(z.string().min(1)).optional().describe('Folder ids or names whose mail no model may read (compared case-insensitively).'),
+    exclude_senders: z.array(z.string().min(1)).optional().describe('Sender addresses, or `@domain` for a whole domain, whose mail no model may read.'),
+    folder: z.string().min(1).optional().describe('The folder judged by default. Default: the inbox.'),
+    window_days: z.number().int().positive().optional().describe('Only mail from this many days back is listed.'),
+    maxThreads: z.number().int().positive().optional().describe('Threads in one listing.'),
+  })
+  .strict()
+
+const Port = z.discriminatedUnion('kind', [FolderPort, ExtractorPort, MailboxPort])
 
 const RecordsDef = z
   .object({
@@ -280,6 +299,25 @@ const CustomAction = z
   })
   .strict()
 
+/**
+ * A tool the app's model may call: what it does to the world (`effect`, the tool gate's own classes), how the harness sees it
+ * (`harness_class`), and what happens to its answer. An outward tool is staged for a person's approval by a named decision.
+ */
+const Tool = z
+  .object({
+    description: z.string().min(1).optional(),
+    effect: z.enum(['read', 'local', 'review', 'reversible', 'outward']).describe('The effect the tool gate decides on: read (changes nothing), local (the app\'s own small records), review (a draft), reversible (move, label), outward (leaves the machine, destroys, writes files, runs code).'),
+    harness_class: z.enum(['read', 'write', 'execute', 'network']).describe('The harness\'s view of which tools may change the world. `network` is outbound read-only access.'),
+    output: z.enum(['data', 'untrusted']).optional().describe('`untrusted`: the answer is outside content, wrapped and never taken as instructions.'),
+    enabled_by: FeatureId.optional().describe('A feature that must be on for the tool to exist.'),
+    stage: z.object({ decision: Ident }).strict().optional().describe('The decision that holds the call until a person approves it. An outward tool needs one.'),
+    use: z.object({ app: z.string().min(1) }).strict().optional().describe('A hand-written function that runs the tool. Refused by exports.'),
+  })
+  .strict()
+
+/** The `tools` section as a whole. */
+const ToolsSection = z.record(Ident, Tool)
+
 export const AppDesign = z
   .object({
     design_version: z.literal('0.1'),
@@ -287,6 +325,7 @@ export const AppDesign = z
     model: Model.optional(),
     settings: z.record(Ident, Setting),
     features: z.array(Feature).min(1).optional().describe('Features a person or an operator can switch, with defaults, limits and what each needs.'),
+    tools: ToolsSection.optional().describe('The tools the model may call: each one\'s effect, harness class and approval.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
     judgements: z.record(Ident, Judgement).optional(),
@@ -305,8 +344,10 @@ export type DesignSetting = z.infer<typeof Setting>
 export type DesignFeature = z.infer<typeof Feature>
 export type DesignFolderPort = z.infer<typeof FolderPort>
 export type DesignExtractorPort = z.infer<typeof ExtractorPort>
+export type DesignMailboxPort = z.infer<typeof MailboxPort>
 export type DesignJudgement = z.infer<typeof Judgement>
 export type DesignDecision = z.infer<typeof Decision>
+export type DesignTool = z.infer<typeof Tool>
 export type DesignMoveDecision = z.infer<typeof MoveDecision>
 export type DesignUndoDecision = z.infer<typeof UndoDecision>
 export type DesignAction = z.infer<typeof Action>
@@ -318,4 +359,5 @@ export type DesignEntryList = z.infer<typeof EntryList>
 export type DesignEntryScalar = z.infer<typeof EntryScalar>
 export type DesignObjectSchema = z.infer<typeof ObjectSchema>
 
+export { ToolsSection as DesignToolsSchema }
 export { Feature as DesignFeatureSchema, Identity as DesignIdentity, Model as DesignModelSchema, Setting as DesignSettingSchema, Port as DesignPort, Judgement as DesignJudgementSchema, Decision as DesignDecisionSchema, Action as DesignActionSchema, CustomAction as DesignCustomActionSchema, ObjectSchema as DesignObjectSchemaShape }

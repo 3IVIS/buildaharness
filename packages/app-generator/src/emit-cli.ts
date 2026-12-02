@@ -200,6 +200,9 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     code.push('  host.close()', '}')
   })
   code.blank()
+  // With one setting `key` is narrowed to that one name, so `{ [key]: value }` is `{ name: unknown }` and no longer fits `Partial<Config>`
+  // (with two or more it is an index signature, which does). Designs with more settings keep the text they always had.
+  const patch = Object.keys(d.settings).length < 2 ? '{ [key]: value } as Partial<Config>' : '{ [key]: value }'
   code.push(
     'async function configCommand(',
     '  say: (text: string) => void,',
@@ -219,8 +222,8 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     "  if (verb === 'set' && known(key) && rest.length > 0) {",
     '    try {',
     "      const value = settings.parse(key, rest.join(' '))",
-    '      settings.validate({ [key]: value }, config)',
-    '      await store.save({ [key]: value })',
+    `      settings.validate(${patch}, config)`,
+    `      await store.save(${patch})`,
     '      say(`${key} is set.`)',
     '      return 0',
     '    } catch (e) {',

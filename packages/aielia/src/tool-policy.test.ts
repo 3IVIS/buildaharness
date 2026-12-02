@@ -86,3 +86,21 @@ describe('evaluateToolPolicy', () => {
     expect(result.decision).toBe('DENY')
   })
 })
+
+describe('the chat tools come from the design description', () => {
+  it('equals the table the policy used before it read data', async () => {
+    const { CHAT_TOOL_MANIFEST } = await import('./tool-policy.js')
+    expect(CHAT_TOOL_MANIFEST).toEqual({
+      read_file: { effect: 'read', effectClass: 'read' },
+      list_directory: { effect: 'read', effectClass: 'read' },
+      list_reminders: { effect: 'read', effectClass: 'read' },
+      recall_memory: { effect: 'read', effectClass: 'read' },
+      web_search: { effect: 'read', effectClass: 'network' },
+      fetch_url: { effect: 'read', effectClass: 'network' },
+      write_file: { effect: 'outward', effectClass: 'write' },
+      create_reminder: { effect: 'local', effectClass: 'write' },
+      send_email: { effect: 'outward', effectClass: 'write' },
+      run_shell_command: { effect: 'outward', effectClass: 'execute' },
+    })
+  })
+})

@@ -6656,6 +6656,863 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "backend",
+          "type": "FsBackend",
+          "description": "The files.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "one JSON file per record in the folder"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.keyed_record",
+      "description": "Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createKeyedRecordStore",
+          "atomicWriteText",
+          "safeFileStem"
+        ],
+        "types": [
+          "KeyedRecordStore",
+          "KeyedRecordStoreOptions",
+          "KeyedRecordRead"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createKeyedRecordStore",
+          "description": "The store of one folder.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dir": {
+                "type": "string"
+              },
+              "suffix": {
+                "type": "string"
+              },
+              "versionField": {
+                "type": "string"
+              },
+              "indent": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "dir",
+              "suffix"
+            ]
+          },
+          "code": [
+            {
+              "name": "backend",
+              "description": "The files (FsBackend).",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "validate",
+              "description": "Whether a read record fits; false or a throw makes it corrupt.",
+              "required": false
+            },
+            {
+              "name": "upgrade",
+              "description": "Maps an older format to the current one: (value, version) => value.",
+              "required": false
+            }
+          ],
+          "returns": "KeyedRecordStore"
+        },
+        {
+          "export": "createKeyedRecordStore",
+          "method": "get",
+          "description": "One record: ok, missing, or corrupt (invalid, or unreadable). A corrupt file is not touched.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "missing",
+                  "corrupt"
+                ]
+              },
+              "value": {},
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "invalid",
+                  "unreadable"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "returns": "KeyedRecordRead"
+        },
+        {
+          "export": "createKeyedRecordStore",
+          "method": "put",
+          "description": "Write a record atomically, making the folder first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "value": {}
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "createKeyedRecordStore",
+          "method": "remove",
+          "description": "Delete a record; quiet when there is none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "createKeyedRecordStore",
+          "method": "list",
+          "description": "Every record of the folder with its key and how it read.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "read": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "missing",
+                        "corrupt"
+                      ]
+                    },
+                    "value": {},
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "invalid",
+                        "unreadable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "read"
+              ]
+            }
+          }
+        },
+        {
+          "export": "createKeyedRecordStore",
+          "method": "pathOf",
+          "description": "The path of a key's file.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "atomicWriteText",
+          "description": "Write a text file through a temporary file and a rename (a plain write when the backend cannot rename).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "contents": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "contents"
+            ]
+          },
+          "code": [
+            {
+              "name": "backend",
+              "description": "The files (FsBackend).",
+              "required": true,
+              "type": "FsBackend"
+            }
+          ]
+        },
+        {
+          "export": "safeFileStem",
+          "description": "A file name stem for an id: unsafe characters become _, and an id that needed that gets a hash of the original appended, so two ids never share a file.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "get reports a corrupt record instead of throwing; put and remove throw when the files cannot be written. A failed write leaves the old file whole.",
+        "statuses": [
+          "corrupt"
+        ],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "One writer at a time per key: there is no lock, so two writers racing on one key keep the later rename. The key is the file name, so a list returns the name stems, not the original ids.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Keyed record store"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "provider",
+          "type": "EmailProvider",
+          "description": "The mail backend, written by the host for the route the design names.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "read",
+        "network": [
+          "the mail server the provider talks to"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_source",
+      "description": "The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "mailSourceOf",
+          "mailThreadSource",
+          "listAllItems",
+          "mayReadText",
+          "mayReadMessage",
+          "senderExcluded",
+          "folderExcluded",
+          "loadMailPrivacy",
+          "saveMailPrivacy",
+          "applyMailPrivacy"
+        ],
+        "types": [
+          "MailSource",
+          "ItemSource",
+          "ItemPage",
+          "ItemListOptions",
+          "ItemChanges",
+          "MailThreadSourceOptions",
+          "MailPrivacy",
+          "EmailProvider"
+        ]
+      },
+      "operations": [
+        {
+          "export": "mailSourceOf",
+          "description": "The read side of a provider.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "provider",
+              "description": "The mail provider the host supplies.",
+              "required": true,
+              "type": "EmailProvider"
+            }
+          ],
+          "returns": "MailSource"
+        },
+        {
+          "export": "mailThreadSource",
+          "description": "The threads of one folder (default the inbox) as an ItemSource.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folderId": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The read side of a provider.",
+              "required": true,
+              "type": "MailSource"
+            }
+          ],
+          "returns": "ItemSource"
+        },
+        {
+          "export": "mailThreadSource",
+          "method": "list",
+          "description": "One page of readable threads.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "pageToken": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              },
+              "since": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "accountId": {
+                      "type": "string"
+                    },
+                    "subject": {
+                      "type": "string"
+                    },
+                    "messageIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "folderIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "lastMessageAt": {
+                      "type": "string"
+                    },
+                    "unread": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "accountId",
+                    "subject",
+                    "messageIds",
+                    "lastMessageAt"
+                  ]
+                }
+              },
+              "nextPageToken": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "returns": "ItemPage"
+        },
+        {
+          "export": "mailThreadSource",
+          "method": "get",
+          "description": "One readable thread, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "accountId": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              },
+              "messageIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "folderIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "lastMessageAt": {
+                "type": "string"
+              },
+              "unread": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "accountId",
+              "subject",
+              "messageIds",
+              "lastMessageAt"
+            ]
+          }
+        },
+        {
+          "export": "listAllItems",
+          "description": "Every item of a source, following the cursor.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "since": {
+                "type": "string"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "maxPages": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The source.",
+              "required": true,
+              "type": "ItemSource"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "mayReadText",
+          "description": "May the text of mail from a sender in a folder be given to a model?",
+          "input": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string"
+              },
+              "sender": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "folder",
+              "sender"
+            ]
+          },
+          "code": [
+            {
+              "name": "account",
+              "description": "The account with its privacy switches.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "senderExcluded",
+          "description": "Is a sender excluded, by address or @domain?",
+          "input": {
+            "type": "object",
+            "properties": {
+              "excludedSenders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sender": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "excludedSenders",
+              "sender"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "folderExcluded",
+          "description": "Is a folder excluded, by id or name?",
+          "input": {
+            "type": "object",
+            "properties": {
+              "excludedFolders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "folder": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "excludedFolders",
+              "folder"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "loadMailPrivacy",
+          "description": "The privacy settings of an account; off when never set.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "accountId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accountId"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The settings store.",
+              "required": true,
+              "type": "SettingsStore"
+            }
+          ],
+          "returns": "MailPrivacy"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A provider failure is a rejected promise with an EmailProviderError (not_found, unauthorized, rate_limited, unavailable). A thread the gate refuses is absent, not an error.",
+        "statuses": [],
+        "throws": [
+          "EmailProviderError"
+        ]
+      },
+      "outsideText": [
+        {
+          "field": "subject",
+          "wrapped": false
+        }
+      ],
+      "limits": "Subjects and bodies are outside text: wrap them before a model reads them. The gate is checked on every listing and every get; a message of a thread that fails it hides the whole thread.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "provider",
+          "type": "EmailProvider",
+          "description": "The mail backend, written by the host.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [
+          "the mail server the provider talks to"
+        ],
+        "storage": []
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_writer",
+      "description": "The write side of a mail provider behind the account's switches: moving, labelling, starring, marking read and saving a draft are allowed by default; sending and permanent deletion are off until the owner turns them on. A refused action never reaches the server, and the switches are read on every call.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "mailWriterOf",
+          "GuardedProvider",
+          "normalisePermissions",
+          "DEFAULT_PERMISSIONS",
+          "EmailProviderError"
+        ],
+        "types": [
+          "MailWriter",
+          "AccountPermissions",
+          "EmailProvider",
+          "DraftInput"
+        ]
+      },
+      "operations": [
+        {
+          "export": "mailWriterOf",
+          "description": "The write side of a provider, guarded.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "provider",
+              "description": "The mail provider the host supplies.",
+              "required": true,
+              "type": "EmailProvider"
+            },
+            {
+              "name": "permissions",
+              "description": "Called on every action: the account's switches.",
+              "required": true
+            }
+          ],
+          "returns": "MailWriter"
+        },
+        {
+          "export": "mailWriterOf",
+          "method": "move",
+          "description": "Move messages so their only folder is the one given.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messageIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "folderId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "messageIds",
+              "folderId"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "mailWriterOf",
+          "method": "send",
+          "description": "Send a saved draft, if the send switch is on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "draftId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "draftId"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "mailWriterOf",
+          "method": "delete",
+          "description": "Move to Trash; remove for good only if the delete switch is on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messageIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "messageIds"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "normalisePermissions",
+          "description": "Fill the defaults: move on, send off, delete off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "move": {
+                "type": "boolean"
+              },
+              "send": {
+                "type": "boolean"
+              },
+              "delete": {
+                "type": "boolean"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "move": {
+                "type": "boolean"
+              },
+              "send": {
+                "type": "boolean"
+              },
+              "delete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "move",
+              "send",
+              "delete"
+            ]
+          },
+          "returns": "AccountPermissions"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A switched-off action rejects with an EmailProviderError of code not_permitted before the provider is called.",
+        "statuses": [],
+        "throws": [
+          "EmailProviderError"
+        ]
+      },
+      "limits": "It enforces the switches, not the approval: a send or a move of several messages is shown to the person and approved by the app before it calls this.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -8301,6 +9158,210 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.tool_control_plane",
+      "description": "Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createTurnControlPlaneState",
+          "recordToolOutcome",
+          "moreRestrictiveControlState",
+          "toolAvailabilityManifest",
+          "toolManifestFromDesign"
+        ],
+        "types": [
+          "TurnControlPlaneState",
+          "ToolOutcome",
+          "DesignedTool",
+          "ControlState"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createTurnControlPlaneState",
+          "description": "A fresh state for one turn, over the names of the tools the turn may use.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "toolNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "pinNormal": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "toolNames"
+            ]
+          },
+          "code": [],
+          "returns": "TurnControlPlaneState"
+        },
+        {
+          "export": "recordToolOutcome",
+          "description": "Record one call's outcome and resolve the control state again.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "negative": {
+                    "type": "boolean"
+                  },
+                  "callKey": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "toolName",
+                  "ok",
+                  "summary"
+                ]
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "code": [
+            {
+              "name": "state",
+              "description": "The turn's state.",
+              "required": true,
+              "type": "TurnControlPlaneState"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "permission": {
+                "type": "string",
+                "enum": [
+                  "ALLOW",
+                  "DENY"
+                ]
+              },
+              "execution_mode": {
+                "type": "string"
+              },
+              "escalation": {
+                "type": "string"
+              }
+            }
+          },
+          "returns": "ControlState"
+        },
+        {
+          "export": "moreRestrictiveControlState",
+          "description": "Whichever of two control states restricts tool use more; a tie keeps the first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "object",
+                "properties": {}
+              },
+              "b": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "a",
+              "b"
+            ]
+          },
+          "code": [],
+          "returns": "ControlState"
+        },
+        {
+          "export": "toolManifestFromDesign",
+          "description": "The tool manifest the tool gate reads, from the `tools` section of a design: each tool with its effect and its effect class.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tools": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "tools"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "toolAvailabilityManifest",
+          "description": "Every named tool as available.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "toolNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "toolNames"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws for a tool outcome. With pinNormal the state records but stays at allow.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "In memory and for one turn: a resumed turn starts again. It does not decide; the tool gate does.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool control plane"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.tool_gate",
       "description": "Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call.",
       "kind": "code",
@@ -8517,6 +9578,162 @@
         "description": "No failure of its own.",
         "statuses": [],
         "throws": []
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.versioned_format",
+      "description": "A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "defineFormat"
+        ],
+        "types": [
+          "Format",
+          "FormatDefinition",
+          "FormatRead",
+          "FormatSchema",
+          "FormatMessages"
+        ]
+      },
+      "operations": [
+        {
+          "export": "defineFormat",
+          "description": "Define a format: its name, the current version, the check, the upgrade steps and the repairs.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "current": {
+                "type": "number"
+              },
+              "versionField": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "current"
+            ]
+          },
+          "code": [
+            {
+              "name": "steps",
+              "description": "Upgrade steps, one per older version (step n turns version n into n+1).",
+              "required": true,
+              "type": "FormatDefinition"
+            },
+            {
+              "name": "schema",
+              "description": "The check of the upgraded value (a zod schema fits).",
+              "required": true,
+              "type": "FormatSchema"
+            }
+          ],
+          "returns": "Format"
+        },
+        {
+          "export": "defineFormat",
+          "method": "read",
+          "description": "Read a stored value: the value, the version it had and whether it was upgraded, or a reason it was refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {}
+            },
+            "required": [
+              "raw"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "value": {},
+              "from": {
+                "type": "number"
+              },
+              "migrated": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "not_object",
+                  "no_version",
+                  "newer",
+                  "damaged",
+                  "step_failed",
+                  "missing_step"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "FormatRead"
+        },
+        {
+          "export": "defineFormat",
+          "method": "write",
+          "description": "Plain JSON of a value, stamped with the current version.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "read returns ok false with a code and a reason for something that is not an object, has no version, is newer than the app, fails the check, or whose step throws or is missing; it never throws on bad data and never returns part of a value.",
+        "statuses": [
+          "not_object",
+          "no_version",
+          "newer",
+          "damaged",
+          "step_failed",
+          "missing_step"
+        ],
+        "throws": []
+      },
+      "codegen": [],
+      "limits": "It reads one value; where the value is kept and how its folder or key is laid out is the app's. Exports to a framework do not carry stored formats.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Versioned formats"
       }
     },
     {

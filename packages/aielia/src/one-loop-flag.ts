@@ -23,6 +23,9 @@
  * same typo-tolerance-with-a-warning convention resolveControlPlaneMode/
  * resolveNonInteractiveApprovalMode used, since a silently-misread flag here is safety-relevant.
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type OneLoopMode = 'enabled' | 'disabled'
 
 export const DEFAULT_ONE_LOOP_MODE: OneLoopMode = 'enabled'
@@ -37,10 +40,7 @@ export const DEFAULT_ONE_LOOP_MODE: OneLoopMode = 'enabled'
  * use, since a silently-misread flag here is safety-relevant.
  */
 export function normalizeOneLoopMode(raw: string | undefined, varName = 'ASSISTANT_ONE_LOOP'): OneLoopMode {
-  if (raw === undefined || raw === '') return DEFAULT_ONE_LOOP_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_ONE_LOOP_MODE}).`)
-  return DEFAULT_ONE_LOOP_MODE
+  return modeFromEnv<OneLoopMode>(MODE_FEATURES.oneLoopMode, raw, varName)
 }
 
 export function resolveOneLoopMode(env: NodeJS.ProcessEnv): OneLoopMode {

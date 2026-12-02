@@ -11,6 +11,9 @@
  * path — AskClarificationService is never reached. 'enabled' lets a populated
  * `EscalationHalt.blocker.questions` promote to `needs_clarification` instead.
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type AskMode = 'enabled' | 'disabled'
 
 export const DEFAULT_ASK_MODE: AskMode = 'disabled'
@@ -24,10 +27,7 @@ export const DEFAULT_ASK_MODE: AskMode = 'disabled'
  * `normalizeOneLoopMode` uses, since a silently-misread flag here is safety-relevant.
  */
 export function normalizeAskMode(raw: string | undefined, varName = 'ASSISTANT_ASK_MODE'): AskMode {
-  if (raw === undefined || raw === '') return DEFAULT_ASK_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_ASK_MODE}).`)
-  return DEFAULT_ASK_MODE
+  return modeFromEnv<AskMode>(MODE_FEATURES.askMode, raw, varName)
 }
 
 export function resolveAskMode(env: NodeJS.ProcessEnv): AskMode {

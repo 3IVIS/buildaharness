@@ -1,0 +1,851 @@
+[
+  [
+    "semantic_contradiction",
+    "true",
+    {
+      "supervisor": false,
+      "semantic_contradiction": true
+    }
+  ],
+  [
+    "semantic_contradiction",
+    "false",
+    {
+      "supervisor": false,
+      "semantic_contradiction": false
+    }
+  ],
+  [
+    "semantic_contradiction",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "failure_match",
+    "true",
+    {
+      "supervisor": false,
+      "failure_match": true
+    }
+  ],
+  [
+    "failure_match",
+    "false",
+    {
+      "supervisor": false,
+      "failure_match": false
+    }
+  ],
+  [
+    "failure_match",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "criterion_coverage",
+    "true",
+    {
+      "supervisor": false,
+      "criterion_coverage": true
+    }
+  ],
+  [
+    "criterion_coverage",
+    "false",
+    {
+      "supervisor": false,
+      "criterion_coverage": false
+    }
+  ],
+  [
+    "criterion_coverage",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "change_review",
+    "true",
+    {
+      "supervisor": false,
+      "change_review": true
+    }
+  ],
+  [
+    "change_review",
+    "false",
+    {
+      "supervisor": false,
+      "change_review": false
+    }
+  ],
+  [
+    "change_review",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "injection_detection",
+    "true",
+    {
+      "supervisor": false,
+      "injection_detection": true
+    }
+  ],
+  [
+    "injection_detection",
+    "false",
+    {
+      "supervisor": false,
+      "injection_detection": false
+    }
+  ],
+  [
+    "injection_detection",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "decomposition_reframe",
+    "true",
+    {
+      "supervisor": false,
+      "decomposition_reframe": true
+    }
+  ],
+  [
+    "decomposition_reframe",
+    "false",
+    {
+      "supervisor": false,
+      "decomposition_reframe": false
+    }
+  ],
+  [
+    "decomposition_reframe",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "model_inferred_facts",
+    "true",
+    {
+      "supervisor": false,
+      "model_inferred_facts": true
+    }
+  ],
+  [
+    "model_inferred_facts",
+    "false",
+    {
+      "supervisor": false,
+      "model_inferred_facts": false
+    }
+  ],
+  [
+    "model_inferred_facts",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "reviewer_adversarial",
+    "true",
+    {
+      "supervisor": false,
+      "reviewer_adversarial": true
+    }
+  ],
+  [
+    "reviewer_adversarial",
+    "false",
+    {
+      "supervisor": false,
+      "reviewer_adversarial": false
+    }
+  ],
+  [
+    "reviewer_adversarial",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "supervisor",
+    "true",
+    {
+      "supervisor": true
+    }
+  ],
+  [
+    "supervisor",
+    "false",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "supervisor",
+    "undefined",
+    {}
+  ],
+  [
+    "constraint_check",
+    "true",
+    {
+      "supervisor": false,
+      "constraint_check": true
+    }
+  ],
+  [
+    "constraint_check",
+    "false",
+    {
+      "supervisor": false,
+      "constraint_check": false
+    }
+  ],
+  [
+    "constraint_check",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "semantic_grounding",
+    "true",
+    {
+      "supervisor": false,
+      "semantic_grounding": true
+    }
+  ],
+  [
+    "semantic_grounding",
+    "false",
+    {
+      "supervisor": false,
+      "semantic_grounding": false
+    }
+  ],
+  [
+    "semantic_grounding",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "retry_system_errors",
+    "true",
+    {
+      "supervisor": false,
+      "retry_system_errors": true
+    }
+  ],
+  [
+    "retry_system_errors",
+    "false",
+    {
+      "supervisor": false,
+      "retry_system_errors": false
+    }
+  ],
+  [
+    "retry_system_errors",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "plan_step_prompt",
+    "true",
+    {
+      "supervisor": false,
+      "plan_step_prompt": true
+    }
+  ],
+  [
+    "plan_step_prompt",
+    "false",
+    {
+      "supervisor": false,
+      "plan_step_prompt": false
+    }
+  ],
+  [
+    "plan_step_prompt",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "decomposed_answer_once",
+    "true",
+    {
+      "supervisor": false,
+      "decomposed_answer_once": true
+    }
+  ],
+  [
+    "decomposed_answer_once",
+    "false",
+    {
+      "supervisor": false,
+      "decomposed_answer_once": false
+    }
+  ],
+  [
+    "decomposed_answer_once",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "stuck_plan_resume",
+    "true",
+    {
+      "supervisor": false,
+      "stuck_plan_resume": true
+    }
+  ],
+  [
+    "stuck_plan_resume",
+    "false",
+    {
+      "supervisor": false,
+      "stuck_plan_resume": false
+    }
+  ],
+  [
+    "stuck_plan_resume",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "memory_budgeted_render",
+    "true",
+    {
+      "supervisor": false,
+      "memory_budgeted_render": true
+    }
+  ],
+  [
+    "memory_budgeted_render",
+    "false",
+    {
+      "supervisor": false,
+      "memory_budgeted_render": false
+    }
+  ],
+  [
+    "memory_budgeted_render",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "semantic_hypotheses",
+    "true",
+    {
+      "supervisor": false,
+      "semantic_hypotheses": true
+    }
+  ],
+  [
+    "semantic_hypotheses",
+    "false",
+    {
+      "supervisor": false,
+      "semantic_hypotheses": false
+    }
+  ],
+  [
+    "semantic_hypotheses",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "source_reliability",
+    "true",
+    {
+      "supervisor": false,
+      "source_reliability": true
+    }
+  ],
+  [
+    "source_reliability",
+    "false",
+    {
+      "supervisor": false,
+      "source_reliability": false
+    }
+  ],
+  [
+    "source_reliability",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "reviewer_revision",
+    "true",
+    {
+      "supervisor": false,
+      "reviewer_revision": true
+    }
+  ],
+  [
+    "reviewer_revision",
+    "false",
+    {
+      "supervisor": false,
+      "reviewer_revision": false
+    }
+  ],
+  [
+    "reviewer_revision",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "experience_learning",
+    "true",
+    {
+      "supervisor": false,
+      "experience_learning": true
+    }
+  ],
+  [
+    "experience_learning",
+    "false",
+    {
+      "supervisor": false,
+      "experience_learning": false
+    }
+  ],
+  [
+    "experience_learning",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "semantic_compaction",
+    "true",
+    {
+      "supervisor": false,
+      "semantic_compaction": true
+    }
+  ],
+  [
+    "semantic_compaction",
+    "false",
+    {
+      "supervisor": false,
+      "semantic_compaction": false
+    }
+  ],
+  [
+    "semantic_compaction",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "semantic_task_completion",
+    "true",
+    {
+      "supervisor": false,
+      "semantic_task_completion": true
+    }
+  ],
+  [
+    "semantic_task_completion",
+    "false",
+    {
+      "supervisor": false,
+      "semantic_task_completion": false
+    }
+  ],
+  [
+    "semantic_task_completion",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "contradiction_severity",
+    "true",
+    {
+      "supervisor": false,
+      "contradiction_severity": true
+    }
+  ],
+  [
+    "contradiction_severity",
+    "false",
+    {
+      "supervisor": false,
+      "contradiction_severity": false
+    }
+  ],
+  [
+    "contradiction_severity",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "code_plan_templates",
+    "true",
+    {
+      "supervisor": false,
+      "code_plan_templates": true
+    }
+  ],
+  [
+    "code_plan_templates",
+    "false",
+    {
+      "supervisor": false,
+      "code_plan_templates": false
+    }
+  ],
+  [
+    "code_plan_templates",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "retry_failed_task",
+    "true",
+    {
+      "supervisor": false,
+      "retry_failed_task": true
+    }
+  ],
+  [
+    "retry_failed_task",
+    "false",
+    {
+      "supervisor": false,
+      "retry_failed_task": false
+    }
+  ],
+  [
+    "retry_failed_task",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "memory_write_gate",
+    "true",
+    {
+      "supervisor": false,
+      "memory_write_gate": true
+    }
+  ],
+  [
+    "memory_write_gate",
+    "false",
+    {
+      "supervisor": false,
+      "memory_write_gate": false
+    }
+  ],
+  [
+    "memory_write_gate",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "memory_audit_log",
+    "true",
+    {
+      "supervisor": false,
+      "memory_audit_log": true
+    }
+  ],
+  [
+    "memory_audit_log",
+    "false",
+    {
+      "supervisor": false,
+      "memory_audit_log": false
+    }
+  ],
+  [
+    "memory_audit_log",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "episodic_digest",
+    "true",
+    {
+      "supervisor": false,
+      "episodic_digest": true
+    }
+  ],
+  [
+    "episodic_digest",
+    "false",
+    {
+      "supervisor": false,
+      "episodic_digest": false
+    }
+  ],
+  [
+    "episodic_digest",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "recall_tool",
+    "true",
+    {
+      "supervisor": false,
+      "recall_tool": true
+    }
+  ],
+  [
+    "recall_tool",
+    "false",
+    {
+      "supervisor": false,
+      "recall_tool": false
+    }
+  ],
+  [
+    "recall_tool",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "memory_consolidation",
+    "true",
+    {
+      "supervisor": false,
+      "memory_consolidation": true
+    }
+  ],
+  [
+    "memory_consolidation",
+    "false",
+    {
+      "supervisor": false,
+      "memory_consolidation": false
+    }
+  ],
+  [
+    "memory_consolidation",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "memory_reviewer",
+    "true",
+    {
+      "supervisor": false,
+      "memory_reviewer": true
+    }
+  ],
+  [
+    "memory_reviewer",
+    "false",
+    {
+      "supervisor": false,
+      "memory_reviewer": false
+    }
+  ],
+  [
+    "memory_reviewer",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "control_state",
+    "true",
+    {
+      "supervisor": false,
+      "control_state": true
+    }
+  ],
+  [
+    "control_state",
+    "false",
+    {
+      "supervisor": false,
+      "control_state": false
+    }
+  ],
+  [
+    "control_state",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "tool_policy",
+    "true",
+    {
+      "supervisor": false,
+      "tool_policy": true
+    }
+  ],
+  [
+    "tool_policy",
+    "false",
+    {
+      "supervisor": false,
+      "tool_policy": false
+    }
+  ],
+  [
+    "tool_policy",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "mandatory_verification",
+    "true",
+    {
+      "supervisor": false,
+      "mandatory_verification": true
+    }
+  ],
+  [
+    "mandatory_verification",
+    "false",
+    {
+      "supervisor": false,
+      "mandatory_verification": false
+    }
+  ],
+  [
+    "mandatory_verification",
+    "undefined",
+    {
+      "supervisor": false
+    }
+  ],
+  [
+    "approval_staging",
+    "true",
+    "\"approval_staging\" is locked: Locked: it guards file writes, shell and email."
+  ],
+  [
+    "approval_staging",
+    "false",
+    "\"approval_staging\" is locked: Locked: it guards file writes, shell and email."
+  ],
+  [
+    "approval_staging",
+    "undefined",
+    "\"approval_staging\" is locked: Locked: it guards file writes, shell and email."
+  ],
+  [
+    "diagnostics",
+    "true",
+    "\"diagnostics\" has no switch of its own; it follows \"control_state\"."
+  ],
+  [
+    "diagnostics",
+    "false",
+    "\"diagnostics\" has no switch of its own; it follows \"control_state\"."
+  ],
+  [
+    "diagnostics",
+    "undefined",
+    "\"diagnostics\" has no switch of its own; it follows \"control_state\"."
+  ],
+  [
+    "hypothesis",
+    "true",
+    "\"hypothesis\" has no switch of its own; it follows \"control_state\"."
+  ],
+  [
+    "hypothesis",
+    "false",
+    "\"hypothesis\" has no switch of its own; it follows \"control_state\"."
+  ],
+  [
+    "hypothesis",
+    "undefined",
+    "\"hypothesis\" has no switch of its own; it follows \"control_state\"."
+  ],
+  [
+    "nonsense",
+    "true",
+    "Unknown layer \"nonsense\". Run /layers to see the list."
+  ],
+  [
+    "nonsense",
+    "false",
+    "Unknown layer \"nonsense\". Run /layers to see the list."
+  ],
+  [
+    "nonsense",
+    "undefined",
+    "Unknown layer \"nonsense\". Run /layers to see the list."
+  ],
+  [
+    {},
+    {},
+    {},
+    {},
+    {},
+    {
+      "failure_match": false,
+      "control_state": true
+    }
+  ]
+]

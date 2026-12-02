@@ -6,15 +6,15 @@
  * turns and answers with a clarifying question *before* anything is staged when the request does not
  * determine the action.
  */
+import { MODE_FEATURES } from './mode-switch-table.js'
+import { modeFromEnv } from './mode-from-env.js'
+
 export type AmbiguityGuardMode = 'enabled' | 'disabled'
 
 export const DEFAULT_AMBIGUITY_GUARD_MODE: AmbiguityGuardMode = 'disabled'
 
 export function normalizeAmbiguityGuardMode(raw: string | undefined, varName = 'ASSISTANT_AMBIGUITY_GUARD'): AmbiguityGuardMode {
-  if (raw === undefined || raw === '') return DEFAULT_AMBIGUITY_GUARD_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_AMBIGUITY_GUARD_MODE}).`)
-  return DEFAULT_AMBIGUITY_GUARD_MODE
+  return modeFromEnv<AmbiguityGuardMode>(MODE_FEATURES.ambiguityGuardMode, raw, varName)
 }
 
 export function resolveAmbiguityGuardMode(env: NodeJS.ProcessEnv): AmbiguityGuardMode {
