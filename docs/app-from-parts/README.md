@@ -123,6 +123,8 @@ NOTECHECK_FOLDER=~/notes NOTECHECK_API_KEY=... node dist/main.js check
 # or keep them in the app's settings file: node dist/main.js config set notesFolder ~/notes
 ```
 
+(A larger real example with a move and an undo: section 4, "A decision". The move's `where.field` is a field of the judgement's `entry`; `to` is a path inside the folder with `{id}` standing for the document's own path; `fingerprint` is `text` or `bytes`.)
+
 ## 4. The design file
 
 One JSON file, `<id>.app.json`. Every object is **strict**: an unknown key is an error. `design.schema.json` is the full reference; the parts you will use:
@@ -149,6 +151,10 @@ A flow is the ordinary Build A Harness flow format (`spec_version: "1.0.0"`), re
 - `transform` nodes: `mapping: [{from: "$.state.a", to: "$.state.b"}]` to copy a value.
 - `condition` nodes: one if/else, `branches: [{condition: {expr: "$.state.key == 'value'"}, target: "<node id>"}]` and `default_target`. `==` and `!=` against a literal only.
 - an `output` node last. Edges are `{type: "direct", from, to}`.
+
+**Map every output you want to see.** A part output that is not in `output_map` is dropped: the app neither returns nor reports it. `parts.judge_batch` gives `status`, `written`, `alreadyDone` (answered before, not asked again), `skipped` (documents refused at read: not text, NUL bytes), `unanswered` (asked, no usable answer), `failed`, `notAsked` (answered about but not asked), `failedCalls`, `firstError`. A design that wants a second run to show `alreadyDone`, or an unreadable answer to show `unanswered`, must map them (and list the state keys in `state_schema` and `returns`). `parts.documents` gives `documents`, `skipped`, `truncated`.
+
+**An action that only stages or applies a decision** (`move`, `undo`) still needs a flow: `input` → `output` (undo) or `input` → `parts.documents` → `output` (move lists the documents the plan is made from; `plan.from_state` names the state key holding them).
 
 **Parts you can call from a flow** in this version: `parts.documents` (`listDocuments`) and `parts.judge_batch` (`judgeBatch`). Their inputs and outputs are in the [catalogue](parts.md). Other parts exist as library functions you call from code you write after generation.
 
@@ -212,6 +218,8 @@ A case:
   "expect": { "calls": [{}], "outcomes": [{ "a.md": "written" }, { "a.md": "alreadyDone" }] } }
 ```
 
+- Cases are exact where it counts: `outcomes` has one entry per `run` / `decide` step (a `list` step gives `{}`), and each entry, like `files` and `records`, must list **every** item (an extra item fails with "not expected"). In `calls`, `system` and `user` are matched **exactly**, not as substrings (the whole wrapped text); `temperature` and `maxTokens` are exact numbers. The model rule's own `when` is substring matching; that is a different thing.
+- The generated project keeps **its own copy** of `cases/` and its tests run that copy. If you keep cases next to the design, copy them again after changing them.
 - `files`: the folder at the start. `model`: rules, first match wins; `reply` is a string, `{json: …}`, `{fail: "message"}`; `replies: [...]` are used once each. A model call with no matching rule fails the case (it is never silently answered).
 - `steps`: `{run: "<action>", input?}`, `{decide: "approve"}` or `{decide: "decline"}`, `{write: {path: text}, remove: [path]}` to change the folder between steps.
 - `expect`: only what is listed is compared: `calls` (how many; and any of `temperature`, `maxTokens`, `system`/`user` substrings), `outcomes` (per step: item → `written`, `alreadyDone`, `skipped:<reason>`, after a move `moved`, `declined`, `restored`, `refused`, `refused:changed`, …), `records`, `files`.
