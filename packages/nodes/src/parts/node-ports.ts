@@ -28,7 +28,7 @@ export const nodePortParts = [
     kind: 'code',
     role: 'wiring',
     implementation: { import: APP_NODE, exports: ['nodeFsBackend', 'nodeFileFingerprint'] },
-    operations: [{ export: 'nodeFsBackend', description: 'The backend.', input: obj({ privateRoots: list(str) }), code: [], returns: 'FsBackend' }],
+    operations: [{ export: 'nodeFsBackend', description: 'The files backend. FsBackend is { readTextFile(path): Promise<string | undefined>, writeTextFile(path, contents): Promise<void> (the way to write a file; not atomic), removeFile(path), mkdir(path), readDir(path): Promise<string[]> (names), realpath?(path), stat?(path): Promise<{ isDirectory, size } | undefined> }.', input: obj({ privateRoots: list(str) }), code: [], returns: 'FsBackend' }],
     effects: effects('irreversible', ['any path the caller gives']),
     approval: 'caller',
     failure: closed('A missing file reads as undefined and removing one is not an error; other file system errors are thrown.'),

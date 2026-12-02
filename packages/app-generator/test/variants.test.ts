@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { vi, describe, expect, it } from 'vitest'
 import { generateProject, writeProject } from '../src/index.js'
 import { pathToFileURL } from 'node:url'
-import { documentDesign, kitchenSinkDesign, listOnlyDesign, type Design } from './designs.js'
+import { documentDesign, kitchenSinkDesign, listOnlyDesign, nestedEntryDesign, type Design } from './designs.js'
 import { libraryProblem, linkWorkspaceLibraries, node, tsc, vitest } from './support.js'
 
 // builds and typechecks whole generated projects: the root run's default of 5 s is too short
@@ -85,6 +85,20 @@ describe.skipIf(problem)(`designs with other options${problem ? ` (skipped: ${pr
       expect(ran.code, ran.out).toBe(0)
       expect(Object.keys(files)).not.toContain('src/model.ts')
       expect((await node(dir, join(dir, 'dist/main.js'), ['--version'])).out).toBe('1.2.3\n')
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
+  })
+  it('writes a project whose judgement drops a bad nested entry like a bad flat one, and keeps the good one with its list', async () => {
+    const { dir } = await project(nestedEntryDesign())
+    try {
+      expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
+      expect(await tsc(dir, ['-p', 'tsconfig.build.json'])).toEqual({ code: 0, out: '' })
+      const mod = (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'dist/judgements/needs-action.js')).href)) as Record<string, any>
+      const { readBatchEntries } = (await import(/* @vite-ignore */ pathToFileURL(join(dir, 'node_modules/@buildaharness/runtime/dist/index.js')).href)) as { readBatchEntries: (t: string, k: string, s: unknown) => any[] }
+      const ok = { documentId: 'a.md', needsAction: true, reason: 'r', summary: 'short', items: [{ what: 'send', owner: 'Ann', due: 'Fri' }] }
+      const answer = JSON.stringify({ [mod.NEEDS_ACTION.listKey]: [ok, { ...ok, documentId: 'b.md', summary: 'x'.repeat(201) }, { ...ok, documentId: 'c.md', items: [{ what: 'send' }] }, { ...ok, documentId: 'd.md', items: Array.from({ length: 6 }, () => ok.items[0]) }] })
+      expect(readBatchEntries(answer, mod.NEEDS_ACTION.listKey, mod.NeedsActionEntry).map((e: any) => e.documentId)).toEqual(['a.md'])
     } finally {
       await rm(dirname(dir), { recursive: true, force: true })
     }

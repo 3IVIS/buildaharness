@@ -184,10 +184,41 @@ export function modelFile(m: Model, header: string): string {
 
 // -- judgements ----------------------------------------------------------------------------------------------------------------
 
-type Prop = { type: 'string' | 'boolean' | 'number' | 'integer'; enum?: string[] }
+type Scalar = { type: 'string' | 'boolean' | 'number' | 'integer'; enum?: string[]; maxLength?: number }
+type List = { type: 'array'; items: { properties: Record<string, Scalar>; required?: string[] }; maxItems?: number }
+type Prop = Scalar | List
 
-const tsOf = (p: Prop): string => (p.enum ? p.enum.map(str).join(' | ') : p.type === 'integer' ? 'number' : p.type)
-const zodOf = (p: Prop): string => (p.enum ? `z.enum([${p.enum.map(str).join(', ')}])` : p.type === 'integer' ? 'z.number().int()' : `z.${p.type}()`)
+const tsOf = (p: Scalar): string => (p.enum ? p.enum.map(str).join(' | ') : p.type === 'integer' ? 'number' : p.type)
+const zodOf = (p: Prop): string => {
+  if (p.type === 'array') {
+    const required = new Set(p.items.required ?? [])
+    const fields = Object.entries(p.items.properties).map(([k, q]) => `${prop(k)}: ${zodOf(q)}${required.has(k) ? '' : '.optional()'}`)
+    return `z.array(z.object({ ${fields.join(', ')} }))${p.maxItems !== undefined ? `.max(${p.maxItems})` : ''}`
+  }
+  if (p.enum) return `z.enum([${p.enum.map(str).join(', ')}])`
+  if (p.type === 'integer') return 'z.number().int()'
+  return `z.${p.type}()${p.type === 'string' && p.maxLength !== undefined ? `.max(${p.maxLength})` : ''}`
+}
+/** The type of a list element as the record keeps it. */
+const itemTs = (p: List): string => {
+  const required = new Set(p.items.required ?? [])
+  return `{ ${Object.entries(p.items.properties).map(([k, q]) => `${prop(k)}${required.has(k) ? '' : '?'}: ${tsOf(q)}`).join('; ')} }[]`
+}
+/** What is kept of one scalar: a free string is cut at 500 unless the design limited its length already. */
+const keepOf = (value: string, p: Scalar): string => (p.type === 'string' && !p.enum && p.maxLength === undefined ? `${value}.slice(0, 500)` : value)
+const cuttable = (p: Scalar): boolean => p.type === 'string' && !p.enum && p.maxLength === undefined
+/** The list as the record keeps it: each element with its free strings cut. */
+const keepList = (value: string, p: List): string => {
+  const required = new Set(p.items.required ?? [])
+  const fields: string[] = []
+  for (const [k, q] of Object.entries(p.items.properties)) {
+    const v = member('x', k)
+    if (required.has(k)) fields.push(`${prop(k)}: ${keepOf(v, q)}`)
+    else if (cuttable(q)) fields.push(`...(${v} ? { ${prop(k)}: ${v}.slice(0, 500) } : {})`)
+    else fields.push(`...(${v} !== undefined ? { ${prop(k)}: ${v} } : {})`)
+  }
+  return `${value}.map((x) => ({ ${fields.join(', ')} }))`
+}
 
 export function judgementFile(j: JudgementInfo, header: string): string {
   const def: DesignJudgement = j.def
@@ -215,19 +246,20 @@ export function judgementFile(j: JudgementInfo, header: string): string {
   code.blank()
   code.push('/** What is kept for a document. The model\'s words are cut, so a long answer cannot fill the store. */')
   code.block(`export interface ${j.recordType} {`, () => {
-    for (const [key, p] of props) code.push(`${prop(key)}${required.has(key) ? '' : '?'}: ${tsOf(p)}`)
+    for (const [key, p] of props) code.push(`${prop(key)}${required.has(key) ? '' : '?'}: ${p.type === 'array' ? itemTs(p) : tsOf(p)}`)
   })
   code.blank()
   code.block(`export function ${j.fn}(folder: DocumentFolder): JudgeSpec<DocumentRef, ${j.entryType}, ${j.recordType}> {`, () => {
     code.block('return {', () => {
-      code.push('// id, basis (the size, so an edited file is judged again), render (the permission gate, then the wrapped text) and', '// readId (the model is shown the name escaped; its answer is read back to the real name)')
+      code.push('// id, basis (a hash of the text, so an edited file is judged again), render (the permission gate, then the wrapped text) and', '// readId (the model is shown the name escaped; its answer is read back to the real name)')
       code.push('...documentJudgeParts(folder),', 'system: `${PROMPT}\\n\\n${UNTRUSTED_CONTENT_PROMPT}`,', `listKey: ${j.constant}.listKey,`, `entry: ${j.entryType},`, `entryId: (entry) => ${member('entry', def.id_field)},`)
       code.block('toRecord: (entry, item) => ({', () => {
         for (const [key, p] of props) {
           const value = member('entry', key)
           if (key === def.id_field) code.push(`${prop(key)}: item.id,`)
-          else if (required.has(key)) code.push(`${prop(key)}: ${p.type === 'string' && !p.enum ? `${value}.slice(0, 500)` : value},`)
-          else if (p.type === 'string' && !p.enum) code.push(`...(${value} ? { ${prop(key)}: ${value}.slice(0, 500) } : {}),`)
+          else if (p.type === 'array') code.push(required.has(key) ? `${prop(key)}: ${keepList(value, p)},` : `...(${value} !== undefined ? { ${prop(key)}: ${keepList(value, p)} } : {}),`)
+          else if (required.has(key)) code.push(`${prop(key)}: ${keepOf(value, p)},`)
+          else if (cuttable(p)) code.push(`...(${value} ? { ${prop(key)}: ${value}.slice(0, 500) } : {}),`)
           else code.push(`...(${value} !== undefined ? { ${prop(key)}: ${value} } : {}),`)
         }
       }, '}),')

@@ -3,7 +3,7 @@ import { bool, closed, code, effects, exported, list, note, num, obj, optional, 
 
 const documentRef = obj({ id: str, path: str, name: str, extension: str, size: num }, ['id', 'path', 'name', 'extension', 'size'])
 const folderInputs = obj({ root: str, extensions: list(str), maxFiles: num, maxDepth: num, maxEntriesPerFolder: num, maxFileBytes: num, maxChars: num, maxHtmlChars: num, skipFolders: list(str), includeHidden: bool }, ['root'])
-const folderCode = [code('fs', 'The folder\'s files; it needs stat, and realpath to see links.', 'FsBackend'), optional('extractors', 'Readers for other formats by extension, e.g. Word: (path, ref) => text.'), optional('mayRead', 'The permission rule, asked before a document is listed or read.', 'DocumentGate')]
+const folderCode = [code('fs', 'The folder\'s files (FsBackend: readTextFile(path) → text or undefined, writeTextFile(path, text), removeFile, mkdir, readDir; optional realpath and stat); it needs stat, and realpath to see links.', 'FsBackend'), optional('extractors', 'Readers for other formats by extension, e.g. Word: (path, ref) => text.'), optional('mayRead', 'The permission rule, asked before a document is listed or read.', 'DocumentGate')]
 
 const DECISION_CASES = 'adapter/tests/test_export_app_design_decisions.py'
 const DECISION_CASES_MASTRA = 'adapter/tests/test_export_app_design_decisions_mastra.py'
@@ -47,7 +47,7 @@ export const filesParts = [
       },
       {
         export: 'documentJudgeParts',
-        description: 'The id, basis, render and readId of a batch judgement over documents. The model is shown the id escaped; readId reads its answer back, so entryId can return the entry\'s text as it is.',
+        description: 'The id, basis, render and readId of a batch judgement over documents. The model is shown the id escaped; readId reads its answer back, so entryId can return the entry\'s text as it is. Optional second argument { basis: \'content\' | \'size\' } (default \'content\'): content is a hash of the text the model would see, so any edit is noticed; size is the file size alone.',
         input: obj({ root: str }, ['root']),
         code: folderCode,
       },
@@ -69,7 +69,7 @@ export const filesParts = [
       },
     ],
     outsideText: [{ field: 'document', wrapped: false }, { field: 'text', wrapped: true }],
-    limits: 'No Word or PDF reader here: give `extractors`. Text files only through the backend; a file with a NUL byte or U+FFFD is `not text`. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is the size, so an edit that keeps the size is not noticed.',
+    limits: 'No Word or PDF reader here: give `extractors`. Text files only through the backend; a file with a NUL byte or U+FFFD is `not text`. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is a hash of the document text by default, so any edit within maxChars is noticed (it reads each document once more); basis \'size\' compares the file size alone, and then an edit that keeps the size is not noticed. A record kept under one basis is judged again once under the other.',
     docs: note('Documents of a folder'),
   }),
   part({

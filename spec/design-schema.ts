@@ -47,6 +47,41 @@ const ObjectSchema = z
   })
   .strict()
 
+/** One scalar of a judgement's answer entry: a scalar property that may also be limited in length. */
+const EntryScalar = SchemaProperty.extend({
+  maxLength: z.number().int().positive().optional().describe('The most characters a string may have. A longer one makes the whole entry unusable: it is dropped like any bad entry, not cut.'),
+}).strict()
+
+/** A flat object of scalar properties: one element of a list in an answer entry. */
+const EntryItem = z
+  .object({
+    type: z.literal('object'),
+    properties: z.record(Ident, EntryScalar),
+    required: z.array(Ident).optional(),
+    additionalProperties: z.literal(false).optional(),
+  })
+  .strict()
+
+/** A list of flat objects in an answer entry, such as `items: [{what, owner, due?}]`. One level only: no list inside an element. */
+const EntryList = z
+  .object({
+    type: z.literal('array'),
+    items: EntryItem,
+    maxItems: z.number().int().positive().optional().describe('The most elements. More makes the whole entry unusable: it is dropped, not cut.'),
+    description: z.string().optional(),
+  })
+  .strict()
+
+/** What a judgement's answer entry holds: scalars (with a length limit if wanted) and lists of flat objects. */
+const EntryObject = z
+  .object({
+    type: z.literal('object'),
+    properties: z.record(Ident, z.union([EntryScalar, EntryList])),
+    required: z.array(Ident).optional(),
+    additionalProperties: z.literal(false).optional(),
+  })
+  .strict()
+
 // ---------------------------------------------------------------------------
 // Identity, model, settings
 // ---------------------------------------------------------------------------
@@ -136,7 +171,7 @@ const Judgement = z
     records: Ident.describe('The record store that keeps the answers.'),
     list_key: Ident.describe('The answer is {"<list_key>": [entry, ...]}.'),
     id_field: Ident.describe('The entry field that names the document (its path).'),
-    entry: ObjectSchema,
+    entry: EntryObject,
     batch_size: z.number().int().min(1).max(100).optional(),
     concurrency: z.number().int().min(1).max(8).optional(),
     max_tokens: z.number().int().positive().optional(),
@@ -229,6 +264,9 @@ export type DesignUndoDecision = z.infer<typeof UndoDecision>
 export type DesignAction = z.infer<typeof Action>
 export type DesignAppStep = z.infer<typeof AppStep>
 export type DesignModel = z.infer<typeof Model>
+export type DesignEntryObject = z.infer<typeof EntryObject>
+export type DesignEntryList = z.infer<typeof EntryList>
+export type DesignEntryScalar = z.infer<typeof EntryScalar>
 export type DesignObjectSchema = z.infer<typeof ObjectSchema>
 
 export { Identity as DesignIdentity, Model as DesignModelSchema, Setting as DesignSettingSchema, Port as DesignPort, Judgement as DesignJudgementSchema, Decision as DesignDecisionSchema, Action as DesignActionSchema, ObjectSchema as DesignObjectSchemaShape }

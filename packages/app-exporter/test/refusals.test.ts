@@ -95,6 +95,13 @@ describe('what an export cannot say', () => {
     expect(paths(refused(d))).toEqual(['judgements.needs_action.entry.properties.score'])
   })
 
+  it('refuses a list in an answer entry and a string length limit: the export\'s answer checker reads flat scalars only (the app can)', () => {
+    const d = docTriage()
+    d.judgements.needs_action.entry.properties.items = { type: 'array', items: { type: 'object', properties: { what: { type: 'string' } } } }
+    d.judgements.needs_action.entry.properties.summary = { type: 'string', maxLength: 200 }
+    expect(paths(refused(d))).toEqual(['judgements.needs_action.entry.properties.items', 'judgements.needs_action.entry.properties.summary.maxLength'])
+  })
+
   it('warns when the answer has no limit, and the export sets one', () => {
     const d = docTriage()
     delete d.judgements.needs_action.max_tokens

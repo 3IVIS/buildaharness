@@ -60,7 +60,8 @@ describe('the document app design', () => {
     expectIssue(issues, 'identity', 'is required')
     expectIssue(check((d) => { delete d.ports.docs.maxFileBytes }), 'ports.docs.maxFileBytes', 'is required')
     expectIssue(check((d) => { d.ports.docs.extensions = [] }), 'ports.docs.extensions', '')
-    expectIssue(check((d) => { d.judgements.needs_action.entry.properties.reason.maxLength = 5 }), 'judgements.needs_action.entry.properties.reason', 'unknown key "maxLength"')
+    expectIssue(check((d) => { d.judgements.needs_action.entry.properties.reason.minLength = 5 }), 'judgements.needs_action.entry.properties.reason', 'unknown key "minLength"')
+    expectIssue(check((d) => { d.judgements.needs_action.entry.properties.reason.maxLength = 5; d.judgements.needs_action.entry.properties.score = { type: 'number', maxLength: 2 } }), 'judgements.needs_action.entry.properties.score.maxLength', 'string')
   })
 })
 

@@ -4177,7 +4177,7 @@
           "code": [
             {
               "name": "fs",
-              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "description": "The folder's files (FsBackend: readTextFile(path) → text or undefined, writeTextFile(path, text), removeFile, mkdir, readDir; optional realpath and stat); it needs stat, and realpath to see links.",
               "required": true,
               "type": "FsBackend"
             },
@@ -4296,7 +4296,7 @@
           "code": [
             {
               "name": "fs",
-              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "description": "The folder's files (FsBackend: readTextFile(path) → text or undefined, writeTextFile(path, text), removeFile, mkdir, readDir; optional realpath and stat); it needs stat, and realpath to see links.",
               "required": true,
               "type": "FsBackend"
             },
@@ -4417,7 +4417,7 @@
           "code": [
             {
               "name": "fs",
-              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "description": "The folder's files (FsBackend: readTextFile(path) → text or undefined, writeTextFile(path, text), removeFile, mkdir, readDir; optional realpath and stat); it needs stat, and realpath to see links.",
               "required": true,
               "type": "FsBackend"
             },
@@ -4460,7 +4460,7 @@
         },
         {
           "export": "documentJudgeParts",
-          "description": "The id, basis, render and readId of a batch judgement over documents. The model is shown the id escaped; readId reads its answer back, so entryId can return the entry's text as it is.",
+          "description": "The id, basis, render and readId of a batch judgement over documents. The model is shown the id escaped; readId reads its answer back, so entryId can return the entry's text as it is. Optional second argument { basis: 'content' | 'size' } (default 'content'): content is a hash of the text the model would see, so any edit is noticed; size is the file size alone.",
           "input": {
             "type": "object",
             "properties": {
@@ -4475,7 +4475,7 @@
           "code": [
             {
               "name": "fs",
-              "description": "The folder's files; it needs stat, and realpath to see links.",
+              "description": "The folder's files (FsBackend: readTextFile(path) → text or undefined, writeTextFile(path, text), removeFile, mkdir, readDir; optional realpath and stat); it needs stat, and realpath to see links.",
               "required": true,
               "type": "FsBackend"
             },
@@ -4595,7 +4595,7 @@
           "wrapped": true
         }
       ],
-      "limits": "No Word or PDF reader here: give `extractors`. Text files only through the backend; a file with a NUL byte or U+FFFD is `not text`. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is the size, so an edit that keeps the size is not noticed.",
+      "limits": "No Word or PDF reader here: give `extractors`. Text files only through the backend; a file with a NUL byte or U+FFFD is `not text`. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is a hash of the document text by default, so any edit within maxChars is noticed (it reads each document once more); basis 'size' compares the file size alone, and then an edit that keeps the size is not noticed. A record kept under one basis is judged again once under the other.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Documents of a folder"
@@ -5576,7 +5576,7 @@
             },
             {
               "name": "basis",
-              "description": "An item is judged again when this changes.",
+              "description": "An item is judged again when this changes. It may be async (a hash of the content). documentJudgeParts gives a hash of the text by default (basis: 'content') or the file size (basis: 'size').",
               "required": false
             },
             {
@@ -5785,7 +5785,7 @@
         },
         {
           "export": "judgedRecords",
-          "description": "The items that have a record on their current basis, with the record: what a later step may act on. A record made on an older basis is left out.",
+          "description": "The items that have a record on their current basis, with the record: what a later step may act on. Returns an array of { item, id, record } (item: the item as given; id: spec.id(item); record: what toRecord kept). A record made on an older basis is left out.",
           "input": {
             "type": "object",
             "properties": {
@@ -6434,7 +6434,7 @@
       "operations": [
         {
           "export": "nodeFsBackend",
-          "description": "The backend.",
+          "description": "The files backend. FsBackend is { readTextFile(path): Promise<string | undefined>, writeTextFile(path, contents): Promise<void> (the way to write a file; not atomic), removeFile(path), mkdir(path), readDir(path): Promise<string[]> (names), realpath?(path), stat?(path): Promise<{ isDirectory, size } | undefined> }.",
           "input": {
             "type": "object",
             "properties": {

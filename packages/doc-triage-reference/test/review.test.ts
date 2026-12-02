@@ -18,7 +18,7 @@ describe('review', () => {
     expect(call).toMatchObject({ temperature: 0, maxTokens: 2048 })
     expect(call!.system).toBe(`${PROMPT}\n\n${UNTRUSTED_CONTENT_PROMPT}`)
     expect(call!.user).toBe(`${wrapped('a.txt', 'Please pay the invoice by Friday.')}\n\n=====\n\n${wrapped('b.txt', 'Notes from lunch.')}`)
-    expect(await s.app.judged.get('a.txt')).toMatchObject({ basis: '33', record: { documentId: 'a.txt', needsAction: true, reason: 'because of a.txt' } })
+    expect(await s.app.judged.get('a.txt')).toMatchObject({ basis: expect.stringMatching(/^content:[0-9a-f]{32}$/), record: { documentId: 'a.txt', needsAction: true, reason: 'because of a.txt' } })
     expect(s.model.unmatched).toEqual([])
   })
 

@@ -61,7 +61,7 @@ export const modelParts = [
           code('entryId', 'Which item an entry is about.'),
           optional('readId', 'Turns the id as the model was shown it back into the item id; documentJudgeParts supplies it for escaped names.'),
           code('toRecord', 'The record to keep; undefined: nothing to keep; null: not usable.'),
-          optional('basis', 'An item is judged again when this changes.'),
+          optional('basis', 'An item is judged again when this changes. It may be async (a hash of the content). documentJudgeParts gives a hash of the text by default (basis: \'content\') or the file size (basis: \'size\').'),
           optional('settle', 'Decides an item without a model.'),
           optional('userMessage', 'The user message of one batch.'),
           code('ask', 'The model, as (system, user, options?) => text; the run\'s signal arrives as options.signal.', 'TextModel'),
@@ -95,7 +95,7 @@ export const modelParts = [
       },
       {
         export: 'judgedRecords',
-        description: 'The items that have a record on their current basis, with the record: what a later step may act on. A record made on an older basis is left out.',
+        description: 'The items that have a record on their current basis, with the record: what a later step may act on. Returns an array of { item, id, record } (item: the item as given; id: spec.id(item); record: what toRecord kept). A record made on an older basis is left out.',
         input: obj({ items: list(anything) }, ['items']),
         code: [code('spec', 'id and basis of an item.'), code('store', 'Records already there.', 'RecordStore')],
         output: list(obj({ item: anything, id: str, record: anything }, ['item', 'id', 'record'])),

@@ -3,6 +3,7 @@
 import type { FsBackend } from '../memory/fs-backend'
 import { htmlToMarkdown } from '../web-html'
 import { looksBinary } from './file-changes'
+import { sha256Hex } from './canonical'
 import { buildModelInput, type ModelInput, type ReadGate } from './untrusted'
 import { assertRealPathInWorkspace, resolveInWorkspace } from './workspace-path'
 
@@ -244,19 +245,30 @@ export async function documentModelInput(folder: DocumentFolder, ref: DocumentRe
 }
 
 /**
- * The pieces of a `JudgeSpec` for documents: `id`, `basis` (the size: a change of content that keeps the size is not noticed) and
- * `render`, which gives the wrapped text or a skip with the reason, and `readId` (the model is shown the id escaped; this reads its answer back). Spread into the spec.
+ * The pieces of a `JudgeSpec` for documents: `id`, `basis`, `render`, which gives the wrapped text or a skip with the reason, and
+ * `readId` (the model is shown the id escaped; this reads its answer back). Spread into the spec.
+ *
+ * `basis` says when a document is judged again. `content` (the default) is a hash of the text a model would be shown (`content:<hash>`),
+ * so any edit is noticed, at the price of reading the document once more; a document that cannot be read has the basis `size:<bytes>`.
+ * A change past `maxChars` is not noticed. `size` is the file size alone (`<bytes>`, the old behaviour): an edit that keeps the size is not
+ * noticed. A record kept under one of the two is not current under the other: it is judged again once.
  */
-export function documentJudgeParts(folder: DocumentFolder): {
+export function documentJudgeParts(folder: DocumentFolder, options: { basis?: 'size' | 'content' } = {}): {
   id(ref: DocumentRef): string
-  basis(ref: DocumentRef): string
+  basis(ref: DocumentRef): string | Promise<string>
   render(ref: DocumentRef): Promise<{ text: string } | { skip: string }>
   /** The id as the model was shown it, back to the document's id: the spec's `readId`, so `entryId` can return the entry's text as it is. */
   readId(shown: string): string
 } {
+  const byContent = (options.basis ?? 'content') === 'content'
   return {
     id: (ref) => ref.id,
-    basis: (ref) => String(ref.size),
+    basis: byContent
+      ? async (ref) => {
+          const read = await readDocument(folder, ref)
+          return read.ok ? `content:${(await sha256Hex(`${read.document.text}\u0000${read.document.truncated}`)).slice(0, 32)}` : `size:${ref.size}`
+        }
+      : (ref) => String(ref.size),
     readId: unescapeFileName,
     async render(ref) {
       const input = await documentModelInput(folder, ref)

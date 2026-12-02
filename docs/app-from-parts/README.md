@@ -56,7 +56,7 @@ The smallest useful design judges the notes in a folder. Save as `note-check.app
   "records": { "verdicts": { "persist": true } },
   "judgements": {
     "keep_or_drop": {
-      "system": "You sort notes. Each note is shown as \"Note: <path>\" followed by its text. For every note say whether it is worth keeping. Answer with JSON only: {\"verdicts\": [{\"noteId\": \"<the path exactly as shown>\", \"keep\": true or false}]}. One entry per note.",
+      "system": "You sort notes. Each note is shown as \"Document: <path>\" followed by its text. For every note say whether it is worth keeping. Answer with JSON only: {\"verdicts\": [{\"noteId\": \"<the path exactly as shown>\", \"keep\": true or false}]}. One entry per note.",
       "source": { "port": "notes" },
       "records": "verdicts",
       "list_key": "verdicts",
@@ -87,7 +87,7 @@ The smallest useful design judges the notes in a folder. Save as `note-check.app
 }
 ```
 
-The design says `"cases": "cases/"`, so the generator wants at least one behaviour case next to it. Save as `cases/01-keeps-and-drops.json`:
+The design says `"cases": "cases/"`, so the generator wants at least one behaviour case in that folder. It is looked for next to the design file, and, when the design file sits in a folder named `design`, in the folder above that first (not relative to the directory you run the command from). Save as `cases/01-keeps-and-drops.json`:
 
 ```json
 { "case_version": "0.1", "name": "keeps and drops",
@@ -154,7 +154,7 @@ A flow is the ordinary Build A Harness flow format (`spec_version: "1.0.0"`), re
 
 ### A judgement
 
-`system` is the instruction; the generator adds the text that tells the model what outside-content tags mean, and wraps every document in them, so a document that gives orders is read as text, not obeyed. `source.port` is a folder port. `records` is where answers are kept. The model must answer `{"<list_key>": [entry, ...]}`; each `entry` follows `entry` (a flat object of strings, booleans, numbers, integers; `enum` allowed) and `id_field` names the document it is about. An entry that does not fit is dropped, and the document is reported as unanswered, not guessed.
+`system` is the instruction; the generator adds the text that tells the model what outside-content tags mean, and wraps every document in them, so a document that gives orders is read as text, not obeyed. `source.port` is a folder port. `records` is where answers are kept. The model must answer `{"<list_key>": [entry, ...]}`; each `entry` follows `entry` (an object of strings, booleans, numbers, integers; `enum` allowed; a string may have `maxLength`; and a property may be a list of flat objects: `"items": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["what", "owner"], "properties": {"what": {"type": "string"}, "owner": {"type": "string"}, "due": {"type": "string", "maxLength": 30}}, "additionalProperties": false}}`, one level only). A string longer than its `maxLength`, a list longer than `maxItems`, or an element that does not fit makes the whole entry unusable: it is dropped like any bad entry, not cut. The app checks all of this; the framework exports do not yet (an export of a design that uses a list or `maxLength` is refused) and `id_field` names the document it is about. An entry that does not fit is dropped, and the document is reported as unanswered, not guessed. A document is asked about again when its text changes: the generated judgement compares a hash of the text the model would see (any edit is noticed, within `maxChars`), not the file size. A record made by an older version, which kept the size, is asked about once more.
 
 ### A decision: move files, and undo them
 
@@ -216,7 +216,7 @@ A case:
 - The generated project keeps **its own copy** of `cases/` and its tests run that copy. If you keep cases next to the design, copy them again after changing them.
 - `files`: the folder at the start. `model`: rules, first match wins; `reply` is a string, `{json: …}`, `{fail: "message"}`; `replies: [...]` are used once each. A model call with no matching rule fails the case (it is never silently answered).
 - `steps`: `{run: "<action>", input?}`, `{decide: "approve"}` or `{decide: "decline"}`, `{write: {path: text}, remove: [path]}` to change the folder between steps.
-- `expect`: only what is listed is compared: `calls` (how many; and any of `temperature`, `maxTokens`, `system`/`user` substrings), `outcomes` (per step: item → `written`, `alreadyDone`, `skipped:<reason>`, after a move `moved`, `declined`, `restored`, `refused`, `refused:changed`, …), `records`, `files`.
+- `expect`: only what is listed is compared: `calls` (how many; and any of `temperature`, `maxTokens`, `system`/`user`, each matched exactly: the whole text), `outcomes` (per step: item → `written`, `alreadyDone`, `skipped:<reason>`, after a move `moved`, `declined`, `restored`, `refused`, `refused:changed`, …), `records`, `files`.
 
 Cases worth having for every app: a good answer; a second run that judges nothing; an unreadable answer; a model error; an answer about a document not asked about; a document that gives orders; a file of another type; for a move: approved, declined, and refused because the file changed; undo, and undo of an edited file.
 

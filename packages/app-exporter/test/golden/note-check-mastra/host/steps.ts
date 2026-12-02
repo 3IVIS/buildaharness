@@ -25,7 +25,7 @@ export const STEPS: StepsDesign = {
   "judgements": {
     "keep_or_drop": {
       "port": "notes",
-      "system": "You sort notes for a person who keeps a small notebook. Each note is shown as \"Note: <path>\" followed by its text. For every note, say whether it is worth keeping, how important it is (low, medium or high) and, in one short sentence, what it is about. Answer with JSON only, no other text: {\"verdicts\": [{\"noteId\": \"<the path exactly as shown after Note:>\", \"keep\": true or false, \"importance\": \"low\" or \"medium\" or \"high\", \"summary\": \"<one sentence>\"}]}. Give one entry for each note, in any order.",
+      "system": "You sort notes for a person who keeps a small notebook. Each note is shown as \"Document: <path>\" followed by its text. For every note, say whether it is worth keeping, how important it is (low, medium or high) and, in one short sentence, what it is about. Answer with JSON only, no other text: {\"verdicts\": [{\"noteId\": \"<the path exactly as shown after Document:>\", \"keep\": true or false, \"importance\": \"low\" or \"medium\" or \"high\", \"summary\": \"<one sentence>\"}]}. Give one entry for each note, in any order.",
       "records": "verdicts",
       "listKey": "verdicts",
       "idField": "noteId",

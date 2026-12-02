@@ -308,7 +308,7 @@ export function createSteps(design: StepsDesign): StepNode[] {
           const ready: { id: string; basis: string; text: string }[] = []
           for (const item of items) {
             const id = parts.id(item)
-            const basis = parts.basis(item)
+            const basis = await parts.basis(item)
             const existing = await store.get(id)
             if (!again && isDone(existing, basis)) {
               out.alreadyDone.push(id)

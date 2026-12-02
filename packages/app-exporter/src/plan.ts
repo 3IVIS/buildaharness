@@ -1,6 +1,6 @@
 // What the steps of an export are configured with, read from a validated design, and the refusals that are the exporter's own.
 import type { AppDesign } from '@buildaharness/flow-spec/design'
-import type { StepsDesign, StepsJudgement, StepsMove, StepsPort, StepsUndo } from './lib/steps-lib.js'
+import type { EntryProperty, StepsDesign, StepsJudgement, StepsMove, StepsPort, StepsUndo } from './lib/steps-lib.js'
 import type { Issue } from './errors.js'
 
 /** Used when a judgement does not say; an export needs a limit. Said in the README. */
@@ -51,6 +51,11 @@ export function planSteps(d: AppDesign): StepsPlan {
   const judgements: Record<string, StepsJudgement> = {}
   for (const [name, j] of Object.entries(d.judgements ?? {})) {
     for (const [key, p] of Object.entries(j.entry.properties)) {
+      if (p.type === 'array') {
+        bad(`judgements.${name}.entry.properties.${key}`, 'a list in an answer entry cannot be checked by an export yet: only the app checks it. Use flat properties for an export')
+        continue
+      }
+      if (p.maxLength !== undefined) bad(`judgements.${name}.entry.properties.${key}.maxLength`, 'a length limit cannot be checked by an export yet: only the app checks it')
       if (p.enum && p.type !== 'string') bad(`judgements.${name}.entry.properties.${key}`, `an enum on a ${p.type} cannot be checked by an export; give the property type "string"`)
     }
     if (j.max_tokens === undefined) warnings.push(`judgements.${name}.max_tokens is not set: the export limits an answer to ${DEFAULT_MAX_TOKENS} tokens.`)
@@ -60,7 +65,7 @@ export function planSteps(d: AppDesign): StepsPlan {
       records: j.records,
       listKey: j.list_key,
       idField: j.id_field,
-      entry: { properties: j.entry.properties, required: j.entry.required ?? [] },
+      entry: { properties: j.entry.properties as unknown as Record<string, EntryProperty>, required: j.entry.required ?? [] },
       ...(j.batch_size !== undefined ? { batchSize: j.batch_size } : {}),
       maxTokens: j.max_tokens ?? DEFAULT_MAX_TOKENS,
       ...(j.temperature !== undefined ? { temperature: j.temperature } : {}),

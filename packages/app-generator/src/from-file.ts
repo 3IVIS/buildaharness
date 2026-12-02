@@ -25,21 +25,31 @@ export async function generateFromFile(designPath: string, options: Pick<Generat
   }
   const named = (design as { cases?: unknown } | null)?.cases
   const cases: CaseFile[] = []
+  let searchedFolders: string[] | undefined
   if (typeof named === 'string') {
     if (isAbsolute(named) || named.split(/[\\/]/).includes('..')) {
       throw new GeneratorError('The design cannot be used:', [{ path: 'cases', message: `${JSON.stringify(named)} must be a folder next to the design, not an absolute path or one that leaves it` }])
     }
-    // `cases` is relative to the project: the folder of the design, or its parent when the design sits in a folder named `design`
+    // `cases` is relative to the project: the folder of the design, or its parent when the design sits in a folder named `design`.
+    // Not the current directory. The parent is tried first, then the design's own folder; the first with case files wins.
     const here = resolve(dirname(designPath))
-    const dir = resolve(basename(here) === 'design' ? dirname(here) : here, named)
+    const searched = (basename(here) === 'design' ? [dirname(here), here] : [here]).map((base) => resolve(base, named))
+    let dir = searched[0]!
     let names: string[] = []
-    try {
-      names = (await readdir(dir)).filter((n) => n.endsWith('.json')).sort()
-    } catch {
-      // generateProject says "no cases were given"
+    for (const candidate of searched) {
+      try {
+        names = (await readdir(candidate)).filter((n) => n.endsWith('.json')).sort()
+      } catch {
+        names = []
+      }
+      if (names.length) {
+        dir = candidate
+        break
+      }
     }
+    searchedFolders = searched
     for (const name of names) cases.push({ name, text: await readFile(join(dir, name), 'utf8') })
   }
   const id = (design as { identity?: { id?: unknown } } | null)?.identity?.id
-  return { files: generateProject(design, { ...options, cases }), id: typeof id === 'string' ? id : 'app' }
+  return { files: generateProject(design, { ...options, cases, ...(cases.length === 0 && searchedFolders ? { casesLookedIn: searchedFolders } : {}) }), id: typeof id === 'string' ? id : 'app' }
 }

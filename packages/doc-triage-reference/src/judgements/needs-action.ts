@@ -38,7 +38,7 @@ export interface Verdict {
 
 export function needsAction(folder: DocumentFolder): JudgeSpec<DocumentRef, Entry, Verdict> {
   return {
-    // id, basis (the size, so an edited file is judged again), render (the permission gate, then the wrapped text) and
+    // id, basis (a hash of the text, so an edited file is judged again), render (the permission gate, then the wrapped text) and
     // readId (the model is shown the name escaped; its answer is read back to the real name)
     ...documentJudgeParts(folder),
     system: `${PROMPT}\n\n${UNTRUSTED_CONTENT_PROMPT}`,

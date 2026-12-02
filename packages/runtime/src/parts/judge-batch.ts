@@ -24,7 +24,7 @@ export interface RecordStore<R> {
 export interface JudgeSpec<I, E, R> {
   id(item: I): string
   /** The item is judged again when this changes. */
-  basis?(item: I): string
+  basis?(item: I): string | Promise<string>
   /** Decided without a model. */
   settle?(item: I): Promise<{ record: R } | { skip: string } | undefined>
   /** What the model is shown of one item. Permission and wrapping of outside text happen here. */
@@ -138,13 +138,13 @@ const isDone = (existing: StoredRecord<unknown> | undefined, basis: string | und
 /** How much work a run would be. Calls no model, renders nothing and writes nothing; items `settle` would decide are counted as to judge. */
 export async function estimateBatch<I, R>(
   items: readonly I[],
-  spec: { id(item: I): string; basis?(item: I): string },
+  spec: { id(item: I): string; basis?(item: I): string | Promise<string> },
   store: Pick<RecordStore<R>, 'get'>,
   o: { batchSize?: number; again?: boolean } = {},
 ): Promise<{ total: number; alreadyDone: number; toJudge: number; calls: number }> {
   let alreadyDone = 0
   if (!o.again) {
-    for (const item of items) if (isDone(await store.get(spec.id(item)), spec.basis?.(item))) alreadyDone++
+    for (const item of items) if (isDone(await store.get(spec.id(item)), await spec.basis?.(item))) alreadyDone++
   }
   const toJudge = items.length - alreadyDone
   return { total: items.length, alreadyDone, toJudge, calls: Math.ceil(toJudge / sizeOf(o.batchSize)) }
@@ -156,14 +156,14 @@ export async function estimateBatch<I, R>(
  */
 export async function judgedRecords<I, R>(
   items: readonly I[],
-  spec: { id(item: I): string; basis?(item: I): string },
+  spec: { id(item: I): string; basis?(item: I): string | Promise<string> },
   store: Pick<RecordStore<R>, 'get'>,
 ): Promise<{ item: I; id: string; record: R }[]> {
   const out: { item: I; id: string; record: R }[] = []
   for (const item of items) {
     const id = spec.id(item)
     const stored = await store.get(id)
-    if (stored && isDone(stored, spec.basis?.(item))) out.push({ item, id, record: stored.record })
+    if (stored && isDone(stored, await spec.basis?.(item))) out.push({ item, id, record: stored.record })
   }
   return out
 }
@@ -175,7 +175,7 @@ export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I
 
   for (const item of items) {
     const id = spec.id(item)
-    const basis = spec.basis?.(item)
+    const basis = await spec.basis?.(item)
     const existing = await o.store.get(id)
     if (!o.again && isDone(existing, basis)) {
       out.alreadyDone.push(id)

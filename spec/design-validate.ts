@@ -355,6 +355,17 @@ class Checker {
       if (!props[j.id_field]) this.bad(`${at}.id_field`, `"${j.id_field}" is not a property of the entry`)
       else if (props[j.id_field]!.type !== 'string') this.bad(`${at}.id_field`, 'the id field must be a string property')
       for (const r of j.entry.required ?? []) if (!props[r]) this.bad(`${at}.entry.required`, `"${r}" is not a property`)
+      const scalar = (p: { type: string; enum?: unknown; maxLength?: number }, where: string): void => {
+        if (p.maxLength !== undefined && (p.type !== 'string' || p.enum)) this.bad(`${where}.maxLength`, 'a length limit is for a string without `enum`')
+      }
+      for (const [key, p] of Object.entries(props)) {
+        if (p.type !== 'array') {
+          scalar(p, `${at}.entry.properties.${key}`)
+          continue
+        }
+        for (const [k, q] of Object.entries(p.items.properties)) scalar(q, `${at}.entry.properties.${key}.items.properties.${k}`)
+        for (const r of p.items.required ?? []) if (!p.items.properties[r]) this.bad(`${at}.entry.properties.${key}.items.required`, `"${r}" is not a property`)
+      }
       if (!(j.entry.required ?? []).includes(j.id_field)) this.bad(`${at}.entry.required`, `must list "${j.id_field}": an answer that does not say which document it is about is no use`)
     }
   }
@@ -415,6 +426,7 @@ class Checker {
     for (const j of judged) {
       const prop = j.entry.properties[field]
       if (!prop) this.bad(`${at}.plan.where.field`, `"${field}" is not a property of the entries kept in "${plan.records}"`)
+      else if (prop.type === 'array') this.bad(`${at}.plan.where.field`, `"${field}" is a list, which cannot be compared with a value`)
       else if (typeof plan.where.equals !== (prop.type === 'integer' ? 'number' : prop.type)) this.bad(`${at}.plan.where.equals`, `"${field}" is a ${prop.type}, so it cannot be compared with ${JSON.stringify(plan.where.equals)}`)
     }
     if (judged.length === 0) this.bad(`${at}.plan.records`, `no judgement keeps its answers in "${plan.records}"`)

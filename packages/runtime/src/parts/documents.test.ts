@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { adapterRecordStore, judgeBatch, type JudgeSpec } from './judge-batch'
+import { adapterRecordStore, judgeBatch, judgedRecords, type JudgeSpec } from './judge-batch'
 import { InMemoryAdapter } from '../memory/in-memory'
 import { unescapeFileName, documentJudgeParts, documentModelInput, escapeFileName, excludingGate, listDocuments, readDocument, type DocumentFolder, type DocumentRef } from './documents'
 import { linkedFs } from './links.fixture'
@@ -204,6 +204,61 @@ describe('with judgeBatch', () => {
     expect(seen.join()).toContain('<untrusted_external_content>')
     expect(seen.join()).not.toContain('secret')
     expect((await judgeBatch(documents, spec, { ask, store })).alreadyDone).toEqual(['a.md', 'b.md'])
+  })
+})
+
+describe('the basis of a document judgement', () => {
+  const entry = z.object({ id: z.string() })
+  const make = (folder: DocumentFolder, basis?: 'size' | 'content'): JudgeSpec<DocumentRef, { id: string }, string> => ({
+    ...documentJudgeParts(folder, basis ? { basis } : undefined),
+    system: 'S', listKey: 'j', entry, entryId: (e) => e.id, toRecord: (e) => e.id,
+  })
+  const ask = async (_s: string, user: string): Promise<string> => JSON.stringify({ j: [...user.matchAll(/^Document: (.*)$/gm)].map((m) => ({ id: m[1] })) })
+
+  it('notices an edit that keeps the size by default (content), and not when the text is unchanged', async () => {
+    const t = setup({ 'a.md': 'pay on Monday' })
+    await t.ready
+    const folder = t.folder()
+    const store = adapterRecordStore<string>(new InMemoryAdapter(), 'r:')
+    const list = async () => (await listDocuments(folder)).documents
+    expect((await judgeBatch(await list(), make(folder), { ask, store })).written).toHaveLength(1)
+    expect((await judgeBatch(await list(), make(folder), { ask, store })).alreadyDone).toEqual(['a.md'])
+    await t.fs.writeTextFile(`${ROOT}/a.md`, 'pay on Friday!'.slice(0, 13)) // same size, other words
+    const r = await judgeBatch(await list(), make(folder), { ask, store })
+    expect(r.alreadyDone).toEqual([])
+    expect(r.written.map((w) => w.id)).toEqual(['a.md'])
+  })
+
+  it('with basis size, an edit that keeps the size is not noticed (as before)', async () => {
+    const t = setup({ 'a.md': 'pay on Monday' })
+    await t.ready
+    const folder = t.folder()
+    const store = adapterRecordStore<string>(new InMemoryAdapter(), 'r:')
+    const list = async () => (await listDocuments(folder)).documents
+    await judgeBatch(await list(), make(folder, 'size'), { ask, store })
+    await t.fs.writeTextFile(`${ROOT}/a.md`, 'pay on Friday')
+    expect((await judgeBatch(await list(), make(folder, 'size'), { ask, store })).alreadyDone).toEqual(['a.md'])
+    expect(documentJudgeParts(folder, { basis: 'size' }).basis({ id: 'x', path: 'x', name: 'x', extension: '.md', size: 7 })).toBe('7')
+  })
+
+  it('a record kept with a size-only basis is judged again once under content, so no stale answer is acted on', async () => {
+    const t = setup({ 'a.md': 'pay on Monday' })
+    await t.ready
+    const folder = t.folder()
+    const store = adapterRecordStore<string>(new InMemoryAdapter(), 'r:')
+    const docs = (await listDocuments(folder)).documents
+    await judgeBatch(docs, make(folder, 'size'), { ask, store })
+    expect(await judgedRecords(docs, make(folder), store)).toEqual([])
+    expect((await judgeBatch(docs, make(folder), { ask, store })).written).toHaveLength(1)
+    expect(await judgedRecords(docs, make(folder), store)).toHaveLength(1)
+  })
+
+  it('a document that cannot be read has a basis too (its size), so listing never throws', async () => {
+    const t = setup({ 'a.md': 'ok' })
+    await t.ready
+    const folder = t.folder({ mayRead: excludingGate(['a.md']) })
+    const ref = (await listDocuments(t.folder())).documents[0]!
+    await expect(Promise.resolve(documentJudgeParts(folder).basis(ref))).resolves.toBe(`size:${ref.size}`)
   })
 })
 

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { GENERATOR_TEMPLATES, GENERATOR_VERSION, GeneratorError, LIBRARIES, generateProject, loadCatalogue, writeProject, type CaseFile } from '../src/index.js'
 import { main } from '../src/cli.js'
-import { documentCases, documentDesign, kitchenSinkDesign, listOnlyDesign } from './designs.js'
+import { documentCases, documentDesign, kitchenSinkDesign, listOnlyDesign, nestedEntryDesign } from './designs.js'
 import { REFERENCE, REPO } from './support.js'
 
 const generate = (design: unknown, cases: readonly CaseFile[] = documentCases()) => generateProject(design, { cases })
@@ -281,6 +281,30 @@ describe('the command', () => {
     expect(readFileSync(join(dir, 'out/cases/01-good-answers.json'), 'utf8')).toBe(readFileSync(join(REFERENCE, 'cases/01-good-answers.json'), 'utf8'))
   })
 
+  it('finds the cases next to the design, or one folder up when the design is in a folder named design, wherever the command is run from', async () => {
+    const withCases = (designAt: string, casesAt: string) => {
+      const root = mkdtempSync(join(tmpdir(), 'bah-cases-'))
+      mkdirSync(join(root, designAt), { recursive: true })
+      mkdirSync(join(root, casesAt), { recursive: true })
+      writeFileSync(join(root, designAt, 'doc.app.json'), JSON.stringify(documentDesign()))
+      for (const c of documentCases()) writeFileSync(join(root, casesAt, c.name), c.text)
+      return join(root, designAt, 'doc.app.json')
+    }
+    for (const [designAt, casesAt] of [['.', 'cases'], ['design', 'cases'], ['design', 'design/cases']] as const) {
+      const ran = await run(withCases(designAt, casesAt), '--check')
+      expect(ran, `${designAt} + ${casesAt}`).toMatchObject({ code: 0, err: '' })
+    }
+  })
+
+  it('says which folders it looked in for the cases when there are none', async () => {
+    mkdirSync(join(dir, 'design'))
+    writeFileSync(join(dir, 'design/doc.app.json'), JSON.stringify(documentDesign()))
+    const ran = await run(join(dir, 'design/doc.app.json'), '--check')
+    expect(ran.code).toBe(1)
+    expect(ran.err).toContain(`looked in ${dir}`)
+    expect(ran.err).toContain(join(dir, 'design'))
+  })
+
   it('checks without writing', async () => {
     const ran = await run(REFERENCE_DESIGN, '--check')
     expect(ran).toMatchObject({ code: 0 })
@@ -327,5 +351,46 @@ describe('the command', () => {
     expect((await run()).code).toBe(2)
     expect((await run(REFERENCE_DESIGN)).code).toBe(2)
     expect((await run('--nope')).code).toBe(2)
+  })
+})
+
+describe('nested answer entries and length limits', () => {
+  const file = (design: any) => generate(Object.assign(design, { cases: undefined }), []).find((f) => f.path === 'src/judgements/needs-action.ts')!.content
+
+  it('writes the check of a list of objects and of a string limit into the entry, and keeps the list in the record', () => {
+    const code = file(nestedEntryDesign())
+    expect(code).toContain('summary: z.string().max(200),')
+    expect(code).toContain('items: z.array(z.object({ what: z.string(), owner: z.string(), due: z.string().max(30).optional() })).max(5),')
+    expect(code).toContain('items: { what: string; owner: string; due?: string }[]')
+    expect(code).toContain('items: entry.items.map((x) => ({ what: x.what.slice(0, 500), owner: x.owner.slice(0, 500), ...(x.due !== undefined ? { due: x.due } : {}) })),')
+    expect(code).toContain('summary: entry.summary,') // already limited by the design: not cut again
+  })
+
+  it('writes the same bytes as before for a design that uses neither', () => {
+    expect(file(documentDesign())).not.toMatch(/z\.array|\.max\(/)
+  })
+
+  it('refuses a limit on what is not a free string, a list used as the id or in a move, and a list element that names a missing field', () => {
+    const limit = nestedEntryDesign()
+    limit.judgements.needs_action.entry.properties.score = { type: 'number', maxLength: 3 }
+    expectRefused(limit, 'judgements.needs_action.entry.properties.score.maxLength', 'string')
+    const enumLimit = nestedEntryDesign()
+    enumLimit.judgements.needs_action.entry.properties.summary = { type: 'string', enum: ['a'], maxLength: 3 }
+    expectRefused(enumLimit, 'judgements.needs_action.entry.properties.summary.maxLength', 'without `enum`')
+    const id = nestedEntryDesign()
+    id.judgements.needs_action.id_field = 'items'
+    expectRefused(id, 'judgements.needs_action.id_field', 'string property')
+    const move = nestedEntryDesign()
+    move.decisions.move.plan.where = { field: 'items', equals: 'x' }
+    expectRefused(move, 'decisions.move.plan.where.field', 'list')
+    const req = nestedEntryDesign()
+    req.judgements.needs_action.entry.properties.items.items.required = ['nope']
+    expectRefused(req, 'judgements.needs_action.entry.properties.items.items.required', '"nope"')
+  })
+
+  it('refuses a list inside a list element, which no export could check', () => {
+    const deep = nestedEntryDesign()
+    deep.judgements.needs_action.entry.properties.items.items.properties.more = { type: 'array', items: { type: 'object', properties: {} } }
+    expect(refusal(deep, []).join('\n')).toMatch(/entry\.properties\.items\.items\.properties\.more/)
   })
 })

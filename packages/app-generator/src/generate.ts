@@ -29,6 +29,8 @@ export interface CaseFile {
 export interface GenerateOptions {
   /** The design's behaviour cases (the files of its `cases` folder). Required when the design names a folder of cases. */
   cases?: readonly CaseFile[]
+  /** The folders that were searched for the cases, to say so when there are none. */
+  casesLookedIn?: readonly string[]
   /** The part descriptions to check the design against. Default: the ones shipped with the generator (`parts.json`). */
   catalogue?: PartCatalogue
 }
@@ -91,7 +93,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   const d = m.d
   const cases = options.cases ?? []
   if (d.cases && cases.length === 0) {
-    throw new GeneratorError('The design names a folder of cases, and none were given:', [{ path: 'cases', message: `${JSON.stringify(d.cases)} holds no .json case files. Add the cases, or remove "cases" from the design.` }])
+    throw new GeneratorError('The design names a folder of cases, and none were found:', [{ path: 'cases', message: `${JSON.stringify(d.cases)} holds no .json case files${options.casesLookedIn?.length ? `; looked in ${options.casesLookedIn.join(' and ')}` : ''}. Add the cases, or remove "cases" from the design.` }])
   }
   const caseIssues = checkCases(m, cases)
   if (caseIssues.length) throw new GeneratorError('The design\'s cases cannot be used:', caseIssues)

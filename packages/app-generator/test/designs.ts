@@ -76,3 +76,16 @@ export function kitchenSinkDesign(): Design {
   d.actions.review.returns = ['skippedPaths', 'truncated', 'label', 'limit', 'mode', 'quick']
   return d
 }
+
+/** The document app with a length-limited summary and a list of {what, owner, due?} in each answer: the nested entry of a meeting digest. */
+export function nestedEntryDesign(): Design {
+  const d = documentDesign()
+  delete d.cases
+  const entry = d.judgements.needs_action.entry
+  Object.assign(entry.properties, {
+    summary: { type: 'string', maxLength: 200 },
+    items: { type: 'array', maxItems: 5, items: { type: 'object', properties: { what: { type: 'string' }, owner: { type: 'string' }, due: { type: 'string', maxLength: 30 } }, required: ['what', 'owner'], additionalProperties: false } },
+  })
+  entry.required = [...(entry.required ?? []), 'summary', 'items']
+  return d
+}
