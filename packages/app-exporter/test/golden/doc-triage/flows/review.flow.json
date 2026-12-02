@@ -1,0 +1,185 @@
+{
+  "spec_version": "1.0.0",
+  "id": "review",
+  "name": "review",
+  "model_defaults": {
+    "model": "gpt-5-mini"
+  },
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "again": {
+        "type": "boolean"
+      },
+      "documents": {
+        "type": "array"
+      },
+      "skippedPaths": {
+        "type": "array"
+      },
+      "truncated": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "written": {
+        "type": "array"
+      },
+      "alreadyDone": {
+        "type": "array"
+      },
+      "notJudged": {
+        "type": "array"
+      },
+      "unanswered": {
+        "type": "array"
+      },
+      "failed": {
+        "type": "array"
+      },
+      "notAsked": {
+        "type": "array"
+      },
+      "failedCalls": {
+        "type": "number"
+      },
+      "firstError": {
+        "type": "object"
+      },
+      "judge_batches": {
+        "type": "array"
+      },
+      "judge_already_done": {
+        "type": "array"
+      },
+      "judge_skipped": {
+        "type": "array"
+      },
+      "judge_reviews": {
+        "type": "array"
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "again": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "id": "list",
+      "type": "registered_node",
+      "node_id": "doc-triage.docs.list",
+      "node_version": 1,
+      "output_map": {
+        "documents": "documents",
+        "skipped": "skippedPaths",
+        "truncated": "truncated"
+      }
+    },
+    {
+      "id": "judge",
+      "type": "registered_node",
+      "node_id": "doc-triage.needs_action.select",
+      "node_version": 1,
+      "input_map": {
+        "items": "$.state.documents",
+        "again": "$.state.again"
+      },
+      "output_map": {
+        "batches": "judge_batches",
+        "alreadyDone": "judge_already_done",
+        "skipped": "judge_skipped"
+      }
+    },
+    {
+      "id": "judge_map",
+      "type": "map_nodes",
+      "over": "$.state.judge_batches",
+      "concurrency": 1,
+      "output_key": "judge_reviews",
+      "steps": [
+        {
+          "id": "judge",
+          "node_id": "doc-triage.needs_action.judge",
+          "node_version": 1,
+          "input_map": {
+            "text": "$.item.text"
+          }
+        },
+        {
+          "id": "record",
+          "node_id": "doc-triage.needs_action.record",
+          "node_version": 1,
+          "input_map": {
+            "ids": "$.item.ids",
+            "bases": "$.item.bases",
+            "entries": "$.steps.judge.entries"
+          }
+        }
+      ]
+    },
+    {
+      "id": "judge_report",
+      "type": "registered_node",
+      "node_id": "doc-triage.needs_action.report",
+      "node_version": 1,
+      "input_map": {
+        "reviews": "$.state.judge_reviews",
+        "batches": "$.state.judge_batches",
+        "alreadyDone": "$.state.judge_already_done",
+        "skipped": "$.state.judge_skipped"
+      },
+      "output_map": {
+        "status": "status",
+        "written": "written",
+        "alreadyDone": "alreadyDone",
+        "skipped": "notJudged",
+        "unanswered": "unanswered",
+        "failed": "failed",
+        "notAsked": "notAsked",
+        "failedCalls": "failedCalls",
+        "firstError": "firstError"
+      }
+    },
+    {
+      "id": "done",
+      "type": "output"
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "list"
+    },
+    {
+      "type": "direct",
+      "from": "list",
+      "to": "judge"
+    },
+    {
+      "type": "direct",
+      "from": "judge_report",
+      "to": "done"
+    },
+    {
+      "type": "direct",
+      "from": "judge",
+      "to": "judge_map"
+    },
+    {
+      "type": "direct",
+      "from": "judge_map",
+      "to": "judge_report"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+// `--bundle`: builds host/host.mjs from the host sources of an export with esbuild, and copies in the node service and its Python client,
+// so the export runs without publishing `nodes` or `node-service` (design G4). Needs the packages the host imports to be built, so it only
+// works from a checkout of buildaharness; the sources are written either way.
+import { copyFile, mkdir } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ExportError } from './errors.js'
+
+/** The checkout this package sits in: the closest parent that holds `packages/node-service`. */
+export function findCheckout(from: string = dirname(fileURLToPath(import.meta.url))): string | undefined {
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, 'packages', 'node-service', 'package.json'))) return dir
+    if (dirname(dir) === dir) return undefined
+  }
+}
+
+export async function bundleHost(out: string): Promise<{ host: string; service: string; client: string }> {
+  const checkout = findCheckout()
+  const service = checkout && join(checkout, 'packages', 'node-service', 'dist', 'service.mjs')
+  const client = checkout && join(checkout, 'packages', 'node-service', 'python', 'buildaharness_nodes.py')
+  if (!checkout || !service || !client || !existsSync(service) || !existsSync(client)) {
+    throw new ExportError('The host cannot be bundled:', [{ path: '--bundle', message: 'needs a checkout of buildaharness with the node service built (npm run build -w packages/node-service)' }])
+  }
+  const { build } = await import('esbuild')
+  const root = resolve(out)
+  try {
+    await build({
+      entryPoints: [join(root, 'host', 'host.ts')],
+      outfile: join(root, 'host', 'host.mjs'),
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node20',
+      nodePaths: [join(checkout, 'node_modules')],
+      logLevel: 'silent',
+    })
+  } catch (e) {
+    throw new ExportError('The host cannot be bundled:', [{ path: 'host/host.ts', message: e instanceof Error ? e.message : String(e) }])
+  }
+  await mkdir(join(root, 'service', 'python'), { recursive: true })
+  await copyFile(service, join(root, 'service', 'service.mjs'))
+  await copyFile(client, join(root, 'service', 'python', 'buildaharness_nodes.py'))
+  return { host: 'host/host.mjs', service: 'service/service.mjs', client: 'service/python/buildaharness_nodes.py' }
+}

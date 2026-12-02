@@ -50,6 +50,13 @@ export const LAYERS = {
     name: '@buildaharness/app-generator',
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node', 'packages/doc-triage-reference'],
   },
+  // Writes framework exports from an app design file: lowers each action's flow to node types the compilers handle, then compiles it. It
+  // reads the design format (spec), the part descriptions and node contract (nodes), the parts the steps call (runtime) and the compilers.
+  // Its bundled host also imports app-node, which only the export's own build resolves. Nothing imports it.
+  'packages/app-exporter': {
+    name: '@buildaharness/app-exporter',
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node', 'packages/compiler'],
+  },
   'packages/react': { name: '@buildaharness/react', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/canvas': { name: '@buildaharness/canvas', mayImport: ['spec', 'packages/nodes'] },
   'packages/compiler': { name: '@buildaharness/compiler', mayImport: ['spec', 'packages/nodes'] },
