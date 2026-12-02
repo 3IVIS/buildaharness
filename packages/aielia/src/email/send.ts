@@ -2,7 +2,7 @@ import type { SendEmail, SendEmailResult } from '../email.js'
 import { formatEmailApprovalReason } from '../email.js'
 import { createApprovals, memoryStore, NotAppliedError, type ActionKind, type Pending, type PendingStore } from '../shared-parts.js'
 import type { Address } from './model.js'
-import { GAP_OPEN, findGaps } from './draft.js'
+import { checkOutgoingText } from '../outgoing-text-check.js'
 import { EmailProviderError, type EmailProvider } from './provider.js'
 
 /**
@@ -28,7 +28,7 @@ export interface StagedMessage {
   textBody: string
 }
 
-export type SendErrorCode = 'unknown_staged' | 'needs_reapproval' | 'not_pending' | 'no_recipient' | 'bad_address' | 'unfilled_gap' | 'maybe_sent'
+export type SendErrorCode = 'unknown_staged' | 'needs_reapproval' | 'not_pending' | 'no_recipient' | 'bad_address' | 'unfilled_gap' | 'unverified_text' | 'maybe_sent'
 
 export class EmailSendError extends Error {
   /** With `maybe_sent`: the message as it must now be approved again (new fingerprint, with the warning). */
@@ -40,11 +40,10 @@ export class EmailSendError extends Error {
 
 const norm = (a: string): string => a.trim().toLowerCase()
 
-/** A draft with a fact still to be filled in must not leave. Any opening marker counts, closed or not (structure, not language). */
+/** A draft with a fact still to be filled in, or text marked unverified, must not leave (the shared check, outgoing-text-check.ts). */
 function refuseGaps(subject: string, textBody: string): void {
-  if (!subject.includes(GAP_OPEN) && !textBody.includes(GAP_OPEN)) return
-  const asked = [...findGaps(subject), ...findGaps(textBody)].map((g) => g.question).join('; ')
-  throw new EmailSendError('unfilled_gap', `The message still has a gap to fill in${asked ? `: ${asked}` : ''}. Fill it in or remove it before sending.`)
+  const problem = checkOutgoingText(subject, textBody)
+  if (problem) throw new EmailSendError(problem.code, problem.message)
 }
 
 /** Accepts "a@x.org" or a comma-separated list; refuses anything without one @ and a dotted domain. No regex. */

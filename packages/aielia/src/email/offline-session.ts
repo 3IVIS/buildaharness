@@ -225,7 +225,7 @@ export class OfflineEmailSession {
     const folders = await this.provider.listFolders()
     const all = (await this.cache.queryMessages({}, { offset: 0, limit: 100_000 })).items
     const account = this.provider.account
-    const signals = learnJunkSignals(all, folders, [account.address])
+    const signals = learnJunkSignals(all, folders, [account.address], {}, { account })
     const kinds = new Map(folders.map((f) => [f.id, f.kind]))
     // By the messages (a local move updates them at once; the thread record's folder list follows on the next sync).
     const inbox = items.filter((i) => i.messages.some((m) => m.folderIds.some((f) => kinds.get(f) === 'inbox')))

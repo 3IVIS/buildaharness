@@ -94,10 +94,12 @@ export function nextCommentId(articleId: string, existing: readonly { id: string
   return commentIdOf(articleId, n)
 }
 
-function nextId(prefix: string, existing: readonly { id: string }[]): string {
+/** A correction id names its article too (`wx2@a-1a2b3c4d`); `migrateCorrectionIds` (article-model.ts) gives stored `wx2` ids that form. */
+export const correctionIdOf = (articleId: string, n: number): string => `wx${n}@${articleId}`
+export function nextCorrectionId(articleId: string, existing: readonly { id: string }[]): string {
   let n = existing.length + 1
-  while (existing.some((e) => e.id === `${prefix}${n}`)) n++
-  return `${prefix}${n}`
+  while (existing.some((e) => e.id === correctionIdOf(articleId, n))) n++
+  return correctionIdOf(articleId, n)
 }
 
 function findComment(comments: readonly WriterComment[], articleId: string, ref: string): WriterComment | undefined {
@@ -156,7 +158,7 @@ export function applyCaptureOps(state: WriterChatState, articleId: string, ops: 
         skipped.push('correction with no content')
         continue
       }
-      corrections.push({ id: nextId('wx', corrections), articleId, kind: 'say_so', trust: 'lower', note: op.note.trim(), supersedes: op.supersedes?.trim() || undefined, capturedAt: now })
+      corrections.push({ id: nextCorrectionId(articleId, corrections), articleId, kind: 'say_so', trust: 'lower', note: op.note.trim(), supersedes: op.supersedes?.trim() || undefined, capturedAt: now })
       applied.push('recorded a correction')
     }
   }
@@ -187,7 +189,7 @@ function addNew<T extends { id: string; articleId: string }>(current: readonly T
 export function mergeChatRecords(current: ChatRecords, base: ChatRecords, next: ChatRecords): ChatRecords {
   const renamed = new Map<string, string>()
   const comments = addNew(current.comments, base.comments, next.comments, nextCommentId, renamed)
-  const corrections = addNew(current.corrections, base.corrections, next.corrections, (_a, existing) => nextId('wx', existing), new Map())
+  const corrections = addNew(current.corrections, base.corrections, next.corrections, nextCorrectionId, new Map())
   const to = (id: string): string => renamed.get(id) ?? id
   const added = new Set(next.comments.filter((c) => !base.comments.some((b) => b.id === c.id)).map((c) => to(c.id)))
   return {

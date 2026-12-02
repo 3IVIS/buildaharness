@@ -933,6 +933,46 @@ describe('approval-prompt handling', () => {
     expect(await backend.readTextFile('/workspace/two.md')).toBe('second')
   })
 
+  it('"don\'t ask again" on a write covers only that folder: a write to another folder is asked again', async () => {
+    const backend = makeFakeBackend()
+    const llm = new ScriptedToolLLMClient(
+      { id: 'toolu_1', name: 'write_file', input: { path: 'docs/one.md', content: 'first' } },
+      { id: 'toolu_2', name: 'write_file', input: { path: 'docs/two.md', content: 'second' } },
+      { id: 'toolu_3', name: 'write_file', input: { path: 'other/three.md', content: 'third' } },
+    )
+    const assistant = new PersonalAssistant({ llmClient: llm, fileTools: { backend, workspaceRoot: '/workspace' } })
+    const askSelect = vi.fn().mockResolvedValueOnce('a').mockResolvedValue('n')
+    const { cli } = await setupCli({ assistant, askSelect })
+    captureOutput()
+
+    await cli.dispatchLine('Write one.md, two.md and three.md')
+
+    // docs/ is remembered by the first answer; other/ is not, so it is asked (and declined).
+    expect(askSelect).toHaveBeenCalledTimes(2)
+    expect(await backend.readTextFile('/workspace/docs/two.md')).toBe('second')
+    expect(await backend.readTextFile('/workspace/other/three.md')).toBeUndefined()
+  })
+
+  it('/clear forgets "don\'t ask again"', async () => {
+    const backend = makeFakeBackend()
+    const llm = new ScriptedToolLLMClient(
+      { id: 'toolu_1', name: 'write_file', input: { path: 'one.md', content: 'first' } },
+    )
+    const assistant = new PersonalAssistant({ llmClient: llm, fileTools: { backend, workspaceRoot: '/workspace' } })
+    const askSelect = vi.fn().mockResolvedValueOnce('a').mockResolvedValue('n')
+    const { cli } = await setupCli({ assistant, askSelect })
+    captureOutput()
+
+    await cli.dispatchLine('Write one.md')
+    await cli.dispatchLine('/clear')
+    // Without /clear the same folder would be auto-approved; the second proposal is queued after /clear (its digest call would take it).
+    ;(llm as unknown as { toolCalls: unknown[] }).toolCalls.push({ id: 'toolu_2', name: 'write_file', input: { path: 'two.md', content: 'second' } })
+    await cli.dispatchLine('Write two.md')
+
+    expect(askSelect).toHaveBeenCalledTimes(2)
+    expect(await backend.readTextFile('/workspace/two.md')).toBeUndefined()
+  })
+
   it('askSelect with no test override falls back to the last (safe) option when nonInteractiveApprovalMode is "decline", never approving', async () => {
     const llm = new FakeLLMClient('Draft sent.')
     const assistant = new PersonalAssistant({ llmClient: llm })

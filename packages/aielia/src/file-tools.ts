@@ -4,6 +4,7 @@ import { requireStringArg } from '@buildaharness/runtime/tool-args'
 // (`workspace-path.ts`), which this file used to copy line for line. Shared; re-exported under the same names.
 import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace } from '@buildaharness/runtime/approval'
 import type { EmailMessage, SendEmail, SendEmailResult } from './email.js'
+import { checkOutgoingText } from './outgoing-text-check.js'
 import {
   snapshotBeforeWrite,
   snapshotWorkspaceTree,
@@ -324,6 +325,9 @@ export async function applyPendingAction(
     if (!options.sendEmail) {
       throw new Error(`Cannot apply a staged email action ("${id}") — no sendEmail transport was provided`)
     }
+    // The same check as at staging, here too: a record can be staged by a path that never ran it (the claude-cli server).
+    const problem = checkOutgoingText(record.subject, record.body)
+    if (problem) throw new Error(problem.message)
     const message: EmailMessage = { to: record.to, subject: record.subject, body: record.body }
     if (record.cc) message.cc = record.cc
     if (record.bcc) message.bcc = record.bcc

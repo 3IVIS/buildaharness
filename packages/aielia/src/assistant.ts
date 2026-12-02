@@ -29,6 +29,7 @@ import { detectHomogeneousBatchList } from './batch-list-detector.js'
 import { classifyAndTraceExecutionMode } from './execution-mode.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
 import { workspaceRelative, type FileToolsContext } from './file-tools.js'
+import type { ApprovalScope } from './approval-memory.js'
 import type { UndoLogEntry } from './action-snapshot.js'
 import type { WebToolsContext } from './web-tools.js'
 import type { ShellToolsContext } from './shell-tools.js'
@@ -898,6 +899,14 @@ export class PersonalAssistant {
   /** The session's conversation transcript, oldest first — same array `turn()` reads/appends to. Used by `/export`. */
   async getTranscript(sessionId: string): Promise<ChatMessage[]> {
     return this.session.getTranscript(sessionId)
+  }
+
+  /**
+   * What a staged action would be remembered under for "don't ask again" (approval-memory.ts), read from the staged record
+   * itself, never from the model's text. Undefined when the id is unknown or that kind of action is never remembered.
+   */
+  async approvalScopeOfPendingAction(pendingActionId: string): Promise<ApprovalScope | undefined> {
+    return this.actionApproval.scopeOfPendingAction(pendingActionId)
   }
 
   /**

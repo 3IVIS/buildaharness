@@ -49,6 +49,7 @@ function describeAppliedAction(applied: { kind: string; path?: string; command?:
   return undefined
 }
 
+import { scopeOfPendingAction as scopeOfRecord, type ApprovalScope } from './approval-memory.js'
 export { actionRecordSuffix } from './action-record.js'
 
 const STAGED_TOOL_NAMES = new Set(['write_file', 'run_shell_command', 'send_email'])
@@ -87,6 +88,14 @@ export class ActionApprovalService {
   private readonly inFlightResolutions = new Set<string>()
   networkDenied(sessionId: string): boolean {
     return this.networkDeniedSessions.has(sessionId)
+  }
+
+  /** What "don't ask again" would cover for this staged action (approval-memory.ts), read from the staged record; undefined when unknown or never remembered. */
+  async scopeOfPendingAction(pendingActionId: string): Promise<ApprovalScope | undefined> {
+    const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend
+    const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot
+    if (!backend || !root) return undefined
+    return scopeOfRecord(await loadPendingAction(backend, root, pendingActionId).catch(() => undefined))
   }
 
   /** Resumes a staged action by ID instead of re-deriving *what to run* from a second LLM call — see T4 of the file-tools plan. `userMessage` is only used to synthesize an answer from a shell command's real output (see below); the command/content actually applied always comes from the staged record, never from a fresh model call. */

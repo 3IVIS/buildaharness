@@ -9,6 +9,7 @@
  */
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { stagePendingAction } from './file-tools.js'
+import { checkOutgoingText } from './outgoing-text-check.js'
 import { isLikelyEmailAddress, type SendEmail } from './email.js'
 
 export const SEND_EMAIL_TOOL: ToolDefinition = {
@@ -107,6 +108,9 @@ export async function executeActionTool(
       throw new InvalidEmailArgsError(`"${label}" is not a valid email address: ${value}`)
     }
   }
+
+  const problem = checkOutgoingText(subject, body)
+  if (problem) throw new InvalidEmailArgsError(problem.message)
 
   const { id } = await stagePendingAction(ctx.backend, ctx.workspaceRoot, { kind: 'email', to, subject, body, cc, bcc })
   return { kind: 'staged_email', id, to, subject, body, cc, bcc }

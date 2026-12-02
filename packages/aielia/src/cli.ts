@@ -27,6 +27,7 @@ import { createLlmClient } from './llm-client-factory.js'
 import type { GoalGraphState } from './goal-graph-service.js'
 import { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON } from './turn-presentation.js'
 import { canRememberApproval } from './turn-policy.js'
+import { ApprovalMemory, scopeOfMessage } from './approval-memory.js'
 import { buildAssistantOptions, CLI_FEATURES } from './assistant-options.js'
 import { withCostEstimate as sharedWithCostEstimate } from './turn-cost.js'
 import { planUndo } from './undo-plan.js'
@@ -479,20 +480,10 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   // when something very much did. Cleared whenever a turn actually produces a trace, and on /new.
   let lastNoTraceReason: string | undefined
 
-  // Phase 7's "don't ask again" option, session-scoped only (reset on every process start, never
-  // written to `configStore`). `tool-policy.ts`'s `ControlState` (the harness's own per-turn
-  // permission/escalation resolver) was checked as the natural home for this and rejected: it's
-  // recomputed fresh from world-model evidence every turn with no persisted-preference field at
-  // all, so wiring a durable "remembered" flag through it would mean inventing new cross-turn
-  // state inside a module that's deliberately a pure, stateless decision function today. A plain
-  // in-memory Set scoped to this `runCli()` closure gets the same "stop asking me this" behavior
-  // Codex/Claude Code's own selector offers, without that architectural change — at the cost of
-  // not surviving a restart, which matches this being explicitly a per-session convenience, not a
-  // durable trust decision. Keyed coarsely (pendingActionKind / riskLevel), not per fine-grained
-  // command pattern — a finer key would need the same new persisted-state work this deliberately
-  // avoids.
-  const rememberedActionKinds = new Set<string>()
-  const rememberedRiskLevels = new Set<string>()
+  // Phase 7's "don't ask again" option: this process only (never written to `configStore`), reset by `/clear`. What it
+  // covers is the specific folder, command, recipient set or message that was approved (approval-memory.ts), not a
+  // whole kind of action or risk level.
+  const approvalMemory = new ApprovalMemory()
 
   /** The three choices every approval prompt offers (Phase 7) — "No" last, so `askSelect`'s fail-closed fallback (no real answer read) always resolves to declining, never approving. */
   const APPROVAL_OPTIONS: SelectOption[] = [
@@ -757,6 +748,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     pendingPlanApproval = undefined
     lastTurnUsage = undefined
     lastNoTraceReason = undefined
+    approvalMemory.clear()
     printSafe('\n✓ Started a fresh conversation.\n')
   }
 
@@ -1353,13 +1345,14 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
         const { kindLabel, promptText } = approvalLabels(result.pendingActionKind)
         console.log(stripTerminalControls(`\n[needs approval — ${kindLabel}] ${result.reason}`))
         let confirmed: boolean
-        if (result.pendingActionKind && rememberedActionKinds.has(result.pendingActionKind)) {
-          printSafe(`["don't ask again" active this session for ${kindLabel} — auto-approved]`)
+        const scope = await assistant.approvalScopeOfPendingAction(result.pendingActionId)
+        if (approvalMemory.covers(scope)) {
+          printSafe(`["don't ask again" active this session for this ${kindLabel} — auto-approved]`)
           confirmed = true
         } else {
-          const decision = await askSelect(promptText, APPROVAL_OPTIONS)
-          confirmed = decision === 'y' || decision === 'a'
-          if (decision === 'a' && result.pendingActionKind) rememberedActionKinds.add(result.pendingActionKind)
+          const decision = await askSelect(promptText, scope ? APPROVAL_OPTIONS : APPROVAL_OPTIONS.filter((o) => o.key !== 'a'))
+          confirmed = decision === 'y' || (scope !== undefined && decision === 'a')
+          if (decision === 'a') approvalMemory.remember(scope)
         }
         lastTrace = undefined
         lastNoTraceReason = NO_TRACE.stagedAction(kindLabel, confirmed ? 'approved' : 'declined')
@@ -1372,13 +1365,14 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
         printSafe(`  "${message}"`)
         let confirmed: boolean
         const rememberable = canRememberApproval(result.riskLevel)
-        if (rememberable && result.riskLevel && rememberedRiskLevels.has(result.riskLevel)) {
-          printSafe(`["don't ask again" active this session for risk level ${result.riskLevel} — auto-approved]`)
+        const scope = rememberable && result.riskLevel ? scopeOfMessage(result.riskLevel, message) : undefined
+        if (approvalMemory.covers(scope)) {
+          printSafe(`["don't ask again" active this session for this request — auto-approved]`)
           confirmed = true
         } else {
-          const decision = await askSelect('Proceed?', rememberable ? APPROVAL_OPTIONS : APPROVAL_OPTIONS.filter((o) => o.key !== 'a'))
-          confirmed = decision === 'y' || (rememberable && decision === 'a')
-          if (decision === 'a' && rememberable && result.riskLevel) rememberedRiskLevels.add(result.riskLevel)
+          const decision = await askSelect('Proceed?', scope ? APPROVAL_OPTIONS : APPROVAL_OPTIONS.filter((o) => o.key !== 'a'))
+          confirmed = decision === 'y' || (scope !== undefined && decision === 'a')
+          if (decision === 'a') approvalMemory.remember(scope)
         }
         if (confirmed) {
           await handleTurn(message, true)

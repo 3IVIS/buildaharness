@@ -149,7 +149,7 @@ export class EmailWorkbench {
     for (const m of this.all) { const l = byThread.get(m.threadId) ?? []; l.push(m); byThread.set(m.threadId, l) }
     this.items = threads.map((thread: Thread) => ({ thread, messages: (byThread.get(thread.id) ?? []).sort((a, b) => a.date.localeCompare(b.date)) }))
     this.kindOf = new Map(this.folders.map((f) => [f.id, f.kind]))
-    this.signals = learnJunkSignals(this.all, this.folders, [this.account.address])
+    this.signals = learnJunkSignals(this.all, this.folders, [this.account.address], {}, { account: this.account })
   }
 
   private inInbox = (m: Message): boolean => m.folderIds.some((f) => this.kindOf.get(f) === 'inbox')

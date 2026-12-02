@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { commentIdOf, WriterCommentSchema, WriterCorrectionSchema } from './writer-chat-state.js'
+import { commentIdOf, correctionIdOf, WriterCommentSchema, WriterCorrectionSchema } from './writer-chat-state.js'
 
 /**
  * The article model (plans/aielia_write_article_model_plan.html, sections 2-5): everything about an article that is not
@@ -208,6 +208,20 @@ export function migrateCommentIds(meta: ArticleMeta): ArticleMeta {
   }
 }
 
+/** Gives a stored correction id of the old form (`wx2`) the form that names its article (`wx2@<article id>`). Pure and safe to run again. */
+export function migrateCorrectionIds(meta: ArticleMeta): ArticleMeta {
+  const taken = new Set(meta.corrections.map((c) => c.id))
+  let changed = false
+  const corrections = meta.corrections.map((c) => {
+    if (!/^wx\d+$/.test(c.id)) return c
+    const id = correctionIdOf(meta.id, Number(c.id.slice(2)))
+    if (taken.has(id)) return c
+    taken.add(id); changed = true
+    return { ...c, id }
+  })
+  return changed ? { ...meta, corrections } : meta
+}
+
 export type LoadResult = { ok: true; meta: ArticleMeta } | { ok: false; reason: string }
 
 /** Loads a metadata file's JSON. Refuses what it cannot read completely, with a message; never loads partially. */
@@ -221,5 +235,5 @@ export function parseArticleMeta(raw: unknown): LoadResult {
     const first = parsed.error.issues[0]
     return { ok: false, reason: `The metadata file is damaged at ${first.path.join('.') || 'the top level'}: ${first.message}.` }
   }
-  return { ok: true, meta: migrateCommentIds(parsed.data) }
+  return { ok: true, meta: migrateCorrectionIds(migrateCommentIds(parsed.data)) }
 }

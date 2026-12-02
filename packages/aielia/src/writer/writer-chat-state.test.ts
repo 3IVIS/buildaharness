@@ -81,6 +81,14 @@ describe('applyCaptureOps', () => {
     const r = applyCaptureOps(createEmptyWriterChatState(), 'bakery', [{ op: 'add_correction', note: 'p99 latency is 41 ms after a re-run', supersedes: '18 ms in rate_limiter_bench.txt' }], NOW)
     expect(r.state.corrections[0]).toMatchObject({ kind: 'say_so', trust: 'lower', supersedes: '18 ms in rate_limiter_bench.txt' })
   })
+
+  it('correction ids name their article, so two articles never share one', () => {
+    const op = [{ op: 'add_correction' as const, note: 'a fix' }]
+    const a = applyCaptureOps(createEmptyWriterChatState(), 'bakery', op, NOW).state
+    const b = applyCaptureOps(createEmptyWriterChatState(), 'garden', op, NOW).state
+    expect(a.corrections[0]!.id).toBe('wx1@bakery')
+    expect(b.corrections[0]!.id).toBe('wx1@garden')
+  })
 })
 
 describe('renderWriterChatBlock', () => {

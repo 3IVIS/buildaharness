@@ -6,6 +6,7 @@ import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 import { previewChange, type ActionContext } from './action-log.js'
 import type { OrganiseSession, PendingChange } from './organise-tools.js'
 import type { Account, Folder, Message } from './model.js'
+import { mayReadMessage } from './privacy.js'
 import type { TriageStore, TriageThread } from './triage.js'
 
 /**
@@ -75,8 +76,9 @@ export interface LearnJunkOptions {
 /**
  * Count the user's own history: what sits in Junk, who the user has written to, what the user starred. Structure only (headers), no model.
  * A sender or domain that also appears among the correspondents is never learned as junk.
+ * With `privacy`, mail Aielia may not read is left out before anything is counted.
  */
-export function learnJunkSignals(messages: readonly Message[], folders: readonly Pick<Folder, 'id' | 'kind'>[], ownAddresses: readonly string[], opts: LearnJunkOptions = {}): JunkSignals {
+export function learnJunkSignals(messages: readonly Message[], folders: readonly Pick<Folder, 'id' | 'kind'>[], ownAddresses: readonly string[], opts: LearnJunkOptions = {}, privacy?: { account: Pick<Account, 'aieliaMayRead' | 'excludedFolders' | 'excludedSenders'> }): JunkSignals {
   const own = new Set(ownAddresses.map(addr))
   const junkIds = new Set(folders.filter((f) => f.kind === 'junk').map((f) => f.id))
   const trashIds = new Set(folders.filter((f) => f.kind === 'trash').map((f) => f.id))
@@ -89,6 +91,8 @@ export function learnJunkSignals(messages: readonly Message[], folders: readonly
   const keptThreads = new Map<string, Set<string>>()
   const goodByDomain = new Map<string, number>()
   for (const m of messages) {
+    // Mail Aielia may not read (account off, excluded folder or sender) adds to no list and no count, as in buildSenderProfiles.
+    if (privacy && !mayReadMessage(privacy.account, m, folders)) continue
     const from = addr(m.from.address)
     if (own.has(from)) { for (const t of [...m.to, ...m.cc]) if (!own.has(addr(t.address))) correspondents.add(addr(t.address)); continue }
     if (m.flags.starred && !m.folderIds.some((f) => junkIds.has(f))) correspondents.add(from)

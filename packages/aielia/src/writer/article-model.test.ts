@@ -41,6 +41,15 @@ describe('comment ids of stored articles (migration)', () => {
     expect(r.meta.comments[0]!.conflictsWith).toEqual(['wc2@a-7'])
     expect(r.meta.suggestions[0]!.commentIds).toEqual(['wc1@a-7', 'ghost'])
   })
+  it('names the article in an old correction id; two articles no longer share one; idempotent', () => {
+    const corr = (id: string) => ({ ...legacy(), id, corrections: [{ id: 'wx1', articleId: id, kind: 'say_so', trust: 'lower', note: 'n', capturedAt: '2026-01-01T00:00:00.000Z' }] })
+    const a = parseArticleMeta(corr('a-7')), b = parseArticleMeta(corr('a-8'))
+    if (!a.ok || !b.ok) throw new Error('setup')
+    expect(a.meta.corrections[0]!.id).toBe('wx1@a-7')
+    expect(a.meta.corrections[0]!.id).not.toBe(b.meta.corrections[0]!.id)
+    const again = parseArticleMeta(JSON.parse(JSON.stringify(a.meta)))
+    expect(again.ok && again.meta).toEqual(a.meta)
+  })
   it('two stored articles that both had wc1 no longer share an id, and loading again changes nothing more', () => {
     const a = parseArticleMeta(legacy()), b = parseArticleMeta({ ...legacy(), id: 'a-8' })
     if (!a.ok || !b.ok) throw new Error('setup')
