@@ -756,7 +756,7 @@ class Checker {
       const part = this.part(id)
       for (const target of targets) {
         const level = part?.support?.[target] ?? 'missing'
-        if (part && level === 'missing') this.bad(at, `"${id}" is not supported in ${target} (support: missing), so the design cannot be exported there`)
+        if (part && level === 'missing') this.bad(at, `"${id}" is not supported in ${target} (support: missing): no test has run it in ${target} yet, so the design cannot be exported there`)
       }
     }
   }

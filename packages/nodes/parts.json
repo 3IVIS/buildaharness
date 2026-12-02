@@ -4088,12 +4088,17 @@
       },
       "approval": "none",
       "support": {
-        "langgraph": "missing",
-        "crewai": "missing",
-        "mastra": "missing",
+        "langgraph": "partial",
+        "crewai": "partial",
+        "mastra": "partial",
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.documents",
+      "supportCases": {
+        "langgraph": "adapter/tests/test_export_app_design.py",
+        "crewai": "adapter/tests/test_export_app_design.py",
+        "mastra": "adapter/tests/test_export_app_design_mastra.py"
+      },
       "description": "The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read.",
       "kind": "code",
       "role": "step",
@@ -5467,12 +5472,17 @@
       },
       "approval": "none",
       "support": {
-        "langgraph": "missing",
-        "crewai": "missing",
-        "mastra": "missing",
+        "langgraph": "partial",
+        "crewai": "partial",
+        "mastra": "partial",
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.judge_batch",
+      "supportCases": {
+        "langgraph": "adapter/tests/test_export_app_design.py",
+        "crewai": "adapter/tests/test_export_app_design.py",
+        "mastra": "adapter/tests/test_export_app_design_mastra.py"
+      },
       "description": "Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged.",
       "kind": "code",
       "role": "step",

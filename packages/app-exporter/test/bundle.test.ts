@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { bundleHost, exportDesign, writeExport } from '../src/index.js'
-import { docTriage } from './designs.js'
+import { bundleHost, writeExport } from '../src/index.js'
+import { docTriage, exportDesign } from './designs.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const built = existsSync(join(here, '../../node-service/dist/service.mjs')) && existsSync(join(here, '../../app-node/dist/index.js'))

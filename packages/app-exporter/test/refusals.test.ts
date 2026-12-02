@@ -1,8 +1,11 @@
 // @vitest-environment node
 // Design 5, "Exports in addition": always an error with the design path of the problem, never a stub or a silent drop.
 import { describe, expect, it } from 'vitest'
-import { ExportError, exportDesign, loadPartCatalogue } from '../src/index.js'
-import { docTriage } from './designs.js'
+import { ExportError, loadPartCatalogue } from '../src/index.js'
+import { docTriage, exportDesign, notes } from './designs.js'
+
+// The shipped descriptions, for the tests of what the exporter refuses for support; the others lower with every part claimed.
+const shipped = (): { catalogue: ReturnType<typeof loadPartCatalogue> } => ({ catalogue: loadPartCatalogue() })
 
 function refused(design: unknown, options: Parameters<typeof exportDesign>[1] = { runtime: 'langgraph' }): ExportError {
   try {
@@ -29,12 +32,26 @@ describe('the framework', () => {
 })
 
 describe('parts and support', () => {
-  it('refuses a part whose support is missing: the shipped descriptions say so for every part, until a case passes', () => {
+  it('refuses a part whose support is missing in the shipped descriptions: parts.file_move has no case in any framework', () => {
     const e = refused(docTriage(), { runtime: 'langgraph', catalogue: loadPartCatalogue() })
-    expect(paths(e)).toContain('actions.review.flow.nodes[1].node_id')
-    expect(paths(e)).toContain('actions.review.flow.nodes[2].node_id')
-    expect(paths(e)).toContain('decisions.move.part')
-    expect(e.issues.every((i) => i.message.includes('not supported in langgraph'))).toBe(true)
+    expect(paths(e)).toEqual(['decisions.move.part', 'decisions.undo.part'])
+    expect(e.issues[0]!.message).toContain('not supported in langgraph')
+  })
+
+  it('refuses Microsoft Agent Framework, which no case has run: the message says so', () => {
+    const d = notes()
+    d.judgements.keep_or_drop.temperature = 0
+    const e = refused(d, { runtime: 'microsoft_agent_framework', ...shipped() })
+    expect(e.issues.length).toBeGreaterThan(0)
+    expect(paths(e).every((p) => p.startsWith('actions.'))).toBe(true)
+    expect(e.issues.every((i) => i.message.includes('not supported in microsoft_agent_framework (support: missing)'))).toBe(true)
+    expect(e.issues.every((i) => i.message.includes('no test has run it in microsoft_agent_framework yet'))).toBe(true)
+  })
+
+  it.each(['langgraph', 'crewai', 'mastra'] as const)('exports the note-check design to %s with the shipped descriptions', (runtime) => {
+    const d = notes()
+    d.judgements.keep_or_drop.temperature = 0
+    expect(exportDesign(d, { runtime, ...shipped() }).flows.length).toBeGreaterThan(0)
   })
 
   it('refuses a part the catalogue does not know', () => {

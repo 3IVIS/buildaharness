@@ -1,5 +1,5 @@
 // Documents of a folder, and moving files with approval and undo.
-import { bool, closed, code, effects, list, note, num, obj, optional, part, port, RUNTIME, str } from './schema'
+import { bool, closed, code, effects, exported, list, note, num, obj, optional, part, port, RUNTIME, str } from './schema'
 
 const documentRef = obj({ id: str, path: str, name: str, extension: str, size: num }, ['id', 'path', 'name', 'extension', 'size'])
 const folderInputs = obj({ root: str, extensions: list(str), maxFiles: num, maxDepth: num, maxEntriesPerFolder: num, maxFileBytes: num, maxChars: num, maxHtmlChars: num, skipFolders: list(str), includeHidden: bool }, ['root'])
@@ -8,6 +8,7 @@ const folderCode = [code('fs', 'The folder\'s files; it needs stat, and realpath
 export const filesParts = [
   part({
     id: 'parts.documents',
+    ...exported(),
     description: 'The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read.',
     kind: 'code',
     role: 'step',

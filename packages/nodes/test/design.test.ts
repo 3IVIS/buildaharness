@@ -241,8 +241,10 @@ describe('what the generator refuses', () => {
 
   it('exports only where every part is supported', () => {
     const issues = check(() => {}, { exportTo: ['mastra'] })
-    expectIssue(issues, 'actions.review.flow.nodes[2].node_id', 'is not supported in mastra (support: missing)')
-    expectIssue(issues, 'decisions.move.part', 'not supported in mastra')
+    expectIssue(issues, 'decisions.move.part', 'is not supported in mastra (support: missing)')
+    // parts.documents and parts.judge_batch have cases in mastra (partial), so the review action is only refused where none ran
+    expect(issues.some((i) => i.path.startsWith('actions.'))).toBe(false)
+    expectIssue(check(() => {}, { exportTo: ['microsoft_agent_framework'] }), 'actions.review.flow.nodes[2].node_id', 'is not supported in microsoft_agent_framework (support: missing)')
     const supported = structuredClone(catalogue)
     for (const p of supported.parts) p.support = { mastra: 'partial' }
     expect(validateDesign(design, supported, { exportTo: ['mastra'] }).ok).toBe(true)

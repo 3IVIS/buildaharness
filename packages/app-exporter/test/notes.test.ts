@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { ExportError } from '../src/errors.js'
 import { exportDesign } from '../src/export.js'
 import { planSteps } from '../src/plan.js'
-import { notes } from './designs.js'
+import { exportDesign, notes } from './designs.js'
 import { exportTarget } from './export-target.js'
 
 const cases = join(dirname(fileURLToPath(import.meta.url)), '../../app-generator/examples/notes/cases')

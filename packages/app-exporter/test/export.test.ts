@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { exportDesign, writeExport, SERVICE_RUNTIMES } from '../src/index.js'
+import { writeExport, SERVICE_RUNTIMES } from '../src/index.js'
 import { STEPS_LIB_SOURCE } from '../src/lib-source.generated.js'
-import { docTriage, notes } from './designs.js'
+import { docTriage, exportDesign, notes } from './designs.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const scratch = mkdtempSync(join(tmpdir(), 'bah-export-'))
@@ -191,9 +191,9 @@ describe('the command line', () => {
   })
 
   it('--check writes nothing', () => {
-    const r = run(designPath, '--runtime', 'crewai', '--check')
+    const r = run(designPath, '--runtime', 'crewai', '--check', '--only', 'review,list')
     expect(r.status, r.stderr).toBe(0)
-    expect(r.stdout).toContain('the design can be exported to crewai (6 flows)')
+    expect(r.stdout).toContain('the design can be exported to crewai (2 flows; left out: move, undo)')
   })
 
   it('exits 1 with every problem and writes nothing when the design is refused', () => {

@@ -10,6 +10,10 @@ Designs: the guide's note-check (docs/app-from-parts/README.md section 3) and th
 ask the model at temperature 0.2, which an export cannot carry (the compilers ask at 0), so they are exported with 0
 and no call may ask for more.
 
+Runs the shared parts parts.documents and parts.judge_batch in LangGraph and CrewAI
+(spec/support.json part_cases cites this file;
+the level is `partial`, never `supported`: temperature is fixed at 0 and CrewAI sends no token limit).
+
 Reports which (part, framework) pairs passed which named case at the end of the run. Nothing here marks a part as
 supported. Needs the built packages and the frameworks, so it is skipped unless EXPORT_BASELINE=1, and for a
 framework that is not installed.

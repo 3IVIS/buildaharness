@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from 
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { exportDesign } from '../src/index.js'
+import { exportDesign } from './designs.js'
 
 const here = join(dirname(fileURLToPath(import.meta.url)), 'golden')
 const dir = join(here, 'doc-triage')

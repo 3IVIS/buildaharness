@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { compileSpec } from '@buildaharness/compiler'
 import { buildManifest, createRegistry } from '@buildaharness/nodes'
 import { validateDesign, validateDesignShape, type AppDesign, type PartCatalogue, type ValidateOptions } from '@buildaharness/flow-spec/design'
-import { loadPartCatalogue, withExportSupport } from './catalogue.js'
+import { loadPartCatalogue } from './catalogue.js'
 import { ExportError, type Issue } from './errors.js'
 import { lowerAction, type LoweredFlow } from './lower.js'
 import { planSteps } from './plan.js'
@@ -82,7 +82,7 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
     throw new ExportError('The design cannot be exported:', [{ path: '--runtime', message: `"${runtime}" is not a framework. Choose one of: ${EXPORT_RUNTIMES.join(', ')}` }])
   }
 
-  const catalogue = options.catalogue ?? withExportSupport(loadPartCatalogue())
+  const catalogue = options.catalogue ?? loadPartCatalogue()
   // `exportTo` is the validator's name for it; `exportTargets` is the name the design notes use, so both are given.
   const checked = validateDesign(raw, catalogue, { exportTo: [runtime], exportTargets: [runtime] } as ValidateOptions)
   const all = Object.keys(((raw as { actions?: object } | null)?.actions) ?? {})

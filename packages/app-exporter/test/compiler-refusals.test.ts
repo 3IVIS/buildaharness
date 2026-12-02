@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const reply = vi.hoisted(() => ({ code: 'print("ok")', warnings: [] as string[] }))
 vi.mock('@buildaharness/compiler', () => ({ compileSpec: () => ({ runtime: 'langgraph', ...reply }) }))
 
-const { exportDesign, ExportError } = await import('../src/index.js')
-const { docTriage } = await import('./designs.js')
+const { ExportError } = await import('../src/index.js')
+const { docTriage, exportDesign } = await import('./designs.js')
 
 beforeEach(() => {
   reply.code = 'print("ok")'

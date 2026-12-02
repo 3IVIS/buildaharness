@@ -5,6 +5,10 @@ it) with `--bundle`: the flows import their code steps from host/mastra-steps.mj
 scripted. The export must ask the model what the design says, at temperature 0, and end with the notes judged
 and recorded.
 
+Runs the shared parts parts.documents and parts.judge_batch in Mastra
+(spec/support.json part_cases cites this file; `partial`:
+no decisions, temperature fixed at 0).
+
 Needs the repository's Mastra runner packages (mastra-runner/node_modules), esbuild and a built exporter
 (`npm run build -w packages/app-exporter`); it is skipped without them.
 """

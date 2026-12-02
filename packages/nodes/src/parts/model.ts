@@ -1,5 +1,5 @@
 // Asking a model, judging many items, outside text, model clients and what they may spend.
-import { anything, bool, closed, code, effects, list, never, note, num, obj, oneOf, optional, part, port, reports, RUNTIME, str } from './schema'
+import { anything, bool, closed, code, effects, exported, list, never, note, num, obj, oneOf, optional, part, port, reports, RUNTIME, str } from './schema'
 
 const messages = list(obj({ role: str, content: str }, ['role', 'content']))
 const injection = obj({ flagged: bool, reason: str }, ['flagged'])
@@ -44,6 +44,7 @@ export const modelParts = [
   }),
   part({
     id: 'parts.judge_batch',
+    ...exported(),
     description: 'Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged.',
     kind: 'code',
     role: 'step',

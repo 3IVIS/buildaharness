@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { exportDesign } from '../src/export.js'
 import { planSteps } from '../src/plan.js'
 import { validateDesignShape } from '@buildaharness/flow-spec/design'
-import { caseFiles, caseText, docTriage } from './designs.js'
+import { caseFiles, caseText, docTriage, exportDesign } from './designs.js'
 import { exportTarget } from './export-target.js'
 
 const design = docTriage()
