@@ -1,0 +1,64 @@
+{
+  "case_version": "0.1",
+  "name": "keeps and drops",
+  "files": {
+    "idea.md": "Build the shelf on Saturday.",
+    "lunch.md": "Soup."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You sort notes"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "noteId": "idea.md",
+              "keep": true,
+              "importance": "high",
+              "summary": "A shelf to build."
+            },
+            {
+              "noteId": "lunch.md",
+              "keep": false,
+              "importance": "low"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "temperature": 0.2,
+        "maxTokens": 1024
+      }
+    ],
+    "outcomes": [
+      {
+        "idea.md": "written",
+        "lunch.md": "written"
+      }
+    ],
+    "records": {
+      "idea.md": {
+        "noteId": "idea.md",
+        "keep": true,
+        "importance": "high",
+        "summary": "A shelf to build."
+      },
+      "lunch.md": {
+        "noteId": "lunch.md",
+        "keep": false,
+        "importance": "low"
+      }
+    }
+  }
+}

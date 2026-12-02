@@ -1,0 +1,50 @@
+{
+  "case_version": "0.1",
+  "name": "recheck asks again",
+  "files": {
+    "a.md": "One."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You sort notes"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "noteId": "a.md",
+              "keep": true,
+              "importance": "low"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    },
+    {
+      "run": "check",
+      "input": {
+        "recheck": true
+      }
+    }
+  ],
+  "expect": {
+    "calls": [
+      {},
+      {}
+    ],
+    "outcomes": [
+      {
+        "a.md": "written"
+      },
+      {
+        "a.md": "written"
+      }
+    ]
+  }
+}

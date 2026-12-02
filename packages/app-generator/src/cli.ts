@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+// buildaharness-generate <design.json> --out <folder>
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { generateFromFile } from './from-file.js'
+import { GeneratorError } from './model.js'
+import { GENERATOR_VERSION } from './version.js'
+import { writeProject } from './write.js'
+
+const USAGE = `buildaharness-generate <design.json> --out <folder>
+
+Writes a standalone TypeScript project from an app design file (<id>.app.json).
+
+  -o, --out <folder>   where to write it: a new or empty folder. Nothing is ever overwritten.
+      --check          only check that the design can be generated; write nothing
+  -h, --help
+  -v, --version
+
+Exit code: 0 done, 1 the design was refused or the folder cannot be used (nothing was written), 2 the command line was not understood.`
+
+export async function main(argv: string[], write: (text: string) => void = (t) => void process.stdout.write(t), fail: (text: string) => void = (t) => void process.stderr.write(t)): Promise<number> {
+  let parsed
+  try {
+    parsed = parseArgs({ args: argv, allowPositionals: true, strict: true, options: { out: { type: 'string', short: 'o' }, check: { type: 'boolean' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } })
+  } catch (e) {
+    fail(`${e instanceof Error ? e.message : String(e)}\n\n${USAGE}\n`)
+    return 2
+  }
+  const { values, positionals } = parsed
+  if (values.help) return write(`${USAGE}\n`), 0
+  if (values.version) return write(`${GENERATOR_VERSION}\n`), 0
+  if (positionals.length !== 1 || (!values.out && !values.check)) {
+    fail(`Give one design file and --out <folder> (or --check).\n\n${USAGE}\n`)
+    return 2
+  }
+  try {
+    const { files, id } = await generateFromFile(positionals[0]!)
+    if (values.check) return write(`${id}: the design can be generated (${files.length} files). Nothing was written.\n`), 0
+    await writeProject(files, values.out!)
+    write(`${id}: wrote ${files.length} files to ${values.out}\nNext: cd ${values.out} && npm install && npm test\n`)
+    return 0
+  } catch (e) {
+    if (e instanceof GeneratorError) {
+      fail(`${e.message}\nNothing was written.\n`)
+      return 1
+    }
+    fail(`${e instanceof Error ? e.message : String(e)}\n`)
+    return 1
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2))
+}

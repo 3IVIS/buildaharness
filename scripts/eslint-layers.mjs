@@ -43,6 +43,13 @@ export const LAYERS = {
     name: '@buildaharness/doc-triage-reference',
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/app-node'],
   },
+  // Writes a standalone app from an app design file. It reads the design format (spec), the part descriptions (nodes) and the
+  // test kit's case format (runtime); its tests also build the reference app and compare it with the generated one. Nothing
+  // imports it, and what it writes depends only on the published libraries.
+  'packages/app-generator': {
+    name: '@buildaharness/app-generator',
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node', 'packages/doc-triage-reference'],
+  },
   'packages/react': { name: '@buildaharness/react', mayImport: ['spec', 'packages/harness', 'packages/runtime'] },
   'packages/canvas': { name: '@buildaharness/canvas', mayImport: ['spec', 'packages/nodes'] },
   'packages/compiler': { name: '@buildaharness/compiler', mayImport: ['spec', 'packages/nodes'] },

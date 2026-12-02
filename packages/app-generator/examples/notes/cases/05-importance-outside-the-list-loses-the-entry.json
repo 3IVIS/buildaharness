@@ -1,0 +1,51 @@
+{
+  "case_version": "0.1",
+  "name": "importance outside the list loses the entry",
+  "files": {
+    "a.md": "One.",
+    "b.md": "Two."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You sort notes"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "noteId": "a.md",
+              "keep": true,
+              "importance": "high"
+            },
+            {
+              "noteId": "b.md",
+              "keep": true,
+              "importance": "urgent"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "a.md": "written",
+        "b.md": "unanswered"
+      }
+    ],
+    "records": {
+      "a.md": {
+        "noteId": "a.md",
+        "keep": true,
+        "importance": "high"
+      }
+    }
+  }
+}

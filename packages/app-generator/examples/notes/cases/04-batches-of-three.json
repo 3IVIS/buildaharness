@@ -1,0 +1,37 @@
+{
+  "case_version": "0.1",
+  "name": "batches of three",
+  "files": {
+    "n1.md": "Note 1.",
+    "n2.md": "Note 2.",
+    "n3.md": "Note 3.",
+    "n4.md": "Note 4.",
+    "n5.md": "Note 5.",
+    "n6.md": "Note 6.",
+    "n7.md": "Note 7."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You sort notes"
+      },
+      "reply": {
+        "json": {
+          "verdicts": []
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {},
+      {},
+      {}
+    ]
+  }
+}

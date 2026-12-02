@@ -1,0 +1,46 @@
+{
+  "case_version": "0.1",
+  "name": "second run looks at nothing",
+  "files": {
+    "a.md": "One."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You sort notes"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "noteId": "a.md",
+              "keep": true,
+              "importance": "low"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    },
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {}
+    ],
+    "outcomes": [
+      {
+        "a.md": "written"
+      },
+      {
+        "a.md": "alreadyDone"
+      }
+    ]
+  }
+}

@@ -336,6 +336,44 @@ jobs:
         working-directory: packages/doc-triage-reference
         run: node dist/main.js --version
 
+  app-generator-package:
+    name: '@buildaharness/app-generator — typecheck, test, build, generate the document app'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # The generated apps use the libraries as a user gets them, through their built entry points (dist), so they are built first.
+      # The tests generate the document app (and a second design) into a temporary folder, link the built libraries into it,
+      # typecheck, build and test it, and compare it with the hand-written reference app.
+      - name: Build the libraries the generated apps use
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build:app-node
+
+      - name: Type-check
+        working-directory: packages/app-generator
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/app-generator
+        run: npm test
+
+      - name: Build
+        working-directory: packages/app-generator
+        run: npm run build
+
+      - name: Generate the document app with the built command
+        run: node packages/app-generator/dist/cli.js packages/doc-triage-reference/design/doc-triage.app.json --out "$RUNNER_TEMP/doc-triage"
+
   react-package:
     name: '@buildaharness/react — typecheck, test, build'
     runs-on: ubuntu-latest

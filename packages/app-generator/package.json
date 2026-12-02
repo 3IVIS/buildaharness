@@ -1,0 +1,35 @@
+{
+  "name": "@buildaharness/app-generator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Writes a standalone TypeScript app from an app design file: straight-line code over the shared parts, a command line, tests with a scripted model.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "buildaharness-generate": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@buildaharness/flow-spec": "^1.1.0",
+    "@buildaharness/nodes": "^0.1.0",
+    "@buildaharness/runtime": "^0.3.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
+  }
+}

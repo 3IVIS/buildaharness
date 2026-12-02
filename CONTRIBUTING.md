@@ -292,7 +292,7 @@ spec < harness < runtime < nodes < aielia < chat-ui
 ```
 
 A package imports only what is to its left. `react` sits beside the stack (it may use `runtime` and below); `canvas`, the
-canvas app in `src/` and `compiler` may use `spec` and `nodes`; `proxy` and `desktop` import no other package. The
+canvas app in `src/` and `compiler` may use `spec` and `nodes`; `app-generator` (writes an app from a design file) reads `spec`, `runtime` and `nodes`, and what it writes depends only on the published libraries; `proxy` and `desktop` import no other package. The
 sources of `harness`, `runtime` and `nodes` also import no Node built-ins, because they run in the browser: take the
 platform service as an argument.
 
