@@ -64,6 +64,8 @@ export interface StepsJudgement {
   entry: { properties: Record<string, EntryProperty>; required: string[] }
   batchSize?: number
   maxTokens: number
+  /** What the model is asked at; 0 when left out. */
+  temperature?: number
 }
 
 export interface StepsMove {
@@ -328,7 +330,7 @@ export function createSteps(design: StepsDesign): NodeFunction<any, any, any>[] 
         effects: NONE,
         budget: { modelCalls: 1, timeMs: 300_000 },
         prompts: { system: { version: 1, text: `${j.system}\n\n${UNTRUSTED_CONTENT_PROMPT}`, slots: [] } },
-        answer: { system: 'system', user: 'text', list: j.listKey, output: 'entries', maxTokens: j.maxTokens },
+        answer: { system: 'system', user: 'text', list: j.listKey, output: 'entries', maxTokens: j.maxTokens, ...(j.temperature !== undefined ? { temperature: j.temperature } : {}) },
         trust: { text: 'untrusted_external_content' },
         input: z.object({ text: z.string() }),
         output: z.object({ entries: z.array(entrySchemaForManifest(j.entry)) }),
@@ -340,7 +342,7 @@ export function createSteps(design: StepsDesign): NodeFunction<any, any, any>[] 
               { role: 'system', content: prompt('system') },
               { role: 'user', content: text },
             ],
-            { temperature: 0, maxTokens: j.maxTokens },
+            { temperature: j.temperature ?? 0, maxTokens: j.maxTokens },
           )
           const entries = readBatchEntries(answer, j.listKey, entry)
           if (!entries.length) throw new Error(NO_USABLE_ENTRY)

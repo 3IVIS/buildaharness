@@ -50,8 +50,6 @@ export function planSteps(d: AppDesign): StepsPlan {
 
   const judgements: Record<string, StepsJudgement> = {}
   for (const [name, j] of Object.entries(d.judgements ?? {})) {
-    // The exports send temperature 0 (the compilers' model call); another value would be dropped without a word.
-    if (j.temperature !== undefined && j.temperature !== 0) bad(`judgements.${name}.temperature`, `${j.temperature} cannot be exported: an export asks the model at temperature 0. Set 0, or remove it.`)
     for (const [key, p] of Object.entries(j.entry.properties)) {
       if (p.enum && p.type !== 'string') bad(`judgements.${name}.entry.properties.${key}`, `an enum on a ${p.type} cannot be checked by an export; give the property type "string"`)
     }
@@ -65,6 +63,7 @@ export function planSteps(d: AppDesign): StepsPlan {
       entry: { properties: j.entry.properties, required: j.entry.required ?? [] },
       ...(j.batch_size !== undefined ? { batchSize: j.batch_size } : {}),
       maxTokens: j.max_tokens ?? DEFAULT_MAX_TOKENS,
+      ...(j.temperature !== undefined ? { temperature: j.temperature } : {}),
     }
   }
 

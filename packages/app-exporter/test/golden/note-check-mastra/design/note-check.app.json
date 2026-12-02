@@ -108,7 +108,7 @@
       },
       "batch_size": 3,
       "max_tokens": 1024,
-      "temperature": 0
+      "temperature": 0.2
     }
   },
   "actions": {

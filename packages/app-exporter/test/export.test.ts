@@ -90,7 +90,7 @@ describe('the export of the document app', () => {
     const r = exportDesign(doc, { runtime: 'langgraph' })
     const judge = JSON.parse(file(r, 'manifest.json')).nodes.find((n: any) => n.id === 'doc-triage.needs_action.judge')
     expect(judge.kind).toBe('model')
-    expect(judge.answer).toEqual({ system: 'system', user: 'text', list: 'judged', output: 'entries', maxTokens: 2048 })
+    expect(judge.answer).toEqual({ system: 'system', user: 'text', list: 'judged', output: 'entries', maxTokens: 2048, temperature: 0 })
     expect(judge.prompts.system.text).toContain('You review documents')
     expect(judge.prompts.system.text).toContain('<untrusted_external_content>')
     expect(Object.keys(judge.output.properties.entries.items.properties)).toEqual(['documentId', 'needsAction', 'reason', 'due'])
@@ -136,7 +136,6 @@ describe('the export of the document app', () => {
 
   it('exports another design, with no decision and no apply flow', () => {
     const d = notes()
-    d.judgements.keep_or_drop.temperature = 0
     const r = exportDesign(d, { runtime: 'microsoft_agent_framework' })
     expect(r.flows.map((f) => f.name)).toEqual(['check', 'notes'])
     expect(r.warnings.some((w) => w.includes('does not include microsoft_agent_framework'))).toBe(true)

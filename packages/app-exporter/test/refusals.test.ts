@@ -32,8 +32,8 @@ describe('the framework', () => {
 })
 
 describe('parts and support', () => {
-  it('exports the document app to LangGraph and CrewAI with the shipped descriptions: parts.file_move has its decision cases there', () => {
-    for (const runtime of ['langgraph', 'crewai'] as const) {
+  it('exports the document app to LangGraph, CrewAI and Microsoft Agent Framework with the shipped descriptions: parts.file_move has its decision cases there', () => {
+    for (const runtime of ['langgraph', 'crewai', 'microsoft_agent_framework'] as const) {
       expect(exportDesign(docTriage(), { runtime, catalogue: loadPartCatalogue() }).flows.map((f) => f.name)).toContain('apply_move')
     }
   })
@@ -44,17 +44,15 @@ describe('parts and support', () => {
     expect(e.issues[0]!.message).toContain('not supported in mastra')
   })
 
-  it('refuses a part no case has run in Microsoft Agent Framework: the message says so', () => {
-    const e = refused(docTriage(), { runtime: 'microsoft_agent_framework', ...shipped() })
-    expect(e.issues.length).toBeGreaterThan(0)
+  it('refuses a part no case has run in Mastra: the message says so', () => {
+    const e = refused(docTriage(), { runtime: 'mastra', ...shipped() })
     expect(paths(e)).toEqual(['decisions.move.part', 'decisions.undo.part'])
-    expect(e.issues.every((i) => i.message.includes('not supported in microsoft_agent_framework (support: missing)'))).toBe(true)
-    expect(e.issues.every((i) => i.message.includes('no test has run it in microsoft_agent_framework yet'))).toBe(true)
+    expect(e.issues.every((i) => i.message.includes('not supported in mastra (support: missing)'))).toBe(true)
+    expect(e.issues.every((i) => i.message.includes('no test has run it in mastra yet'))).toBe(true)
   })
 
   it.each(['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework'] as const)('exports the note-check design to %s with the shipped descriptions', (runtime) => {
     const d = notes()
-    d.judgements.keep_or_drop.temperature = 0
     expect(exportDesign(d, { runtime, ...shipped() }).flows.length).toBeGreaterThan(0)
   })
 
@@ -90,12 +88,6 @@ describe('parts and support', () => {
 })
 
 describe('what an export cannot say', () => {
-  it('refuses a temperature other than 0: the compilers ask at 0 and would drop it', () => {
-    const d = docTriage()
-    d.judgements.needs_action.temperature = 0.4
-    expect(refused(d).issues).toEqual([{ path: 'judgements.needs_action.temperature', message: expect.stringContaining('temperature 0') }])
-  })
-
   it('refuses an enum on a number: the export\'s answer checker reads enums of strings only', () => {
     const d = docTriage()
     d.judgements.needs_action.entry.properties.score = { type: 'integer', enum: ['1', '2'] }

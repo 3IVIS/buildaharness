@@ -1,13 +1,13 @@
 """The Mastra export of an app design (packages/app-exporter), run in Mastra.
 
-The exporter writes the note-check design (the generator's second example, with its temperature at 0 as an export has
-it) with `--bundle`: the flows import their code steps from host/mastra-steps.mjs, so no node service runs. The model is
-scripted. The export must ask the model what the design says, at temperature 0, and end with the notes judged
+The exporter writes the note-check design (the generator's second example, with its temperature of 0.2) with
+`--bundle`: the flows import their code steps from host/mastra-steps.mjs, so no node service runs. The model is
+scripted. The export must ask the model what the design says, at temperature 0.2, and end with the notes judged
 and recorded.
 
 Runs the shared parts parts.documents and parts.judge_batch in Mastra
 (spec/support.json part_cases cites this file; `partial`:
-no decisions, temperature fixed at 0).
+no decisions).
 
 Needs the repository's Mastra runner packages (mastra-runner/node_modules), esbuild and a built exporter
 (`npm run build -w packages/app-exporter`); it is skipped without them.
@@ -71,7 +71,6 @@ def _verdicts(body: dict) -> str:
 def exported(tmp_path_factory) -> Path:
     work = tmp_path_factory.mktemp("note-check")
     design = json.loads(DESIGN.read_text())
-    design["judgements"]["keep_or_drop"]["temperature"] = 0  # an export asks at 0
     design_file = work / "note-check.app.json"
     design_file.write_text(json.dumps(design))
     out = work / "export"
@@ -122,7 +121,7 @@ def test_the_check_flow_judges_the_notes_and_records_them(exported: Path, tmp_pa
     asked = [r["body"] for r in requests if r["path"].endswith("/chat/completions")]
     assert len(asked) == 1  # three notes, one batch
     assert asked[0]["model"] == "gpt-5-mini"
-    assert asked[0]["temperature"] == 0
+    assert asked[0]["temperature"] == 0.2
     assert asked[0]["messages"][0]["content"].startswith("You sort notes")
     for text in NOTES.values():
         assert text in asked[0]["messages"][-1]["content"]

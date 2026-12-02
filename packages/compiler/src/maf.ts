@@ -905,14 +905,14 @@ return ${out_expr}
       resolve: (path) => `_resolve(state, ${repr(path)})`,
       result: (updates) => `return ${updates}`,
       call: (args) => `await asyncio.to_thread(call_node, ${args})`,
-      ask: ({ system, user, maxTokens }) => [
+      ask: ({ system, user, maxTokens, temperature }) => [
         `_kernel = _make_kernel(${repr(model)})`,
         '_history = ChatHistory()',
         `_history.add_message(ChatMessageContent(role=AuthorRole.SYSTEM, content=${pyStr(system)}))`,
         `_history.add_message(ChatMessageContent(role=AuthorRole.USER, content=${user}))`,
         '_service = _kernel.get_service()',
         '_settings = _service.get_prompt_execution_settings_class()()',
-        '_settings.temperature = 0.0',
+        `_settings.temperature = ${temperature}`,
         `_settings.max_tokens = ${maxTokens}`,
         '_reply = await _service.get_chat_message_contents(_history, settings=_settings)',
         "_text = str(_reply[0]) if _reply else ''",

@@ -90,7 +90,8 @@
         "user": "text",
         "list": "verdicts",
         "output": "entries",
-        "maxTokens": 1024
+        "maxTokens": 1024,
+        "temperature": 0.2
       },
       "settings": {},
       "trust": {

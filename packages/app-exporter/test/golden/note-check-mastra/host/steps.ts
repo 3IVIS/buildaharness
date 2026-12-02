@@ -56,7 +56,8 @@ export const STEPS: StepsDesign = {
         ]
       },
       "batchSize": 3,
-      "maxTokens": 1024
+      "maxTokens": 1024,
+      "temperature": 0.2
     }
   },
   "decisions": {},

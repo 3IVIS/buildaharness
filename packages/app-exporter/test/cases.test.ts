@@ -4,7 +4,6 @@
 // what became of each item and the files on disk afterwards must be the same.
 import { assertCase, parseCase, runCase } from '@buildaharness/runtime/testkit'
 import { describe, expect, it } from 'vitest'
-import { exportDesign } from '../src/export.js'
 import { planSteps } from '../src/plan.js'
 import { validateDesignShape } from '@buildaharness/flow-spec/design'
 import { caseFiles, caseText, docTriage, exportDesign } from './designs.js'

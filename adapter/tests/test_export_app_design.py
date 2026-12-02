@@ -7,12 +7,11 @@ the case expects, which the same case already gets from the export's lowered flo
 (packages/app-exporter/test/cases.test.ts, notes.test.ts).
 
 Designs: the guide's note-check (docs/app-from-parts/README.md section 3) and the generator's notes example. Both
-ask the model at temperature 0.2, which an export cannot carry (the compilers ask at 0), so they are exported with 0
-and no call may ask for more.
+ask the model at temperature 0.2, which the exports pass to the model call.
 
 Runs the shared parts parts.documents and parts.judge_batch in LangGraph, CrewAI and Microsoft Agent Framework
 (spec/support.json part_cases cites this file;
-the level is `partial`, never `supported`: temperature is fixed at 0 and CrewAI sends no token limit).
+the level is `partial`, never `supported`: a case is checked in each framework as far as it can be observed.
 
 Reports which (part, framework) pairs passed which named case at the end of the run. Nothing here marks a part as
 supported. Needs the built packages and the frameworks, so it is skipped unless EXPORT_BASELINE=1, and for a
@@ -54,11 +53,6 @@ BUILT = [
 # the framework's Python package, to know whether it is installed
 FRAMEWORKS = {"langgraph": "langgraph", "crewai": "crewai", "microsoft_agent_framework": "semantic_kernel"}
 
-# The CrewAI compiler's model object takes neither temperature nor max tokens, so a limit in the design never
-# reaches the model.
-# Its cases are checked without maxTokens, and test_the_export_sends_the_token_limit records the gap.
-NO_MAX_TOKENS = {"crewai"}
-
 PASSED: dict[tuple[str, str], set[str]] = {}
 
 
@@ -85,10 +79,7 @@ CASES = [(name, case["name"]) for name, (_, cases) in DESIGNS.items() for case i
 
 
 def _prepared(name: str) -> dict:
-    design = json.loads(json.dumps(DESIGNS[name][0]))
-    for judgement in design["judgements"].values():
-        judgement["temperature"] = 0
-    return design
+    return json.loads(json.dumps(DESIGNS[name][0]))
 
 
 def _case(design: str, case: str) -> dict:
@@ -274,15 +265,13 @@ def test_the_export_passes_the_case(runtime, design, case, exports, tmp_path_fac
     out = _export(exports, tmp_path_factory, design, runtime)
     spec = _prepared(design)
     c = json.loads(json.dumps(_case(design, case)))
-    # the export asks at 0, the case at the app's own temperature: no call may ask for more; the case omits it
-    for call in c["expect"].get("calls", []):
-        call.pop("temperature", None)
-        if runtime in NO_MAX_TOKENS:
-            call.pop("maxTokens", None)
     observed, used = _drive(out, runtime, spec, c, tmp_path)
     assert observed["unmatched"] == []
-    # (langchain-openai leaves the temperature out of requests for gpt-5 models, so it is 0 or not sent)
-    assert all(call.get("temperature", 0) == 0 for call in observed["calls"]), observed["calls"]
+    # langchain-openai leaves the temperature out of requests for gpt-5 models (they take only the default): a call
+    # that sent none is not held to the case's; one that sent a temperature must send the case's
+    for want, got in zip(c["expect"].get("calls", []), observed["calls"], strict=False):
+        if "temperature" not in got:
+            want.pop("temperature", None)
     (tmp_path / "case.json").write_text(json.dumps(c))
     (tmp_path / "observed.json").write_text(json.dumps(observed))
     checked = subprocess.run(
@@ -303,8 +292,6 @@ def test_the_export_passes_the_case(runtime, design, case, exports, tmp_path_fac
 @pytest.mark.parametrize("runtime", list(FRAMEWORKS))
 def test_the_export_sends_the_token_limit(runtime, exports, tmp_path_factory, tmp_path) -> None:
     _skip_unless_ready(runtime)
-    if runtime in NO_MAX_TOKENS:
-        pytest.xfail(f"the {runtime} export does not send the judgement's max tokens (compiler: _make_llm)")
     out = _export(exports, tmp_path_factory, "guide", runtime)
     observed, _ = _drive(out, runtime, _prepared("guide"), _case("guide", "keeps and drops"), tmp_path)
     assert [call.get("maxTokens") for call in observed["calls"]] == [1024]

@@ -120,7 +120,7 @@ export function readmeFile(o: { design: AppDesign; steps: StepsDesign; runtime: 
   add('## What is not carried over', '')
   add('- **There is no spending cap.** The app stops at `' + (d.model?.cap_setting ?? 'its cap') + '`; an exported flow with a model call has none, and nothing here counts what is spent.')
   add('- No stop, progress or resume around the model calls, no settings screen, no command line and no app interface.')
-  add('- The model is reached the way the compiled code does it (one OpenAI-compatible endpoint, model `' + (d.model?.export_model ?? 'the compiler default') + '`, temperature 0), not through the app\'s backends.')
+  add('- The model is reached the way the compiled code does it (one OpenAI-compatible endpoint, model `' + (d.model?.export_model ?? 'the compiler default') + '`, the design\'s temperature, 0 when it names none), not through the app\'s backends.')
   add('- Batches run one at a time, whatever `concurrency` says. A framework\'s own SDK may retry a failed call (not checked).')
   add('- Support is `partial` for every part: the parts are claimed only as far as the cases that pass in this repository.', '')
   if (warnings.length) {

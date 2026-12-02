@@ -116,6 +116,8 @@ export interface ModelAnswer {
   list: string
   output: string
   maxTokens: number
+  /** What the model is asked at; 0 when left out. */
+  temperature?: number
 }
 
 export interface NodeDeclaration {

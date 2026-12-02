@@ -568,12 +568,12 @@ ${merge}
   }
 
   if (ntype === 'map_nodes') {
-    return wrap(PASSTHROUGH, RECORD, mastraMapStep(node as Record<string, any>, (path) => jsValue(path, 'state'), ({ system, user, maxTokens }) => [
+    return wrap(PASSTHROUGH, RECORD, mastraMapStep(node as Record<string, any>, (path) => jsValue(path, 'state'), ({ system, user, maxTokens, temperature }) => [
       'const { text } = await generateText({',
       `  model: _openaiProvider(${dumps(modelDefault)}),`,
       `  system: ${dumps(system)},`,
       `  prompt: ${user},`,
-      '  temperature: 0,',
+      `  temperature: ${temperature},`,
       `  maxTokens: ${maxTokens},`,
       '})',
     ]))

@@ -395,7 +395,8 @@
         "user": "text",
         "list": "judged",
         "output": "entries",
-        "maxTokens": 2048
+        "maxTokens": 2048,
+        "temperature": 0
       },
       "settings": {},
       "trust": {

@@ -2,19 +2,20 @@
 
 The design is packages/doc-triage-reference/design/doc-triage.app.json and the cases are its cases 10 to 14 (the test
 kit's format). An action with a decision is exported as two flows: `plan_<action>` stages the plan, `apply_<action>`
-takes the pending id and the fingerprint. Both run in the real framework (LangGraph, CrewAI), their code steps in the
-real node service, and the model is scripted from the case. Approval is the node service's: the apply step fails the
-first time and records what is waiting, the operator (here: this test, through the service's command line) approves or
-denies it, and the flow is run again with the same BUILDAHARNESS_RUN_ID. What the case expects is compared by the test
-kit's own `checkCase`, as the same case is in packages/app-exporter/test/cases.test.ts.
+takes the pending id and the fingerprint. Both run in the real framework (LangGraph, CrewAI, Microsoft Agent
+Framework), their code steps in the real node service, and the model is scripted from the case. Approval is the node
+service's: the apply step fails the first time and records what is waiting, the operator (here: this test, through the
+service's command line) approves or denies it, and the flow is run again with the same BUILDAHARNESS_RUN_ID. What the
+case expects is compared by the test kit's own `checkCase`, as the same case is in packages/app-
+exporter/test/cases.test.ts.
 
-parts.file_move is `missing` in spec/support.json until these cases pass, so the export is written by
+parts.file_move was `missing` in spec/support.json until these cases passed, so the export is written by
 tests/exports/export_with_move.mjs, which claims the part `partial` for the framework being exported (the exporter's
 `catalogue` option). The command line has no such switch.
 
 Reports which (part, framework) pairs passed which named case at the end of the run (spec/support.json part_cases cites
 this file). Needs the built packages and the frameworks, so it is skipped unless EXPORT_BASELINE=1, and for a framework
-that is not installed. Microsoft Agent Framework and Mastra are not run here.
+that is not installed. Mastra is not run here (its compiler cannot import a step that needs approval).
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ BUILT = [
     ROOT / "packages" / "node-service" / "dist" / "service.mjs",
     ROOT / "packages" / "app-exporter" / "dist" / "index.js",
 ]
-FRAMEWORKS = {"langgraph": "langgraph", "crewai": "crewai"}
+FRAMEWORKS = {"langgraph": "langgraph", "crewai": "crewai", "microsoft_agent_framework": "semantic_kernel"}
 # The CrewAI compiler's model object sends no token limit, so its cases are checked without maxTokens.
 NO_MAX_TOKENS = {"crewai"}
 CASE_NAMES = (

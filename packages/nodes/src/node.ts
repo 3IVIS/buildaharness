@@ -45,6 +45,8 @@ function checkDeclaration(spec: NodeSpec<ObjectSchema, ObjectSchema, ObjectSchem
     if (!(user in spec.input.shape)) fail(`answer names "${user}", which is not an input field`)
     if (Object.keys(spec.output.shape).join() !== output) fail(`answer must name the one output field`)
     if (!(maxTokens > 0)) fail('answer.maxTokens must be above zero')
+    const { temperature } = spec.answer
+    if (temperature !== undefined && !(temperature >= 0 && temperature <= 2)) fail('answer.temperature must be between 0 and 2')
   }
   if (spec.effects.level === 'irreversible' && spec.approval !== 'required') fail('irreversible effects need approval: "required"')
   if (spec.budget.modelCalls > 0 && !spec.ports.includes('model')) fail('a model call budget needs the model port')

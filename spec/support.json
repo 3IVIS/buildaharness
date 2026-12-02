@@ -147,7 +147,7 @@
     "parts.cli_terminal": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.documents": { "langgraph": "partial", "crewai": "partial", "mastra": "partial", "microsoft_agent_framework": "partial" },
     "parts.file_changes": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
-    "parts.file_move": { "langgraph": "partial", "crewai": "partial", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.file_move": { "langgraph": "partial", "crewai": "partial", "mastra": "missing", "microsoft_agent_framework": "partial" },
     "parts.file_settings_store": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.git_exclude": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.job": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
@@ -178,7 +178,7 @@
   },
   "part_cases": {
     "parts.documents": { "langgraph": "adapter/tests/test_export_app_design.py", "crewai": "adapter/tests/test_export_app_design.py", "mastra": "adapter/tests/test_export_app_design_mastra.py", "microsoft_agent_framework": "adapter/tests/test_export_app_design.py" },
-    "parts.file_move": { "langgraph": "adapter/tests/test_export_app_design_decisions.py", "crewai": "adapter/tests/test_export_app_design_decisions.py" },
+    "parts.file_move": { "langgraph": "adapter/tests/test_export_app_design_decisions.py", "crewai": "adapter/tests/test_export_app_design_decisions.py", "microsoft_agent_framework": "adapter/tests/test_export_app_design_decisions.py" },
     "parts.judge_batch": { "langgraph": "adapter/tests/test_export_app_design.py", "crewai": "adapter/tests/test_export_app_design.py", "mastra": "adapter/tests/test_export_app_design_mastra.py", "microsoft_agent_framework": "adapter/tests/test_export_app_design.py" }
   },
   "edges": {

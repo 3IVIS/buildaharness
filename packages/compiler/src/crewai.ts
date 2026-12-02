@@ -802,8 +802,8 @@ function stepBody(spec: RawSpec, node: Node, graph: Routing, warnings: string[])
     return pythonMapStep(node, {
       resolve: (path) => `_resolve(${repr(path)})`,
       result: (updates) => `return _set(${updates})`,
-      ask: ({ system, user }) => [
-        `_llm = _make_llm(${repr(model)})`,
+      ask: ({ system, user, maxTokens, temperature }) => [
+        `_llm = _make_llm(${repr(model)}, temperature=${temperature}, max_tokens=${maxTokens})`,
         '_llm = LLM(model=_llm) if isinstance(_llm, str) else _llm',
         `_text = str(_llm.call([{'role': 'system', 'content': ${repr(system)}}, {'role': 'user', 'content': ${user}}]))`,
       ],
@@ -1041,12 +1041,20 @@ import os
 # removed.  Enable memory via Crew(memory=True); see gen_crew() below.
 
 
-def _make_llm(model: str):
-    """Return an LLM object with Ollama routing when OPENAI_BASE_URL is set, else model string."""
+def _make_llm(model: str, temperature: float = None, max_tokens: int = None):
+    """Return an LLM object with Ollama routing when OPENAI_BASE_URL is set, else model string.
+    A temperature or token limit asked for needs an LLM object, so it is made without the base URL too."""
     _base_url = os.environ.get("OPENAI_BASE_URL", "")
     _api_key  = os.environ.get("OPENAI_API_KEY", "")
+    _extra = {}
+    if temperature is not None:
+        _extra["temperature"] = temperature
+    if max_tokens is not None:
+        _extra["max_tokens"] = max_tokens
     if _base_url:
-        return LLM(model=model, base_url=_base_url, api_key=_api_key or "ollama", timeout=300)
+        return LLM(model=model, base_url=_base_url, api_key=_api_key or "ollama", timeout=300, **_extra)
+    if _extra and model:
+        return LLM(model=model, **_extra)
     return model or None
 # _inputs is injected into this namespace by run_api before exec().
 # The try/except guard preserves the injected value; standalone runs fall back to {}.

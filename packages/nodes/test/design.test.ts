@@ -244,10 +244,8 @@ describe('what the generator refuses', () => {
     expectIssue(issues, 'decisions.move.part', 'is not supported in mastra (support: missing)')
     // parts.documents and parts.judge_batch have cases in mastra (partial), so the review action is only refused where none ran
     expect(issues.some((i) => i.path.startsWith('actions.'))).toBe(false)
-    // Microsoft Agent Framework runs the same two parts (partial); the decision's part has no case there
-    const maf = check(() => {}, { exportTo: ['microsoft_agent_framework'] })
-    expectIssue(maf, 'decisions.move.part', 'is not supported in microsoft_agent_framework (support: missing)')
-    expect(maf.some((i) => i.path.startsWith('actions.'))).toBe(false)
+    // Microsoft Agent Framework runs all three parts (partial): nothing is refused
+    expect(check(() => {}, { exportTo: ['microsoft_agent_framework'] })).toEqual([])
     const supported = structuredClone(catalogue)
     for (const p of supported.parts) p.support = { mastra: 'partial' }
     expect(validateDesign(design, supported, { exportTo: ['mastra'] }).ok).toBe(true)

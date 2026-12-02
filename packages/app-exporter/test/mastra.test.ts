@@ -5,22 +5,14 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { exportDesign } from '../src/index.js'
 import { exportDesign, notes } from './designs.js'
 
 const here = join(dirname(fileURLToPath(import.meta.url)), 'golden')
 const dir = join(here, 'note-check-mastra')
 const OWN = (path: string): boolean => /^(flows\/|host\/mastra-steps\.ts|host\/steps\.ts|mastra\/|package\.json|manifest\.json|export\.json|README\.md|design\/)/.test(path)
 
-/** The design's temperature is 0.2; the compilers ask at 0 and the exporter refuses anything else. */
-const atZero = (): any => {
-  const d = notes()
-  d.judgements.keep_or_drop.temperature = 0
-  return d
-}
-
 describe('the Mastra export of the note-check design', () => {
-  const result = exportDesign(atZero(), { runtime: 'mastra' })
+  const result = exportDesign(notes(), { runtime: 'mastra' })
   const file = (path: string): string => result.files.find((f) => f.path === path)!.content
 
   it('writes one module per flow, the steps module source and a package.json, and no Python and no host.ts', () => {
@@ -68,11 +60,7 @@ describe('the Mastra export of the note-check design', () => {
   })
 
   it('gives the same bytes every time', () => {
-    expect(exportDesign(atZero(), { runtime: 'mastra' }).files).toEqual(result.files)
-  })
-
-  it('refuses the design as it stands, for its temperature', () => {
-    expect(() => exportDesign(notes(), { runtime: 'mastra' })).toThrow(/temperature 0/)
+    expect(exportDesign(notes(), { runtime: 'mastra' }).files).toEqual(result.files)
   })
 
   describe('the files the exporter writes itself equal the stored ones (UPDATE_GOLDENS=1 rewrites them)', () => {

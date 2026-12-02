@@ -1124,8 +1124,8 @@ return ${outExpr}
     const lines = pythonMapStep(node as Record<string, any>, {
       resolve: (path) => `_resolve(state, ${repr(path)})`,
       result: (updates) => `return ${updates}`,
-      ask: ({ system, user, maxTokens }) => [
-        `_llm = _make_llm(${repr(modelDefault)}, temperature=0.0, max_tokens=${maxTokens})`,
+      ask: ({ system, user, maxTokens, temperature }) => [
+        `_llm = _make_llm(${repr(modelDefault)}, temperature=${temperature}, max_tokens=${maxTokens})`,
         `_response = _invoke_with_trace(${repr(nid)}, ${repr(modelDefault)}, _llm, [SystemMessage(content=${pyStr(system)}), HumanMessage(content=${user})])`,
         '_text = _response.content if isinstance(_response.content, str) else str(_response.content)',
       ],

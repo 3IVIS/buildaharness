@@ -14,7 +14,7 @@ export interface CatalogueNode {
   approval?: string
   support: Record<string, string>
   prompts?: Record<string, { text: string; slots: string[] }>
-  answer?: { system: string; user: string; list: string; output: string; maxTokens: number }
+  answer?: { system: string; user: string; list: string; output: string; maxTokens: number; temperature?: number }
   input?: Json
   output?: Json
 }
@@ -219,7 +219,7 @@ export function pythonNodeStep(
 interface ResolvedStep {
   use: Node
   /** Set for a model step: what to generate it from. */
-  model?: { ref: string; system: string; user: string; list: string; output: string; maxTokens: number; input: Json; item: Json }
+  model?: { ref: string; system: string; user: string; list: string; output: string; maxTokens: number; temperature?: number; input: Json; item: Json }
 }
 
 function resolveSteps(node: Node): ResolvedStep[] {
@@ -294,6 +294,8 @@ export interface PythonModelCall {
   /** A Python expression for the user message. */
   user: string
   maxTokens: number
+  /** What the node asks at; 0 when it says nothing. */
+  temperature: number
 }
 
 export interface PythonTarget {
@@ -325,7 +327,7 @@ export function pythonMapStep(node: Node, { resolve, result, call = (args) => `c
     return [
       ...lines,
       `_in = _bah_read(_in, ${repr(model.input)}, 'input')`,
-      ...ask({ system: model.system, user: `_in[${repr(model.user)}]`, maxTokens: model.maxTokens }),
+      ...ask({ system: model.system, user: `_in[${repr(model.user)}]`, maxTokens: model.maxTokens, temperature: model.temperature ?? 0 }),
       '_answer = _bah_json(_text)',
       `_listed = _answer.get(${repr(model.list)}) if isinstance(_answer, dict) else None`,
       '_kept = []',
@@ -438,7 +440,7 @@ const MASTRA_READERS = `    const at = (value, path) => path.reduce((v, key) => 
     }`
 
 /** The body of a Mastra map_nodes step. `ask` is the lines that leave the model's answer in `text`. */
-export function mastraMapStep(node: Node, value: (path: string) => string, ask: (request: { system: string; user: string; maxTokens: number }) => string[]): string {
+export function mastraMapStep(node: Node, value: (path: string) => string, ask: (request: { system: string; user: string; maxTokens: number; temperature: number }) => string[]): string {
   const path = (from: string) => dumps(from.split('.').slice(2))
   const expression = (from: string) => {
     if (from.startsWith('$.item')) return `at(item, ${path(from)})`
@@ -454,7 +456,7 @@ export function mastraMapStep(node: Node, value: (path: string) => string, ask: 
     return [
       `{`,
       `  const input = read(${input}, ${dumps(model.input)}, 'input')`,
-      ...ask({ system: model.system, user: `input[${dumps(model.user)}]`, maxTokens: model.maxTokens }).map((line) => `  ${line}`),
+      ...ask({ system: model.system, user: `input[${dumps(model.user)}]`, maxTokens: model.maxTokens, temperature: model.temperature ?? 0 }).map((line) => `  ${line}`),
       `  const listed = parse(text)?.[${dumps(model.list)}]`,
       `  const kept = (Array.isArray(listed) ? listed : []).flatMap((entry) => { try { return [read(entry, ${dumps(model.item)}, 'entry')] } catch { return [] } })`,
       `  if (!kept.length) throw new Error(${dumps(`${model.ref}: the answer held no usable entry`)})`,

@@ -4850,12 +4850,13 @@
         "langgraph": "partial",
         "crewai": "partial",
         "mastra": "missing",
-        "microsoft_agent_framework": "missing"
+        "microsoft_agent_framework": "partial"
       },
       "id": "parts.file_move",
       "supportCases": {
         "langgraph": "adapter/tests/test_export_app_design_decisions.py",
-        "crewai": "adapter/tests/test_export_app_design_decisions.py"
+        "crewai": "adapter/tests/test_export_app_design_decisions.py",
+        "microsoft_agent_framework": "adapter/tests/test_export_app_design_decisions.py"
       },
       "description": "Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it.",
       "kind": "code",

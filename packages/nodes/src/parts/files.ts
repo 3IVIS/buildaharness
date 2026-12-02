@@ -76,8 +76,8 @@ export const filesParts = [
     // Only the two Python frameworks have run it: the decision cases of the document app (move approved, declined, refused after a change, undo,
     // undo leaves an edited file alone) through the exported plan_* and apply_* flows, with approval in the node service. Mastra cannot ask a
     // person for approval from an imported step, and Microsoft Agent Framework has no case yet.
-    support: { langgraph: 'partial', crewai: 'partial', mastra: 'missing', microsoft_agent_framework: 'missing' },
-    supportCases: { langgraph: DECISION_CASES, crewai: DECISION_CASES },
+    support: { langgraph: 'partial', crewai: 'partial', mastra: 'missing', microsoft_agent_framework: 'partial' },
+    supportCases: { langgraph: DECISION_CASES, crewai: DECISION_CASES, microsoft_agent_framework: DECISION_CASES },
     description: 'Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it.',
     kind: 'code',
     role: 'step',
