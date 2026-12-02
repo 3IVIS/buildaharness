@@ -49,7 +49,8 @@ export function withCatalogue<T>(catalogue: NodeCatalogue, work: () => T): T {
  * Code nodes imported instead of called over HTTP (Mastra only). `module` is the specifier written into the export's
  * `import`; `exports` maps `<node id>` or `<node id>@<version>` to the name of the function the module exports (default:
  * the node id with every character outside [A-Za-z0-9_$] written as `_`, so `docs.select` is `docs_select`).
- * A step function is `(input, { config, run_id, step }) => output | Promise<output>`.
+ * A step function is `(input, { config, run_id, step, approved? }) => output | Promise<output>`. A step that needs approval is
+ * called only after the run was suspended and resumed with `{ approved: true }`; `approved: true` is then in its context.
  */
 export interface CodeNodesImport {
   mode: 'import'
@@ -96,11 +97,11 @@ function importedCall(uses: Node[]): string {
   const names = Object.fromEntries(uses.map((use) => [`${use['node_id']}@${use['node_version']}`, exportName(String(use['node_id']), use['node_version'], option.exports)]))
   return `    const names = ${dumps(names)}
     const runId = process.env.BUILDAHARNESS_RUN_ID || (globalThis.__bahRunId ??= String(Date.now()) + '-' + String(Math.random()).slice(2))
-    const call = async (node, version, input, config, step) => {
+    const call = async (node, version, input, config, step, approved) => {
       // fatal: a step that is not exported fails the flow, also inside a map
       const fn = _codeNodes[names[node + '@' + version]]
       if (typeof fn !== 'function') throw Object.assign(new Error('the module has no step function ' + names[node + '@' + version] + ' for ' + node + '@' + version), { fatal: true })
-      const output = await fn(structuredClone(input), { config, run_id: runId, step })
+      const output = await fn(structuredClone(input), { config, run_id: runId, step, ...(approved ? { approved: true } : {}) })
       if (output === null || typeof output !== 'object' || Array.isArray(output)) throw new Error(node + ' did not answer with an object')
       return output
     }`
@@ -139,13 +140,14 @@ export function checkRegisteredNodes(spec: Record<string, any>, runtime: string,
     const fail = (detail: string): never => {
       throw new SpecError(`node '${node['id']}': ${detail}`)
     }
-    const known = (use: Node): CatalogueNode => {
+    // an imported code step that needs approval suspends the run for the host to decide (a registered_node on its own); inside a map it cannot
+    const known = (use: Node, inMap = false): CatalogueNode => {
       const found = find(catalogue, use)
       const ref = `${use['node_id']}@${use['node_version']}`
       if (!found) return fail(`there is no registered node ${ref}`)
       if ((found.support[runtime] ?? 'missing') === 'missing') fail(`${ref} does not support ${runtime}`)
       if (use['config'] !== undefined && !isObject(use['config'])) fail('config must be an object')
-      if (importing && found.kind === 'code' && found.approval && found.approval !== 'none') fail(`${ref} needs approval, which an imported step cannot ask for`)
+      if (importing && inMap && found.kind === 'code' && found.approval && found.approval !== 'none') fail(`${ref} needs approval, which a step imported into a map cannot ask for`)
       return found
     }
 
@@ -172,7 +174,7 @@ export function checkRegisteredNodes(spec: Record<string, any>, runtime: string,
     const earlier = new Set<string>()
     for (const step of steps as Node[]) {
       if (typeof step['id'] !== 'string' || !step['id'] || earlier.has(step['id'])) fail('every step needs an id of its own')
-      const found = known(step)
+      const found = known(step, true)
       for (const [field, from] of Object.entries(isObject(step['input_map']) ? step['input_map'] : {})) {
         const named = typeof from === 'string' ? STEP_PATH.exec(from) : null
         if (typeof from !== 'string' || !(STATE_PATH.test(from) || ITEM_PATH.test(from) || (named && earlier.has(named[1]!)))) {
@@ -396,14 +398,26 @@ const MASTRA_CALL = `    const url = process.env.NODE_SERVICE_URL ?? ''
 const given = (node: Node, value: (path: string) => string) => inputs(node).map(([field, from]) => `[${dumps(field)}, ${value(from)}]`)
 const present = (entries: string[]) => `Object.fromEntries([${entries.join(', ')}].filter(([, v]) => v !== null && v !== undefined))`
 
+/** The lines of an imported step that needs approval, after `input` is read: suspend, then run only once approved. */
+const APPROVAL_GATE = (node: Node): string => `    // needs approval: suspend with what is to be approved; the host resumes with { approved: true | false }, nothing else lets it run
+    if (resumeData === undefined || resumeData === null) {
+      await suspend({ approval: { node: ${dumps(`${node['node_id']}@${node['node_version']}`)}, step: ${dumps(node['id'])}, input } })
+      return state
+    }
+    if (resumeData.approved !== true) throw Object.assign(new Error(${dumps(`${node['node_id']}@${node['node_version']}`)} + ' was not approved'), { fatal: true })
+`
+
 /** The body of a Mastra step. `value` reads a state path from the step's `state`. */
 export function mastraNodeStep(node: Node, value: (path: string) => string): string {
   const taken = outputs(node).map(([field, key]) => `[${dumps(field)}, ${dumps(key)}]`)
+  const found = find(inUse, node)
+  // Approval is the host's: the run suspends with what is to be approved, and goes on only when it is resumed with { approved: true }.
+  const approval = codeImport && found?.kind === 'code' && found.approval === 'required' ? APPROVAL_GATE(node) : ''
   return `    // registered node, ${codeImport ? 'imported from the host module' : 'run by the node service'}
     const state = inputData ?? {}
 ${codeImport ? importedCall([node]) : MASTRA_CALL}
     const input = ${present(given(node, value))}
-    const output = await call(${dumps(node['node_id'])}, ${dumps(node['node_version'])}, input, ${dumps(node['config'] ?? {})}, ${dumps(node['id'])})
+${approval}    const output = await call(${dumps(node['node_id'])}, ${dumps(node['node_version'])}, input, ${dumps(node['config'] ?? {})}, ${dumps(node['id'])}${approval ? ', true' : ''})
     const updates = Object.fromEntries([${taken.join(', ')}].filter(([f]) => f in output).map(([f, k]) => [k, output[f]]))
     return { ...state, ...updates }`
 }

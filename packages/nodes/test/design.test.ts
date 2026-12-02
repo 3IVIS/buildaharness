@@ -240,12 +240,17 @@ describe('what the generator refuses', () => {
   })
 
   it('exports only where every part is supported', () => {
-    const issues = check(() => {}, { exportTo: ['mastra'] })
-    expectIssue(issues, 'decisions.move.part', 'is not supported in mastra (support: missing)')
-    // parts.documents and parts.judge_batch have cases in mastra (partial), so the review action is only refused where none ran
-    expect(issues.some((i) => i.path.startsWith('actions.'))).toBe(false)
-    // Microsoft Agent Framework runs all three parts (partial): nothing is refused
-    expect(check(() => {}, { exportTo: ['microsoft_agent_framework'] })).toEqual([])
+    // every part of the design has its cases in every framework (partial): nothing is refused
+    for (const runtime of ['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework']) expect(check(() => {}, { exportTo: [runtime] })).toEqual([])
+    // a part that is missing in a framework is refused there, at the decision that uses it; the actions with parts that have cases are not
+    const without = structuredClone(catalogue)
+    for (const p of without.parts) if (p.id === 'parts.file_move') p.support = { ...p.support, mastra: 'missing' }
+    const issues = validateDesign(design, without, { exportTo: ['mastra'] })
+    expect(issues.ok).toBe(false)
+    if (!issues.ok) {
+      expectIssue(issues.issues, 'decisions.move.part', 'is not supported in mastra (support: missing)')
+      expect(issues.issues.some((i) => i.path.startsWith('actions.'))).toBe(false)
+    }
     const supported = structuredClone(catalogue)
     for (const p of supported.parts) p.support = { mastra: 'partial' }
     expect(validateDesign(design, supported, { exportTo: ['mastra'] }).ok).toBe(true)

@@ -15,7 +15,8 @@ tests/exports/export_with_move.mjs, which claims the part `partial` for the fram
 
 Reports which (part, framework) pairs passed which named case at the end of the run (spec/support.json part_cases cites
 this file). Needs the built packages and the frameworks, so it is skipped unless EXPORT_BASELINE=1, and for a framework
-that is not installed. Mastra is not run here (its compiler cannot import a step that needs approval).
+that is not installed. Mastra is run in test_export_app_design_decisions_mastra.py (its apply step suspends and the
+host decides).
 """
 
 from __future__ import annotations

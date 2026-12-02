@@ -4,7 +4,7 @@
  * the thing itself or an icon.
  */
 import type React from 'react'
-import { createContext, useContext, useMemo, useReducer, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import partsFile from '@buildaharness/nodes/parts.json'
 import {
@@ -21,15 +21,22 @@ const isObj = (v: Json | undefined): v is { [k: string]: Json } => typeof v === 
 /** A value that turns into an input when clicked and commits on Enter or blur. Lists are comma separated. */
 function Editable({ value, onCommit, label }: { value: Json | undefined; onCommit: (v: Json | undefined) => void; label: string }) {
   const [editing, setEditing] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  // After a keyboard commit or cancel the input unmounts; hand focus back to the value so the keyboard user keeps their place.
+  useEffect(() => {
+    if (!editing && refocus.current) { refocus.current = false; button.current?.focus() }
+  }, [editing])
   const text = Array.isArray(value) ? value.join(', ') : value === undefined ? '' : String(value)
   if (!editing) {
     return (
-      <button className="ds-value" aria-label={`Edit ${label}`} onClick={() => setEditing(true)}>
+      <button ref={button} className="ds-value" aria-label={`Edit ${label}`} onClick={() => setEditing(true)}>
         {text === '' ? <em>empty</em> : text}
       </button>
     )
   }
-  const commit = (raw: string) => {
+  const commit = (raw: string, byKey = false) => {
+    refocus.current = byKey
     setEditing(false)
     if (raw === text) return
     if (raw.trim() === '') return onCommit(undefined)
@@ -42,7 +49,7 @@ function Editable({ value, onCommit, label }: { value: Json | undefined; onCommi
     <input
       className="ds-input" aria-label={label} autoFocus defaultValue={text}
       onBlur={(e) => commit(e.target.value)}
-      onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget.value); if (e.key === 'Escape') setEditing(false) }}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget.value, true); if (e.key === 'Escape') { refocus.current = true; setEditing(false) } }}
     />
   )
 }
@@ -570,21 +577,36 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
 }
 
 const CSS = `
-.ds-root{display:flex;flex-direction:column;height:100vh;background:var(--bg-base);color:var(--text-primary);font-size:13px}
-.ds-head{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border-subtle,#333)}
+.ds-root{--ds-ok:#047857;--ds-warn:#b45309;--ds-bad:#b91c1c;--ds-focus:#2563eb;display:flex;flex-direction:column;height:100vh;background:var(--bg-base);color:var(--text-primary);font-size:13px;overflow:auto}
+@media (prefers-color-scheme:dark){.ds-root{--ds-ok:#34d399;--ds-warn:#fbbf24;--ds-bad:#f87171;--ds-focus:#60a5fa}}
+:root[data-theme=dark] .ds-root{--ds-ok:#34d399;--ds-warn:#fbbf24;--ds-bad:#f87171;--ds-focus:#60a5fa}
+:root[data-theme=light] .ds-root{--ds-ok:#047857;--ds-warn:#b45309;--ds-bad:#b91c1c;--ds-focus:#2563eb}
+.ds-root *{box-sizing:border-box}
+.ds-root :is(button,input,select,summary,a):focus-visible{outline:2px solid var(--ds-focus);outline-offset:1px}
+.ds-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border-subtle,#333)}
 .ds-head h1{font-size:15px;margin:0}.ds-spacer{flex:1}
-.ds-body{display:grid;grid-template-columns:320px 1fr 340px;flex:1;min-height:0}
-.ds-col{overflow:auto;padding:12px;border-right:1px solid var(--border-subtle,#333)}
+.ds-body{display:grid;grid-template-columns:minmax(220px,320px) minmax(0,1fr) minmax(220px,340px);flex:1;min-height:0}
+.ds-col{overflow:auto;padding:12px;border-right:1px solid var(--border-subtle,#333);min-width:0;overflow-wrap:anywhere}
+@media (max-width:900px){
+.ds-body{grid-template-columns:minmax(0,1fr);flex:none;min-height:auto}
+.ds-col{overflow:visible;border-right:0;border-bottom:1px solid var(--border-subtle,#333)}
+.ds-key{min-width:0!important}
+}
 .ds-block{margin-bottom:16px}.ds-block h3,.ds-col h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-tertiary)}
 .ds-list{list-style:none;padding:0;margin:8px 0}.ds-list li{margin-bottom:6px}
-.ds-part{background:none;border:0;color:inherit;cursor:pointer;text-align:left;padding:2px 0}
+.ds-part{display:block;width:100%;background:none;border:0;color:inherit;cursor:pointer;text-align:left;padding:4px 0}
 .ds-detail{padding:4px 0 8px 10px}.ds-muted{color:var(--text-tertiary)}
-.ds-tag{font-size:10px;border:1px solid var(--border-subtle,#444);border-radius:8px;padding:0 6px;margin-left:4px}
-.ds-tag--ok,.ds-tag--full{color:#34d399}.ds-tag--partial{color:#fbbf24}.ds-tag--missing{color:#9ca3af}
-.ds-row{display:flex;gap:8px;align-items:center;margin:2px 0}.ds-key{color:var(--text-tertiary);min-width:110px}
-.ds-nest{margin-left:12px}.ds-value{background:none;border:0;border-bottom:1px dashed #666;color:inherit;cursor:text}
-.ds-input{background:var(--bg-overlay,#222);color:inherit;border:1px solid var(--border-subtle,#444);border-radius:4px;padding:2px 6px}
-.ds-refusal{color:#f87171;margin:4px 0}.ds-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+.ds-tag{display:inline-block;font-size:10px;border:1px solid var(--border-subtle,#444);border-radius:8px;padding:0 6px;margin:1px 0 1px 4px}
+.ds-tag--ok,.ds-tag--full{color:var(--ds-ok)}.ds-tag--partial{color:var(--ds-warn)}.ds-tag--missing{color:var(--text-tertiary)}
+.ds-row{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin:2px 0}.ds-key{color:var(--text-tertiary);min-width:110px;flex-shrink:0}
+.ds-nest{margin-left:12px;min-width:0}
+.ds-value{background:none;border:0;border-bottom:1px dashed var(--text-tertiary,#666);color:inherit;cursor:text;font:inherit;text-align:left;max-width:100%;overflow-wrap:anywhere;padding:1px 2px}
+.ds-value:hover{background:var(--bg-overlay,#222)}
+.ds-input{background:var(--bg-overlay,#222);color:inherit;border:1px solid var(--border-subtle,#444);border-radius:4px;padding:2px 6px;font:inherit;max-width:100%}
+.ds-root select{background:var(--bg-overlay,#222);color:inherit;border:1px solid var(--border-subtle,#444);border-radius:4px;padding:2px 4px;font:inherit;max-width:100%}
+.ds-add{margin:4px 0}.ds-add .ds-input{width:100%;max-width:260px}
+.ds-refusal{color:var(--ds-bad);margin:4px 0}.ds-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
 .ds-tab{background:none;border:1px solid var(--border-subtle,#444);color:inherit;border-radius:4px;padding:2px 8px;cursor:pointer}.ds-tab--on{background:var(--bg-overlay,#222)}
-.ds-steps{padding-left:18px}.ds-cond{border-left:2px solid var(--border-subtle,#444);padding-left:8px;margin:6px 0}
+.ds-steps{padding-left:18px}.ds-steps>li{margin:4px 0}.ds-cond{border-left:2px solid var(--border-subtle,#444);padding-left:8px;margin:6px 0}
+.ds-root summary{cursor:pointer}.ds-root details{margin:2px 0}
 `

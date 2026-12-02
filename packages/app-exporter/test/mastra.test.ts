@@ -52,7 +52,7 @@ describe('the Mastra export of the note-check design', () => {
     expect(Object.keys(pkg.dependencies)).toEqual(['@ai-sdk/openai', '@mastra/core', 'ai', 'zod'])
   })
 
-  it('has a README that says there is no node service and no decision', () => {
+  it('has a README that says there is no node service and how a decision is approved', () => {
     const readme = file('README.md')
     expect(readme).toContain('Mastra export')
     expect(readme).toContain('there is no node service')

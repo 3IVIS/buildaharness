@@ -30,9 +30,9 @@ Settings the steps read from the environment:
 | `NOTECHECK_FOLDER` | the folder of the port `notes` (required) |
 | `NOTECHECK_DATA_DIR` | where records are kept (default `./.note-check-data`) |
 
-## Decisions
+## Approving a decision
 
-A step imported into Mastra cannot ask a person for approval, so an action with a decision is not exported to Mastra; export the others with `--only`.
+This design has no decision, so nothing in this export changes a file.
 
 ## What is not carried over
 

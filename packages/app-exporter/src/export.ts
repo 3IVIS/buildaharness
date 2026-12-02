@@ -122,11 +122,6 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
     if (other) issues.push({ path: `actions.${f.action}`, message: `would be exported as "${f.name}", which "${other}" already is. Rename one action.` })
     seen.set(f.name, f.action)
   }
-  if (runtime === 'mastra') {
-    for (const f of flows) {
-      if (f.role === 'apply') issues.push({ path: `actions.${f.action}`, message: `a decision needs a person's approval, which a step imported into Mastra cannot ask for; export the action without its decision (--only) or choose another framework` })
-    }
-  }
   if (issues.length) throw new ExportError('The design cannot be exported:', issues)
 
   // the manifest the compilers read is made by the same steps that run

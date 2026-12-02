@@ -19,10 +19,12 @@ function refused(design: unknown, options: Parameters<typeof exportDesign>[1] = 
 const paths = (e: ExportError): string[] => e.issues.map((i) => i.path)
 
 describe('the framework', () => {
-  it('refuses a Mastra export of an action with a decision: an imported step cannot ask for approval', () => {
-    const issues = refused(docTriage(), { runtime: 'mastra' }).issues
-    expect(issues.map((i) => i.path)).toEqual(['actions.move', 'actions.undo'])
-    expect(issues.every((i) => i.message.includes('cannot ask for'))).toBe(true)
+  it('exports an action with a decision to Mastra: the apply step suspends for the host to approve', () => {
+    const result = exportDesign(docTriage(), { runtime: 'mastra' })
+    const apply = result.files.find((f) => f.path === 'mastra/apply_move.mjs')!.content
+    expect(apply).toContain('await suspend({ approval:')
+    expect(apply).toContain('resumeData.approved !== true')
+    expect(result.files.find((f) => f.path === 'host/mastra-steps.ts')!.content).toContain('approve: async () => context.approved === true')
   })
 
   it('refuses a name that is no framework, and lists the ones there are', () => {
@@ -32,20 +34,19 @@ describe('the framework', () => {
 })
 
 describe('parts and support', () => {
-  it('exports the document app to LangGraph, CrewAI and Microsoft Agent Framework with the shipped descriptions: parts.file_move has its decision cases there', () => {
-    for (const runtime of ['langgraph', 'crewai', 'microsoft_agent_framework'] as const) {
-      expect(exportDesign(docTriage(), { runtime, catalogue: loadPartCatalogue() }).flows.map((f) => f.name)).toContain('apply_move')
+  it('exports the document app to every framework with the shipped descriptions: parts.file_move has its decision cases in each', () => {
+    for (const runtime of ['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework'] as const) {
+      expect(exportDesign(docTriage(), { runtime, ...shipped() }).flows.map((f) => f.name)).toContain('apply_move')
     }
   })
 
-  it('refuses a part whose support is missing in the shipped descriptions: parts.file_move has no case in Mastra', () => {
-    const e = refused(docTriage(), { runtime: 'mastra', catalogue: loadPartCatalogue() })
-    expect(paths(e)).toEqual(['decisions.move.part', 'decisions.undo.part'])
-    expect(e.issues[0]!.message).toContain('not supported in mastra')
-  })
-
-  it('refuses a part no case has run in Mastra: the message says so', () => {
-    const e = refused(docTriage(), { runtime: 'mastra', ...shipped() })
+  it('refuses a part whose support is missing in a framework, and says no test has run it there', () => {
+    const catalogue = loadPartCatalogue()
+    const without = {
+      ...catalogue,
+      parts: catalogue.parts.map((p) => (p.id === 'parts.file_move' ? { ...p, support: { ...p.support, mastra: 'missing' as const }, supportCases: {} } : p)),
+    }
+    const e = refused(docTriage(), { runtime: 'mastra', catalogue: without })
     expect(paths(e)).toEqual(['decisions.move.part', 'decisions.undo.part'])
     expect(e.issues.every((i) => i.message.includes('not supported in mastra (support: missing)'))).toBe(true)
     expect(e.issues.every((i) => i.message.includes('no test has run it in mastra yet'))).toBe(true)

@@ -89,7 +89,7 @@ describe('code steps imported into the Mastra export (code_nodes)', () => {
     expect(compileSpec(none, 'mastra', catalogue, imported).code).not.toContain('_codeNodes')
   })
 
-  it('refuses other targets, a bad option, and a step that needs approval', () => {
+  it('refuses other targets, a bad option, and a map step that needs approval', () => {
     const refused = (runtime: string, option: unknown, nodes = catalogue) => {
       try {
         compileSpec(flow(), runtime, nodes, option)
@@ -103,7 +103,19 @@ describe('code steps imported into the Mastra export (code_nodes)', () => {
     expect(refused('mastra', { mode: 'import' })).toContain('code_nodes.module')
     expect(refused('mastra', { ...imported, module: './a\nb' })).toContain('code_nodes.module')
     expect(refused('mastra', { ...imported, exports: { 'test.counter': 'a-b' } })).toContain('must be an identifier')
-    expect(refused('mastra', imported, { nodes: [{ ...catalogue.nodes[0]!, approval: 'required' }] })).toContain('needs approval')
+    const approving = { nodes: [{ ...catalogue.nodes[0]!, approval: 'required' }] }
+    expect(() => compileSpec(mapFlow(), 'mastra', approving, imported)).toThrow(/needs approval, which a step imported into a map cannot ask for/)
+  })
+
+  it('suspends before a step that needs approval, and runs it only when resumed with approved: true', () => {
+    const approving = { nodes: [{ ...catalogue.nodes[0]!, approval: 'required' }] }
+    const { code } = compileSpec(flow(), 'mastra', approving, imported)
+    expect(code).toContain('await suspend({ approval: { node: "test.counter@1", step: "count", input } })')
+    expect(code).toContain('resumeData.approved !== true')
+    expect(code).toContain('input, {}, "count", true)')
+    // a step that needs none is not gated, and the service call has no gate either
+    expect(compileSpec(flow(), 'mastra', catalogue, imported).code).not.toContain('suspend({ approval')
+    expect(compileSpec(flow(), 'mastra', approving).code).not.toContain('suspend({ approval')
   })
 
   it('writes a hostile module specifier as a string, not as code', () => {

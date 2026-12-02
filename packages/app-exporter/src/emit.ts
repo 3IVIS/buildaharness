@@ -46,9 +46,11 @@ import { nodeFileFingerprint, nodeFsBackend } from '@buildaharness/app-node'
 import { createExportApp } from './steps-lib.js'
 import { STEPS, nodes } from './steps.js'
 
-const host = createNodeHost(createRegistry(nodes), { ports: { app: createExportApp(STEPS, { fs: nodeFsBackend(), env: process.env, fingerprint: nodeFileFingerprint }) } })
-const step = (nodeId: string) => (input: object, context: { config?: object } = {}) =>
-  host.run({ nodeId, version: 1, input: input as Record<string, unknown>, config: (context.config ?? {}) as Record<string, unknown>, signal: new AbortController().signal, emit: () => {} })
+const registry = createRegistry(nodes)
+const ports = { app: createExportApp(STEPS, { fs: nodeFsBackend(), env: process.env, fingerprint: nodeFileFingerprint }) }
+// Approval is the host's: a flow suspends before a step that needs it and runs the step only when resumed with { approved: true }, which arrives here as \`approved\`.
+const step = (nodeId: string) => (input: object, context: { config?: object; approved?: boolean } = {}) =>
+  createNodeHost(registry, { ports, approve: async () => context.approved === true }).run({ nodeId, version: 1, input: input as Record<string, unknown>, config: (context.config ?? {}) as Record<string, unknown>, signal: new AbortController().signal, emit: () => {} })
 
 ${steps.map((s) => `export const ${s.name} = step(${JSON.stringify(s.id)})`).join('\n')}
 `
@@ -91,7 +93,12 @@ export function readmeFile(o: { design: AppDesign; steps: StepsDesign; runtime: 
     add('| Variable | What |', '|---|---|')
     for (const [name, p] of Object.entries(steps.ports)) add(`| \`${p.rootEnv}\` | the folder of the port \`${name}\` (required) |`)
     add(`| \`${steps.dataEnv}\` | where records are kept (default \`./.${steps.appId}-data\`) |`, '')
-    add('## Decisions', '', 'A step imported into Mastra cannot ask a person for approval, so an action with a decision is not exported to Mastra; export the others with `--only`.', '')
+    add('## Approving a decision', '')
+    if (Object.keys(steps.decisions).length) {
+      add('Nothing moves until the host approves. The apply flow suspends before its step, with what is to be approved in the suspension (`approval`: the step, its node and its input). Run the plan flow, which stages the plan and gives `pendingId` and `fingerprint`; start the apply flow with both; when it is suspended, decide. A suspended run is resumed from its snapshot, so the `Mastra` instance needs storage:', '')
+      add('```js', 'const run = await workflow.createRunAsync()', 'const first = await run.start({ triggerData: { pendingId, fingerprint }, inputData: { pendingId, fingerprint } })   // first.status === \'suspended\'', "const done = await run.resume({ step: 'apply', resumeData: { approved: true } })   // or false: the flow then fails and nothing is moved", '```', '')
+      add('A file that changed since the plan was shown is refused (`status: refused`), and nothing is moved.', '')
+    } else add('This design has no decision, so nothing in this export changes a file.', '')
   } else {
     add('## Running it', '')
     add('The steps are TypeScript on the shared parts, and are not published. Export with `--bundle` (from a checkout of buildaharness with its packages built) to have `host/host.mjs`, `service/service.mjs` and the Python client written beside the flows; or bundle `host/host.ts` with esbuild and take the node service from `packages/node-service` yourself.', '')

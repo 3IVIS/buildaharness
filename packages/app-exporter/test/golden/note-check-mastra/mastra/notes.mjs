@@ -31,11 +31,11 @@ const findStep = createStep({
     const state = inputData ?? {}
     const names = {"note-check.notes.list@1": "note_check_notes_list"}
     const runId = process.env.BUILDAHARNESS_RUN_ID || (globalThis.__bahRunId ??= String(Date.now()) + '-' + String(Math.random()).slice(2))
-    const call = async (node, version, input, config, step) => {
+    const call = async (node, version, input, config, step, approved) => {
       // fatal: a step that is not exported fails the flow, also inside a map
       const fn = _codeNodes[names[node + '@' + version]]
       if (typeof fn !== 'function') throw Object.assign(new Error('the module has no step function ' + names[node + '@' + version] + ' for ' + node + '@' + version), { fatal: true })
-      const output = await fn(structuredClone(input), { config, run_id: runId, step })
+      const output = await fn(structuredClone(input), { config, run_id: runId, step, ...(approved ? { approved: true } : {}) })
       if (output === null || typeof output !== 'object' || Array.isArray(output)) throw new Error(node + ' did not answer with an object')
       return output
     }

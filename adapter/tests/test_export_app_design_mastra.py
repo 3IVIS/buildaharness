@@ -6,8 +6,8 @@ scripted. The export must ask the model what the design says, at temperature 0.2
 and recorded.
 
 Runs the shared parts parts.documents and parts.judge_batch in Mastra
-(spec/support.json part_cases cites this file; `partial`:
-no decisions).
+(spec/support.json part_cases cites this file; `partial`).
+The decision cases are in test_export_app_design_decisions_mastra.py.
 
 Needs the repository's Mastra runner packages (mastra-runner/node_modules), esbuild and a built exporter
 (`npm run build -w packages/app-exporter`); it is skipped without them.
@@ -34,8 +34,8 @@ ESBUILD = ROOT / "node_modules" / ".bin" / "esbuild"
 
 
 def _exporter_writes_mastra() -> bool:
-    version = EXPORTER.parent / "version.js"
-    return version.is_file() and "mastra" in version.read_text()
+    # the exporter's dist may be one bundle with chunks: look in every file of it
+    return any("mastra" in p.read_text() for p in EXPORTER.parent.rglob("*.js") if "node_modules" not in p.parts)
 
 
 pytestmark = pytest.mark.skipif(
