@@ -125,7 +125,7 @@ describe('captureChatState', () => {
     await captureChatState({ message: 'Fix C1.', state: s1, articles: ARTICLES, now: NOW }, client('{"articleId":"bakery","ops":[]}', seen))
     const user = JSON.parse(seen.messages!.find((m) => m.role === 'user')!.content)
     expect(user.message).toBe('Fix C1.')
-    expect(user.comments[0]).toMatchObject({ id: 'wc1', label: 'C1' })
+    expect(user.comments[0]).toMatchObject({ id: 'wc1@bakery', label: 'C1' })
   })
 
   it('defaults to the only article when there is just one', async () => {

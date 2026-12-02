@@ -154,8 +154,12 @@ export async function runMailReadTool(name: string, args: Record<string, unknown
 }
 
 function listFolders(folders: Folder[], deps: MailToolDeps, gate: ToolPolicyResult): MailToolResult {
-  // Folder names are the user's own structure, not mail text; an excluded folder is listed without its unread count.
-  const lines = folders.map((f) => (folderExcluded(deps.account.excludedFolders, f) ? `${f.name} [id ${f.id}] (excluded from Aielia)` : `${f.name} [id ${f.id}] kind=${f.kind} unread=${f.unreadCount}`))
+  // An excluded folder is not named, not given an id and not counted: only how many were left out is said, so the model input carries none of the
+  // excluded names.
+  const shown = folders.filter((f) => !folderExcluded(deps.account.excludedFolders, f))
+  const lines = shown.map((f) => `${f.name} [id ${f.id}] kind=${f.kind} unread=${f.unreadCount}`)
+  const left = folders.length - shown.length
+  if (left > 0) lines.push(`(${left} folder${left === 1 ? '' : 's'} excluded from Aielia, not listed)`)
   return { ok: true, text: lines.join('\n') || '(no folders)', citations: [], readMail: false, withheld: 0, gate }
 }
 

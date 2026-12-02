@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { WriterCommentSchema, WriterCorrectionSchema } from './writer-chat-state.js'
+import { commentIdOf, WriterCommentSchema, WriterCorrectionSchema } from './writer-chat-state.js'
 
 /**
  * The article model (plans/aielia_write_article_model_plan.html, sections 2-5): everything about an article that is not
@@ -189,6 +189,25 @@ export function createArticleMeta(id: string, title: string): ArticleMeta {
   return { formatVersion: ARTICLE_META_VERSION, id, title, status: 'drafting', sections: [], claims: [], sources: [], links: [], comments: [], corrections: [], suggestions: [], ideas: [] }
 }
 
+/**
+ * Gives a stored comment id of the old form (`wc3`, which repeated from article to article) the form that names its article (`wc3@<article id>`),
+ * and follows every reference to it. Pure and safe to run again: an id already in the new form is left as it is.
+ */
+export function migrateCommentIds(meta: ArticleMeta): ArticleMeta {
+  const renamed = new Map<string, string>()
+  for (const c of meta.comments) if (/^wc\d+$/.test(c.id)) renamed.set(c.id, commentIdOf(meta.id, Number(c.id.slice(2))))
+  // A new id that is already taken (cannot happen with ids made by the app) keeps the old one rather than merging two comments.
+  const taken = new Set(meta.comments.map((c) => c.id))
+  for (const [from, to] of [...renamed]) if (taken.has(to)) renamed.delete(from)
+  if (renamed.size === 0) return meta
+  const to = (id: string): string => renamed.get(id) ?? id
+  return {
+    ...meta,
+    comments: meta.comments.map((c) => ({ ...c, id: to(c.id), conflictsWith: c.conflictsWith.map(to) })),
+    suggestions: meta.suggestions.map((s) => (s.commentIds ? { ...s, commentIds: s.commentIds.map(to) } : s)),
+  }
+}
+
 export type LoadResult = { ok: true; meta: ArticleMeta } | { ok: false; reason: string }
 
 /** Loads a metadata file's JSON. Refuses what it cannot read completely, with a message; never loads partially. */
@@ -202,5 +221,5 @@ export function parseArticleMeta(raw: unknown): LoadResult {
     const first = parsed.error.issues[0]
     return { ok: false, reason: `The metadata file is damaged at ${first.path.join('.') || 'the top level'}: ${first.message}.` }
   }
-  return { ok: true, meta: parsed.data }
+  return { ok: true, meta: migrateCommentIds(parsed.data) }
 }

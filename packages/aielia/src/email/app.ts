@@ -1,10 +1,11 @@
 import { z } from 'zod'
-import { createAppSession, createApprovals, memoryStore, NotAppliedError, type ActionKind, type ActionSpec, type AppActionContext, type AppSession, type StopSupport } from '../shared-parts.js'
+import { createAppSession, createApprovals, memoryStore, NotAppliedError, type ActionKind, type ActionSpec, type AppActionContext, type AppSession, type Decision, type StopSupport } from '../shared-parts.js'
 import { InMemoryEmailCache } from './cache.js'
 import type { MovePlan } from './filing-review.js'
 import { searchMail } from './mail-search.js'
 import type { Message } from './model.js'
-import { confirmPending, type OrganiseDeps } from './organise-tools.js'
+import { describeChange } from './action-log.js'
+import { MAIL_ORGANISE_TOOL_NAMES, confirmPending, runEmailUndo, runMailOrganiseTool, type OrganiseDeps, type PendingChange } from './organise-tools.js'
 import type { EmailProvider } from './provider.js'
 import { REVIEW_WINDOW_DAYS, TASK_DAYS } from './review-window.js'
 import { EmailSendError, MAYBE_SENT_WARNING, type SendCoordinator } from './send.js'
@@ -47,6 +48,10 @@ export const EMAIL_ACTION_INPUTS = {
     total: z.number(),
   }),
   undoMoves: z.object({ actionIds: z.array(z.string()) }),
+  /** One organising change (move, label, archive, mark read, flag, snooze) asked for by a person. Several messages wait for a decision. */
+  organise: z.object({ tool: z.enum(MAIL_ORGANISE_TOOL_NAMES), args: z.record(z.unknown()) }),
+  /** Undo one organising change, or the newest not yet undone. */
+  undoChange: z.object({ actionId: z.string().optional() }),
 }
 
 export type EmailActionName = keyof typeof EMAIL_ACTION_INPUTS
@@ -111,7 +116,7 @@ function searchActions(provider: EmailProvider) {
   }
 }
 
-export type MailboxEmailActions = ReturnType<typeof workbenchActions> & ReturnType<typeof searchActions>
+export type MailboxEmailActions = ReturnType<typeof workbenchActions> & ReturnType<typeof searchActions> & ReturnType<typeof organiseActions>
 export type MailboxEmailApp = AppSession<MailboxEmailActions>
 
 /** The app of one open mailbox. Without a workbench (no model) only search is there: `describe()` says which actions exist. */
@@ -119,8 +124,8 @@ export function createMailboxEmailApp(o: { provider: EmailProvider; workbench?: 
   const wb = o.workbench
   return createAppSession({
     name: 'email',
-    approvals: createApprovals({ store: memoryStore(), kinds: wb ? { [MOVE_KIND]: moveKind(wb) } : {} }),
-    actions: { ...searchActions(o.provider), ...(wb ? workbenchActions(wb) : {}) } as MailboxEmailActions,
+    approvals: createApprovals({ store: memoryStore(), kinds: wb ? { [MOVE_KIND]: moveKind(wb), [ORGANISE_KIND]: organiseKind(wb.organiseDeps()) } : {} }),
+    actions: { ...searchActions(o.provider), ...(wb ? { ...workbenchActions(wb), ...organiseActions(wb.organiseDeps()) } : {}) } as MailboxEmailActions,
   })
 }
 
@@ -129,19 +134,48 @@ export function createMailboxEmailApp(o: { provider: EmailProvider; workbench?: 
 export const JUNK_MOVE_KIND = 'email_move_to_junk'
 export const SEND_KIND = 'email_send'
 
-/** A spam move already proposed in the organise session: approving confirms exactly that pending change. */
-export function junkMoveKind(deps: OrganiseDeps): ActionKind<{ pendingId: string }, { status: string; text: string; actionId?: string }> {
+/** A change already proposed in the organise session: approving confirms exactly that pending change. */
+function pendingChangeKind(deps: OrganiseDeps, summary: (p: PendingChange) => string): ActionKind<{ pendingId: string }, { status: string; text: string; actionId?: string }> {
   return {
     parse: (raw) => z.object({ pendingId: z.string() }).parse(raw),
     preview: async ({ pendingId }) => {
       const p = deps.session.get(pendingId)
       if (!p) throw new Error(`No pending change ${pendingId}.`)
-      return { basis: { change: p.change, messageIds: p.messageIds }, shown: { summary: `Move ${p.messageIds.length} message(s) to Junk`, details: p.preview.rows.map((r) => r.subject).join('\n'), reversible: true } }
+      return { basis: { change: p.change, messageIds: p.messageIds }, shown: { summary: summary(p), details: p.preview.rows.map((r) => r.subject).join('\n'), reversible: true } }
     },
     apply: async ({ pendingId }) => {
       const r = await confirmPending(deps, pendingId)
       return { status: r.status, text: r.text, ...(r.actionId ? { actionId: r.actionId } : {}) }
     },
+  }
+}
+
+/** A spam move already proposed in the organise session: approving confirms exactly that pending change. */
+export function junkMoveKind(deps: OrganiseDeps): ActionKind<{ pendingId: string }, { status: string; text: string; actionId?: string }> {
+  return pendingChangeKind(deps, (p) => `Move ${p.messageIds.length} message(s) to Junk`)
+}
+
+export const ORGANISE_KIND = 'email_organise'
+
+/** Any organising change waiting for a person (a bulk change, or one proposed after mail was read). */
+export function organiseKind(deps: OrganiseDeps): ActionKind<{ pendingId: string }, { status: string; text: string; actionId?: string }> {
+  return pendingChangeKind(deps, (p) => `${describeChange(p.change)} ${p.messageIds.length} message(s)`)
+}
+
+/** What the screen shows of an organise request that was not applied yet: the rows (with subjects, for a person only) and the decision. */
+export interface OrganiseOutcome { status: string; text: string; actionId?: string; preview?: PendingChange['preview']; decision?: Decision }
+
+/** The organise and undo actions over one organise session. A change that needs a look first is staged; only the surface's `resolve` runs it. */
+export function organiseActions(deps: OrganiseDeps) {
+  return {
+    organise: action('organise', 'none', async (i, ctx): Promise<OrganiseOutcome> => {
+      deps.session.newTurn() // each request from a person is its own turn
+      const r = await runMailOrganiseTool(i.tool, i.args, { ...deps, origin: 'user' })
+      const out: OrganiseOutcome = { status: r.status, text: r.text, ...(r.actionId ? { actionId: r.actionId } : {}) }
+      if (!r.pending) return out
+      return { ...out, preview: r.pending.preview, decision: await ctx.stage(ORGANISE_KIND, { pendingId: r.pending.id }) }
+    }),
+    undoChange: action('undoChange', 'none', async (i) => (await runEmailUndo(deps, i.actionId)).lines),
   }
 }
 

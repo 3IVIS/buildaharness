@@ -2039,7 +2039,7 @@
       ],
       "failure": {
         "behaviour": "closed",
-        "description": "Once the total reaches the cap no call starts. A model with no known price is refused under `refuse`. A call in flight is not cut off, and a client that reports no usage is not counted.",
+        "description": "Once the total reaches the cap no call starts. A model with no known price is counted at the highest known price (never as free) and, under `refuse`, refused after its first call. A call in flight is not cut off, and a client that reports no usage is not counted.",
         "statuses": [],
         "throws": [
           "SpendCapReachedError",

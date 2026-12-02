@@ -1,5 +1,8 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { requireStringArg } from '@buildaharness/runtime/tool-args'
+// Share-or-keep: the workspace path guard is the shared part in `@buildaharness/runtime/approval`
+// (`workspace-path.ts`), which this file used to copy line for line. Shared; re-exported under the same names.
+import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace } from '@buildaharness/runtime/approval'
 import type { EmailMessage, SendEmail, SendEmailResult } from './email.js'
 import {
   snapshotBeforeWrite,
@@ -10,104 +13,7 @@ import {
   type UndoLogEntry,
 } from './action-snapshot.js'
 
-/**
- * Thrown by resolveInWorkspace/assertRealPathInWorkspace instead of returning
- * a falsy value, so callers can't accidentally proceed past a rejected path.
- */
-export class PathOutsideWorkspaceError extends Error {
-  constructor(public readonly requestedPath: string) {
-    super(`Path "${requestedPath}" resolves outside the workspace root.`)
-    this.name = 'PathOutsideWorkspaceError'
-  }
-}
-
-/**
- * Splits on both `/` and `\`, and recognizes a Windows drive-letter prefix (`C:\` / `C:/`) as
- * absolute alongside a leading `/` — a real Windows desktop deployment can hand this a
- * backslash-style workspaceRoot/requestedPath. This isn't cosmetic: the original `/`-only split
- * treated an entire backslash-joined string (e.g. `..\..\..\Windows\System32`) as one opaque,
- * un-poppable segment, so a Windows-style `..` traversal was never recognized as `..` here even
- * though the real OS-aware fs backend downstream *would* resolve it — resolveInWorkspace's
- * startsWith(root + '/') containment check passed on a request that actually landed far outside
- * workspaceRoot. Output is always forward-slash-joined (a bare drive-letter prefix kept as-is);
- * every fs backend in use here (Node's, and Tauri's std::fs) accepts '/' as a separator on
- * Windows too, so there's no need to preserve '\' past this point.
- */
-function normalizePath(path: string): string {
-  const driveMatch = /^([A-Za-z]:)[\\/]/.exec(path)
-  const absolute = driveMatch !== null || path.startsWith('/') || path.startsWith('\\')
-  const prefix = driveMatch ? driveMatch[1] : ''
-  const rest = driveMatch ? path.slice(driveMatch[0].length) : path
-  const segments: string[] = []
-  for (const part of rest.split(/[\\/]/)) {
-    if (part === '' || part === '.') continue
-    if (part === '..') {
-      if (segments.length > 0 && segments[segments.length - 1] !== '..') segments.pop()
-      else if (!absolute) segments.push('..')
-      // else: '..' past an absolute root is a no-op, matching real filesystem semantics
-    } else {
-      segments.push(part)
-    }
-  }
-  return prefix + (absolute ? '/' : '') + segments.join('/')
-}
-
-/**
- * Resolves `requestedPath` against `workspaceRoot` and rejects anything that
- * escapes it (`../` traversal, or an absolute path outside the root). Purely
- * string-based — no real filesystem access, no node:path — so this module has
- * no environment-specific dependency and stays safe to import from assistant.ts,
- * which is bundled into both the Node CLI and the browser (chat-ui) builds.
- *
- * This alone cannot catch a symlink *inside* the workspace that points outside
- * it; see assertRealPathInWorkspace for that (needs real I/O via FsBackend).
- */
-export function resolveInWorkspace(workspaceRoot: string, requestedPath: string): string {
-  const root = normalizePath(workspaceRoot)
-  // A Windows-style absolute requestedPath (drive-letter or leading '\') must also be treated as
-  // absolute here, not silently nested under root as a literal segment — same reasoning as
-  // normalizePath's own absolute detection just above.
-  const requestedIsAbsolute = /^[A-Za-z]:[\\/]/.test(requestedPath) || requestedPath.startsWith('/') || requestedPath.startsWith('\\')
-  const combined = requestedIsAbsolute ? requestedPath : `${root}/${requestedPath}`
-  const resolved = normalizePath(combined)
-  if (resolved !== root && !resolved.startsWith(`${root}/`)) {
-    throw new PathOutsideWorkspaceError(requestedPath)
-  }
-  return resolved
-}
-
-async function realpathOfNearestExistingAncestor(backend: FsBackend, path: string): Promise<string> {
-  if (!backend.realpath) return path
-  try {
-    return await backend.realpath(path)
-  } catch {
-    const parent = path.slice(0, path.lastIndexOf('/')) || '/'
-    if (parent === path) return path
-    // Something is there but cannot be followed (a link to a missing target): where it leads is unknown, so refuse.
-    const entries = await backend.readDir(parent).catch((): string[] => [])
-    if (entries.includes(path.slice(path.lastIndexOf('/') + 1))) throw new PathOutsideWorkspaceError(path)
-    const realParent = await realpathOfNearestExistingAncestor(backend, parent)
-    return `${realParent}${path.slice(parent.length)}`
-  }
-}
-
-/**
- * Defense in depth beyond resolveInWorkspace's string-prefix check: resolves
- * symlinks (via the injected backend's optional `realpath`) on the nearest
- * existing ancestor of `resolvedPath` and re-verifies it's still under the
- * workspace root's real path. A no-op (best-effort only) if the backend
- * doesn't implement `realpath`.
- */
-export async function assertRealPathInWorkspace(backend: FsBackend, workspaceRoot: string, resolvedPath: string): Promise<void> {
-  if (!backend.realpath) return
-
-  const realRoot = await backend.realpath(workspaceRoot).catch(() => workspaceRoot)
-  const realTarget = await realpathOfNearestExistingAncestor(backend, resolvedPath)
-
-  if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}/`)) {
-    throw new PathOutsideWorkspaceError(resolvedPath)
-  }
-}
+export { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace }
 
 async function resolveAndVerify(ctx: FileToolsContext, requestedPath: string): Promise<string> {
   const resolved = resolveInWorkspace(ctx.workspaceRoot, requestedPath)

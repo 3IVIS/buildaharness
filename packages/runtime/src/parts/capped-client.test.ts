@@ -66,6 +66,14 @@ describe('cap', () => {
     await capped.callChatSync([])
   })
 
+  it('counts an unpriced model at the highest known price, so even under allow the cap trips on the first call', async () => {
+    const meter = await createCapMeter(createMemorySettingsStore(), { backend: 'proxy', model: 'mystery-1' }, { unpriced: 'allow' })
+    const capped = createCappedClient(client({ inputTokens: 1_000_000, outputTokens: 1_000_000 }), meter, { getCapUsd: () => 5 })
+    await capped.callChatSync([])
+    expect(meter.spentUsd()).toBeGreaterThan(5)
+    await expect(capped.callChatSync([])).rejects.toBeInstanceOf(SpendCapReachedError)
+  })
+
   it('does not refuse when told to allow, when the backend reports a cost, or for the claude CLI', async () => {
     for (const [pricing, usage, unpriced] of [
       [{ model: 'mystery' }, noCost, 'allow'],

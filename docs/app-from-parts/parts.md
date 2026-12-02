@@ -353,7 +353,7 @@ A model client with a spending cap in dollars and a record of what each type of 
 - **Types:** `CapMeter`, `CallType`, `UnpricedPolicy`, `SpendMeter`, `TextModelOptions`
 - **Model calls:** 0 itself; it counts and refuses the calls made through it. **Approval:** none. **Effects:** reversible; stores: spend total and totals by type, under two settings keys
 - **Ports it needs:** `store` (SettingsStore, required): Totals survive a restart only with a persistent one.; `inner` (ILLMClient, required): The model client being capped.
-- **Failure:** closed. Once the total reaches the cap no call starts. A model with no known price is refused under `refuse`. A call in flight is not cut off, and a client that reports no usage is not counted. Throws: `SpendCapReachedError`, `UnpricedModelError`.
+- **Failure:** closed. Once the total reaches the cap no call starts. A model with no known price is counted at the highest known price (never as free) and, under `refuse`, refused after its first call. A call in flight is not cut off, and a client that reports no usage is not counted. Throws: `SpendCapReachedError`, `UnpricedModelError`.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -377,7 +377,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Ports:** a `SettingsStore` (totals survive a restart), and the app's call types. The part knows none.
 - **Call type:** the name from `withCallType` wins; else `classify`; else the call counts in the total only.
 - **Failure:** once the total reaches the cap no call starts, with `SpendCapReachedError`. A call already running is not cut off, so the total can pass the cap by what is in flight.
-- **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. `'allow'` lets it run at $0; show `unpricedModels()`. The claude CLI is exempt.
+- **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
 

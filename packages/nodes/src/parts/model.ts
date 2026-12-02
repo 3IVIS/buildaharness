@@ -264,7 +264,7 @@ export const modelParts = [
     ],
     modelCalls: '0 itself; it counts and refuses the calls made through it',
     effects: effects('reversible', ['spend total and totals by type, under two settings keys']),
-    failure: closed('Once the total reaches the cap no call starts. A model with no known price is refused under `refuse`. A call in flight is not cut off, and a client that reports no usage is not counted.', ['SpendCapReachedError', 'UnpricedModelError']),
+    failure: closed('Once the total reaches the cap no call starts. A model with no known price is counted at the highest known price (never as free) and, under `refuse`, refused after its first call. A call in flight is not cut off, and a client that reports no usage is not counted.', ['SpendCapReachedError', 'UnpricedModelError']),
     docs: note('Model client with a spending cap'),
   }),
   part({

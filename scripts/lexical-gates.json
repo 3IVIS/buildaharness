@@ -408,16 +408,6 @@
       "class": "A"
     },
     {
-      "id": "action-glob",
-      "file": "packages/aielia/src/action-snapshot.ts",
-      "line": 204,
-      "decides": "compiles a tool-name glob to a RegExp",
-      "inputs": null,
-      "batch": null,
-      "rationale": "glob syntax on tool names",
-      "class": "A"
-    },
-    {
       "id": "shell-parent-traversal",
       "file": "packages/aielia/src/shell-tools.ts",
       "line": 36,
@@ -435,16 +425,6 @@
       "inputs": null,
       "batch": null,
       "rationale": "shell command syntax; security boundary",
-      "class": "A"
-    },
-    {
-      "id": "absolute-path",
-      "file": "packages/aielia/src/file-tools.ts",
-      "line": 69,
-      "decides": "absolute-path detection",
-      "inputs": null,
-      "batch": null,
-      "rationale": "path syntax",
       "class": "A"
     },
     {
@@ -759,7 +739,6 @@
     }
   ],
   "scanBaseline": {
-    "packages/aielia/src/action-snapshot.ts": 1,
     "packages/aielia/src/activity-log.ts": 1,
     "packages/aielia/src/agent-loop.ts": 1,
     "packages/aielia/src/assistant-session.ts": 1,

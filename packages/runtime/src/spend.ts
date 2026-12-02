@@ -1,7 +1,7 @@
 // Spend: what model calls have cost, and the caps that stop further ones. Two shapes are in use: a meter wrapped around a
 // client (counts and caps call by call) and a per-session ledger checked before each turn.
 import type { ChatMessage, ChatOptions, ILLMClient, TokenUsage, ToolDefinition } from './llm-client'
-import { costOfUsage, withCostEstimate, type ModelPricing } from './pricing'
+import { upperBoundCostUsd, costOfUsage, withCostEstimate, type ModelPricing } from './pricing'
 
 export interface SpendStore {
   getSetting(key: string): Promise<unknown>
@@ -204,7 +204,8 @@ export function checkSpendCap(state: SpendState, config: SpendCapConfig, hints: 
 
 /** The ledger after one more completed turn. */
 export function addTurnToSpend(state: SpendState, usage: TokenUsage | undefined, pricing: ModelPricing): SpendState {
-  const costUsd = (usage ? withCostEstimate(usage, pricing).costUsd : undefined) ?? 0
+  // No price known for the model: counted at the highest known price (see upperBoundCostUsd), never as free. The claude CLI is exempt.
+  const costUsd = !usage ? 0 : withCostEstimate(usage, pricing).costUsd ?? (pricing.backend === 'claude-cli' ? 0 : upperBoundCostUsd(usage))
   return {
     cumulativeCostUsd: state.cumulativeCostUsd + costUsd,
     cumulativeCalls: state.cumulativeCalls + 1,

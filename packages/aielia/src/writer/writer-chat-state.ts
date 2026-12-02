@@ -83,6 +83,17 @@ export interface ApplyResult {
   skipped: string[]
 }
 
+/**
+ * A comment id names its article (`wc3@a-1a2b3c4d`), so it is unique across every article, not just inside one. Before 2026-12-02 ids were `wc3`
+ * and repeated from article to article; `migrateCommentIds` (article-model.ts) gives stored ones the new form when an article is loaded.
+ */
+export const commentIdOf = (articleId: string, n: number): string => `wc${n}@${articleId}`
+export function nextCommentId(articleId: string, existing: readonly { id: string }[]): string {
+  let n = existing.length + 1
+  while (existing.some((e) => e.id === commentIdOf(articleId, n))) n++
+  return commentIdOf(articleId, n)
+}
+
 function nextId(prefix: string, existing: readonly { id: string }[]): string {
   let n = existing.length + 1
   while (existing.some((e) => e.id === `${prefix}${n}`)) n++
@@ -90,7 +101,7 @@ function nextId(prefix: string, existing: readonly { id: string }[]): string {
 }
 
 function findComment(comments: readonly WriterComment[], articleId: string, ref: string): WriterComment | undefined {
-  const byId = comments.find((c) => c.id === ref && c.articleId === articleId)
+  const byId = comments.find((c) => (c.id === ref || c.id === `${ref}@${articleId}`) && c.articleId === articleId)
   if (byId) return byId
   const wanted = ref.trim().toLowerCase()
   // Several comments can share a label across revisions of the same article; the latest one wins.
@@ -110,7 +121,7 @@ export function applyCaptureOps(state: WriterChatState, articleId: string, ops: 
         skipped.push('comment with no text')
         continue
       }
-      const id = nextId('wc', comments)
+      const id = nextCommentId(articleId, comments)
       comments.push({ id, articleId, label: op.label?.trim() || undefined, reviewer: op.reviewer?.trim() || undefined, text: op.text.trim(), state: 'open', conflictsWith: [], origin: op.origin ?? 'reviewer', capturedAt: now })
       applied.push(`added comment ${op.label ?? id}`)
     } else if (op.op === 'decide') {
@@ -158,11 +169,11 @@ export type ChatRecords = Pick<WriterChatState, 'comments' | 'corrections'>
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /** Items of `next` that `base` does not have are added to `current`; an id taken in the meantime gets the next free one. */
-function addNew<T extends { id: string }>(current: readonly T[], base: readonly T[], next: readonly T[], prefix: string, renamed: Map<string, string>): T[] {
+function addNew<T extends { id: string; articleId: string }>(current: readonly T[], base: readonly T[], next: readonly T[], newId: (articleId: string, existing: readonly T[]) => string, renamed: Map<string, string>): T[] {
   const old = new Set(base.map((x) => x.id))
   const out = [...current]
   for (const item of next.filter((x) => !old.has(x.id))) {
-    const id = out.some((x) => x.id === item.id) ? nextId(prefix, [...out, ...next]) : item.id
+    const id = out.some((x) => x.id === item.id) ? newId(item.articleId, [...out, ...next]) : item.id
     if (id !== item.id) renamed.set(item.id, id)
     out.push({ ...item, id })
   }
@@ -175,8 +186,8 @@ function addNew<T extends { id: string }>(current: readonly T[], base: readonly 
  */
 export function mergeChatRecords(current: ChatRecords, base: ChatRecords, next: ChatRecords): ChatRecords {
   const renamed = new Map<string, string>()
-  const comments = addNew(current.comments, base.comments, next.comments, 'wc', renamed)
-  const corrections = addNew(current.corrections, base.corrections, next.corrections, 'wx', new Map())
+  const comments = addNew(current.comments, base.comments, next.comments, nextCommentId, renamed)
+  const corrections = addNew(current.corrections, base.corrections, next.corrections, (_a, existing) => nextId('wx', existing), new Map())
   const to = (id: string): string => renamed.get(id) ?? id
   const added = new Set(next.comments.filter((c) => !base.comments.some((b) => b.id === c.id)).map((c) => to(c.id)))
   return {

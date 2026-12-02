@@ -69,7 +69,7 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 - **Ports:** a `SettingsStore` (totals survive a restart), and the app's call types. The part knows none.
 - **Call type:** the name from `withCallType` wins; else `classify`; else the call counts in the total only.
 - **Failure:** once the total reaches the cap no call starts, with `SpendCapReachedError`. A call already running is not cut off, so the total can pass the cap by what is in flight.
-- **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. `'allow'` lets it run at $0; show `unpricedModels()`. The claude CLI is exempt.
+- **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. Until then, and under `'allow'`, its calls are counted at the highest price in the table (never $0), so the cap still trips, early at worst; show `unpricedModels()`. The claude CLI is exempt.
 - **Not counted:** a client that reports no usage at all.
 - **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
 

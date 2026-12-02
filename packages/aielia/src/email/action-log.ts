@@ -21,6 +21,16 @@ export type EmailChange =
   | { type: 'flag'; starred: boolean }
   | { type: 'read'; read: boolean }
 
+/** A phrase for what a change does ("move to X", "star"), for previews and decisions on every surface. */
+export function describeChange(c: EmailChange, folderName: (id: string) => string = (id) => id): string {
+  switch (c.type) {
+    case 'move': return `move to ${folderName(c.folderId)}`
+    case 'label': return `${c.add ? 'add' : 'remove'} the label ${folderName(c.folderId)}`
+    case 'flag': return c.starred ? 'star' : 'remove the star from'
+    case 'read': return c.read ? 'mark as read' : 'mark as unread'
+  }
+}
+
 export interface MessageState {
   folderIds: string[]
   read: boolean

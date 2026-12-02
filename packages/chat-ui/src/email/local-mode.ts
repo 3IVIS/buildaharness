@@ -41,7 +41,7 @@ export async function createLocalMailbox(o: LocalMailboxOptions): Promise<Sample
   const parts: Array<{ provider: LocalMailProvider; cache: InMemoryEmailCache; suffix: string }> = []
   for (const [i, id] of o.accountIds.entries()) {
     const paths = (await o.source.mailboxes()).filter((b) => b.accountId === id).map((b) => b.path)
-    const folderKinds = model ? await resolveFolderKinds(paths, model) : new Map()
+    const folderKinds = model ? await resolveFolderKinds(paths, model, o.privacy?.excludedFolders ?? []) : new Map()
     const kindOf = (p: readonly string[]) => { const k = classifyLocalFolder(p); return k === 'custom' ? (folderKinds.get(p.join('/')) ?? 'custom') : k }
     const own = model ? await inferOwnAddress(o.source, id, kindOf) : undefined
     const account: Account = {

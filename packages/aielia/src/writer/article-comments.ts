@@ -1,5 +1,5 @@
 import type { ArticleMeta } from './article-model.js'
-import type { WriterComment } from './writer-chat-state.js'
+import { nextCommentId, type WriterComment } from './writer-chat-state.js'
 import { textUnitAt, type TextRange } from './article-source-links.js'
 
 /**
@@ -9,18 +9,13 @@ import { textUnitAt, type TextRange } from './article-source-links.js'
 
 export type CommentResult = { ok: true; meta: ArticleMeta; comment: WriterComment } | { ok: false; reason: string }
 
-function nextId(meta: ArticleMeta): string {
-  let n = meta.comments.length + 1
-  while (meta.comments.some((c) => c.id === `wc${n}`)) n++
-  return `wc${n}`
-}
 
 export function addCommentOnText(meta: ArticleMeta, markdown: string, range: TextRange, text: string, now: string): CommentResult {
   const body = text.trim()
   if (!body) return { ok: false, reason: 'A comment needs some text.' }
   const unit = textUnitAt(markdown, range.start, range.end)
   if (!unit) return { ok: false, reason: 'Click in the text, or highlight what the comment is about.' }
-  const comment: WriterComment = { id: nextId(meta), articleId: meta.id, text: body, state: 'open', conflictsWith: [], origin: 'writer', span: { start: unit.start, end: unit.end, quote: unit.quote }, capturedAt: now }
+  const comment: WriterComment = { id: nextCommentId(meta.id, meta.comments), articleId: meta.id, text: body, state: 'open', conflictsWith: [], origin: 'writer', span: { start: unit.start, end: unit.end, quote: unit.quote }, capturedAt: now }
   return { ok: true, comment, meta: { ...meta, comments: [...meta.comments, comment] } }
 }
 

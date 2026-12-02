@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Account, Folder, Message } from './model.js'
 import { judgeBatch, readBatchEntries, type JudgeSpec } from '../list-map.js'
 import { buildMailModelInput } from './model-input.js'
+import { mayReadMessage } from './privacy.js'
 import { structuralMailFlags, MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
 
 /**
@@ -80,14 +81,22 @@ export class InMemorySenderStore implements SenderStore {
 const addr = (a: string): string => a.trim().toLowerCase()
 const domainOf = (a: string): string => addr(a).split('@')[1] ?? ''
 
-/** Profiles of the senders of every inbound message in `messages` (the owner's own mail is not a sender here). Pure. */
-export function buildSenderProfiles(messages: readonly Message[], folders: readonly Pick<Folder, 'id' | 'kind'>[], ownAddresses: readonly string[], correspondents: readonly string[] = []): SenderProfile[] {
+/**
+ * Profiles of the senders of every inbound message in `messages` (the owner's own mail is not a sender here). Pure.
+ * With `privacy`, mail Aielia may not read (account off, excluded folder or sender) is left out before anything is counted: it adds to no count,
+ * no date, no flag, no written-to address and is never the sample.
+ */
+export function buildSenderProfiles(
+  messages: readonly Message[], folders: readonly (Pick<Folder, 'id' | 'kind'> & Partial<Pick<Folder, 'name'>>)[], ownAddresses: readonly string[], correspondents: readonly string[] = [],
+  privacy?: { account: Pick<Account, 'aieliaMayRead' | 'excludedFolders' | 'excludedSenders'> },
+): SenderProfile[] {
   const own = new Set(ownAddresses.map(addr))
   const written = new Set(correspondents.map(addr))
   const kind = new Map(folders.map((f) => [f.id, f.kind]))
   const inFolder = (m: Message, k: Folder['kind']): boolean => m.folderIds.some((f) => kind.get(f) === k)
   const by = new Map<string, { msgs: Message[]; threads: Set<string> }>()
   for (const m of messages) {
+    if (privacy && !mayReadMessage(privacy.account, m, folders)) continue
     const from = addr(m.from.address)
     if (own.has(from)) { for (const t of [...m.to, ...m.cc]) if (!own.has(addr(t.address))) written.add(addr(t.address)); continue }
     const g = by.get(from) ?? { msgs: [], threads: new Set<string>() }

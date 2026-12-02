@@ -116,10 +116,13 @@ export const RESOLVE_FOLDERS_SYSTEM_PROMPT =
  * mail-derived data, so they travel as a JSON string and the prompt says so.
  */
 export async function resolveFolderKinds(
-  paths: ReadonlyArray<readonly string[]>, model: (system: string, user: string) => Promise<string>,
+  paths: ReadonlyArray<readonly string[]>, model: (system: string, user: string) => Promise<string>, excludedFolders: readonly string[] = [],
 ): Promise<Map<string, LocalKind>> {
   const out = new Map<string, LocalKind>()
-  const unknown = [...new Set(paths.filter((p) => classifyLocalFolder(p) === 'custom').map((p) => p.join('/')))].slice(0, 200)
+  // A folder the user excluded (or one inside it) is not named to the model; it stays `custom`, the safe reading.
+  const excluded = new Set(excludedFolders.map((x) => x.trim().toLowerCase()).filter(Boolean))
+  const isExcluded = (p: readonly string[]) => excluded.size > 0 && (p.some((seg) => excluded.has(seg.trim().toLowerCase())) || excluded.has(p.join('/').trim().toLowerCase()))
+  const unknown = [...new Set(paths.filter((p) => classifyLocalFolder(p) === 'custom' && !isExcluded(p)).map((p) => p.join('/')))].slice(0, 200)
   if (unknown.length === 0) return out
   let text: string
   try { text = await model(RESOLVE_FOLDERS_SYSTEM_PROMPT, JSON.stringify({ folders: unknown })) } catch { return out }

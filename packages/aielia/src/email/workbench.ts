@@ -1,3 +1,4 @@
+import { OrganiseSession, SnoozeStore, type OrganiseDeps } from './organise-tools.js'
 import { BULK_CEILING_PER_TURN, EmailActionError, EmailActionLog, applyChange, undoAction, type ActionContext, type EmailAction } from './action-log.js'
 import type { MovePlan } from './filing-review.js'
 import type { Account, FilingRule, Folder, Message, Thread, Triage } from './model.js'
@@ -102,6 +103,8 @@ export class EmailWorkbench {
   private signals: JunkSignals = { junkSenders: [], junkDomains: [], correspondents: [] }
   private window: ReviewWindow
   private readonly actions = new EmailActionLog()
+  private readonly organiseSession = new OrganiseSession()
+  private readonly snoozes = new SnoozeStore()
 
   constructor(private readonly o: WorkbenchOptions) {
     this.window = o.window ?? 30
@@ -196,7 +199,7 @@ export class EmailWorkbench {
     const own = new Set([this.account.address.toLowerCase()])
     const wanted = new Set<string>()
     for (const i of items) for (const m of i.messages) if (!own.has(m.from.address.toLowerCase())) wanted.add(m.from.address.toLowerCase())
-    const profiles = buildSenderProfiles(this.all, this.folders, [this.account.address], this.signals.correspondents).filter((p) => wanted.has(p.sender))
+    const profiles = buildSenderProfiles(this.all, this.folders, [this.account.address], this.signals.correspondents, { account: this.account }).filter((p) => wanted.has(p.sender))
     this.label = 'sender profiles'
     const r = await classifySenders(profiles, { account: this.account, folders: this.folders, model: this.model, store: this.senderStore, now: this.now, batchSize: 30, concurrency: PARALLEL_CALLS })
     this.emit({ kind: 'step', text: `Sender profiles: ${profiles.length} sender(s): ${r.remembered} already known, ${r.fromStructure} placed by structure, ${r.written.length - r.fromStructure} placed by the model in ${Math.ceil(r.asked / 30)} call(s)${r.unanswered.length ? `, ${r.unanswered.length} left unsorted` : ''}` })
@@ -296,6 +299,11 @@ export class EmailWorkbench {
 
   private actionContext(): ActionContext {
     return { cache: this.o.cache, provider: this.o.provider, log: this.actions, ...(this.o.now ? { now: this.o.now } : {}), ...(this.o.settle ? { settle: this.o.settle } : {}) }
+  }
+
+  /** What the organising tools (and the screen's organise preview) work on: this mailbox's cache, provider and one change log, so a change here can be undone here. */
+  organiseDeps(): OrganiseDeps {
+    return { account: this.account, action: this.actionContext(), session: this.organiseSession, snoozes: this.snoozes }
   }
 
   /** The messages of these threads that are in the inbox: what a filing move of them would move. */

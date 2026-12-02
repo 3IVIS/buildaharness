@@ -54,7 +54,10 @@ describe('a folder excluded by name never reaches the model', () => {
     const inbox = t.folders.find((f) => f.kind === 'inbox')!
     t.provider.account.excludedFolders = [inbox.name]
     await t.wb.spam(365)
-    const subjects = t.all.filter((m) => m.folderIds.includes(inbox.id)).map((m) => m.textBody.slice(0, 40)).filter((s) => s.length > 20)
+    // Text that a readable message (another folder) also carries may legitimately appear: it is that message's text.
+    const readable = t.all.filter((m) => !m.folderIds.includes(inbox.id)).map((m) => m.textBody)
+    const subjects = t.all.filter((m) => m.folderIds.includes(inbox.id)).map((m) => m.textBody.slice(0, 40)).filter((s) => s.length > 20 && !readable.some((r) => r.includes(s)))
+    expect(subjects.length).toBeGreaterThan(0)
     for (const p of t.prompts) for (const s of subjects) expect(p.user.includes(s), s).toBe(false)
   })
 

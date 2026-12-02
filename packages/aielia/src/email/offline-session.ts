@@ -6,7 +6,7 @@ import { InMemoryTriageStore, triageThreads, type TriageModel } from './triage.j
 import { buildTodoList, groupTodo, type ScoredTodo } from './todo.js'
 import { draftReply, saveReplyDraft, type DraftModel } from './draft.js'
 import { EmailSendError, SendCoordinator, type StagedSend } from './send.js'
-import { JUNK_MOVE_KIND, SEND_KIND, junkMoveKind, sendKind, resultOf, EMAIL_ACTION_INPUTS, type EmailDecision } from './app.js'
+import { JUNK_MOVE_KIND, ORGANISE_KIND, SEND_KIND, junkMoveKind, organiseActions, organiseKind, sendKind, resultOf, EMAIL_ACTION_INPUTS, type EmailDecision } from './app.js'
 import { createAppSession, createApprovals, memoryStore, type ActionSpec, type AppActionContext } from '../shared-parts.js'
 import type { z } from 'zod'
 import { parseEmailCommand, formatEmailCommand, type EmailCommand } from './email-command.js'
@@ -140,10 +140,12 @@ export class OfflineEmailSession {
   }
 
   private createApp() {
+    const deps = this.organiseDeps()
     return createAppSession({
       name: 'email-sample',
-      approvals: createApprovals({ store: memoryStore(), kinds: { [JUNK_MOVE_KIND]: junkMoveKind(this.organiseDeps()), [SEND_KIND]: sendKind(this.sender) } }),
+      approvals: createApprovals({ store: memoryStore(), kinds: { [JUNK_MOVE_KIND]: junkMoveKind(deps), [ORGANISE_KIND]: organiseKind(deps), [SEND_KIND]: sendKind(this.sender) } }),
       actions: {
+        ...organiseActions(deps),
         review: action('review', () => this.runReview()),
         catchUp: action('catchUp', (i) => this.runCatchUpWindow(i.window ?? 30)),
         spam: action('spam', (_i, ctx) => this.runSpam(ctx)),

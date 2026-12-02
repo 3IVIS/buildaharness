@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  DEFAULT_MAIL_PERMISSIONS, InMemoryEmailCache, InMemorySecretStore, createMailSpendMeter, deleteAllMailData, disconnectAccount, loadMailPermissions, saveMailPermissions, saveMailPrivacy, saveReviewWindow, withMailSpendCap,
-  type DisconnectResult, type MailDataDeps, type MailPermissions, type MailPrivacy, type RemovableSettings, type ReviewWindow, type SpendMeter,
+  DEFAULT_MAIL_PERMISSIONS, createEmailAccountsApp, createMailSpendMeter, resultOf, withMailSpendCap,
+  type DisconnectResult, type MailPermissions, type MailPrivacy, type RemovableSettings, type ReviewWindow, type SpendMeter,
 } from '@buildaharness/aielia'
 import {
-  AccountStore, AppleMailActions, ImapSignInError, reopenImapAccount, removeImapAccount, signInImap, tauriLocalMailSource, tauriScriptRunner,
+  AppleMailActions, ImapSignInError, tauriLocalMailSource, tauriScriptRunner,
   suggestImapSettings, type AccountPermissions, type AccountRecord, type AccountSettings, type ImapSuggestion, type AssistantConfig, type EmailProvider, type ImapSignInInput, type LocalMailActions, type LocalMailSource, type MailInvoke,
 } from '@buildaharness/aielia'
 import { appSwitchHandler, type AppId } from '../app-switch'
@@ -15,7 +15,7 @@ import { createSampleMailbox, type SampleMailbox } from './sample-mode'
 import { createLocalMailbox } from './local-mode'
 import { createRemoteMailbox } from './remote-mode'
 import { MailSettings, type SettingsAccount } from './MailSettings'
-import { loadLocalAccounts, loadLocalPrivacy, localAccountId, localStorageSettings, removeLocalAccountList, saveLocalAccounts, windowFor } from './email-settings-store'
+import { localStorageSettings } from './email-settings-store'
 import { AccountSwitches } from './AccountSwitches'
 import { ConnectChooser, type ConnectRoute } from './ConnectChooser'
 import './email.css'
@@ -76,9 +76,12 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const [kit, setKit] = useState<LocalMailKit | undefined>()
   const [setup, setSetup] = useState(false)
   const [connect, setConnect] = useState<'none' | 'chooser' | 'imap'>('none')
-  const [remoteKitState, setRemoteKit] = useState<RemoteMailKit | undefined>(remoteKit)
+  const [remoteKitState, setRemoteKitState] = useState<RemoteMailKit | undefined>(remoteKit)
+  const remoteRef = useRef<RemoteMailKit | undefined>(remoteKit)
+  const setRemoteKit = (k: RemoteMailKit | undefined): void => { remoteRef.current = k; setRemoteKitState(k) }
   const [saved, setSaved] = useState<AccountRecord[]>([])
   const remote = useRef(new Map<string, { rec: AccountRecord; provider: EmailProvider }>())
+  const loaded = useRef(new Map<string, SampleMailbox>())
   const [notice, setNotice] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -94,6 +97,18 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const generation = useRef(0)
   const factsCheck = useCallback(() => permissionsRef.current.checkDraftFacts !== false, [])
   const [llm, setLlm] = useState<ILLMClient | undefined>()
+  // What is kept about accounts, the sign-in and the settings changes all run through the shared connect and settings app (aielia email/accounts-app).
+  const accounts = useMemo(() => createEmailAccountsApp({
+    settings, invoke: () => remoteRef.current?.invoke, spend: () => meter.current,
+    // A mailbox already open stops reading what was just excluded, before the change is saved.
+    onPrivacy: (id, next) => {
+      const box = loaded.current.get(id.startsWith('local:') ? id.slice('local:'.length) : id)
+      const open = remote.current.get(id)
+      if (box) Object.assign(box.provider.account, next)
+      if (open) { Object.assign(open.provider.account, next); Object.assign(open.rec, next) }
+    },
+  }), [settings])
+  const run = useCallback(<K extends Parameters<typeof accounts.app.start>[0]>(name: K, input?: unknown) => resultOf(accounts.app.start(name, input)), [accounts])
 
   // A supervised test session can switch on a record of what is done here (only when the app was started with the monitor path; see monitor.ts).
   useEffect(() => {
@@ -109,7 +124,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     desktopEmailPlatform(config)
       .then(async (p) => {
         const m = await createMailSpendMeter(settings, { backend: config.llmBackend, model: config.model })
-        const saved = await loadMailPermissions(settings)
+        const saved = await run('permissions')
         if (live) {
           meter.current = m
           permissionsRef.current = saved
@@ -121,7 +136,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       })
       .then((s) => { if (live) setMailbox(s) }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
-  }, [config, settings])
+  }, [config, settings, run])
 
   const openSetup = useCallback(async () => {
     setNotice(undefined)
@@ -129,17 +144,16 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
       const rk = remoteKitState ?? (await tauriRemoteKit())
       if (rk) {
         setRemoteKit(rk)
-        setSaved(await new AccountStore(rk.settings).list())
+        setSaved((await run('accounts')).saved)
         setKit(localKit ?? (await tauriLocalKit().catch(() => undefined)))
         setConnect('chooser'); setSetup(true)
         return
       }
       setKit(localKit ?? (await tauriLocalKit())); setSetup(true)
     } catch (e) { setNotice(`Reading the mail on this computer is not available: ${e instanceof Error ? e.message : String(e)}`) }
-  }, [localKit, remoteKitState])
+  }, [localKit, remoteKitState, run])
 
   const [chosen, setChosen] = useState<{ ids: string[]; labels: Record<string, string>; active: string } | undefined>()
-  const loaded = useRef(new Map<string, SampleMailbox>())
 
   /** One account at a time: its own folders, its own review, no ambiguity about which mail Aielia is looking at. Each is read once and kept. */
   const openAccount = async (id: string): Promise<void> => {
@@ -153,9 +167,8 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     try {
       let box = loaded.current.get(id)
       if (!box) {
-        const privacy = await loadLocalPrivacy(settings, id)
-        const windowDays = await windowFor(settings, localAccountId(id))
-        box = await createLocalMailbox({ source: kit.source, accountIds: [id], privacy, windowDays, factsCheck, ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
+        const { privacy, window: windowDays } = await run('mailboxSettings', { accountId: id, local: true })
+        box = await createLocalMailbox({ source: kit.source, accountIds: [id], privacy: privacy!, windowDays, factsCheck, ...(kit.actions ? { actions: kit.actions } : {}), ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(id, box)
       }
@@ -178,7 +191,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     try {
       let box = loaded.current.get(rec.id)
       if (!box) {
-        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: await windowFor(settings, rec.id, rec.windowDays), factsCheck, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
+        box = await createRemoteMailbox({ provider, label: rec.displayName, windowDays: (await run('mailboxSettings', { accountId: rec.id, local: false, windowDays: rec.windowDays })).window, factsCheck, canMove: () => rec.permissions.move, ...(llm ? { llm } : {}), onEvent: (e) => monitorLog('workbench', briefly(e)) })
         if (gen !== generation.current) return
         loaded.current.set(rec.id, box)
       }
@@ -198,49 +211,28 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
 
   const signInWithImap = async (input: ImapSignInInput): Promise<void> => {
     if (!remoteKitState) throw new ImapSignInError('server_error', 'Signing in is not available here.')
-    const { record, provider } = await signInImap({ invoke: remoteKitState.invoke, store: new AccountStore(remoteKitState.settings) }, input)
-    setSaved((a) => [...a, record])
-    await openRemote(record, provider)
+    const r = await run('signInImap', input)
+    if (!r.ok) throw new ImapSignInError(r.code === 'unknown' ? 'server_error' : r.code, r.message)
+    setSaved((a) => [...a, r.record])
+    await openRemote(r.record, accounts.providerOf(r.record.id)!)
   }
 
   const openSaved = async (id: string): Promise<void> => {
     const rec = saved.find((a) => a.id === id)
     if (!rec || !remoteKitState) return
     setBusy(true)
-    try { await openRemote(rec, await reopenImapAccount(remoteKitState.invoke, rec)) }
+    try { await run('reopenImap', { id }); await openRemote(rec, accounts.providerOf(id)!) }
     catch (e) { setNotice(`Could not open ${rec.displayName}: ${e instanceof Error ? e.message : String(e)}`); setBusy(false) }
   }
 
   // ---- the settings screen ------------------------------------------------------------------------------------------
 
-  const accountStore = (): AccountStore | undefined => (remoteKitState ? new AccountStore(remoteKitState.settings) : undefined)
-
-  /** What the shared data controls need. A signed-in account's "token" is its password, which only Rust holds. */
-  const dataDeps = (): MailDataDeps => ({
-    cache: new InMemoryEmailCache(), // mail is only held in memory: dropping the loaded mailbox is what removes it
-    secrets: Object.assign(new InMemorySecretStore(), {
-      delete: async (id: string) => {
-        const store = accountStore()
-        if (remoteKitState && store && (await store.get(id))) await removeImapAccount({ invoke: remoteKitState.invoke, store }, id)
-      },
-    }),
-    settings,
-    ...(meter.current ? { spend: meter.current } : {}),
-  })
-
   const refreshSettings = async (): Promise<void> => {
     const kitNow = remoteKitState ?? (await tauriRemoteKit())
     if (kitNow && !remoteKitState) setRemoteKit(kitNow)
-    const records = kitNow ? await new AccountStore(kitNow.settings).list() : []
-    setSaved(records)
-    const signed = await Promise.all(records.map(async (r): Promise<SettingsAccount> => ({
-      id: r.id, address: r.address, provider: 'imap', reviewWindow: await windowFor(settings, r.id, r.windowDays),
-      privacy: { aieliaMayRead: r.aieliaMayRead, excludedFolders: r.excludedFolders, excludedSenders: r.excludedSenders },
-    })))
-    const local = await Promise.all((await loadLocalAccounts(settings)).map(async (a): Promise<SettingsAccount> => ({
-      id: localAccountId(a.id), address: a.label, provider: 'apple_mail', reviewWindow: await windowFor(settings, localAccountId(a.id)), privacy: await loadLocalPrivacy(settings, a.id),
-    })))
-    setSettingsAccounts([...signed, ...local])
+    const view = await run('accounts')
+    setSaved(view.saved)
+    setSettingsAccounts(view.accounts)
   }
 
   const toggleSettings = (): void => {
@@ -267,29 +259,22 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
     const before = settingsAccounts.find((a) => a.id === id)?.privacy
     if (JSON.stringify(before) === JSON.stringify(next)) return
     showAccount(id, { privacy: next })
-    // The open provider's own account record is changed first, so a task already running stops reading what was just excluded.
-    const box = loaded.current.get(mailboxKey(id))
-    const open = remote.current.get(id)
-    if (box) Object.assign(box.provider.account, next)
-    if (open) { Object.assign(open.provider.account, next); Object.assign(open.rec, next) }
-    if (id.startsWith('local:')) await saveMailPrivacy(settings, id, next)
-    else {
-      const updated = await accountStore()?.update(id, next)
-      if (updated) setSaved((all) => all.map((a) => (a.id === id ? updated : a)))
-    }
+    // The open provider's own account record is changed first (the app's `onPrivacy` above), so a task already running stops reading what was just excluded.
+    const { record: updated } = await run('setPrivacy', { id, privacy: next })
+    if (updated) setSaved((all) => all.map((a) => (a.id === id ? updated : a)))
     await reload(id)
   }
 
   const changeWindow = async (id: string, next: ReviewWindow): Promise<void> => {
     showAccount(id, { reviewWindow: next })
-    await saveReviewWindow(settings, id, next)
+    await run('setWindow', { id, window: next })
     await reload(id)
   }
 
   const changePermissions = async (next: MailPermissions): Promise<void> => {
     permissionsRef.current = next // takes effect at the next call
     setMailPermissions(next)
-    await saveMailPermissions(settings, next)
+    await run('setPermissions', { permissions: next })
   }
 
   const backToSample = async (): Promise<void> => {
@@ -301,9 +286,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   /** Sign out (or stop using a local account) and forget what was stored for it. */
   const disconnect = async (accountId: string): Promise<DisconnectResult> => {
     const key = mailboxKey(accountId)
-    const local = accountId.startsWith('local:')
-    const result = await disconnectAccount(dataDeps(), { id: accountId, provider: local ? 'apple_mail' : 'imap' })
-    if (local) await saveLocalAccounts(settings, (await loadLocalAccounts(settings)).filter((a) => a.id !== key))
+    const result = await run('disconnect', { id: accountId })
     remote.current.delete(key); loaded.current.delete(key)
     setSaved((a) => a.filter((x) => x.id !== accountId))
     setSettingsAccounts((a) => a.filter((x) => x.id !== accountId))
@@ -321,10 +304,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   }
 
   const deleteAll = async (): Promise<void> => {
-    const records = (await accountStore()?.list()) ?? []
-    const local = await loadLocalAccounts(settings)
-    await deleteAllMailData(dataDeps(), [...records.map((r) => ({ id: r.id, provider: 'imap' })), ...local.map((a) => ({ id: localAccountId(a.id), provider: 'apple_mail' }))])
-    await removeLocalAccountList(settings)
+    await run('deleteAll')
     permissionsRef.current = DEFAULT_MAIL_PERMISSIONS
     setMailPermissions(DEFAULT_MAIL_PERMISSIONS)
     remote.current.clear(); loaded.current.clear()
@@ -335,7 +315,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   // The provider reads its switches from this very record object on every call, so it is changed in place: a switch takes effect at once.
   const setPermissions = async (rec: AccountRecord, next: AccountPermissions): Promise<void> => {
     if (!remoteKitState) return
-    const saved = await new AccountStore(remoteKitState.settings).update(rec.id, { permissions: next })
+    const { record: saved } = await run('setSwitches', { id: rec.id, permissions: next })
     Object.assign(rec.permissions, saved.permissions)
     setSwitchVersion((v) => v + 1)
   }
@@ -343,8 +323,7 @@ export default function EmailHost({ config, onClose, onSwitch, localKit, remoteK
   const chooseAccounts = async (ids: string[], labels: Record<string, string>): Promise<void> => {
     monitorLog('use_accounts', { accounts: ids.length })
     loaded.current.clear()
-    const known = (await loadLocalAccounts(settings)).filter((a) => !ids.includes(a.id))
-    await saveLocalAccounts(settings, [...known, ...ids.map((id) => ({ id, label: labels[id] ?? id.slice(0, 8) }))])
+    await run('useLocalAccounts', { ids, labels })
     setChosen({ ids, labels, active: ids[0]! })
     await openAccount(ids[0]!)
   }

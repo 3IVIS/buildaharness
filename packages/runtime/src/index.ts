@@ -14,7 +14,7 @@ export { TraceLog, beginNodeTrace, describeInput, flowNodeInputs } from './trace
 export type { NodeTrace, TraceSink, TraceVerdict, TraceHead, TraceEnd, InputRef } from './trace'
 export { createModelClient, createModelServices } from './model-services'
 export type { ModelBackend, ModelBackendConfig, ModelClientPlatform, ModelServiceOptions } from './model-services'
-export { estimateCostUsd, withCostEstimate, costOfUsage } from './pricing'
+export { estimateCostUsd, withCostEstimate, costOfUsage, upperBoundCostUsd } from './pricing'
 export type { ModelPriceUsd, ModelPricing } from './pricing'
 export { withSideCallPolicy, isTransientFailure, SIDE_CALL_HEDGE_AFTER_MS, SIDE_CALL_TIMEOUT_MS } from './hedging'
 export type { SideCallPolicyOptions } from './hedging'

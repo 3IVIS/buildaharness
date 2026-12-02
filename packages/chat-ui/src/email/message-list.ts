@@ -1,4 +1,4 @@
-import { groupConversations, type BulkPreview, type EmailChange, type Message, type Triage } from '@buildaharness/aielia'
+import { describeChange, groupConversations, type BulkPreview, type Message, type Triage } from '@buildaharness/aielia'
 
 /** One line of the message list: a message, or the thread it stands for when the list is threaded. */
 export interface ListItem {
@@ -105,15 +105,7 @@ export function triageLabel(t: Triage | undefined): string | undefined {
   return t.category === 'person' || t.category === 'other' ? undefined : t.category[0].toUpperCase() + t.category.slice(1)
 }
 
-/** A sentence for what a change does, for the bulk-preview bar and for Aielia's marks. */
-export function describeChange(c: EmailChange, folderName: (id: string) => string = (id) => id): string {
-  switch (c.type) {
-    case 'move': return `move to ${folderName(c.folderId)}`
-    case 'label': return `${c.add ? 'add' : 'remove'} the label ${folderName(c.folderId)}`
-    case 'flag': return c.starred ? 'star' : 'remove the star from'
-    case 'read': return c.read ? 'mark as read' : 'mark as unread'
-  }
-}
+export { describeChange }
 
 /** Ids of the list items a preview touches (a threaded row is touched when any of its messages is). */
 export function highlightedItemIds(preview: BulkPreview | undefined, items: readonly ListItem[]): Set<string> {

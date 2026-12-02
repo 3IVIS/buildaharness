@@ -84,9 +84,28 @@ export function withCostEstimate(usage: TokenUsage, { backend, model }: ModelPri
 }
 
 /**
+ * What these tokens would cost at the highest price in the table. Used for a model with no known price: its calls are counted at this rate
+ * instead of $0, so a spending cap trips early at worst and never late. (Choice recorded 2026-12-02: the alternative, stopping at once, cannot
+ * be done for the first call, because whether a price is known is only learnt from a call; counting conservatively needs no such knowledge.)
+ */
+export function upperBoundCostUsd(usage: { inputTokens: number; outputTokens: number; cachedInputTokens?: number; cacheWriteTokens?: number }): number {
+  const prices: ModelPriceUsd[] = [...Object.values(PRICING_BY_TIER), ...OPENAI_PRICING.map(([, p]) => p)]
+  const cost = (price: ModelPriceUsd): number => {
+    const cached = price.cachedInputPerMTok !== undefined ? Math.min(usage.cachedInputTokens ?? 0, usage.inputTokens) : 0
+    const written = price.cacheWritePerMTok !== undefined ? Math.min(usage.cacheWriteTokens ?? 0, usage.inputTokens - cached) : 0
+    const uncached = usage.inputTokens - cached - written
+    return (uncached / 1_000_000) * price.inputPerMTok + (written / 1_000_000) * (price.cacheWritePerMTok ?? 0) + (cached / 1_000_000) * (price.cachedInputPerMTok ?? 0) + (usage.outputTokens / 1_000_000) * price.outputPerMTok
+  }
+  return Math.max(...prices.map(cost))
+}
+
+/**
  * The dollars one call counts against a cap: what the backend reported, else the price table for the call's own model,
- * else for the surface's default model, so a model missing from the table cannot spend past a cap for free.
+ * else for the surface's default model, else (no price known for either) the highest known price, so a model missing from the
+ * table cannot spend past a cap for free. The claude CLI is exempt: its cost is what it reports, and a subscription session has none.
  */
 export function costOfUsage(usage: TokenUsage, pricing: ModelPricing, model?: string): number {
-  return (withCostEstimate(usage, { ...pricing, model: model ?? pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd) ?? 0
+  const known = withCostEstimate(usage, { ...pricing, model: model ?? pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd
+  if (known !== undefined) return known
+  return pricing.backend === 'claude-cli' ? 0 : upperBoundCostUsd(usage)
 }
