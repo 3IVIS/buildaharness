@@ -351,6 +351,14 @@ A proposal is `{ id, span: { start, end, quote }, replacement, state }` plus wha
 
 The pure rules of a user-facts memory (layer 1 of `parts.fact_memory`), with no clock, ids or storage of their own. `admitCandidate(candidate, gateOn)` is the write gate: with it off the candidate passes unchanged; on, a model-inferred (or non-user-origin) candidate with no complete judgement fails closed to `session`, a secret is replaced by the model's secret-free text or dropped when nothing is left, an instruction-shaped claim is `flag`ged for the pending queue, and a non-user origin never promotes. `resolveWriteRoute(mode, writer, fact)` says `durable`, `pending` or `session` from the fact's source, durable bit and confidence (modes `auto`, `staged`, `user_only`; an unknown mode is the default). `renderFactsBlock(facts, budget, { tierOf, tierPriority })` renders under a character budget by tier, then newest, and counts what did not fit. `planSupersession` says what a keyed durable write retires (same key and project) and returns the audit drafts with pre-images and the replacement. `appendAuditEntries` numbers drafts after the log and rotates it, keeping any entry newer than the consolidation watermark; `checkUndoable`, `undoGroupMembers` and `withholdForgotten` read the log. `commitDurable(port, key, next, drafts, appendAudit)` is the one way the durable list changes. Storage is the app's `FactStorePort` (`list` and `put` by key). Extraction, tiers and the classifier stay in the app. The Python twin is `adapter/harness/agent_memory`; both follow `spec/memory-core.json`.
 
+## Fact memory digests and reviewer
+
+Layers 2 and 3 of `parts.fact_memory`. No environment variable is read; the app passes clocks, flags and its own types.
+
+Layer 2, `fact-memory-digest.ts`: one rolling handoff digest per conversation, kept apart from the durable facts. `DigestStore(memory, { retentionDays, now })` keeps `episodic:<sessionId>:<conversationId>` plus an `episodic-index` list (a memory adapter cannot list keys), lists newest first, drops what is past retention, and `forget`s or `exportAll`s. `conversationDigestId` mints a conversation id once per session and `endConversation` clears it after the final digest. `callDigest(llm, input, model, onUsage, deps)` is one bounded model call: it fails closed (returns null) on an error, an empty digest or a missing secret or instruction judgement; a secret is replaced by the model's `redactedDigest` through `admitCandidate` with the gate forced on; an instruction-shaped digest is kept and `flagged`. With `extractFacts` it also returns the durable statements the user made, each with its own judgement, for the app's write gate. `deps` carries the app's `shorten`, `categories` and clock. `writeDigest` folds the existing digest in and stores the result. `executeRecallTool(reader, input)` is the read-only `recall_memory` tool: no id gives an index of the newest digests, an id gives that digest, all wrapped as untrusted; a bad id or reader failure returns an `Error:` text. `recallPointerBlock(reader, enabled)` is the one-line pointer for the prompt, empty unless the tool is on and a digest exists.
+
+Layer 3, `fact-memory-reviewer.ts`: `proposeMemoryOps` reads only the user's own messages (memory block stripped, recent ones whole, older ones clipped) and proposes `upsert` or `retire` entries, each with the user's words as evidence; at most five, and a failed call proposes nothing. `verifyMemoryOps` checks each against the user's messages (supported, scope no broader than stated, not a one-off made into a rule) and fails open to `not_checked`. `ReviewTrigger(every)` fires on the Nth turn without a memory write. `MemoryReviewer(port, llm, model, getTranscript, { every, verifyEnabled })` runs one review off the turn: it stops when memory is off, checks an abort between every step and before the write, and hands the verified entries to `port.stageReviewerOps` (the app's pending queue). It never throws. The app's fact type, categories and staging stay in the app.
+
 ## Tool loop
 
 ```ts
@@ -377,6 +385,43 @@ const after = await plans.recordRun(sessionId, active, [{ id: 't1', status: 'COM
 - **Record type:** the app's. The part needs `templateName`, `successCriteria`, `tasks` (`id`, `description`, `depends_on`, `status`, optional `cancelled`, `statusNote`), `mode`, `executingOnPlan`, `planApprovalId`, `updatedAt`; every other field passes through unchanged. The file layout and the memory key (`plan:<session>`) are the app's choice (`keyPrefix`, `dir`, suffixes), so an existing store keeps reading.
 - **Failure:** a mirror that cannot be written or read is logged and memory is used; a wrong-shaped file is ignored. Memory errors throw.
 - **Not this:** drafting (the model call and prompt), the approval screen, matching a message to a task, and running the tasks stay the app's. Held by `packages/aielia/src/plan-flow-snapshot.test.ts` and `plan-store-format.test.ts`; support is `missing` in all four frameworks.
+
+## Plan drafting
+
+```ts
+const turn = await draftPlanRevision<MyQuestion>({ client, userMessage, draft: { tasks, successCriteria, rationale },
+  model, onUsage, groundingContext, checkQuestion: (q) => validateMyQuestion(q) })   // null when there is no usable draft
+if (turn?.question) stageQuestion(turn.question); else if (turn?.readyForApproval) stage(turn)
+```
+
+- **What it does:** one model call (two after prose or markup, with a JSON-only reminder; a failed call is not retried) that revises the running draft for the user's message with no tools. The answer (`reply`, `tasks`, `success_criteria`, `rationale`, `ready_for_approval`, optional `question`) is read tolerantly with `parseModelJson` through `askModel`: invalid tasks are dropped, no valid task or a missing field gives null, a flag that is not a boolean is false, a malformed question or one `checkQuestion` throws on is dropped, and a question forces not ready.
+- **Passed in:** the client, the range check of a question, and optionally the system prompt, JSON schema and retry reminder (`PLAN_DRAFT_*` are the defaults). The task and question types are the caller's.
+- **Not this:** grounding the draft in real state, storing it, staging the question or the approval, and what a null means. Held by `packages/aielia/src/plan-flow-snapshot.test.ts` (prompt text, retries, malformed replies, questions); support is `missing` in all four frameworks.
+
+## Plan approval
+
+```ts
+const outcome = await resolvePlanApproval<MyPlan>({ planApprovalId, decision, edits }, {
+  load: () => plans.load(sessionId), abandon: (p) => plans.abandon(sessionId, p),
+  cancelTask: (p, id) => plans.cancelTask(sessionId, p, id), editTask: (p, id, d) => plans.editTask(sessionId, p, id, d),
+  activate: (p) => plans.activate(sessionId, p), trust: (p) => ({ ...p, trustApprovedSteps: true }) })
+// outcome.kind: stale | no_decision | unrecognised | declined | approved | failed
+```
+
+- **What it does:** resolves the plan staged by the plan store. Stale (no plan awaiting approval, or another id) changes nothing; no decision or an unknown one leaves it staged; every edit is checked before any is written, cancels apply before rewordings and only `approve_with_edits` applies them; `approve_trusted` sets the app's mark through `trust` and activates; `decline` abandons. Any throw leaves the plan awaiting approval and returns the record as stored (`failed`).
+- **Why not the approvals part:** the staged plan is the plan record itself (its `planApprovalId`, `mode: awaiting_approval`, one `plan:<session>` slot with a files mirror). `createApprovals` keeps a separate record per staged action, so moving it would change what is stored; it was left alone.
+- **Not this:** the approval screen, leaving plan mode and the text of each outcome. Held by the plan flow snapshot gate; support is `missing`.
+
+## Plan questions
+
+```ts
+const mode = parsePlanQuestionRouting(setting)                       // reading the setting is yours
+if (shouldRoutePlanQuestion({ mode, plan, isPlanQuestion })) prompt += renderPlanStateBlock(plan)
+const tasks = planTasksForRun(plan.tasks)                            // a failed step goes back to pending with its reason
+```
+
+- **What it does:** pure functions over a plan record: the routing mode (`off`, `stuck` by default, `always`), whether a plan is stuck (a failed step that was not skipped), whether a stuck plan is set aside for a message that says it does not continue it, and the texts: the recorded state with progress and why steps were not accepted, the nudge to ask about the failed step, and the stop note for a reply.
+- **Not this:** the judgement that a message is a plan question or continues the plan (the classifier), and running the plan. Held by the plan flow snapshot gate; support is `missing`.
 
 ## Goal tree
 
@@ -455,3 +500,125 @@ Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drop
 
 - `createUsageAccumulator()` and `addUsage(base, usage)` add the usage of a turn's model calls (cost and cached tokens appear once reported).
 - No tracing, abort check or retry between stages: clean-up that must run on an error belongs inside the stage. Support in the four frameworks: missing.
+
+## App assembly and names
+
+```ts
+const buildOptions = defineAssembly<Config, Platform, Options>({
+  base: (config, platform) => ({ llmClient: platform.llmClient, model: config.model ?? 'default' }),
+  gates: [{ feature: 'spendCap', apply: (config) => (config.limit !== undefined ? { spendCap: { limit: config.limit } } : undefined) }],
+})
+const options = buildOptions(config, { llmClient, features: { spendCap: true } })   // undefined keys are left out
+const names = appNames(identity)   // names.storageKeys('cfg') -> ['aielia:cfg', 'personal-assistant:cfg']
+const prompts = await loadPrompts({ system: 'prompts/system.md' }, readText)
+```
+
+- **Outputs:** the options object; `AppNames` (data folder, earlier data folder, storage namespace and keys, `envName`); the text of each prompt file.
+- **Effects:** none. A surface supplies the client, storage and tools; its feature preset is plain data.
+- **Failure:** `loadPrompts` throws `PromptMissingError` naming the prompt and file. Environment pins belong to the settings table (`defineSettings`), not here.
+- Aielia's `buildAssistantOptions` is this part with Aielia's table; the parity test snapshots which keys each surface passes.
+
+## Sample mode
+
+```ts
+const sample = createSampleMode({ backend: 'sample', message: 'This is only a sample' })
+const llm = sample.llm()                  // every call throws the message
+sample.answer()                           // { reply: 'This is only a sample.', model: 'sample' }
+chooseDataSource({ sample: false, liveAvailable: false, fallbackToSample: true })   // 'sample'
+```
+
+- **Effects:** none; nothing leaves the machine. The invented data and its text are the app's.
+
+## Doctor
+
+```ts
+const checks = await runDoctor([
+  { label: 'proxy', run: () => checkHttpHealth(url, { fetch, display: redactUrlCredentials(url) }) },
+  { label: 'claude', run: () => checkCommand('claude binary', probe) },
+])
+console.log(formatDoctorReport(checks))   // "  ✓ ..." / "  ✗ ... — reason" / "  ! ..." for a warning
+summarizeDoctor(checks)                   // { pass, warn, fail, ok }
+```
+
+- **Effects:** the GET of `checkHttpHealth` and the probe file of `checkDirectoryWritable`; the spawn and the stat are the platform's, passed as probes.
+- **Failure:** failures are results (`ok: false` with a reason). A throwing item becomes a failure named by its label.
+
+## Log redaction
+
+```ts
+redactUrlCredentials('https://u:pw@h/x?key=1')   // 'https://***:***@h/x?key=***'
+const redact = createRedactor([{ name: 'bearer', pattern: /Bearer (?<secret>\S+)/ }])
+redact.line('call https://u:p@h with Bearer abc')
+```
+
+- **Failure:** none. A secret that no pattern describes is not found.
+
+## Command table
+
+```ts
+const rows: CommandRow<'cli' | 'gui'>[] = [
+  { name: '/clear', usage: '/clear (/new)', description: 'Start over', surfaces: 'cli-only', reason: 'a button does it', aliases: ['/new'] },
+  { name: '/why', usage: '/why', description: 'Explain the last turn', surfaces: 'both' },
+]
+checkCommandTable(rows)             // [] when sound; else repeated names, colliding aliases, missing reasons
+commandsFor(rows, 'cli')            // the rows a surface has; help is made from these (app-node `formatCommandHelp`)
+dispatchKeysFor(rows, 'gui')        // ['/why']: the keys a surface must handle, aliases included
+matchCommand(rows, '/memory forget digest 3', 'cli')   // { row, args: '3' }: longest matching name; undefined for a message
+```
+
+- **Surfaces:** `both`, or `<surface>-only` with a `reason` (the table does not check the surface name beyond the type). The surface names are the type parameter.
+- **Not covered:** the handlers (each surface runs its own and renders what shared code returns) and help formatting (app-node).
+- **Failure:** none. `checkCommandTable` reports; it does not throw.
+
+## First-run flow
+
+```ts
+const result = await runFirstRun(
+  { providers, copy: { appName, welcome, skipped, noKey: (id) => [...], saved: (name) => [...] }, patchFor: (id, key) => ({ llmBackend: id, apiKey: key }) },
+  { ask, log, testKey, save },   // prompt port: a terminal, or a form feeding `firstRunAnswer`
+)                                // { outcome: 'skipped' | 'no_key' | 'saved', patch? }
+```
+
+- **State machine:** `firstRunStart`, `firstRunAnswer(state, answer)` and `firstRunKeyTested(state, result)` each return `{ state, lines, ask?, testKey? }`: what to show and what to ask next. A form drives them the same way; `runFirstRun` is the loop for a terminal.
+- **Rules:** choose a provider (Enter or a number out of range skips), paste a key (cleaned, shape-checked offline, tested live when `testKey` is given), three attempts, then `no_key`. `unverified` lets the user continue.
+- **Effects:** `save` is called once with the patch, only on `saved`. Nothing else is written. Whether to run at all (already configured, not interactive) is the caller's decision.
+- **Failure:** a throwing port throws.
+
+## Provider and key setup
+
+```ts
+cleanApiKey(' "sk-..." ')                       // strips whitespace and wrapping quotes
+checkApiKeyFormat({ rule }, key)                // null, or a message: empty, spaces, other provider's prefix, too short
+await testApiKey({ name, test: { url, headers: { Authorization: 'Bearer {key}' } } }, key, fetch)   // valid | invalid | unverified
+hasCredentials(config, { anthropic: 'apiKey', proxy: 'authToken' })   // a backend not listed needs none
+isKeyMissing(requiresOwnKey(env, 'VITE_REQUIRE_KEY'), isDesktop, hasKey)
+```
+
+- **Effects:** `testApiKey` makes one GET (10 s limit) through the `fetch` given.
+- **Failure:** `testApiKey` never throws: no answer is `unverified`, 401 and 403 are `invalid`, other statuses `unverified`.
+
+## Consent gate
+
+```ts
+const store = createStorageConsentStore(localStorage, 'app.termsAccepted')   // or app-node `fileConsentStore(path)`
+await runConsentGate({ store, version: TERMS_VERSION, canAsk: isInteractive, show: async () => { /* print, wait for Enter */ } })
+```
+
+- **Rule:** the gate is passed when the store holds exactly this version; a new version asks once more. The text is the app's.
+- **Effects:** one `write(version, acceptedAt)` after `show` resolves.
+- **Failure:** a store that cannot be read counts as not accepted; one that cannot be written is ignored (the gate returns next start). A session that cannot be asked is never shown the notice.
+
+## Claude command protocol
+
+Pure functions for the local `claude -p` command. `buildClaudePrompt(messages)` gives `{ systemPrompt, prompt }`: system messages joined (a fallback text when there are none), earlier turns framed as a block of things really said, a single message bare. `buildClaudePlainArgs` (no built-in tools, no MCP servers, one JSON result) and `buildClaudeStreamArgs` (stream-json, one MCP config, permission prompts skipped) put the prompt after `--` so one starting with `-` is not read as an option; `buildClaudeMcpConfig` writes the config for one server named `file-tools`.
+
+- `parseClaudeCliOutput(stdout)` gives `{ reply, usage?, model? }`: cache tokens are counted inside `inputTokens`, the main model is the one of `modelUsage` with the most input, text that is not JSON is the reply. `claudeFailureMessage(stdout, stderr, code)`: stderr, then the `result` of an error object, then the exit code. `stripJsonCodeFence` takes off a fence around the whole reply only.
+- `createClaudeStreamReader(onToolStep?)`: `push(text)` for each chunk, `finish()` for the last `result` line (reads a final line with no newline), `peekResultLine()` for the failure path. A line that is not JSON is skipped.
+- `answerClaudeToolGate(requestLine, handlers)` gives the reply line to one request of the read-only tool gate: a proposal `{tool, input}` gets `{decision}`, a result report `{kind:'result'}` is acknowledged, `{kind:'execute'}` gets `{handled, text?, error?}`. It fails open: an unreadable request, no handler, no tool name or a handler that throws all answer `allow` (an execute error is reported to the model, never retried over the real network). Support in the four frameworks: missing.
+
+## Claude command client
+
+`createClaudeCliClient({ runner, cwd, claudePath?, model?, gate?, tools? })` is an `ILLMClient` over `claude -p`. `runner` (`ProcessRunner`) starts the command with no input in `cwd` (a folder with no project files); `gate` (`ToolGateHost`) listens on a loopback port and hands each request line to the part, which answers it. `callChatSync` is a plain call. `callChatStructured` without tools is the same with the fence taken off when `structuredOutput` is asked for; with tools it writes the `--mcp-config` from `tools` (a `ClaudeToolSurface`: `available()`, `workspaceRoot()`, `server()`, `env()` and an optional `afterCall()` that may return a response of its own, such as an action the tool server staged), adds `TOOL_GATE_PORT`, reports each tool call through `onToolStep`, puts each read-only call to `onToolProposal`, and closes the gate when the call ends. An aborted signal kills the process.
+
+- Node ports are in app-node (`createNodeProcessRunner`, `createNodeToolGateHost`); a desktop shell supplies its own runner. The app owns the tool server and its environment.
+- For developer testing only, as the app's client. Support in the four frameworks: missing.

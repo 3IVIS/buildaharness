@@ -8,6 +8,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 |---|---|---|
 | [`parts.activity_log`](#partsactivity_log) | code / wiring | A record of jobs without content (kind, end, time, cost), its summary and the usual duration. |
 | [`parts.anchored_proposals`](#partsanchored_proposals) | code / wiring | Proposed replacements of quoted text. Nothing changes the text until a proposal is accepted; one whose quoted text is no longer where it was cannot be accepted as it stands. Accept (with the person's own wording when given), reject, edit and accept as the two steps, refresh, expire, and a fingerprint of what the person was shown. |
+| [`parts.app_assembly`](#partsapp_assembly) | code / wiring | The generic half of assembling an app: the options it is created with come from a base the surface always passes, plus options added only when the surface's feature preset has the feature on, with undefined keys left out so the app's own defaults apply. Also the names an app derives from its identity (data folder, storage keys, variable names, earlier names) and the loading of prompt files by name. The option, config and platform types are the app's. |
 | [`parts.app_identity`](#partsapp_identity) | code / wiring | Who an app is, as data: id, name, version, environment prefix and earlier storage names. |
 | [`parts.app_paths`](#partsapp_paths) | code / wiring | Where an app keeps its data and settings in the user's home. |
 | [`parts.app_session`](#partsapp_session) | code / wiring | The app-to-screen interface: an app declares named actions with typed input; a screen or command line starts them, follows their events and answers their decisions and questions. |
@@ -18,6 +19,9 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.capped_client`](#partscapped_client) | code / wiring | A model client with a spending cap in dollars and a record of what each type of call cost. |
 | [`parts.change_log`](#partschange_log) | code / step | Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since. |
 | [`parts.claim_check`](#partsclaim_check) | code / wiring | Checking a claim against the passages stored for it: one bounded model question, a verdict (supported, partly supported, not supported, contradicted) with a reason, and what the verdict ran on (the claim text and each passage's fingerprint) so a later reader can refuse a verdict that no longer applies. A check that could not run is never a pass, and a claim backed only by the person's own say-so is never fully supported. Passages are shown to the model wrapped as untrusted. |
+| [`parts.claude_cli_client`](#partsclaude_cli_client) | code / wiring | A model client over the local `claude -p` command: plain calls, and calls where the command runs its own tool loop against a tool server (an MCP server the app names). The process and the loopback socket are ports, so it runs wherever the ports do (Node, or a desktop shell). Before a read-only tool runs, the tool server asks the client's caller through a gate on a loopback port; the gate fails open exactly as the protocol part says. The CLI's own tools stay off, the process runs in a folder with no project files, an abort kills the process, and the call can return an action the tool server staged. For developer testing only: a subscription login may not be used for a product. |
+| [`parts.claude_cli_node`](#partsclaude_cli_node) | code / wiring | The Node ports of the claude command client: a process runner over node:child_process (no input, piped output, UTF-8 per chunk) and the loopback TCP host of the tool gate (newline-delimited requests, one reply each, a peer that resets is ignored). |
+| [`parts.claude_cli_protocol`](#partsclaude_cli_protocol) | code / helper | The protocol of the local `claude -p` command, as pure functions: a transcript as a system prompt and one prompt (earlier turns framed as really said), the argument lists (no built-in tools, only the given MCP server, the prompt after `--`), reading the result (reply, usage with cache tokens counted in, the main model of several), stream-json read a chunk at a time with tool steps reported, the failure message, a code fence taken off a JSON reply, and the answers to the one-line requests of the read-only tool gate. The gate fails open: anything unreadable, missing or thrown is an allow. |
 | [`parts.cli_app_render`](#partscli_app_render) | code / wiring | An app session on a terminal: progress while an action runs, and each decision it staged shown and answered, with the changed-meanwhile case handled. |
 | [`parts.cli_args`](#partscli_args) | code / helper | Parses `app [command] [options] words` strictly, with built-in --help and --version, and writes the help text. |
 | [`parts.cli_commands`](#partscli_commands) | code / helper | A slash-command list: lookup key, help text and the quit words. |
@@ -27,12 +31,17 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.cli_prompter`](#partscli_prompter) | code / wiring | Yes/no, free-text and choice prompts over a readline interface that fail closed: no answer means no. |
 | [`parts.cli_render`](#partscli_render) | code / wiring | Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown. |
 | [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block. |
+| [`parts.command_table`](#partscommand_table) | code / wiring | The commands of an app in one table: name, usage, description, aliases, and whether each is on every surface (`both`) or on one (`<surface>-only`, with a reason). A surface's command list, its dispatch keys and the command a typed line runs come from the table, and a check finds repeated names, colliding aliases and missing reasons. |
+| [`parts.consent_gate`](#partsconsent_gate) | code / wiring | A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it. |
+| [`parts.doctor`](#partsdoctor) | code / wiring | The doctor: a list of checks run in order over ports, each giving pass, warn or fail with a label and a reason, and the plain-text report. Ready checks: an HTTP health endpoint, a command that must run, a folder that must exist, a folder that must be writable. A check that throws becomes a failure. |
 | [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
-| [`parts.fact_memory`](#partsfact_memory) | code / helper | The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone. The app supplies the store, the clock and what a fact is made of. |
+| [`parts.fact_memory`](#partsfact_memory) | code / helper | The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage. The app supplies the store, the clock and what a fact is made of. |
 | [`parts.features`](#partsfeatures) | code / wiring | Feature switches of an app: on/off switches, modes with named choices and bounded numbers, each with a default, who may change it, what it requires and a caution. The value is the operator's environment variable, else the user's saved choice, else the default; a change that is not allowed is refused with a reason. |
 | [`parts.file_changes`](#partsfile_changes) | code / wiring | Text files as a change-log subject, and snapshots of a workspace to see what a command changed. |
+| [`parts.file_consent_store`](#partsfile_consent_store) | code / wiring | A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing. |
 | [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
 | [`parts.file_settings_store`](#partsfile_settings_store) | code / wiring | A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other. |
+| [`parts.first_run`](#partsfirst_run) | code / wiring | The first-run flow as a state machine: list the providers, take a choice, show how to get a key, take the key (cleaned, shape-checked, optionally tested live, three attempts), and give the patch to save. A terminal runs it over a prompt port; a form feeds the same steps. |
 | [`parts.git_exclude`](#partsgit_exclude) | code / wiring | Keeps an app's own folders out of a workspace's git repository. |
 | [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; the app supplies the judgement of a message's scope and urgency. |
 | [`parts.harness_turn`](#partsharness_turn) | code / step | Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result. |
@@ -43,7 +52,9 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
 | [`parts.keyed_queue`](#partskeyed_queue) | code / wiring | Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked. |
 | [`parts.keyed_record`](#partskeyed_record) | code / wiring | Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is. |
+| [`parts.log_redaction`](#partslog_redaction) | code / helper | Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group). |
 | [`parts.mail_change`](#partsmail_change) | code / step | Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. |
+| [`parts.mail_providers`](#partsmail_providers) | code / step | The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets. |
 | [`parts.mail_send`](#partsmail_send) | code / step | Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's. |
 | [`parts.mail_source`](#partsmail_source) | code / wiring | The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail. |
 | [`parts.mail_writer`](#partsmail_writer) | code / wiring | The write side of a mail provider behind the account's switches: moving, labelling, starring, marking read and saving a draft are allowed by default; sending and permanent deletion are off until the owner turns them on. A refused action never reaches the server, and the switches are read on every call. |
@@ -54,10 +65,15 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
 | [`parts.parse_model_json`](#partsparse_model_json) | code / helper | Reads JSON from a model reply, recovering it from a code fence or surrounding prose. |
 | [`parts.pinned_fetch`](#partspinned_fetch) | code / wiring | A fetch for Node that connects only to the address that passed the check. |
+| [`parts.plan_approval`](#partsplan_approval) | code / wiring | The decision on a plan that is staged for approval: approve, approve with edits, approve and trust its steps, or decline. A decision is resolved by the approval id (an id that is not the staged one, or a plan that is not awaiting approval, is stale and nothing is touched); no decision or an unknown one leaves the plan staged; edits are all checked before any is written (an unknown task or an empty description fails them all), cancels apply before rewordings, and only approve-with-edits applies them; a failing edit or activation leaves the plan awaiting approval with the record as stored. It moves the record through ports the app gives and says what happened; what to show for each outcome is the app's. |
+| [`parts.plan_drafting`](#partsplan_drafting) | model / step | One drafting revision of a plan: the model sees the running draft (tasks with dependencies and risk, success criteria, rationale) and the user's message, with no tools, and answers JSON with a reply, tasks, success criteria, rationale, a ready-for-approval flag and optionally one question to ask before going on. The answer is read tolerantly and checked; tasks that are not valid are dropped, a flag that is not a boolean is false, a question that is malformed or fails the app's range check is dropped (and a question forces not ready). Anything that is not a usable draft gives null. One retry with a JSON-only reminder follows a reply that was prose or markup; a failed call is not retried. The prompt, schema and reminder are defaults the app can replace. |
+| [`parts.plan_question`](#partsplan_question) | code / wiring | Questions about a plan answered from what it recorded: whether a message that only asks about the plan is routed to the recorded state (off, only while a step has failed, or always), whether a stuck plan (a failed step that was not skipped) is set aside for a message that does not continue it, the prompt text for each case (the recorded state with progress and failed reasons, a nudge to ask about the failed step, a note that the plan stopped), and the tasks a run should see (a failed step back to pending, its description carrying why it was rejected). Pure; reading the setting is the app's. |
 | [`parts.plans`](#partsplans) | code / wiring | Durable plans of a session, over a record type the app passes in (it must carry templateName, successCriteria, tasks, mode, executingOnPlan, planApprovalId and updatedAt; any other field is kept). The store keeps the record in memory with an optional mirror of JSON files and a text view, the mirror winning on load. The state machine is drafting, awaiting approval (a fresh approval id), active, done (every task complete) and abandoned; a run folds task statuses and notes into the record; one task can be cancelled (complete and flagged, so dependents run) or reworded; progress is a percent that ignores cancelled tasks, a position and the next pending task. |
+| [`parts.provider_setup`](#partsprovider_setup) | code / wiring | Provider and API-key setup: clean a pasted key, check its shape offline (empty, spaces, another provider's key, too short), ask the provider whether it is accepted, and decide whether the app has the credentials its backend needs or must ask a visitor for a key. |
 | [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
 | [`parts.reply_audit`](#partsreply_audit) | code / step | Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it. |
 | [`parts.report_file`](#partsreport_file) | code / step | One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename. |
+| [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
 | [`parts.session_spend_limit`](#partssession_spend_limit) | code / helper | A per-session limit on cost and turns, checked before a turn starts. |
 | [`parts.settings_store`](#partssettings_store) | code / wiring | Small saved values by key; the in-memory store. |
 | [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
@@ -146,6 +162,41 @@ Proposed replacements of quoted text. Nothing changes the text until a proposal 
 ### Usage note
 
 A proposal is `{ id, span: { start, end, quote }, replacement, state }` plus whatever the app adds. `proposeReplacement` records a pending one for a quote found in the text (the text is not changed). `acceptProposal` replaces the quote nearest where it was, refuses when it is gone (`stale`), shifts later pending proposals with the text and stales overlapping ones; the app does its own follow-up from the returned `accepted` and `at`. `rejectProposal`, `editProposal` (the first step of an edited accept: change the replacement, show it again, accept as it stands; `acceptProposal(..., edited)` does both at once and records `edited_accepted`), `refreshProposals` (stale or moved), `expireProposals` (older than a time becomes stale, never dropped) and `proposalFingerprint` (a hash of quote, replacement and the text at the span, for a decision). `messages` replaces the wording of any refusal.
+
+## parts.app_assembly
+
+The generic half of assembling an app: the options it is created with come from a base the surface always passes, plus options added only when the surface's feature preset has the feature on, with undefined keys left out so the app's own defaults apply. Also the names an app derives from its identity (data folder, storage keys, variable names, earlier names) and the loading of prompt files by name. The option, config and platform types are the app's.
+
+- **Import:** `@buildaharness/runtime`: `defineAssembly`, `omitUndefined`, `appNames`, `loadPrompts`, `PromptMissingError`
+- **Types:** `FeatureFlags`, `AssemblyGate`, `AssemblySpec`, `AppNames`, `PromptRefs`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. loadPrompts throws PromptMissingError naming the prompt and file. defineAssembly passes a thrown error from base or a gate on. Throws: `PromptMissingError`, `Error`.
+- **Limits:** It joins what it is given; which options exist and what a feature adds are the app's. Environment pins are the settings table's, not this part's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `defineAssembly` | The assembler of an app: (config, platform) to options. |  |  |
+| `omitUndefined` | The object without keys whose value is undefined (false, 0 and null stay). | value: any | none |
+| `appNames` | Names from an identity: data folder, earlier data folder, storage namespace and keys (current first, then earlier), environment variable names. | identity: any | dataDirName: string, legacyDataDirName?: string, storageNamespace: string, legacyStorageNamespace?: string |
+| `loadPrompts` | Reads each prompt file the app refers to by name; names the first that is missing. | refs: any | none |
+
+### Usage note
+
+```ts
+const buildOptions = defineAssembly<Config, Platform, Options>({
+  base: (config, platform) => ({ llmClient: platform.llmClient, model: config.model ?? 'default' }),
+  gates: [{ feature: 'spendCap', apply: (config) => (config.limit !== undefined ? { spendCap: { limit: config.limit } } : undefined) }],
+})
+const options = buildOptions(config, { llmClient, features: { spendCap: true } })   // undefined keys are left out
+const names = appNames(identity)   // names.storageKeys('cfg') -> ['aielia:cfg', 'personal-assistant:cfg']
+const prompts = await loadPrompts({ system: 'prompts/system.md' }, readText)
+```
+
+- **Outputs:** the options object; `AppNames` (data folder, earlier data folder, storage namespace and keys, `envName`); the text of each prompt file.
+- **Effects:** none. A surface supplies the client, storage and tools; its feature preset is plain data.
+- **Failure:** `loadPrompts` throws `PromptMissingError` naming the prompt and file. Environment pins belong to the settings table (`defineSettings`), not here.
+- Aielia's `buildAssistantOptions` is this part with Aielia's table; the parity test snapshots which keys each surface passes.
 
 ## parts.app_identity
 
@@ -497,6 +548,76 @@ Checking a claim against the passages stored for it: one bounded model question,
 
 `checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
 
+## parts.claude_cli_client
+
+A model client over the local `claude -p` command: plain calls, and calls where the command runs its own tool loop against a tool server (an MCP server the app names). The process and the loopback socket are ports, so it runs wherever the ports do (Node, or a desktop shell). Before a read-only tool runs, the tool server asks the client's caller through a gate on a loopback port; the gate fails open exactly as the protocol part says. The CLI's own tools stay off, the process runs in a folder with no project files, an abort kills the process, and the call can return an action the tool server staged. For developer testing only: a subscription login may not be used for a product.
+
+- **Import:** `@buildaharness/runtime`: `createClaudeCliClient`, `ClaudeCliClient`
+- **Types:** `ProcessRunner`, `ProcessEvents`, `ToolGateHost`, `ClaudeToolSurface`, `ClaudeCliClientOptions`
+- **Model calls:** 1. **Approval:** none. **Effects:** reversible; stores: whatever the tool server does (it stages writes, shell commands and mail for approval); network: the model, through the command
+- **Ports it needs:** `runner` (ProcessRunner, required): Starts a command with no input and reports its output.; `gate` (ToolGateHost, optional): Listens on a loopback port for the tool gate.
+- **Failure:** closed. Rejects with the command's own message when it exits with a failure or cannot start, and when tools are asked for without a tool surface or a gate host. The tool gate itself never fails closed. Throws: `Error`.
+- **Limits:** It does not start the tool server or know its tools: the app does. A call with tools has no limit of its own on how long the command runs. Exports to a framework do not carry it yet (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createClaudeCliClient` | The client. | claudePath?: string, cwd: string, model?: string | ClaudeCliClient |
+| `createClaudeCliClient` | A plain call. | messages: array<object> | string |
+| `createClaudeCliClient` | A call with tools, or a plain call with a fence taken off. | messages: array<object> | content?: string |
+
+### Usage note
+
+`createClaudeCliClient({ runner, cwd, claudePath?, model?, gate?, tools? })` is an `ILLMClient` over `claude -p`. `runner` (`ProcessRunner`) starts the command with no input in `cwd` (a folder with no project files); `gate` (`ToolGateHost`) listens on a loopback port and hands each request line to the part, which answers it. `callChatSync` is a plain call. `callChatStructured` without tools is the same with the fence taken off when `structuredOutput` is asked for; with tools it writes the `--mcp-config` from `tools` (a `ClaudeToolSurface`: `available()`, `workspaceRoot()`, `server()`, `env()` and an optional `afterCall()` that may return a response of its own, such as an action the tool server staged), adds `TOOL_GATE_PORT`, reports each tool call through `onToolStep`, puts each read-only call to `onToolProposal`, and closes the gate when the call ends. An aborted signal kills the process.
+
+- Node ports are in app-node (`createNodeProcessRunner`, `createNodeToolGateHost`); a desktop shell supplies its own runner. The app owns the tool server and its environment.
+- For developer testing only, as the app's client. Support in the four frameworks: missing.
+
+## parts.claude_cli_node
+
+The Node ports of the claude command client: a process runner over node:child_process (no input, piped output, UTF-8 per chunk) and the loopback TCP host of the tool gate (newline-delimited requests, one reply each, a peer that resets is ignored).
+
+- **Import:** `@buildaharness/app-node`: `createNodeProcessRunner`, `createNodeToolGateHost`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; network: a loopback port; the command it runs
+- **Failure:** closed. Rejects when the port cannot be bound. A start failure goes to `onError`. Throws: `Error`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createNodeProcessRunner` | Starts the command. | command: string, args: array<string>, cwd: string | ProcessRunner |
+| `createNodeToolGateHost` | Opens the gate on a free loopback port. |  | ToolGateHost |
+
+## parts.claude_cli_protocol
+
+The protocol of the local `claude -p` command, as pure functions: a transcript as a system prompt and one prompt (earlier turns framed as really said), the argument lists (no built-in tools, only the given MCP server, the prompt after `--`), reading the result (reply, usage with cache tokens counted in, the main model of several), stream-json read a chunk at a time with tool steps reported, the failure message, a code fence taken off a JSON reply, and the answers to the one-line requests of the read-only tool gate. The gate fails open: anything unreadable, missing or thrown is an allow.
+
+- **Import:** `@buildaharness/runtime`: `buildClaudePrompt`, `buildClaudePlainArgs`, `buildClaudeStreamArgs`, `buildClaudeMcpConfig`, `parseClaudeCliOutput`, `primaryModelFromUsage`, `claudeFailureMessage`, `stripJsonCodeFence`, `stripClaudeMcpToolPrefix`, `createClaudeStreamReader`, `answerClaudeToolGate`, `EMPTY_CLAUDE_MCP_CONFIG`
+- **Types:** `ParsedClaudeCliOutput`, `ClaudeMcpServer`, `ClaudeStreamReader`, `ClaudeToolGateHandlers`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Reading never throws: a result that is not JSON is the reply. The gate answers allow when it cannot decide.
+- **Limits:** It builds and reads text; the process and the socket are the client's ports. Output is read as the runner decodes it, so a character split between two chunks is not rejoined (as before). Exports to a framework do not carry it yet (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `buildClaudePrompt` | The system prompt and the prompt of a transcript. | messages: array<object> | systemPrompt?: string, prompt?: string |
+| `buildClaudePlainArgs` | The arguments of a call with no tools and one JSON result. | systemPrompt: string, prompt: string, model?: string | array |
+| `buildClaudeStreamArgs` | The arguments of a streamed call with one MCP server. | systemPrompt: string, prompt: string, mcpConfig: string, model?: string | array |
+| `buildClaudeMcpConfig` | The `--mcp-config` text for one server named file-tools. | server: object | string |
+| `parseClaudeCliOutput` | Reply, usage and model of a result object; text that is not JSON is the reply. | stdout: string | reply: string, usage?: object, model?: string |
+| `claudeFailureMessage` | Stderr, else the result of an error object, else the exit code. | stdout: string, stderr: string, code?: number | string |
+| `stripJsonCodeFence` | A fence around the whole reply taken off. | content: string | string |
+| `createClaudeStreamReader` | Reads stream-json a chunk at a time. |  | ClaudeStreamReader |
+| `answerClaudeToolGate` | The reply line to one request line of the tool gate. | requestLine: string | string |
+
+### Usage note
+
+Pure functions for the local `claude -p` command. `buildClaudePrompt(messages)` gives `{ systemPrompt, prompt }`: system messages joined (a fallback text when there are none), earlier turns framed as a block of things really said, a single message bare. `buildClaudePlainArgs` (no built-in tools, no MCP servers, one JSON result) and `buildClaudeStreamArgs` (stream-json, one MCP config, permission prompts skipped) put the prompt after `--` so one starting with `-` is not read as an option; `buildClaudeMcpConfig` writes the config for one server named `file-tools`.
+
+- `parseClaudeCliOutput(stdout)` gives `{ reply, usage?, model? }`: cache tokens are counted inside `inputTokens`, the main model is the one of `modelUsage` with the most input, text that is not JSON is the reply. `claudeFailureMessage(stdout, stderr, code)`: stderr, then the `result` of an error object, then the exit code. `stripJsonCodeFence` takes off a fence around the whole reply only.
+- `createClaudeStreamReader(onToolStep?)`: `push(text)` for each chunk, `finish()` for the last `result` line (reads a final line with no newline), `peekResultLine()` for the failure path. A line that is not JSON is skipped.
+- `answerClaudeToolGate(requestLine, handlers)` gives the reply line to one request of the read-only tool gate: a proposal `{tool, input}` gets `{decision}`, a result report `{kind:'result'}` is acknowledged, `{kind:'execute'}` gets `{handled, text?, error?}`. It fails open: an unreadable request, no handler, no tool name or a handler that throws all answer `allow` (an execute error is reported to the model, never retried over the real network). Support in the four frameworks: missing.
+
 ## parts.cli_app_render
 
 An app session on a terminal: progress while an action runs, and each decision it staged shown and answered, with the changed-meanwhile case handled.
@@ -844,6 +965,109 @@ answers). A script that must never approve sets the mode to `decline`.
 `examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
 needs the runtime's app-to-screen interface.
 
+## parts.command_table
+
+The commands of an app in one table: name, usage, description, aliases, and whether each is on every surface (`both`) or on one (`<surface>-only`, with a reason). A surface's command list, its dispatch keys and the command a typed line runs come from the table, and a check finds repeated names, colliding aliases and missing reasons.
+
+- **Import:** `@buildaharness/runtime`: `dispatchKey`, `commandsFor`, `dispatchKeysFor`, `checkCommandTable`, `matchCommand`
+- **Types:** `CommandRow`, `CommandMatch`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. checkCommandTable reports problems and does not throw.
+- **Limits:** The handlers are each surface's own; the table says which surface has which command. Help text is made by app-node `formatCommandHelp` from the rows.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `dispatchKey` | The first word of a command name: the key a dispatch table matches on. | name: string | string |
+| `commandsFor` | The rows a surface has, in table order. | surface: string | array |
+| `dispatchKeysFor` | Every key a surface must handle: command keys and aliases of its rows, once each. | surface: string | array |
+| `checkCommandTable` | What is wrong with the table: a repeated name, an alias that is another command's key, a missing reason. Empty when sound. |  | array |
+| `matchCommand` | The command a typed line runs (longest matching name, or an alias) with the text after it; nothing for an ordinary message or a partial word. | line: string, surface?: string | row: object, args: string |
+
+### Usage note
+
+```ts
+const rows: CommandRow<'cli' | 'gui'>[] = [
+  { name: '/clear', usage: '/clear (/new)', description: 'Start over', surfaces: 'cli-only', reason: 'a button does it', aliases: ['/new'] },
+  { name: '/why', usage: '/why', description: 'Explain the last turn', surfaces: 'both' },
+]
+checkCommandTable(rows)             // [] when sound; else repeated names, colliding aliases, missing reasons
+commandsFor(rows, 'cli')            // the rows a surface has; help is made from these (app-node `formatCommandHelp`)
+dispatchKeysFor(rows, 'gui')        // ['/why']: the keys a surface must handle, aliases included
+matchCommand(rows, '/memory forget digest 3', 'cli')   // { row, args: '3' }: longest matching name; undefined for a message
+```
+
+- **Surfaces:** `both`, or `<surface>-only` with a `reason` (the table does not check the surface name beyond the type). The surface names are the type parameter.
+- **Not covered:** the handlers (each surface runs its own and renders what shared code returns) and help formatting (app-node).
+- **Failure:** none. `checkCommandTable` reports; it does not throw.
+
+## parts.consent_gate
+
+A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it.
+
+- **Import:** `@buildaharness/runtime`: `hasConsented`, `recordConsent`, `runConsentGate`, `createStorageConsentStore`
+- **Types:** `ConsentStore`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the accepted version, in the store
+- **Ports it needs:** `store` (ConsentStore, required): Where the accepted version is kept.
+- **Failure:** closed. A store that cannot be read counts as not accepted; one that cannot be written is ignored, so the notice returns next start.
+- **Limits:** The notice text and its version number are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `hasConsented` | Whether the store holds exactly this version; an unreadable store is no. | version: string | boolean |
+| `recordConsent` | Record this version with the time; a failing write is ignored. | version: string |  |
+| `runConsentGate` | Show the notice if needed, then record it. True when it was shown and accepted. | version: string, canAsk: boolean | boolean |
+| `createStorageConsentStore` | A store over a key-value storage such as localStorage: the version is the stored string. | key: string | ConsentStore |
+
+### Usage note
+
+```ts
+const store = createStorageConsentStore(localStorage, 'app.termsAccepted')   // or app-node `fileConsentStore(path)`
+await runConsentGate({ store, version: TERMS_VERSION, canAsk: isInteractive, show: async () => { /* print, wait for Enter */ } })
+```
+
+- **Rule:** the gate is passed when the store holds exactly this version; a new version asks once more. The text is the app's.
+- **Effects:** one `write(version, acceptedAt)` after `show` resolves.
+- **Failure:** a store that cannot be read counts as not accepted; one that cannot be written is ignored (the gate returns next start). A session that cannot be asked is never shown the notice.
+
+## parts.doctor
+
+The doctor: a list of checks run in order over ports, each giving pass, warn or fail with a label and a reason, and the plain-text report. Ready checks: an HTTP health endpoint, a command that must run, a folder that must exist, a folder that must be writable. A check that throws becomes a failure.
+
+- **Import:** `@buildaharness/runtime`: `runDoctor`, `formatDoctorReport`, `summarizeDoctor`, `doctorStatus`, `checkHttpHealth`, `checkCommand`, `checkDirectoryExists`, `checkDirectoryWritable`
+- **Types:** `DoctorCheck`, `DoctorStatus`, `DoctorItem`, `HttpHealthOptions`, `CommandProbe`, `PathKind`, `WritableBackend`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: a probe file written and removed in the checked folder; network: one GET to the checked address
+- **Ports it needs:** `backend` (FsBackend, optional): The files, for the writable check.
+- **Failure:** never. Every check returns a result; failures are results, not throws. runDoctor turns a throw from an item into a failure.
+- **Limits:** The probes (spawn a process, stat a path) are the platform's; the part only judges what they report.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `runDoctor` | Run the items in order and flatten their results; a throw becomes a failure named by the item. | items?: array<object> | array |
+| `formatDoctorReport` | One line per check: a tick, a cross with the reason, or a mark for a warning. | checks: array<object> | string |
+| `summarizeDoctor` | How many passed, warned and failed, and whether nothing failed. | checks: array<object> | pass: number, warn: number, fail: number, ok: boolean |
+| `doctorStatus` | pass, warn or fail for one check. | check: object | string |
+| `checkHttpHealth` | GET the address plus /health, hard-timed; healthy when the body says {status: "ok"}. | url: string, display?: string, timeoutMs?: number, path?: string, name?: string | label: string, ok: boolean, detail?: string, warn?: boolean |
+| `checkCommand` | A command that must run: ok, exited with a code, not found or timed out, as the probe reports. | label: string | label: string, ok: boolean, detail?: string, warn?: boolean |
+| `checkDirectoryExists` | A folder that must exist. | label: string | label: string, ok: boolean, detail?: string, warn?: boolean |
+| `checkDirectoryWritable` | A folder that must be writable: writes and removes a probe file. | label: string, dir: string | label: string, ok: boolean, detail?: string, warn?: boolean |
+
+### Usage note
+
+```ts
+const checks = await runDoctor([
+  { label: 'proxy', run: () => checkHttpHealth(url, { fetch, display: redactUrlCredentials(url) }) },
+  { label: 'claude', run: () => checkCommand('claude binary', probe) },
+])
+console.log(formatDoctorReport(checks))   // "  ✓ ..." / "  ✗ ... — reason" / "  ! ..." for a warning
+summarizeDoctor(checks)                   // { pass, warn, fail, ok }
+```
+
+- **Effects:** the GET of `checkHttpHealth` and the probe file of `checkDirectoryWritable`; the spawn and the stat are the platform's, passed as probes.
+- **Failure:** failures are results (`ok: false` with a reason). A throwing item becomes a failure named by its label.
+
 ## parts.documents
 
 The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read.
@@ -889,13 +1113,13 @@ const input = await documentModelInput(folder, documents[0]!)   // { ok: true, t
 
 ## parts.fact_memory
 
-The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone. The app supplies the store, the clock and what a fact is made of.
+The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage. The app supplies the store, the clock and what a fact is made of.
 
-- **Import:** `@buildaharness/runtime`: `MEMORY_WRITE_MODES`, `DEFAULT_MEMORY_WRITE_MODE`, `factLine`, `isUnconfirmed`, `isNearDuplicateText`, `withoutBlankKey`, `sameKeyAs`, `admitCandidate`, `excludeInjectedBlock`, `resolveWriteRoute`, `resolveMemoryWriteMode`, `renderFactsBlock`, `planSupersession`, `appendAuditEntries`, `checkUndoable`, `undoGroupMembers`, `withholdForgotten`, `commitDurable`, `mergeFacts`, `mergeTurnFacts`, `sameFact`, `factId`
-- **Types:** `MemoryFactShape`, `FactStorePort`, `AdmitDecision`, `RenderedFacts`, `RenderOptions`, `SupersessionInput`, `AuditEntryOf`, `AuditDraftOf`
+- **Import:** `@buildaharness/runtime`: `MEMORY_WRITE_MODES`, `DEFAULT_MEMORY_WRITE_MODE`, `factLine`, `isUnconfirmed`, `isNearDuplicateText`, `withoutBlankKey`, `sameKeyAs`, `admitCandidate`, `excludeInjectedBlock`, `resolveWriteRoute`, `resolveMemoryWriteMode`, `renderFactsBlock`, `planSupersession`, `appendAuditEntries`, `checkUndoable`, `undoGroupMembers`, `withholdForgotten`, `commitDurable`, `mergeFacts`, `mergeTurnFacts`, `sameFact`, `factId`, `DigestStore`, `callDigest`, `writeDigest`, `conversationDigestId`, `endConversation`, `executeRecallTool`, `recallPointerBlock`, `storeDigestReader`, `RECALL_MEMORY_TOOL`, `FactMemoryReviewer`, `FactReviewTrigger`, `digestSystemPrompt`, `InMemoryDigestReader`, `EPISODIC_KEY_PREFIX`, `EPISODIC_INDEX_KEY`, `EPISODIC_CONVERSATION_PREFIX`, `DEFAULT_RETENTION_DAYS`, `DIGEST_SYSTEM_MARKER`, `DEFAULT_FACT_CATEGORIES`, `RECALL_TOOLS`, `RECALL_INDEX_LIMIT`, `RECALL_POINTER_LINE`, `DEFAULT_REVIEW_EVERY`, `MAX_REVIEW_OPS`, `proposeMemoryOps`, `verifyMemoryOps`, `buildUserDigest`
+- **Types:** `MemoryFactShape`, `FactStorePort`, `AdmitDecision`, `RenderedFacts`, `RenderOptions`, `SupersessionInput`, `AuditEntryOf`, `AuditDraftOf`, `SessionDigest`, `DigestReader`, `ReviewOp`, `VerifiedReviewOp`, `ReviewerMemoryPort`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the app's fact lists, through its store
 - **Failure:** reports. The rules do not throw for a fact of the right shape; a missing judgement fails closed (session, not durable). commitDurable throws what the store throws. Throws: `Error`.
-- **Limits:** Layer 1 only: no extraction of facts from a turn, no digests, recall, reviewer or consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.
+- **Limits:** Layers 1 to 3: no extraction of facts from a turn, no consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -905,6 +1129,10 @@ The rules of a memory of facts about the user, without the storage: the write ga
 | `renderFactsBlock` | The facts block for the prompt under a character budget: by tier, then newest; what does not fit is counted. | facts: array<object>, budgetChars: number | block?: string, shown?: array<object>, droppedCount?: number |
 | `planSupersession` | What a keyed durable write replaces: the entries to retire, the audit drafts with their pre-images, and the replacement that records what it supersedes. | fact: object, priorLive: array<object>, retiredAt: string, writer: string, turn: string, dedupe: boolean | retired?: array<object>, audits?: array<object>, replacement?: object |
 | `appendAuditEntries` | The log after appending drafts with consecutive numbers, rotated but keeping any entry newer than the consolidation watermark. | log: array, drafts: array<object>, at: string, keep: number, watermark: number | array |
+| `callDigest` | One bounded model call that writes the handoff digest of a conversation (what it was about, what was done, decided and left open, the next step) and, at the end of a session, the durable statements the user made. It fails closed: a missing secret or instruction judgement, an empty digest or an unusable redaction writes nothing. A secret is replaced by the model's secret-free digest; an instruction-shaped digest is kept but flagged. | messages: array<object>, prior?: any, extractFacts: boolean, digestId: string, sessionId: string | none |
+| `executeRecallTool` | The read-only recall tool over the digests: with no id an index of the newest, with an id that digest. Everything recalled is wrapped as untrusted context, and a bad id or a failing reader comes back as an error text, never a throw. | input: any | string |
+| `proposeMemoryOps` | One bounded model call over the user's own messages of a session (the injected memory block removed) that proposes what to remember or retire because of what held across turns. Nothing from the assistant's replies is a claim, a single one-off request is not a preference, and a failed call proposes nothing. | transcript: array<object>, injectedBlock: string, existingFacts: array<object>, digests?: array<string> | array |
+| `verifyMemoryOps` | One bounded model call that checks each proposed entry against what the user actually said: supported, no broader than they stated, not a one-off turned into a rule. A failed call leaves the entries unchecked. | ops: array, transcript: array, injectedBlock: string, existingFacts: array | array |
 | `commitDurable` | The one way the durable list changes: replace it and record the change. | durableKey: string, next: array, drafts: array<object> |  |
 
 ### Usage note
@@ -999,6 +1227,19 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
 
+## parts.file_consent_store
+
+A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing.
+
+- **Import:** `@buildaharness/app-node`: `fileConsentStore`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the consent file
+- **Failure:** closed. An unreadable file reads as none. A write that fails throws; `recordConsent` ignores it.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `fileConsentStore` | The store: read, write. | path: string | ConsentStore |
+
 ## parts.file_move
 
 Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it.
@@ -1049,6 +1290,39 @@ A settings store kept in one JSON file: owner-only, written through a temp file 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `fileSettingsStore` | The store: getSetting, setSetting. Writing undefined removes the key. | path: string | SettingsStore |
+
+## parts.first_run
+
+The first-run flow as a state machine: list the providers, take a choice, show how to get a key, take the key (cleaned, shape-checked, optionally tested live, three attempts), and give the patch to save. A terminal runs it over a prompt port; a form feeds the same steps.
+
+- **Import:** `@buildaharness/runtime`: `firstRunStart`, `firstRunAnswer`, `firstRunKeyTested`, `runFirstRun`
+- **Types:** `FirstRunProvider`, `FirstRunCopy`, `FirstRunOptions`, `FirstRunState`, `FirstRunTurn`, `FirstRunIo`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: whatever `save` writes, once, when a key was accepted; network: one key test, when `testKey` is given
+- **Ports it needs:** `io` (FirstRunIo, required): Asking a question, showing a line, testing a key and saving the patch.
+- **Failure:** reports. Skipping, giving up after three bad keys and saving are outcomes, not errors. A port that throws throws. Statuses: `skipped`, `no_key`, `saved`.
+- **Limits:** Whether to run at all (already configured, not interactive) and the wording are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `firstRunStart` | The opening turn: welcome, provider list and the choice question. |  | state: any, lines: array<string>, ask?: string, testKey?: object |
+| `firstRunAnswer` | The turn after the user's answer to the question asked. | state: any, answer: string | state: any, lines: array<string>, ask?: string, testKey?: object |
+| `firstRunKeyTested` | The turn after the live key test the last turn asked for. | state: any, result: any | state: any, lines: array<string>, ask?: string, testKey?: object |
+| `runFirstRun` | Run the flow to its end over a prompt port. |  | outcome: "skipped" \| "no_key" \| "saved", patch?: any |
+
+### Usage note
+
+```ts
+const result = await runFirstRun(
+  { providers, copy: { appName, welcome, skipped, noKey: (id) => [...], saved: (name) => [...] }, patchFor: (id, key) => ({ llmBackend: id, apiKey: key }) },
+  { ask, log, testKey, save },   // prompt port: a terminal, or a form feeding `firstRunAnswer`
+)                                // { outcome: 'skipped' | 'no_key' | 'saved', patch? }
+```
+
+- **State machine:** `firstRunStart`, `firstRunAnswer(state, answer)` and `firstRunKeyTested(state, result)` each return `{ state, lines, ask?, testKey? }`: what to show and what to ask next. A form drives them the same way; `runFirstRun` is the loop for a terminal.
+- **Rules:** choose a provider (Enter or a number out of range skips), paste a key (cleaned, shape-checked offline, tested live when `testKey` is given), three attempts, then `no_key`. `unverified` lets the user continue.
+- **Effects:** `save` is called once with the patch, only on `saved`. Nothing else is written. Whether to run at all (already configured, not interactive) is the caller's decision.
+- **Failure:** a throwing port throws.
 
 ## parts.git_exclude
 
@@ -1373,6 +1647,34 @@ Records of one kind kept as JSON files in a folder, by key: each written through
 
 `createKeyedRecordStore({ backend, dir, suffix, validate?, upgrade?, versionField? })` keeps one JSON file per key, `<dir>/<safeFileStem(key)><suffix>`. `put` makes the folder and writes through a temporary file and a rename (`atomicWriteText`; a plain write when the backend cannot rename), indented two spaces with no trailing newline. `get` returns `ok`, `missing` or `corrupt` (`invalid`: parsed but `validate` said no; `unreadable`: could not be read, is not JSON, or `upgrade`/`validate` threw); a corrupt file is never rewritten or deleted, so a hand edit can be mended. `upgrade(value, version)` runs before `validate`, with the value of `versionField` when one is set; reading does not rewrite the file. `list()` reads every file with the suffix. `safeFileStem` keeps a safe id and gives one that needed rewriting a hash of the original, so two ids never share a file. One writer per key: there is no lock.
 
+## parts.log_redaction
+
+Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group).
+
+- **Import:** `@buildaharness/runtime`: `redactUrlCredentials`, `createRedactor`, `MASK`
+- **Types:** `RedactionPattern`, `Redactor`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure text functions; an invalid pattern fails where the app builds it.
+- **Limits:** It finds what the patterns describe. A secret that no pattern describes is not found.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `redactUrlCredentials` | A URL with user:password and every query value masked; text that is not a URL, or has nothing to hide, comes back unchanged. | text: string | string |
+| `createRedactor` | A redactor over patterns, masking URL credentials in URL-shaped words first (unless turned off). | patterns?: array<object>, urls?: boolean | Redactor |
+| `createRedactor` | The text with secrets masked. | text: string | string |
+| `createRedactor` | The names of the patterns that match the text. | text: string | array |
+
+### Usage note
+
+```ts
+redactUrlCredentials('https://u:pw@h/x?key=1')   // 'https://***:***@h/x?key=***'
+const redact = createRedactor([{ name: 'bearer', pattern: /Bearer (?<secret>\S+)/ }])
+redact.line('call https://u:p@h with Bearer abc')
+```
+
+- **Failure:** none. A secret that no pattern describes is not found.
+
 ## parts.mail_change
 
 Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session.
@@ -1391,6 +1693,38 @@ Organising mail as a decision: a change (move, label, archive, read, star) is pr
 | `previewChange` | What a change would touch, row by row. Changes nothing. | change: object, messageIds: array<string> | BulkPreview |
 | `applyChange` | Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused. | change: object, messageIds: array<string>, confirmed?: boolean | MailAction |
 | `undoAction` | Puts each message back as it was, unless it changed since the action or is gone: those are reported. | actionId: string | UndoResult |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_providers
+
+The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets.
+
+- **Import:** `@buildaharness/runtime/mail`: `createGmailProvider`, `createGraphProvider`, `createImapProvider`, `GmailEmailProvider`, `GraphEmailProvider`, `ImapEmailProvider`, `networkFromFetch`, `imapPreset`, `IMAP_PRESETS`, `buildRawMessage`, `parseRawMessage`, `parseMail`, `parseHeaders`, `decodeEncodedWords`, `SignInNeededError`
+- **Types:** `NetworkPort`, `NetworkRequest`, `NetworkResponse`, `FetchLike`, `TokenSource`, `ImapTransport`, `ImapCommand`, `GmailProviderOptions`, `GraphProviderOptions`, `ImapProviderOptions`, `ImapPreset`
+- **Model calls:** 0. **Approval:** none. **Effects:** irreversible; stores: the remote mailbox, through whatever the provider call does; network: the mail server; the token endpoint
+- **Ports it needs:** `network` (NetworkPort, required): A fetch-like request function, written by the host (the page fetch, or a native one).; `tokens` (TokenSource, required): A valid access token per account, or SignInNeededError when the person must sign in again.; `transport` (ImapTransport, required): Runs IMAP commands over a socket; only for IMAP.
+- **Failure:** reports. Rejects with an EmailProviderError (auth, not_found, rate_limited, network, unsupported, not_permitted); a sign-in problem is a SignInNeededError from the token source, left to propagate. Throws: `EmailProviderError`, `SignInNeededError`.
+- **Limits:** Wrap the provider in the guarded provider so a switched-off action never reaches a server. Mail text is outside text. Reading the mail already on this computer (Apple Mail) is not in this part yet.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createGmailProvider` | The Gmail provider for an account, over the Gmail REST API. |  | EmailProvider |
+| `createGraphProvider` | The Microsoft Graph provider (Outlook mail) for an account. |  | EmailProvider |
+| `createImapProvider` | The IMAP provider for an account, over a transport that runs raw commands. |  | EmailProvider |
 
 ### Usage note
 
@@ -1641,6 +1975,102 @@ A fetch for Node that connects only to the address that passed the check.
 |---|---|---|---|
 | `createPinnedFetch` | The fetch. |  |  |
 
+## parts.plan_approval
+
+The decision on a plan that is staged for approval: approve, approve with edits, approve and trust its steps, or decline. A decision is resolved by the approval id (an id that is not the staged one, or a plan that is not awaiting approval, is stale and nothing is touched); no decision or an unknown one leaves the plan staged; edits are all checked before any is written (an unknown task or an empty description fails them all), cancels apply before rewordings, and only approve-with-edits applies them; a failing edit or activation leaves the plan awaiting approval with the record as stored. It moves the record through ports the app gives and says what happened; what to show for each outcome is the app's.
+
+- **Import:** `@buildaharness/runtime`: `resolvePlanApproval`, `isPlanDecision`, `checkPlanEdits`
+- **Types:** `PlanDecision`, `PlanApprovalEdits`, `PlanApprovalPorts`, `PlanApprovalResolution`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the plan record: abandoned, edited tasks, activated
+- **Ports it needs:** `ports` (PlanApprovalPorts, required): The stored plan and its transitions (the plan store of parts.plans).
+- **Failure:** closed. An edit or the activation that throws gives failed with the record as stored, still awaiting approval; no decision, an unknown decision and a stale id change nothing.
+- **Limits:** It decides and moves the record; showing the plan, collecting the answer and leaving plan mode stay with the app. The staged record is the plan store's (the approval id lives in it); it is not the approvals part's queue, whose record format differs. Support in the frameworks is missing.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `resolvePlanApproval` | Resolve a staged plan; one of stale, no_decision, unrecognised, declined, approved, failed. | planApprovalId: string, decision?: any, edits?: object | kind: "stale" \| "no_decision" \| "unrecognised" \| "declined" \| "approved" \| "failed", plan?: any |
+| `isPlanDecision` | Whether a value from outside the type system is one of the four decisions. | value: any | boolean |
+| `checkPlanEdits` | Throws on the first edit that names an unknown task or has an empty description. | plan: any, edits: any |  |
+
+### Usage note
+
+```ts
+const outcome = await resolvePlanApproval<MyPlan>({ planApprovalId, decision, edits }, {
+  load: () => plans.load(sessionId), abandon: (p) => plans.abandon(sessionId, p),
+  cancelTask: (p, id) => plans.cancelTask(sessionId, p, id), editTask: (p, id, d) => plans.editTask(sessionId, p, id, d),
+  activate: (p) => plans.activate(sessionId, p), trust: (p) => ({ ...p, trustApprovedSteps: true }) })
+// outcome.kind: stale | no_decision | unrecognised | declined | approved | failed
+```
+
+- **What it does:** resolves the plan staged by the plan store. Stale (no plan awaiting approval, or another id) changes nothing; no decision or an unknown one leaves it staged; every edit is checked before any is written, cancels apply before rewordings and only `approve_with_edits` applies them; `approve_trusted` sets the app's mark through `trust` and activates; `decline` abandons. Any throw leaves the plan awaiting approval and returns the record as stored (`failed`).
+- **Why not the approvals part:** the staged plan is the plan record itself (its `planApprovalId`, `mode: awaiting_approval`, one `plan:<session>` slot with a files mirror). `createApprovals` keeps a separate record per staged action, so moving it would change what is stored; it was left alone.
+- **Not this:** the approval screen, leaving plan mode and the text of each outcome. Held by the plan flow snapshot gate; support is `missing`.
+
+## parts.plan_drafting
+
+One drafting revision of a plan: the model sees the running draft (tasks with dependencies and risk, success criteria, rationale) and the user's message, with no tools, and answers JSON with a reply, tasks, success criteria, rationale, a ready-for-approval flag and optionally one question to ask before going on. The answer is read tolerantly and checked; tasks that are not valid are dropped, a flag that is not a boolean is false, a question that is malformed or fails the app's range check is dropped (and a question forces not ready). Anything that is not a usable draft gives null. One retry with a JSON-only reminder follows a reply that was prose or markup; a failed call is not retried. The prompt, schema and reminder are defaults the app can replace.
+
+- **Import:** `@buildaharness/runtime`: `draftPlanRevision`, `readPlanDraftTurn`, `describePlanDraft`, `PLAN_DRAFT_SCHEMA`, `PLAN_DRAFT_SYSTEM_PROMPT`, `PLAN_DRAFT_RETRY_REMINDER`
+- **Types:** `PlanTaskRisk`, `PlanDraftTask`, `PlanDraftQuestionBase`, `PlanDraftTurnOf`, `PlanDraftState`, `PlanRevisionRequest`
+- **Model calls:** 1, or 2 after an answer that was not usable. **Approval:** none. **Effects:** none
+- **Ports it needs:** `client` (ILLMClient, required): The model.
+- **Failure:** closed. A call that fails, an answer that is not JSON and an answer without a usable task all give null; the caller keeps the draft and says so.
+- **Limits:** It drafts; whether the user approved, what is stored, grounding the draft in real state, and what to do with a null stay with the app. Support in the frameworks is missing.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `draftPlanRevision` | Revise the draft for one user message; null when there is no usable draft. | userMessage: string, draft: any, model?: string, groundingContext?: string, system?: string, schema?: object, retryReminder?: string | none |
+| `readPlanDraftTurn` | Read one drafting answer without calling a model; null for anything that is not a usable draft. | value: any | none |
+| `describePlanDraft` | The running draft as the one message the model is shown. | draft: any | string |
+
+### Usage note
+
+```ts
+const turn = await draftPlanRevision<MyQuestion>({ client, userMessage, draft: { tasks, successCriteria, rationale },
+  model, onUsage, groundingContext, checkQuestion: (q) => validateMyQuestion(q) })   // null when there is no usable draft
+if (turn?.question) stageQuestion(turn.question); else if (turn?.readyForApproval) stage(turn)
+```
+
+- **What it does:** one model call (two after prose or markup, with a JSON-only reminder; a failed call is not retried) that revises the running draft for the user's message with no tools. The answer (`reply`, `tasks`, `success_criteria`, `rationale`, `ready_for_approval`, optional `question`) is read tolerantly with `parseModelJson` through `askModel`: invalid tasks are dropped, no valid task or a missing field gives null, a flag that is not a boolean is false, a malformed question or one `checkQuestion` throws on is dropped, and a question forces not ready.
+- **Passed in:** the client, the range check of a question, and optionally the system prompt, JSON schema and retry reminder (`PLAN_DRAFT_*` are the defaults). The task and question types are the caller's.
+- **Not this:** grounding the draft in real state, storing it, staging the question or the approval, and what a null means. Held by `packages/aielia/src/plan-flow-snapshot.test.ts` (prompt text, retries, malformed replies, questions); support is `missing` in all four frameworks.
+
+## parts.plan_question
+
+Questions about a plan answered from what it recorded: whether a message that only asks about the plan is routed to the recorded state (off, only while a step has failed, or always), whether a stuck plan (a failed step that was not skipped) is set aside for a message that does not continue it, the prompt text for each case (the recorded state with progress and failed reasons, a nudge to ask about the failed step, a note that the plan stopped), and the tasks a run should see (a failed step back to pending, its description carrying why it was rejected). Pure; reading the setting is the app's.
+
+- **Import:** `@buildaharness/runtime`: `parsePlanQuestionRouting`, `parseStuckPlanResume`, `isPlanStuck`, `shouldRoutePlanQuestion`, `shouldSetAsideStuckPlan`, `renderStuckPlanNudge`, `planTasksForRun`, `renderPlanStopNote`, `renderPlanStateBlock`
+- **Types:** `PlanQuestionRouting`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Limits:** Text and decisions only: the classifier that says a message is a plan question or continues the plan, running the plan, and the wording of the reply are the app's. The prompt texts are the ones Aielia uses. Support in the frameworks is missing.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `parsePlanQuestionRouting` | Routing mode from the raw setting: always for always/on/1/true/enabled, off for 0/false/off/no/disabled, else stuck. | raw?: string | string |
+| `parseStuckPlanResume` | Whether a stuck plan is resumed only by a message that continues it: on unless the setting is an off word. | raw?: string | boolean |
+| `isPlanStuck` | A step failed and was not skipped. | plan: any | boolean |
+| `shouldRoutePlanQuestion` | Whether this turn is answered from the recorded state. | mode: "off" \| "stuck" \| "always", plan?: any, isPlanQuestion?: boolean | boolean |
+| `shouldSetAsideStuckPlan` | Whether a stuck plan is set aside: enabled, the message is not a question about it and the judgement said explicitly that it does not continue it. | enabled: boolean, plan?: any, isPlanQuestion?: boolean, continuesPlan?: boolean | boolean |
+| `renderStuckPlanNudge` | Prompt addendum for a turn that set a stuck plan aside. | plan: any | string |
+| `planTasksForRun` | The tasks as a run should see them: failed steps back to pending with the reason in the description. | tasks: any | none |
+| `renderPlanStopNote` | The note for a reply that ran a plan and stopped on steps that were not accepted; empty when none. | plan: any, taskNotes?: object | string |
+| `renderPlanStateBlock` | The recorded state for the prompt of a turn that only asks about the plan. | plan: any | string |
+
+### Usage note
+
+```ts
+const mode = parsePlanQuestionRouting(setting)                       // reading the setting is yours
+if (shouldRoutePlanQuestion({ mode, plan, isPlanQuestion })) prompt += renderPlanStateBlock(plan)
+const tasks = planTasksForRun(plan.tasks)                            // a failed step goes back to pending with its reason
+```
+
+- **What it does:** pure functions over a plan record: the routing mode (`off`, `stuck` by default, `always`), whether a plan is stuck (a failed step that was not skipped), whether a stuck plan is set aside for a message that says it does not continue it, and the texts: the recorded state with progress and why steps were not accepted, the nudge to ask about the failed step, and the stop note for a reply.
+- **Not this:** the judgement that a message is a plan question or continues the plan (the classifier), and running the plan. Held by the plan flow snapshot gate; support is `missing`.
+
 ## parts.plans
 
 Durable plans of a session, over a record type the app passes in (it must carry templateName, successCriteria, tasks, mode, executingOnPlan, planApprovalId and updatedAt; any other field is kept). The store keeps the record in memory with an optional mirror of JSON files and a text view, the mirror winning on load. The state machine is drafting, awaiting approval (a fresh approval id), active, done (every task complete) and abandoned; a run folds task statuses and notes into the record; one task can be cancelled (complete and flagged, so dependents run) or reworded; progress is a percent that ignores cancelled tasks, a position and the next pending task.
@@ -1687,6 +2117,39 @@ const after = await plans.recordRun(sessionId, active, [{ id: 't1', status: 'COM
 - **Record type:** the app's. The part needs `templateName`, `successCriteria`, `tasks` (`id`, `description`, `depends_on`, `status`, optional `cancelled`, `statusNote`), `mode`, `executingOnPlan`, `planApprovalId`, `updatedAt`; every other field passes through unchanged. The file layout and the memory key (`plan:<session>`) are the app's choice (`keyPrefix`, `dir`, suffixes), so an existing store keeps reading.
 - **Failure:** a mirror that cannot be written or read is logged and memory is used; a wrong-shaped file is ignored. Memory errors throw.
 - **Not this:** drafting (the model call and prompt), the approval screen, matching a message to a task, and running the tasks stay the app's. Held by `packages/aielia/src/plan-flow-snapshot.test.ts` and `plan-store-format.test.ts`; support is `missing` in all four frameworks.
+
+## parts.provider_setup
+
+Provider and API-key setup: clean a pasted key, check its shape offline (empty, spaces, another provider's key, too short), ask the provider whether it is accepted, and decide whether the app has the credentials its backend needs or must ask a visitor for a key.
+
+- **Import:** `@buildaharness/runtime`: `cleanApiKey`, `checkApiKeyFormat`, `testApiKey`, `hasCredentials`, `requiresOwnKey`, `isKeyMissing`
+- **Types:** `KeyRule`, `KeyProvider`, `KeyTestResult`, `CredentialFields`
+- **Model calls:** 0. **Approval:** none. **Effects:** none; network: one GET to the provider in testApiKey
+- **Failure:** closed. testApiKey never throws: no answer is `unverified`, 401 and 403 are `invalid`, other statuses `unverified`. The rest cannot fail. Statuses: `valid`, `invalid`, `unverified`.
+- **Limits:** The providers (names, prefixes, test URLs, walkthrough text) are the app's data. A key that passes the shape check is not known to be valid until it is tested.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `cleanApiKey` | Strip whitespace and wrapping quotes from a pasted key. | raw: string | string |
+| `checkApiKeyFormat` | Null when the key looks plausible, else a message for the user. | key: string | string |
+| `testApiKey` | Ask the provider a free read-only question; never throws. | key: string | none |
+| `hasCredentials` | Whether the config has the credential its backend needs. | config: any | boolean |
+| `requiresOwnKey` | Whether the build is marked to make a visitor bring a key. | env: object, flag: string | boolean |
+| `isKeyMissing` | Whether to steer the visitor to add a key: required, not on the desktop, no credentials. | required: boolean, isDesktop: boolean, hasKey: boolean | boolean |
+
+### Usage note
+
+```ts
+cleanApiKey(' "sk-..." ')                       // strips whitespace and wrapping quotes
+checkApiKeyFormat({ rule }, key)                // null, or a message: empty, spaces, other provider's prefix, too short
+await testApiKey({ name, test: { url, headers: { Authorization: 'Bearer {key}' } } }, key, fetch)   // valid | invalid | unverified
+hasCredentials(config, { anthropic: 'apiKey', proxy: 'authToken' })   // a backend not listed needs none
+isKeyMissing(requiresOwnKey(env, 'VITE_REQUIRE_KEY'), isDesktop, hasKey)
+```
+
+- **Effects:** `testApiKey` makes one GET (10 s limit) through the `fetch` given.
+- **Failure:** `testApiKey` never throws: no answer is `unverified`, 401 and 403 are `invalid`, other statuses `unverified`.
 
 ## parts.record_store
 
@@ -1787,6 +2250,36 @@ const r = await writeReport(documents, documentJudgeParts(folder), store, {
 - **Write:** to `.<name>.tmp` in the folder, then renamed over the old report, so a failure leaves the old report whole. A backend without `rename` writes in place (`atomic: false` in the result). The report is cut at 1,000,000 characters and says so (`truncated`).
 - **Failure:** throws for a bad file name or folder, a target that is a folder, or a write that fails (the temp file is removed).
 - **Not covered:** other formats, several files, reports of anything but kept judgement records.
+
+## parts.sample_mode
+
+Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data.
+
+- **Import:** `@buildaharness/runtime`: `createSampleMode`, `chooseDataSource`
+- **Types:** `SampleMode`, `DataSource`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. The client's calls throw an Error with the sample message by design. Throws: `Error`.
+- **Limits:** The sample data and the sample text are the app's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createSampleMode` | The sample mode of an app. | backend: string, message: string | SampleMode |
+| `createSampleMode` | The reply a chat message gets at once: the message with a full stop. |  | reply: string, model: string |
+| `createSampleMode` | Whether a backend name is the sample's. | backend?: string | boolean |
+| `createSampleMode` | A model client that throws the message on every call. |  | ILLMClient |
+| `chooseDataSource` | sample when asked for; else live when there is one; else sample if the app falls back, else unavailable. | sample?: boolean, liveAvailable: boolean, fallbackToSample?: boolean | string |
+
+### Usage note
+
+```ts
+const sample = createSampleMode({ backend: 'sample', message: 'This is only a sample' })
+const llm = sample.llm()                  // every call throws the message
+sample.answer()                           // { reply: 'This is only a sample.', model: 'sample' }
+chooseDataSource({ sample: false, liveAvailable: false, fallbackToSample: true })   // 'sample'
+```
+
+- **Effects:** none; nothing leaves the machine. The invented data and its text are the app's.
 
 ## parts.session_spend_limit
 

@@ -7,10 +7,12 @@
 
 // Type only: app-node is Node code and must not reach the browser bundle.
 import type { CommandSpec as BaseCommandSpec } from '@buildaharness/app-node'
+// The table logic is the shared command_table part (runtime); this file holds Aielia's rows.
+import { dispatchKey as tableCommandKey, dispatchKeysFor as tableDispatchKeysFor, type CommandRow } from '@buildaharness/runtime'
 
 export type CommandSurfaces = 'both' | 'cli-only' | 'gui-only'
 
-export interface CommandSpec extends BaseCommandSpec {
+export interface CommandSpec extends BaseCommandSpec, CommandRow<'cli' | 'gui'> {
   surfaces: CommandSurfaces
   /** Required unless surfaces is 'both': why the other surface does not have it. 'planned: <phase>' marks a gap the surface-unification plan closes. */
   reason?: string
@@ -67,18 +69,9 @@ export const CLI_COMMANDS: CommandSpec[] = COMMAND_REGISTRY.filter((c) => c.surf
 export const CLI_ONLY_FEATURES: { name: string; reason: string }[] = []
 
 /** First word of a command name: the key the CLI dispatch table and the composer match on. */
-export function commandKey(name: string): string {
-  return name.split(' ')[0]
-}
+export const commandKey = tableCommandKey
 
 /** Every dispatch key a surface must handle: the command keys plus their aliases, for the commands that include that surface. */
 export function dispatchKeysFor(surface: 'cli' | 'gui'): string[] {
-  const keys = new Set<string>()
-  for (const spec of COMMAND_REGISTRY) {
-    const included = spec.surfaces === 'both' || spec.surfaces === (surface === 'cli' ? 'cli-only' : 'gui-only')
-    if (!included) continue
-    keys.add(commandKey(spec.name))
-    for (const alias of spec.aliases ?? []) keys.add(alias)
-  }
-  return [...keys]
+  return tableDispatchKeysFor<'cli' | 'gui'>(COMMAND_REGISTRY, surface)
 }

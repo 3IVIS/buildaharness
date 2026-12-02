@@ -13,7 +13,8 @@
  */
 
 import type { AssistantConfig, ConfigStore } from './config.js'
-import { PROVIDER_SETUP, checkApiKeyFormat, cleanApiKey, type KeyTestResult, type KeyedBackend } from './provider-setup.js'
+import { runFirstRun, type FirstRunCopy } from '@buildaharness/runtime'
+import { KEY_PROVIDERS, PROVIDER_SETUP, type KeyTestResult, type KeyedBackend } from './provider-setup.js'
 
 export interface FirstRunDeps {
   configStore: ConfigStore
@@ -31,8 +32,31 @@ export interface FirstRunDeps {
   testKey?: (backend: KeyedBackend, key: string) => Promise<KeyTestResult>
 }
 
-/** How many times the user may re-paste a rejected key before we stop nagging and let them out. */
-const MAX_KEY_ATTEMPTS = 3
+/** The wording only Aielia knows. */
+const FIRST_RUN_COPY: FirstRunCopy = {
+  appName: 'Aielia',
+  welcome: [
+    'Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.',
+    '',
+    'Aielia needs an AI model to think with. Pick where that comes from below.',
+    '(You can change this any time with /config, or press Ctrl+C to skip.)',
+  ],
+  skipped: [
+    'Skipped. Until you set a provider, Aielia will try the "proxy" backend (needs',
+    '@buildaharness/proxy running on :8787). To set one up later, run:',
+    '  /config set llmBackend <anthropic|openai|openrouter|deepseek>',
+    '  /config set apiKey <your key>',
+  ],
+  noKey: (backend) => [
+    'No working key entered, so nothing was saved. Run Aielia again to retry, or use',
+    '/config set llmBackend ' + backend + '  then  /config set apiKey <key>',
+  ],
+  saved: (name) => [
+    `✓ You’re all set — using ${name}. Say hello!`,
+    '  Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json',
+    '  (plain text, like a .env file) — don’t share that file.',
+  ],
+}
 
 /** Any of these present means the user has already configured a backend — don't re-prompt. */
 function alreadyConfigured(deps: FirstRunDeps): boolean {
@@ -56,90 +80,19 @@ export async function maybeRunFirstRunSetup(deps: FirstRunDeps): Promise<Partial
   if (alreadyConfigured(deps)) return persisted
   if (!isInteractive) return persisted
 
-  log('')
-  log('Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.')
-  log('')
-  log('Aielia needs an AI model to think with. Pick where that comes from below.')
-  log('(You can change this any time with /config, or press Ctrl+C to skip.)')
-  log('')
-
-  const patch: Partial<AssistantConfig> = {}
-
-  log('Which AI provider do you have (or want to use)?')
-  log('')
-  PROVIDER_SETUP.forEach((p, i) => {
-    log(`  ${i + 1}) ${p.name}`)
-    log(`     ${p.blurb}`)
-  })
-  log('')
-  const choice = (await ask(`Type 1-${PROVIDER_SETUP.length} and press Enter (or just Enter to skip): `)).trim()
-  const picked = PROVIDER_SETUP[Number(choice) - 1]
-  if (!picked) {
-    log('')
-    log('Skipped. Until you set a provider, Aielia will try the "proxy" backend (needs')
-    log('@buildaharness/proxy running on :8787). To set one up later, run:')
-    log('  /config set llmBackend <anthropic|openai|openrouter|deepseek>')
-    log('  /config set apiKey <your key>')
-    log('')
-    return persisted
-  }
-
-  log('')
-  log(`To connect ${picked.name}, you need an “API key” — a password-like code that lets Aielia use your account.`)
-  log('Here’s how to get one:')
-  log('')
-  picked.steps.forEach((step, i) => log(`  ${i + 1}. ${step}`))
-  if (picked.safety) {
-    log('')
-    log(`  ${picked.safety.title}:`)
-    picked.safety.steps.forEach((step, i) => log(`     ${i + 1}. ${step}`))
-    log(`     (${picked.safety.urlLabel})`)
-  }
-  if (picked.guide) {
-    log('')
-    log(`  Want every step spelled out, with the spending limit? See the step-by-step guide: ${picked.guide.label}`)
-  }
-  log('')
-  log(`The key starts with "${picked.keyPrefix}". Paste it below when you have it.`)
-  log('')
-
-  let key = ''
-  for (let attempt = 1; attempt <= MAX_KEY_ATTEMPTS; attempt++) {
-    const candidate = cleanApiKey(await ask('Paste your API key (or just Enter to skip): '))
-    if (candidate === '') break
-    const formatProblem = checkApiKeyFormat(picked.backend, candidate)
-    if (formatProblem) {
-      log(`  ✗ ${formatProblem}`)
-      continue
-    }
-    if (testKey) {
-      log('  Checking your key…')
-      const result = await testKey(picked.backend, candidate)
-      if (result.status === 'invalid') {
-        log(`  ✗ ${result.message}`)
-        continue
-      }
-      if (result.status === 'unverified') log(`  ! ${result.message}`)
-    }
-    key = candidate
-    break
-  }
-
-  if (!key) {
-    log('')
-    log('No working key entered, so nothing was saved. Run Aielia again to retry, or use')
-    log('/config set llmBackend ' + picked.backend + '  then  /config set apiKey <key>')
-    log('')
-    return persisted
-  }
-
-  patch.llmBackend = picked.backend
-  patch.apiKey = key
-  await configStore.save(patch)
-  log('')
-  log(`✓ You’re all set — using ${picked.name}. Say hello!`)
-  log('  Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json')
-  log('  (plain text, like a .env file) — don’t share that file.')
-  log('')
-  return { ...persisted, ...patch }
+  // The flow itself is the shared first_run part (runtime); this file holds Aielia's wording and what is saved.
+  const { patch } = await runFirstRun(
+    {
+      providers: PROVIDER_SETUP.map((p) => ({ ...p, id: p.backend, rule: KEY_PROVIDERS[p.backend].rule })),
+      copy: FIRST_RUN_COPY,
+      patchFor: (backend, key) => ({ llmBackend: backend, apiKey: key }),
+    },
+    {
+      ask,
+      log,
+      save: (saved) => configStore.save(saved as Partial<AssistantConfig>),
+      ...(testKey ? { testKey: (backend, key) => testKey(backend as KeyedBackend, key) } : {}),
+    },
+  )
+  return patch ? { ...persisted, ...(patch as Partial<AssistantConfig>) } : persisted
 }

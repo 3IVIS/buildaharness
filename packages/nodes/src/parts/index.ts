@@ -1,6 +1,9 @@
 // Descriptions of the shared parts (packages/runtime/src/parts and app-node), and the manifest the canvas and a
 // generator read. scripts/part-descriptions.test.mjs fails when a part and its description disagree.
+import { assemblyParts } from './assembly'
 import { changeParts } from './changes'
+import { commandParts } from './commands'
+import { cliParts } from './cli'
 import { featureParts } from './features'
 import { filesParts } from './files'
 import { harnessParts } from './harness'
@@ -23,6 +26,6 @@ import { writeParts } from './write'
 export type * from './types'
 
 /** Ordered by id. */
-export const parts: PartDescription[] = [...modelParts, ...changeParts, ...featureParts, ...filesParts, ...harnessParts, ...goalParts, ...keyedParts, ...formatParts, ...runningParts, ...webParts, ...nodePortParts, ...plansParts, ...mailParts, ...memoryParts, ...screenParts, ...toolParts, ...turnParts, ...writeParts].sort((a, b) => (a.id < b.id ? -1 : 1))
+export const parts: PartDescription[] = [...assemblyParts, ...modelParts, ...changeParts, ...cliParts, ...commandParts, ...featureParts, ...filesParts, ...harnessParts, ...goalParts, ...keyedParts, ...formatParts, ...runningParts, ...webParts, ...nodePortParts, ...plansParts, ...mailParts, ...memoryParts, ...screenParts, ...toolParts, ...turnParts, ...writeParts].sort((a, b) => (a.id < b.id ? -1 : 1))
 
 export const buildPartsManifest = (): PartsManifest => ({ manifestVersion: 1, parts })

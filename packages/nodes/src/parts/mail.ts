@@ -143,6 +143,50 @@ export const mailParts = [
     limits: 'Only an approval sends: use it through parts.approval and never offer approve to a model. A sent message cannot be recalled; undo works only while it is held. Subjects and bodies are outside text.',
     docs: note('Mail contract'),
   }),
+  part({
+    id: 'parts.mail_providers',
+    description: 'The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets.',
+    kind: 'code',
+    role: 'step',
+    implementation: {
+      import: MAIL,
+      exports: ['createGmailProvider', 'createGraphProvider', 'createImapProvider', 'GmailEmailProvider', 'GraphEmailProvider', 'ImapEmailProvider', 'networkFromFetch', 'imapPreset', 'IMAP_PRESETS', 'buildRawMessage', 'parseRawMessage', 'parseMail', 'parseHeaders', 'decodeEncodedWords', 'SignInNeededError'],
+      types: ['NetworkPort', 'NetworkRequest', 'NetworkResponse', 'FetchLike', 'TokenSource', 'ImapTransport', 'ImapCommand', 'GmailProviderOptions', 'GraphProviderOptions', 'ImapProviderOptions', 'ImapPreset'],
+    },
+    operations: [
+      {
+        export: 'createGmailProvider',
+        description: 'The Gmail provider for an account, over the Gmail REST API.',
+        input: obj({}),
+        code: [code('account', 'The account.', 'Account'), code('network', 'The network port.', 'NetworkPort'), code('tokens', 'The token source.', 'TokenSource')],
+        returns: 'EmailProvider',
+      },
+      {
+        export: 'createGraphProvider',
+        description: 'The Microsoft Graph provider (Outlook mail) for an account.',
+        input: obj({}),
+        code: [code('account', 'The account.', 'Account'), code('network', 'The network port.', 'NetworkPort'), code('tokens', 'The token source.', 'TokenSource')],
+        returns: 'EmailProvider',
+      },
+      {
+        export: 'createImapProvider',
+        description: 'The IMAP provider for an account, over a transport that runs raw commands.',
+        input: obj({}),
+        code: [code('account', 'The account.', 'Account'), code('transport', 'The IMAP transport.', 'ImapTransport')],
+        returns: 'EmailProvider',
+      },
+    ],
+    ports: [
+      port('network', 'NetworkPort', 'A fetch-like request function, written by the host (the page fetch, or a native one).', { required: true }),
+      port('tokens', 'TokenSource', 'A valid access token per account, or SignInNeededError when the person must sign in again.', { required: true }),
+      port('transport', 'ImapTransport', 'Runs IMAP commands over a socket; only for IMAP.'),
+    ],
+    effects: effects('irreversible', ['the remote mailbox, through whatever the provider call does'], ['the mail server', 'the token endpoint']),
+    approval: 'none',
+    failure: reports('Rejects with an EmailProviderError (auth, not_found, rate_limited, network, unsupported, not_permitted); a sign-in problem is a SignInNeededError from the token source, left to propagate.', [], ['EmailProviderError', 'SignInNeededError']),
+    limits: 'Wrap the provider in the guarded provider so a switched-off action never reaches a server. Mail text is outside text. Reading the mail already on this computer (Apple Mail) is not in this part yet.',
+    docs: note('Mail contract'),
+  }),
 ]
 
 function closed_not_permitted() {

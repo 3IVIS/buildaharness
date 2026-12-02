@@ -3,7 +3,9 @@ import type { ChatMessage, ILLMClient, LLMStructuredResponse, FsBackend, MemoryA
 import { InMemoryAdapter } from '@buildaharness/runtime'
 import { PersonalAssistant } from './assistant.js'
 import { PlanService } from './plan-service.js'
-import { planTasksForRun } from './plan-question.js'
+import { planTasksForRun, planQuestionRoutingMode, isPlanStuck, shouldRoutePlanQuestion, stuckPlanResumeEnabled, shouldSetAsideStuckPlan, renderStuckPlanNudge, renderPlanStopNote, renderPlanStateBlock } from './plan-question.js'
+import { draftPlanRevision } from './plan-drafting.js'
+import type { PlanRecord } from './plan-store.js'
 
 // Differential gate for extracting the generic half of the plan store into the shared `plans` part: the scenarios below run
 // the plan flow with frozen time and numbered ids and record every stored plan record (memory and files) and every model
@@ -167,5 +169,129 @@ describe('plan flow snapshot (gate for the plans part)', () => {
     await mem.set('plan:bad', { templateName: 'x', successCriteria: 'y', tasks: [], status: 'active', createdAt: 'c', updatedAt: 'u' })
     out.legacy = await new PlanService(mem, { backend, workspaceRoot: '/ws' }).loadPlanRecord('bad')
     expect({ out, log }).toMatchSnapshot()
+  })
+})
+
+// Scenarios added before the drafting, approval and plan-question parts were extracted (recorded from the code before).
+
+type DraftReply = string | Error
+class ScriptedDrafts extends Scripted {
+  constructor(private readonly drafts: DraftReply[]) { super() }
+  async callChatStructured(messages: ChatMessage[]): Promise<LLMStructuredResponse> {
+    const sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n')
+    if (sys.includes('drafting a multi-step plan')) {
+      this.requests.push({ via: 'callChatStructured', messages })
+      const next = this.drafts.shift()
+      if (next === undefined) throw new Error('no scripted draft left')
+      if (next instanceof Error) throw next
+      return { content: next }
+    }
+    return super.callChatStructured(messages)
+  }
+}
+const draftJson = (over: Record<string, unknown> = {}) => JSON.stringify({ reply: 'Here is the draft.', success_criteria: 'Ship it.', rationale: 'Because.', ready_for_approval: false, tasks, ...over })
+
+// Only the plan-related fields: the harness evidence of a continued turn carries random ids.
+const slim = (r: Record<string, unknown>) => ({ status: r.status, reply: r.reply, reason: r.reason, planApprovalId: r.planApprovalId, planApproval: r.planApproval, planStatus: r.planStatus, pendingClarificationId: r.pendingClarificationId, questions: r.questions })
+const slimAll = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, slim(v as Record<string, unknown>)]))
+const draftRequests = (llm: Scripted) => (llm.requests as { messages: ChatMessage[] }[]).filter((r) => r.messages.some((m) => m.role === 'system' && m.content.includes('drafting a multi-step plan')))
+
+function build(llm: ILLMClient, log: Log) {
+  const backend = recordingBackend(log)
+  return new PersonalAssistant({
+    llmClient: llm,
+    memory: recordingMemory(log),
+    fileTools: { backend, workspaceRoot: '/workspace' },
+    shellTools: { backend, workspaceRoot: '/workspace', executeCommand: vi.fn() },
+  })
+}
+
+describe('plan drafting, approval and questions snapshot (gate for the drafting, approval and plan-question parts)', () => {
+  it('drafting: prose replies (retry then give up), tolerant parse of fenced JSON, bad fields, nested question and answers, bad answer', async () => {
+    const log: Log = []
+    const llm = new ScriptedDrafts([
+      'Sure, I will think about it.', 'Still prose.',
+      '```json\n' + draftJson({ ready_for_approval: 'yes', tasks: [...tasks, { id: 'bad' }, 5] }) + '\n```',
+      draftJson({ question: { id: 'q1', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }, ready_for_approval: true }),
+      draftJson({ question: { id: 'q2', question: 'Too few?', options: [{ label: 'A' }] }, ready_for_approval: true }),
+      draftJson({ reply: 'Pause.', question: { id: 'q3', question: 'Pick?', options: [{ label: 'X' }, { label: 'Y' }, { label: 'Z' }] } }),
+      draftJson({ reply: 'After the answer.', ready_for_approval: true }),
+    ])
+    const assistant = build(llm, log)
+    await assistant.enterPlanMode('d1')
+    const out: Record<string, unknown> = {}
+    out.prose = await assistant.turn('plan something', { sessionId: 'd1' })
+    out.fenced = await assistant.turn('plan it again', { sessionId: 'd1' })
+    out.question = await assistant.turn('go on', { sessionId: 'd1' })
+    out.tooFewOptions = await assistant.turn('go on', { sessionId: 'd1' })
+    const asked = await assistant.turn('tell me', { sessionId: 'd1' })
+    out.asked = asked
+    out.badAnswer = await assistant.turn('', { sessionId: 'd1', pendingClarificationId: asked.pendingClarificationId, clarificationAnswer: { answers: [{ questionId: 'other', kind: 'selected', selectedLabels: ['X'] }] } })
+    out.noAnswer = await assistant.turn('', { sessionId: 'd1', pendingClarificationId: asked.pendingClarificationId })
+    out.otherSession = await assistant.turn('', { sessionId: 'd2', pendingClarificationId: asked.pendingClarificationId, clarificationAnswer: { answers: [{ questionId: 'q3', kind: 'selected', selectedLabels: ['X'] }] } })
+    out.answered = await assistant.turn('', { sessionId: 'd1', pendingClarificationId: asked.pendingClarificationId, clarificationAnswer: { answers: [{ questionId: 'q3', kind: 'selected', selectedLabels: ['X'] }] } })
+    out.whileStaged = await assistant.turn('more drafting', { sessionId: 'd1' })
+    out.cancel = await assistant.turn('cancel the plan drafting', { sessionId: 'd1' })
+    expect({ out: slimAll(out), log, requests: draftRequests(llm) }).toMatchSnapshot()
+  })
+
+  it('draftPlanRevision directly: transport error, grounding context, empty tasks, missing fields', async () => {
+    const out: Record<string, unknown> = {}
+    const run = async (name: string, reply: DraftReply, grounding?: string) => {
+      const llm = new ScriptedDrafts([reply, reply])
+      let result: unknown
+      try { result = await draftPlanRevision(llm, 'msg', [], '', '', 'm1', undefined, grounding) } catch (e) { result = { threw: String(e) } }
+      out[name] = { result, requests: llm.requests }
+    }
+    await run('ok', draftJson(), 'file a says x')
+    await run('transport', new Error('503'))
+    await run('empty tasks', draftJson({ tasks: [] }))
+    await run('no reply', JSON.stringify({ success_criteria: 'x', rationale: 'y', tasks }))
+    await run('with draft state', draftJson({ ready_for_approval: true }))
+    expect(out).toMatchSnapshot()
+  })
+
+  it('approval: trusted, garbage decision, no decision, stale id, unknown task id, empty edit, decline, edits ignored for plain approve', async () => {
+    const log: Log = []
+    const llm = new ScriptedDrafts([draftJson({ ready_for_approval: true }), draftJson({ ready_for_approval: true }), draftJson({ ready_for_approval: true })])
+    const assistant = build(llm, log)
+    const out: Record<string, unknown> = {}
+    await assistant.enterPlanMode('a1')
+    const s1 = await assistant.turn('Looks good.', { sessionId: 'a1' })
+    out.noDecision = await assistant.turn('go', { sessionId: 'a1', planApprovalId: s1.planApprovalId })
+    out.garbage = await assistant.turn('go', { sessionId: 'a1', planApprovalId: s1.planApprovalId, planDecision: 'sure' as never })
+    out.stale = await assistant.turn('go', { sessionId: 'a1', planApprovalId: 'nope', planDecision: 'approve' })
+    out.unknownTask = await assistant.turn('go', { sessionId: 'a1', planApprovalId: s1.planApprovalId, planDecision: 'approve_with_edits', planEdits: { cancelTaskIds: ['t1', 'zz'] } })
+    out.emptyEdit = await assistant.turn('go', { sessionId: 'a1', planApprovalId: s1.planApprovalId, planDecision: 'approve_with_edits', planEdits: { editedTasks: [{ id: 't1', description: '  ' }] } })
+    out.trusted = await assistant.turn('go', { sessionId: 'a1', planApprovalId: s1.planApprovalId, planDecision: 'approve_trusted' })
+    await assistant.enterPlanMode('a2')
+    const s2 = await assistant.turn('Looks good.', { sessionId: 'a2' })
+    out.plainWithEdits = await assistant.turn('go', { sessionId: 'a2', planApprovalId: s2.planApprovalId, planDecision: 'approve', planEdits: { cancelTaskIds: ['t3'] } })
+    expect({ out: slimAll(out), log, requests: draftRequests(llm) }).toMatchSnapshot()
+  })
+
+  it('plan questions: routing modes, stuck, set aside, nudge, stop note, state block, tasks for run', () => {
+    const mk = (statuses: [string, boolean?, string?][]): PlanRecord => ({
+      templateName: null, successCriteria: 'Ship it.', mode: 'active', executingOnPlan: true, updatedAt: 'u', rationale: 'r',
+      tasks: statuses.map(([status, cancelled, statusNote], i) => ({ id: `t${i + 1}`, description: `Step ${i + 1}`, depends_on: [], status, ...(cancelled ? { cancelled } : {}), ...(statusNote ? { statusNote } : {}) })),
+    }) as unknown as PlanRecord
+    const healthy = mk([['COMPLETE'], ['PENDING'], ['RUNNING'], ['BLOCKED'], ['HUMAN_REQUIRED'], ['PENDING', true]])
+    const stuck = mk([['COMPLETE'], ['FAILED', false, 'no output'], ['FAILED', true], ['PENDING']])
+    const env = (v: string | undefined) => ({ AUDIT_PLAN_QUESTION_ROUTING: v })
+    const out: Record<string, unknown> = {
+      modes: ['', undefined, 'stuck', 'always', 'ON', ' 1 ', 'true', 'enabled', '0', 'False', 'off', 'no', 'disabled', 'garbage'].map((v) => planQuestionRoutingMode(env(v))),
+      resume: ['', undefined, '0', 'off', 'x', 'ON'].map((v) => stuckPlanResumeEnabled({ AUDIT_STUCK_PLAN_RESUME: v })),
+      stuckFlags: [isPlanStuck(healthy), isPlanStuck(stuck)],
+      routing: (['off', 'stuck', 'always'] as const).flatMap((mode) => [healthy, stuck, null].flatMap((plan) => [true, false, undefined].map((q) => shouldRoutePlanQuestion({ mode, plan, isPlanQuestion: q })))),
+      setAside: [true, false].flatMap((enabled) => [healthy, stuck, null].flatMap((plan) => [true, false, undefined].flatMap((q) => [true, false, undefined].map((c) => shouldSetAsideStuckPlan({ enabled, plan, isPlanQuestion: q, continuesPlan: c }))))),
+      nudge: renderStuckPlanNudge(stuck),
+      stopNone: renderPlanStopNote(stuck, undefined),
+      stopOne: renderPlanStopNote(stuck, { t2: 'bad' }),
+      stopMany: renderPlanStopNote(stuck, { t1: 'a', t2: 'b', t3: 'cancelled one', t4: 'c' }),
+      stateHealthy: renderPlanStateBlock(healthy),
+      stateStuck: renderPlanStateBlock(stuck),
+      forRun: planTasksForRun(stuck.tasks),
+    }
+    expect(out).toMatchSnapshot()
   })
 })

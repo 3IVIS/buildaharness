@@ -1,5 +1,5 @@
 // Durable plans of a session: the record, its state machine, progress and task edits, over the keyed record store.
-import { anything, bool, code, effects, list, num, obj, oneOf, optional, part, port, reports, RUNTIME, str, note } from './schema'
+import { anything, bool, closed, code, effects, list, never, num, obj, oneOf, optional, part, port, reports, RUNTIME, str, note } from './schema'
 
 const status = oneOf('PENDING', 'RUNNING', 'COMPLETE', 'FAILED', 'BLOCKED', 'HUMAN_REQUIRED')
 const statuses = list(obj({ id: str, status }, ['id', 'status']))
@@ -43,5 +43,79 @@ export const plansParts = [
     failure: reports('A mirror that cannot be written or read is logged and the memory record is used; a wrong-shaped file is ignored. Memory failures throw.', [], ['Error']),
     limits: 'It keeps and moves the record; drafting a plan, showing it for approval, running its tasks and matching a message to a task stay with the app. Approval is the app\'s: stage only mints the id that ties an answer to the snapshot. Support in the frameworks is missing.',
     docs: note('Durable plans'),
+  }),
+  part({
+    id: 'parts.plan_drafting',
+    description: 'One drafting revision of a plan: the model sees the running draft (tasks with dependencies and risk, success criteria, rationale) and the user\'s message, with no tools, and answers JSON with a reply, tasks, success criteria, rationale, a ready-for-approval flag and optionally one question to ask before going on. The answer is read tolerantly and checked; tasks that are not valid are dropped, a flag that is not a boolean is false, a question that is malformed or fails the app\'s range check is dropped (and a question forces not ready). Anything that is not a usable draft gives null. One retry with a JSON-only reminder follows a reply that was prose or markup; a failed call is not retried. The prompt, schema and reminder are defaults the app can replace.',
+    kind: 'model',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['draftPlanRevision', 'readPlanDraftTurn', 'describePlanDraft', 'PLAN_DRAFT_SCHEMA', 'PLAN_DRAFT_SYSTEM_PROMPT', 'PLAN_DRAFT_RETRY_REMINDER'], types: ['PlanTaskRisk', 'PlanDraftTask', 'PlanDraftQuestionBase', 'PlanDraftTurnOf', 'PlanDraftState', 'PlanRevisionRequest'] },
+    operations: [
+      {
+        export: 'draftPlanRevision',
+        description: 'Revise the draft for one user message; null when there is no usable draft.',
+        input: obj({ userMessage: str, draft: anything, model: str, groundingContext: str, system: str, schema: obj(), retryReminder: str }, ['userMessage', 'draft']),
+        code: [code('client', 'The model client (ILLMClient).', 'ILLMClient'), optional('onUsage', 'Called with the usage of each call that reports it.'), optional('checkQuestion', 'Throws on a proposed question that is out of range for the app; the question is then dropped.')],
+        output: anything,
+      },
+      { export: 'readPlanDraftTurn', description: 'Read one drafting answer without calling a model; null for anything that is not a usable draft.', input: obj({ value: anything }, ['value']), code: [optional('checkQuestion', 'Range check of a proposed question.')], output: anything },
+      { export: 'describePlanDraft', description: 'The running draft as the one message the model is shown.', input: obj({ draft: anything }, ['draft']), code: [], output: str },
+    ],
+    ports: [port('client', 'ILLMClient', 'The model.', { nodePort: 'model' })],
+    modelCalls: '1, or 2 after an answer that was not usable',
+    effects: effects('none', []),
+    approval: 'none',
+    failure: closed('A call that fails, an answer that is not JSON and an answer without a usable task all give null; the caller keeps the draft and says so.'),
+    limits: 'It drafts; whether the user approved, what is stored, grounding the draft in real state, and what to do with a null stay with the app. Support in the frameworks is missing.',
+    docs: note('Plan drafting'),
+  }),
+  part({
+    id: 'parts.plan_approval',
+    description: 'The decision on a plan that is staged for approval: approve, approve with edits, approve and trust its steps, or decline. A decision is resolved by the approval id (an id that is not the staged one, or a plan that is not awaiting approval, is stale and nothing is touched); no decision or an unknown one leaves the plan staged; edits are all checked before any is written (an unknown task or an empty description fails them all), cancels apply before rewordings, and only approve-with-edits applies them; a failing edit or activation leaves the plan awaiting approval with the record as stored. It moves the record through ports the app gives and says what happened; what to show for each outcome is the app\'s.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['resolvePlanApproval', 'isPlanDecision', 'checkPlanEdits'], types: ['PlanDecision', 'PlanApprovalEdits', 'PlanApprovalPorts', 'PlanApprovalResolution'] },
+    operations: [
+      {
+        export: 'resolvePlanApproval',
+        description: 'Resolve a staged plan; one of stale, no_decision, unrecognised, declined, approved, failed.',
+        input: obj({ planApprovalId: str, decision: anything, edits: obj({ cancelTaskIds: list(str), editedTasks: list(obj({ id: str, description: str }, ['id', 'description'])) }) }, ['planApprovalId']),
+        code: [code('ports', 'load, abandon, cancelTask, editTask, activate (the plan store has all five) and trust (the app\'s mark on the plan, needed only for approve-and-trust).', 'PlanApprovalPorts')],
+        output: obj({ kind: oneOf('stale', 'no_decision', 'unrecognised', 'declined', 'approved', 'failed'), plan: anything }, ['kind']),
+        returns: 'PlanApprovalResolution',
+      },
+      { export: 'isPlanDecision', description: 'Whether a value from outside the type system is one of the four decisions.', input: obj({ value: anything }, ['value']), code: [], output: bool },
+      { export: 'checkPlanEdits', description: 'Throws on the first edit that names an unknown task or has an empty description.', input: obj({ plan: anything, edits: anything }, ['plan', 'edits']), code: [] },
+    ],
+    ports: [port('ports', 'PlanApprovalPorts', 'The stored plan and its transitions (the plan store of parts.plans).')],
+    effects: effects('reversible', ['the plan record: abandoned, edited tasks, activated']),
+    approval: 'none',
+    failure: closed('An edit or the activation that throws gives failed with the record as stored, still awaiting approval; no decision, an unknown decision and a stale id change nothing.'),
+    limits: 'It decides and moves the record; showing the plan, collecting the answer and leaving plan mode stay with the app. The staged record is the plan store\'s (the approval id lives in it); it is not the approvals part\'s queue, whose record format differs. Support in the frameworks is missing.',
+    docs: note('Plan approval'),
+  }),
+  part({
+    id: 'parts.plan_question',
+    description: 'Questions about a plan answered from what it recorded: whether a message that only asks about the plan is routed to the recorded state (off, only while a step has failed, or always), whether a stuck plan (a failed step that was not skipped) is set aside for a message that does not continue it, the prompt text for each case (the recorded state with progress and failed reasons, a nudge to ask about the failed step, a note that the plan stopped), and the tasks a run should see (a failed step back to pending, its description carrying why it was rejected). Pure; reading the setting is the app\'s.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['parsePlanQuestionRouting', 'parseStuckPlanResume', 'isPlanStuck', 'shouldRoutePlanQuestion', 'shouldSetAsideStuckPlan', 'renderStuckPlanNudge', 'planTasksForRun', 'renderPlanStopNote', 'renderPlanStateBlock'], types: ['PlanQuestionRouting'] },
+    operations: [
+      { export: 'parsePlanQuestionRouting', description: 'Routing mode from the raw setting: always for always/on/1/true/enabled, off for 0/false/off/no/disabled, else stuck.', input: obj({ raw: str }), code: [], output: oneOf('off', 'stuck', 'always') },
+      { export: 'parseStuckPlanResume', description: 'Whether a stuck plan is resumed only by a message that continues it: on unless the setting is an off word.', input: obj({ raw: str }), code: [], output: bool },
+      { export: 'isPlanStuck', description: 'A step failed and was not skipped.', input: obj({ plan: anything }, ['plan']), code: [], output: bool },
+      { export: 'shouldRoutePlanQuestion', description: 'Whether this turn is answered from the recorded state.', input: obj({ mode: oneOf('off', 'stuck', 'always'), plan: anything, isPlanQuestion: bool }, ['mode']), code: [], output: bool },
+      { export: 'shouldSetAsideStuckPlan', description: 'Whether a stuck plan is set aside: enabled, the message is not a question about it and the judgement said explicitly that it does not continue it.', input: obj({ enabled: bool, plan: anything, isPlanQuestion: bool, continuesPlan: bool }, ['enabled']), code: [], output: bool },
+      { export: 'renderStuckPlanNudge', description: 'Prompt addendum for a turn that set a stuck plan aside.', input: obj({ plan: anything }, ['plan']), code: [], output: str },
+      { export: 'planTasksForRun', description: 'The tasks as a run should see them: failed steps back to pending with the reason in the description.', input: obj({ tasks: anything }, ['tasks']), code: [], output: anything },
+      { export: 'renderPlanStopNote', description: 'The note for a reply that ran a plan and stopped on steps that were not accepted; empty when none.', input: obj({ plan: anything, taskNotes: obj() }, ['plan']), code: [], output: str },
+      { export: 'renderPlanStateBlock', description: 'The recorded state for the prompt of a turn that only asks about the plan.', input: obj({ plan: anything }, ['plan']), code: [], output: str },
+    ],
+    ports: [],
+    effects: effects('none', []),
+    approval: 'none',
+    failure: never(),
+    limits: 'Text and decisions only: the classifier that says a message is a plan question or continues the plan, running the plan, and the wording of the reply are the app\'s. The prompt texts are the ones Aielia uses. Support in the frameworks is missing.',
+    docs: note('Plan questions'),
   }),
 ]

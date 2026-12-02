@@ -1,5 +1,3173 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`plan drafting, approval and questions snapshot (gate for the drafting, approval and plan-question parts) > approval: trusted, garbage decision, no decision, stale id, unknown task id, empty edit, decline, edits ignored for plain approve 1`] = `
+{
+  "log": [
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "drafting",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp -> /workspace/.buildaharness/plans/a1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: drafting — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp -> /workspace/.buildaharness/plans/a1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "drafting",
+        "rationale": "Because.",
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "awaiting_approval",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z",
+  "planApprovalId": "00000000-0000-4000-8000-000000000004"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp -> /workspace/.buildaharness/plans/a1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: awaiting_approval — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp -> /workspace/.buildaharness/plans/a1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000004",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "active",
+  "executingOnPlan": true,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z",
+  "trustApprovedSteps": true
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp -> /workspace/.buildaharness/plans/a1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: active — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp -> /workspace/.buildaharness/plans/a1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": true,
+        "mode": "active",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "trustApprovedSteps": true,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": true,
+        "mode": "active",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "trustApprovedSteps": true,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "FAILED",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "active",
+  "executingOnPlan": true,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z",
+  "trustApprovedSteps": true
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.json.tmp -> /workspace/.buildaharness/plans/a1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: active — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ✗ [FAILED] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a1.plan.md.tmp -> /workspace/.buildaharness/plans/a1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": true,
+        "mode": "active",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "FAILED",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "trustApprovedSteps": true,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "drafting",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp -> /workspace/.buildaharness/plans/a2.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: drafting — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp -> /workspace/.buildaharness/plans/a2.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a2",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "drafting",
+        "rationale": "Because.",
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "awaiting_approval",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z",
+  "planApprovalId": "00000000-0000-4000-8000-000000000014"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp -> /workspace/.buildaharness/plans/a2.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: awaiting_approval — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp -> /workspace/.buildaharness/plans/a2.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a2",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000014",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a2",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000014",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "active",
+  "executingOnPlan": true,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp -> /workspace/.buildaharness/plans/a2.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: active — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp -> /workspace/.buildaharness/plans/a2.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a2",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": true,
+        "mode": "active",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:a2",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": true,
+        "mode": "active",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "FAILED",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "active",
+  "executingOnPlan": true,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.json.tmp -> /workspace/.buildaharness/plans/a2.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: active — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ✗ [FAILED] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/a2.plan.md.tmp -> /workspace/.buildaharness/plans/a2.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:a2",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": true,
+        "mode": "active",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "FAILED",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+  ],
+  "out": {
+    "emptyEdit": {
+      "pendingClarificationId": undefined,
+      "planApproval": {
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+          },
+          {
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+          },
+          {
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+          },
+        ],
+        "templateName": null,
+      },
+      "planApprovalId": "00000000-0000-4000-8000-000000000004",
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": "Couldn't apply the approval — the plan is still awaiting approval.",
+      "reply": null,
+      "status": "needs_plan_approval",
+    },
+    "garbage": {
+      "pendingClarificationId": undefined,
+      "planApproval": {
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+          },
+          {
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+          },
+          {
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+          },
+        ],
+        "templateName": null,
+      },
+      "planApprovalId": "00000000-0000-4000-8000-000000000004",
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": "Unrecognised decision: sure.",
+      "reply": null,
+      "status": "needs_plan_approval",
+    },
+    "noDecision": {
+      "pendingClarificationId": undefined,
+      "planApproval": {
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+          },
+          {
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+          },
+          {
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+          },
+        ],
+        "templateName": null,
+      },
+      "planApprovalId": "00000000-0000-4000-8000-000000000004",
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": "No decision was provided.",
+      "reply": null,
+      "status": "needs_plan_approval",
+    },
+    "plainWithEdits": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": {
+        "completionPct": 0,
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "FAILED",
+          },
+          {
+            "dependsOn": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "dependsOn": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+      },
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "I couldn't complete this — I kept running into a problem (Task one). You may want to retry or rephrase what you need.",
+      "status": "ok",
+    },
+    "stale": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "That plan is no longer pending approval — nothing to resolve.",
+      "status": "ok",
+    },
+    "trusted": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": {
+        "completionPct": 0,
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "FAILED",
+          },
+          {
+            "dependsOn": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "dependsOn": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+      },
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "I couldn't complete this — I kept running into a problem (Task one). You may want to retry or rephrase what you need.",
+      "status": "ok",
+    },
+    "unknownTask": {
+      "pendingClarificationId": undefined,
+      "planApproval": {
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+          },
+          {
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+          },
+          {
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+          },
+        ],
+        "templateName": null,
+      },
+      "planApprovalId": "00000000-0000-4000-8000-000000000004",
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": "Couldn't apply the approval — the plan is still awaiting approval.",
+      "reply": null,
+      "status": "needs_plan_approval",
+    },
+  },
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+          "role": "system",
+        },
+        {
+          "content": "(No draft yet — this is the first message.)",
+          "role": "user",
+        },
+        {
+          "content": "Looks good.",
+          "role": "user",
+        },
+      ],
+      "via": "callChatStructured",
+    },
+    {
+      "messages": [
+        {
+          "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+          "role": "system",
+        },
+        {
+          "content": "(No draft yet — this is the first message.)",
+          "role": "user",
+        },
+        {
+          "content": "Looks good.",
+          "role": "user",
+        },
+      ],
+      "via": "callChatStructured",
+    },
+  ],
+}
+`;
+
+exports[`plan drafting, approval and questions snapshot (gate for the drafting, approval and plan-question parts) > draftPlanRevision directly: transport error, grounding context, empty tasks, missing fields 1`] = `
+{
+  "empty tasks": {
+    "requests": [
+      {
+        "messages": [
+          {
+            "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+            "role": "system",
+          },
+          {
+            "content": "(No draft yet — this is the first message.)",
+            "role": "user",
+          },
+          {
+            "content": "msg",
+            "role": "user",
+          },
+        ],
+        "via": "callChatStructured",
+      },
+      {
+        "messages": [
+          {
+            "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+            "role": "system",
+          },
+          {
+            "content": "(No draft yet — this is the first message.)",
+            "role": "user",
+          },
+          {
+            "content": "msg",
+            "role": "user",
+          },
+          {
+            "content": "Your previous reply was not the required JSON object. Respond again with ONLY the JSON object described above — no prose, no markdown, no tags around it — revising the draft for the same user message.",
+            "role": "user",
+          },
+        ],
+        "via": "callChatStructured",
+      },
+    ],
+    "result": null,
+  },
+  "no reply": {
+    "requests": [
+      {
+        "messages": [
+          {
+            "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+            "role": "system",
+          },
+          {
+            "content": "(No draft yet — this is the first message.)",
+            "role": "user",
+          },
+          {
+            "content": "msg",
+            "role": "user",
+          },
+        ],
+        "via": "callChatStructured",
+      },
+      {
+        "messages": [
+          {
+            "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+            "role": "system",
+          },
+          {
+            "content": "(No draft yet — this is the first message.)",
+            "role": "user",
+          },
+          {
+            "content": "msg",
+            "role": "user",
+          },
+          {
+            "content": "Your previous reply was not the required JSON object. Respond again with ONLY the JSON object described above — no prose, no markdown, no tags around it — revising the draft for the same user message.",
+            "role": "user",
+          },
+        ],
+        "via": "callChatStructured",
+      },
+    ],
+    "result": null,
+  },
+  "ok": {
+    "requests": [
+      {
+        "messages": [
+          {
+            "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+            "role": "system",
+          },
+          {
+            "content": "(No draft yet — this is the first message.)",
+            "role": "user",
+          },
+          {
+            "content": "Grounding — real repo state found while preparing this draft:
+file a says x",
+            "role": "user",
+          },
+          {
+            "content": "msg",
+            "role": "user",
+          },
+        ],
+        "via": "callChatStructured",
+      },
+    ],
+    "result": {
+      "question": undefined,
+      "rationale": "Because.",
+      "readyForApproval": false,
+      "reply": "Here is the draft.",
+      "successCriteria": "Ship it.",
+      "tasks": [
+        {
+          "depends_on": [],
+          "description": "Task one",
+          "id": "t1",
+          "riskLevel": "LOW",
+        },
+        {
+          "depends_on": [
+            "t1",
+          ],
+          "description": "Task two",
+          "id": "t2",
+          "riskLevel": "MEDIUM",
+        },
+        {
+          "depends_on": [
+            "t2",
+          ],
+          "description": "Task three",
+          "id": "t3",
+          "riskLevel": "LOW",
+        },
+      ],
+    },
+  },
+  "transport": {
+    "requests": [
+      {
+        "messages": [
+          {
+            "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+            "role": "system",
+          },
+          {
+            "content": "(No draft yet — this is the first message.)",
+            "role": "user",
+          },
+          {
+            "content": "msg",
+            "role": "user",
+          },
+        ],
+        "via": "callChatStructured",
+      },
+    ],
+    "result": null,
+  },
+  "with draft state": {
+    "requests": [
+      {
+        "messages": [
+          {
+            "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+            "role": "system",
+          },
+          {
+            "content": "(No draft yet — this is the first message.)",
+            "role": "user",
+          },
+          {
+            "content": "msg",
+            "role": "user",
+          },
+        ],
+        "via": "callChatStructured",
+      },
+    ],
+    "result": {
+      "question": undefined,
+      "rationale": "Because.",
+      "readyForApproval": true,
+      "reply": "Here is the draft.",
+      "successCriteria": "Ship it.",
+      "tasks": [
+        {
+          "depends_on": [],
+          "description": "Task one",
+          "id": "t1",
+          "riskLevel": "LOW",
+        },
+        {
+          "depends_on": [
+            "t1",
+          ],
+          "description": "Task two",
+          "id": "t2",
+          "riskLevel": "MEDIUM",
+        },
+        {
+          "depends_on": [
+            "t2",
+          ],
+          "description": "Task three",
+          "id": "t3",
+          "riskLevel": "LOW",
+        },
+      ],
+    },
+  },
+}
+`;
+
+exports[`plan drafting, approval and questions snapshot (gate for the drafting, approval and plan-question parts) > drafting: prose replies (retry then give up), tolerant parse of fenced JSON, bad fields, nested question and answers, bad answer 1`] = `
+{
+  "log": [
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "drafting",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp -> /workspace/.buildaharness/plans/d1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: drafting — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp -> /workspace/.buildaharness/plans/d1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "drafting",
+        "rationale": "Because.",
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "drafting",
+        "rationale": "Because.",
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "drafting",
+        "rationale": "Because.",
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "drafting",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp -> /workspace/.buildaharness/plans/d1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: drafting — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp -> /workspace/.buildaharness/plans/d1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "drafting",
+        "rationale": "Because.",
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "awaiting_approval",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z",
+  "planApprovalId": "00000000-0000-4000-8000-000000000007"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp -> /workspace/.buildaharness/plans/d1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: awaiting_approval — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp -> /workspace/.buildaharness/plans/d1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "awaiting_approval",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp",
+      "kind": "file.write",
+      "value": "{
+  "templateName": null,
+  "successCriteria": "Ship it.",
+  "rationale": "Because.",
+  "tasks": [
+    {
+      "id": "t1",
+      "description": "Task one",
+      "depends_on": [],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    },
+    {
+      "id": "t2",
+      "description": "Task two",
+      "depends_on": [
+        "t1"
+      ],
+      "status": "PENDING",
+      "riskLevel": "MEDIUM"
+    },
+    {
+      "id": "t3",
+      "description": "Task three",
+      "depends_on": [
+        "t2"
+      ],
+      "status": "PENDING",
+      "riskLevel": "LOW"
+    }
+  ],
+  "mode": "abandoned",
+  "executingOnPlan": false,
+  "createdAt": "2026-12-02T10:00:00.000Z",
+  "updatedAt": "2026-12-02T10:00:00.000Z",
+  "reviewNotes": [],
+  "verifiedAt": "2026-12-02T10:00:00.000Z",
+  "planApprovalId": "00000000-0000-4000-8000-000000000007"
+}",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.json.tmp -> /workspace/.buildaharness/plans/d1.plan.json",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp",
+      "kind": "file.write",
+      "value": "# Plan: (custom)
+
+_Mode: abandoned — generated 2026-12-02T10:00:00.000Z. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._
+
+\`\`\`
+Plan: null (0.0% complete)
+
+Task statuses:
+  ○ [PENDING] t1 — Task one
+  ○ [PENDING] t2 — Task two
+  ○ [PENDING] t3 — Task three
+
+Success criteria: Ship it.
+\`\`\`
+
+## Rationale
+Because.
+
+_Verified at: 2026-12-02T10:00:00.000Z_
+",
+    },
+    {
+      "key": "/workspace/.buildaharness/plans/d1.plan.md.tmp -> /workspace/.buildaharness/plans/d1.plan.md",
+      "kind": "file.rename",
+      "value": null,
+    },
+    {
+      "key": "plan:d1",
+      "kind": "memory.set",
+      "value": {
+        "createdAt": "2026-12-02T10:00:00.000Z",
+        "executingOnPlan": false,
+        "mode": "abandoned",
+        "planApprovalId": "00000000-0000-4000-8000-000000000007",
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "depends_on": [],
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t1",
+            ],
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+            "status": "PENDING",
+          },
+          {
+            "depends_on": [
+              "t2",
+            ],
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+        "updatedAt": "2026-12-02T10:00:00.000Z",
+        "verifiedAt": "2026-12-02T10:00:00.000Z",
+      },
+    },
+  ],
+  "out": {
+    "answered": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "status": "ok",
+    },
+    "asked": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "status": "ok",
+    },
+    "badAnswer": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "status": "ok",
+    },
+    "cancel": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "Stopped drafting — the plan was discarded. Nothing was run.",
+      "status": "ok",
+    },
+    "fenced": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": {
+        "completionPct": 0,
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "status": "PENDING",
+          },
+          {
+            "description": "Task two",
+            "id": "t2",
+            "status": "PENDING",
+          },
+          {
+            "description": "Task three",
+            "id": "t3",
+            "status": "PENDING",
+          },
+        ],
+        "templateName": null,
+      },
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "Here is the draft.",
+      "status": "ok",
+    },
+    "noAnswer": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "status": "ok",
+    },
+    "otherSession": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "I couldn't complete this — I kept running into a problem and stopped before finishing. You may want to retry or rephrase what you need.",
+      "status": "ok",
+    },
+    "prose": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "I couldn't update the plan draft from that — could you rephrase, or say "cancel plan" to stop drafting?",
+      "status": "ok",
+    },
+    "question": {
+      "pendingClarificationId": "00000000-0000-4000-8000-000000000004",
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": [
+        {
+          "id": "q1",
+          "options": [
+            {
+              "label": "A",
+            },
+            {
+              "label": "B",
+            },
+          ],
+          "question": "Which one?",
+        },
+      ],
+      "reason": undefined,
+      "reply": null,
+      "status": "needs_clarification",
+    },
+    "tooFewOptions": {
+      "pendingClarificationId": undefined,
+      "planApproval": {
+        "rationale": "Because.",
+        "reviewNotes": [],
+        "successCriteria": "Ship it.",
+        "tasks": [
+          {
+            "description": "Task one",
+            "id": "t1",
+            "riskLevel": "LOW",
+          },
+          {
+            "description": "Task two",
+            "id": "t2",
+            "riskLevel": "MEDIUM",
+          },
+          {
+            "description": "Task three",
+            "id": "t3",
+            "riskLevel": "LOW",
+          },
+        ],
+        "templateName": null,
+      },
+      "planApprovalId": "00000000-0000-4000-8000-000000000007",
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": null,
+      "status": "needs_plan_approval",
+    },
+    "whileStaged": {
+      "pendingClarificationId": undefined,
+      "planApproval": undefined,
+      "planApprovalId": undefined,
+      "planStatus": undefined,
+      "questions": undefined,
+      "reason": undefined,
+      "reply": "This plan is already staged for approval — respond to the approval prompt, or say "cancel plan" to discard it, before drafting further.",
+      "status": "ok",
+    },
+  },
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+          "role": "system",
+        },
+        {
+          "content": "(No draft yet — this is the first message.)",
+          "role": "user",
+        },
+        {
+          "content": "plan something",
+          "role": "user",
+        },
+      ],
+      "via": "callChatStructured",
+    },
+    {
+      "messages": [
+        {
+          "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+          "role": "system",
+        },
+        {
+          "content": "(No draft yet — this is the first message.)",
+          "role": "user",
+        },
+        {
+          "content": "plan something",
+          "role": "user",
+        },
+        {
+          "content": "Your previous reply was not the required JSON object. Respond again with ONLY the JSON object described above — no prose, no markdown, no tags around it — revising the draft for the same user message.",
+          "role": "user",
+        },
+      ],
+      "via": "callChatStructured",
+    },
+    {
+      "messages": [
+        {
+          "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+          "role": "system",
+        },
+        {
+          "content": "(No draft yet — this is the first message.)",
+          "role": "user",
+        },
+        {
+          "content": "plan it again",
+          "role": "user",
+        },
+      ],
+      "via": "callChatStructured",
+    },
+    {
+      "messages": [
+        {
+          "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+          "role": "system",
+        },
+        {
+          "content": "Current draft:
+Success criteria: Ship it.
+Rationale: Because.
+Tasks:
+- id: t1; Task one; depends_on: []; risk: LOW
+- id: t2; Task two; depends_on: [t1]; risk: MEDIUM
+- id: t3; Task three; depends_on: [t2]; risk: LOW",
+          "role": "user",
+        },
+        {
+          "content": "go on",
+          "role": "user",
+        },
+      ],
+      "via": "callChatStructured",
+    },
+    {
+      "messages": [
+        {
+          "content": "You are drafting a multi-step plan with the user, one revision at a time — you have NO tools available in this mode, only this conversation. Each user message either refines the plan (add/remove/reorder/reword tasks) or asks a question about the current draft. Respond with JSON only, no prose: {"reply": string, "success_criteria": string, "rationale": string, "ready_for_approval": boolean, "tasks": [{"id": string, "description": string, "depends_on": string[], "risk_level": "LOW"|"MEDIUM"|"HIGH"}], "question": {"id": string, "question": string, "options": [{"label": string}, ...]} | null}. \`reply\` is a short, conversational summary of the current draft (or an answer to the user's question) to show them directly — do not repeat the raw task list in it. \`rationale\` explains why this approach, not just what the tasks are. This plan is not executed until the user explicitly approves it later, so it is safe to draft steps that would otherwise be risky. Set \`ready_for_approval\` to true ONLY when the user has clearly signaled they are satisfied with the draft and want to proceed with it (e.g. "looks good", "let's do this", "approve it") — leave it false while still refining, or when the message just asks a question about the draft. Only set \`question\` (and leave it null otherwise) when you hit a genuine ambiguity worth pausing on instead of guessing — an unclear scope boundary, or a MEDIUM/HIGH-risk branch point with more than one viable approach — never for something you could reasonably decide yourself. \`question.options\` must have between 2 and 4 entries. When you set \`question\`, also set \`ready_for_approval\` to false and echo the current \`tasks\`/\`success_criteria\`/\`rationale\` back unchanged (you are pausing on this revision, not making one).",
+          "role": "system",
+        },
+        {
+          "content": "Current draft:
+Success criteria: Ship it.
+Rationale: Because.
+Tasks:
+- id: t1; Task one; depends_on: []; risk: LOW
+- id: t2; Task two; depends_on: [t1]; risk: MEDIUM
+- id: t3; Task three; depends_on: [t2]; risk: LOW",
+          "role": "user",
+        },
+        {
+          "content": "go on",
+          "role": "user",
+        },
+      ],
+      "via": "callChatStructured",
+    },
+  ],
+}
+`;
+
+exports[`plan drafting, approval and questions snapshot (gate for the drafting, approval and plan-question parts) > plan questions: routing modes, stuck, set aside, nudge, stop note, state block, tasks for run 1`] = `
+{
+  "forRun": [
+    {
+      "depends_on": [],
+      "description": "Step 1",
+      "id": "t1",
+      "status": "COMPLETE",
+    },
+    {
+      "depends_on": [],
+      "description": "Step 2 (the previous attempt was not accepted: no output)",
+      "id": "t2",
+      "status": "PENDING",
+      "statusNote": "no output",
+    },
+    {
+      "cancelled": true,
+      "depends_on": [],
+      "description": "Step 3",
+      "id": "t3",
+      "status": "FAILED",
+    },
+    {
+      "depends_on": [],
+      "description": "Step 4",
+      "id": "t4",
+      "status": "PENDING",
+    },
+  ],
+  "modes": [
+    "stuck",
+    "stuck",
+    "stuck",
+    "always",
+    "always",
+    "always",
+    "always",
+    "always",
+    "off",
+    "off",
+    "off",
+    "off",
+    "off",
+    "stuck",
+  ],
+  "nudge": "
+
+The user has an active plan that is stuck on a failed step:
+- Step 2 — not accepted because: no output
+Their message is about something else and does not ask to continue the plan, so do NOT run, retry or mention the plan while answering it. Answer their message fully, then end the reply with one short line asking whether they want you to retry the stuck step (they can also say skip it or abandon the plan).",
+  "resume": [
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+  ],
+  "routing": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ],
+  "setAside": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ],
+  "stateHealthy": "
+
+The user has an active plan and is only asking about it — do not run or continue it, and do not claim any step is finished unless it is marked done below. Answer from this recorded state.
+Plan goal (success criteria): Ship it.
+Progress: 1 of 5 steps done.
+Steps:
+- [done] Step 1
+- [not started] Step 2
+- [in progress] Step 3
+- [blocked] Step 4
+- [human_required] Step 5
+- [cancelled] Step 6
+Nothing runs until the user tells you to continue.",
+  "stateStuck": "
+
+The user has an active plan and is only asking about it — do not run or continue it, and do not claim any step is finished unless it is marked done below. Answer from this recorded state.
+Plan goal (success criteria): Ship it.
+Progress: 1 of 3 steps done.
+Steps:
+- [done] Step 1
+- [FAILED] Step 2 — not accepted because: no output
+- [cancelled] Step 3
+- [not started] Step 4
+A step failed, so the plan is stuck there. Say so, and offer the user their options: retry it (optionally with more detail from them), skip that step, or abandon the plan.
+Nothing runs until the user tells you to continue.",
+  "stopMany": "
+
+---
+I stopped the plan here: these steps were not accepted as done.
+- Step 1: a
+- Step 2: b
+- Step 4: c
+You can tell me to retry them (with more detail if you have it), skip those steps, or abandon the plan.",
+  "stopNone": "",
+  "stopOne": "
+
+---
+I stopped the plan here: this step was not accepted as done.
+- Step 2: bad
+You can tell me to retry it (with more detail if you have it), skip that step, or abandon the plan.",
+  "stuckFlags": [
+    false,
+    true,
+  ],
+}
+`;
+
 exports[`plan flow snapshot (gate for the plans part) > PlanService: create, draft record, stage, activate, run with failure and note, retry, cancel, edit, complete, abandon, files 1`] = `
 {
   "log": [

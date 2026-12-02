@@ -8,19 +8,9 @@ import type { SecretStore } from './secret-store.js'
  * browser rules are unverified, see section 15 and phase H7). No `node:*`, no DOM imports.
  */
 
-export interface TokenSource {
-  getAccessToken(): Promise<string>
-}
-
-export class SignInNeededError extends Error {
-  constructor(
-    public readonly reason: 'expired' | 'refresh_rejected' | 'missing',
-    message: string,
-  ) {
-    super(message)
-    this.name = 'SignInNeededError'
-  }
-}
+export type { TokenSource } from '../mail-contract.js'
+export { SignInNeededError } from '../mail-contract.js'
+import { SignInNeededError, type TokenSource } from '../mail-contract.js'
 
 /** Renew this long before the stated expiry, so a token does not run out mid-request. */
 export const TOKEN_EXPIRY_SKEW_MS = 60_000

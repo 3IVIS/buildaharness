@@ -1,0 +1,98 @@
+// Commands and first start: the command table, the first-run flow, provider and key setup, the consent gate.
+import { anything, bool, closed, code, effects, list, num, obj, oneOf, optional, part, port, reports, RUNTIME, APP_NODE, NODE_NOTE, str, note, never } from './schema'
+
+const row = obj({ name: str, usage: str, description: str, aliases: list(str), surfaces: str, reason: str }, ['name', 'usage', 'description', 'surfaces'])
+const turn = obj({ state: anything, lines: list(str), ask: str, testKey: obj({ provider: num, key: str }, ['provider', 'key']) }, ['state', 'lines'])
+const keyResult = anything
+
+export const commandParts = [
+  part({
+    id: 'parts.command_table',
+    description: 'The commands of an app in one table: name, usage, description, aliases, and whether each is on every surface (`both`) or on one (`<surface>-only`, with a reason). A surface\'s command list, its dispatch keys and the command a typed line runs come from the table, and a check finds repeated names, colliding aliases and missing reasons.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['dispatchKey', 'commandsFor', 'dispatchKeysFor', 'checkCommandTable', 'matchCommand'], types: ['CommandRow', 'CommandMatch'] },
+    operations: [
+      { export: 'dispatchKey', description: 'The first word of a command name: the key a dispatch table matches on.', input: obj({ name: str }, ['name']), code: [], output: str },
+      { export: 'commandsFor', description: 'The rows a surface has, in table order.', input: obj({ surface: str }, ['surface']), code: [code('rows', 'The table.', 'CommandRow')], output: list(row), returns: 'CommandRow' },
+      { export: 'dispatchKeysFor', description: 'Every key a surface must handle: command keys and aliases of its rows, once each.', input: obj({ surface: str }, ['surface']), code: [code('rows', 'The table.', 'CommandRow')], output: list(str) },
+      { export: 'checkCommandTable', description: 'What is wrong with the table: a repeated name, an alias that is another command\'s key, a missing reason. Empty when sound.', input: obj(), code: [code('rows', 'The table.', 'CommandRow')], output: list(str) },
+      { export: 'matchCommand', description: 'The command a typed line runs (longest matching name, or an alias) with the text after it; nothing for an ordinary message or a partial word.', input: obj({ line: str, surface: str }, ['line']), code: [code('rows', 'The table.', 'CommandRow')], output: obj({ row, args: str }, ['row', 'args']), returns: 'CommandMatch' },
+    ],
+    effects: effects('none'),
+    failure: never('checkCommandTable reports problems and does not throw.'),
+    limits: 'The handlers are each surface\'s own; the table says which surface has which command. Help text is made by app-node `formatCommandHelp` from the rows.',
+    docs: note('Command table'),
+  }),
+  part({
+    id: 'parts.first_run',
+    description: 'The first-run flow as a state machine: list the providers, take a choice, show how to get a key, take the key (cleaned, shape-checked, optionally tested live, three attempts), and give the patch to save. A terminal runs it over a prompt port; a form feeds the same steps.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['firstRunStart', 'firstRunAnswer', 'firstRunKeyTested', 'runFirstRun'], types: ['FirstRunProvider', 'FirstRunCopy', 'FirstRunOptions', 'FirstRunState', 'FirstRunTurn', 'FirstRunIo'] },
+    operations: [
+      { export: 'firstRunStart', description: 'The opening turn: welcome, provider list and the choice question.', input: obj(), code: [code('options', 'Providers, wording and what to save (FirstRunOptions).', 'FirstRunOptions')], output: turn, returns: 'FirstRunTurn' },
+      { export: 'firstRunAnswer', description: 'The turn after the user\'s answer to the question asked.', input: obj({ state: anything, answer: str }, ['state', 'answer']), code: [code('options', 'FirstRunOptions.', 'FirstRunOptions')], output: turn, returns: 'FirstRunTurn' },
+      { export: 'firstRunKeyTested', description: 'The turn after the live key test the last turn asked for.', input: obj({ state: anything, result: keyResult }, ['state', 'result']), code: [code('options', 'FirstRunOptions.', 'FirstRunOptions')], output: turn, returns: 'FirstRunTurn' },
+      { export: 'runFirstRun', description: 'Run the flow to its end over a prompt port.', input: obj(), code: [code('options', 'FirstRunOptions.', 'FirstRunOptions'), code('io', 'ask, log, optional testKey, and save (FirstRunIo).', 'FirstRunIo')], output: obj({ outcome: oneOf('skipped', 'no_key', 'saved'), patch: anything }, ['outcome']) },
+    ],
+    ports: [port('io', 'FirstRunIo', 'Asking a question, showing a line, testing a key and saving the patch.')],
+    effects: effects('reversible', ['whatever `save` writes, once, when a key was accepted'], ['one key test, when `testKey` is given']),
+    approval: 'none',
+    failure: reports('Skipping, giving up after three bad keys and saving are outcomes, not errors. A port that throws throws.', ['skipped', 'no_key', 'saved']),
+    limits: 'Whether to run at all (already configured, not interactive) and the wording are the app\'s.',
+    docs: note('First-run flow'),
+  }),
+  part({
+    id: 'parts.provider_setup',
+    description: 'Provider and API-key setup: clean a pasted key, check its shape offline (empty, spaces, another provider\'s key, too short), ask the provider whether it is accepted, and decide whether the app has the credentials its backend needs or must ask a visitor for a key.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['cleanApiKey', 'checkApiKeyFormat', 'testApiKey', 'hasCredentials', 'requiresOwnKey', 'isKeyMissing'], types: ['KeyRule', 'KeyProvider', 'KeyTestResult', 'CredentialFields'] },
+    operations: [
+      { export: 'cleanApiKey', description: 'Strip whitespace and wrapping quotes from a pasted key.', input: obj({ raw: str }, ['raw']), code: [], output: str },
+      { export: 'checkApiKeyFormat', description: 'Null when the key looks plausible, else a message for the user.', input: obj({ key: str }, ['key']), code: [code('provider', 'The provider\'s key rule (KeyProvider.rule).', 'KeyProvider')], output: str },
+      { export: 'testApiKey', description: 'Ask the provider a free read-only question; never throws.', input: obj({ key: str }, ['key']), code: [code('provider', 'Name and test request (KeyProvider).', 'KeyProvider'), optional('fetchImpl', 'The fetch to use.')], output: anything, returns: 'KeyTestResult' },
+      { export: 'hasCredentials', description: 'Whether the config has the credential its backend needs.', input: obj({ config: anything }, ['config']), code: [code('fields', 'Which setting each backend needs (CredentialFields).', 'CredentialFields')], output: bool },
+      { export: 'requiresOwnKey', description: 'Whether the build is marked to make a visitor bring a key.', input: obj({ env: obj(), flag: str }, ['env', 'flag']), code: [], output: bool },
+      { export: 'isKeyMissing', description: 'Whether to steer the visitor to add a key: required, not on the desktop, no credentials.', input: obj({ required: bool, isDesktop: bool, hasKey: bool }, ['required', 'isDesktop', 'hasKey']), code: [], output: bool },
+    ],
+    effects: effects('none', [], ['one GET to the provider in testApiKey']),
+    approval: 'none',
+    failure: closed('testApiKey never throws: no answer is `unverified`, 401 and 403 are `invalid`, other statuses `unverified`. The rest cannot fail.', [], ['valid', 'invalid', 'unverified']),
+    limits: 'The providers (names, prefixes, test URLs, walkthrough text) are the app\'s data. A key that passes the shape check is not known to be valid until it is tested.',
+    docs: note('Provider and key setup'),
+  }),
+  part({
+    id: 'parts.consent_gate',
+    description: 'A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['hasConsented', 'recordConsent', 'runConsentGate', 'createStorageConsentStore'], types: ['ConsentStore'] },
+    operations: [
+      { export: 'hasConsented', description: 'Whether the store holds exactly this version; an unreadable store is no.', input: obj({ version: str }, ['version']), code: [code('store', 'Where the accepted version is kept.', 'ConsentStore')], output: bool },
+      { export: 'recordConsent', description: 'Record this version with the time; a failing write is ignored.', input: obj({ version: str }, ['version']), code: [code('store', 'ConsentStore.', 'ConsentStore'), optional('now', 'The clock.')] },
+      { export: 'runConsentGate', description: 'Show the notice if needed, then record it. True when it was shown and accepted.', input: obj({ version: str, canAsk: bool }, ['version', 'canAsk']), code: [code('store', 'ConsentStore.', 'ConsentStore'), code('show', 'Shows the notice and resolves when the user accepted.')], output: bool },
+      { export: 'createStorageConsentStore', description: 'A store over a key-value storage such as localStorage: the version is the stored string.', input: obj({ key: str }, ['key']), code: [code('storage', 'getItem and setItem.')], returns: 'ConsentStore' },
+    ],
+    ports: [port('store', 'ConsentStore', 'Where the accepted version is kept.')],
+    effects: effects('reversible', ['the accepted version, in the store']),
+    approval: 'none',
+    failure: closed('A store that cannot be read counts as not accepted; one that cannot be written is ignored, so the notice returns next start.'),
+    limits: 'The notice text and its version number are the app\'s.',
+    docs: note('Consent gate'),
+  }),
+  part({
+    id: 'parts.file_consent_store',
+    description: 'A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: APP_NODE, exports: ['fileConsentStore'] },
+    operations: [{ export: 'fileConsentStore', description: 'The store: read, write.', input: obj({ path: str }, ['path']), code: [], returns: 'ConsentStore' }],
+    ports: [],
+    effects: effects('reversible', ['the consent file']),
+    approval: 'none',
+    failure: closed('An unreadable file reads as none. A write that fails throws; `recordConsent` ignores it.'),
+    docs: NODE_NOTE,
+  }),
+]

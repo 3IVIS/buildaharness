@@ -1076,6 +1076,153 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.app_assembly",
+      "description": "The generic half of assembling an app: the options it is created with come from a base the surface always passes, plus options added only when the surface's feature preset has the feature on, with undefined keys left out so the app's own defaults apply. Also the names an app derives from its identity (data folder, storage keys, variable names, earlier names) and the loading of prompt files by name. The option, config and platform types are the app's.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "defineAssembly",
+          "omitUndefined",
+          "appNames",
+          "loadPrompts",
+          "PromptMissingError"
+        ],
+        "types": [
+          "FeatureFlags",
+          "AssemblyGate",
+          "AssemblySpec",
+          "AppNames",
+          "PromptRefs"
+        ]
+      },
+      "operations": [
+        {
+          "export": "defineAssembly",
+          "description": "The assembler of an app: (config, platform) to options.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "base",
+              "description": "Options every surface passes: (config, platform) to a partial options object.",
+              "required": true
+            },
+            {
+              "name": "gates",
+              "description": "Each {feature, apply(config, platform)}: added in order when platform.features[feature] is on.",
+              "required": false,
+              "type": "AssemblyGate"
+            }
+          ]
+        },
+        {
+          "export": "omitUndefined",
+          "description": "The object without keys whose value is undefined (false, 0 and null stay).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "appNames",
+          "description": "Names from an identity: data folder, earlier data folder, storage namespace and keys (current first, then earlier), environment variable names.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "identity": {}
+            },
+            "required": [
+              "identity"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "dataDirName": {
+                "type": "string"
+              },
+              "legacyDataDirName": {
+                "type": "string"
+              },
+              "storageNamespace": {
+                "type": "string"
+              },
+              "legacyStorageNamespace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dataDirName",
+              "storageNamespace"
+            ]
+          },
+          "returns": "AppNames"
+        },
+        {
+          "export": "loadPrompts",
+          "description": "Reads each prompt file the app refers to by name; names the first that is missing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "refs": {}
+            },
+            "required": [
+              "refs"
+            ]
+          },
+          "code": [
+            {
+              "name": "readText",
+              "description": "Reads a file; undefined when absent.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "loadPrompts throws PromptMissingError naming the prompt and file. defineAssembly passes a thrown error from base or a gate on.",
+        "statuses": [],
+        "throws": [
+          "PromptMissingError",
+          "Error"
+        ]
+      },
+      "limits": "It joins what it is given; which options exist and what a feature adds are the app's. Environment pins are the settings table's, not this part's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "App assembly and names"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.app_identity",
       "description": "Who an app is, as data: id, name, version, environment prefix and earlier storage names.",
       "kind": "code",
@@ -3679,6 +3826,664 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "runner",
+          "type": "ProcessRunner",
+          "description": "Starts a command with no input and reports its output.",
+          "required": true
+        },
+        {
+          "name": "gate",
+          "type": "ToolGateHost",
+          "description": "Listens on a loopback port for the tool gate.",
+          "required": false
+        }
+      ],
+      "modelCalls": "1",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model, through the command"
+        ],
+        "storage": [
+          "whatever the tool server does (it stages writes, shell commands and mail for approval)"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.claude_cli_client",
+      "description": "A model client over the local `claude -p` command: plain calls, and calls where the command runs its own tool loop against a tool server (an MCP server the app names). The process and the loopback socket are ports, so it runs wherever the ports do (Node, or a desktop shell). Before a read-only tool runs, the tool server asks the client's caller through a gate on a loopback port; the gate fails open exactly as the protocol part says. The CLI's own tools stay off, the process runs in a folder with no project files, an abort kills the process, and the call can return an action the tool server staged. For developer testing only: a subscription login may not be used for a product.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createClaudeCliClient",
+          "ClaudeCliClient"
+        ],
+        "types": [
+          "ProcessRunner",
+          "ProcessEvents",
+          "ToolGateHost",
+          "ClaudeToolSurface",
+          "ClaudeCliClientOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createClaudeCliClient",
+          "description": "The client.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "claudePath": {
+                "type": "string"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cwd"
+            ]
+          },
+          "code": [
+            {
+              "name": "runner",
+              "description": "Starts the command.",
+              "required": true,
+              "type": "ProcessRunner"
+            },
+            {
+              "name": "gate",
+              "description": "The loopback host of the tool gate; needed for calls with tools.",
+              "required": false,
+              "type": "ToolGateHost"
+            },
+            {
+              "name": "tools",
+              "description": "The tool server: whether it is available, its command, folder and environment, and what to do after a call.",
+              "required": false,
+              "type": "ClaudeToolSurface"
+            }
+          ],
+          "returns": "ClaudeCliClient"
+        },
+        {
+          "export": "createClaudeCliClient",
+          "method": "callChatSync",
+          "description": "A plain call.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "messages"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "model, signal, onUsage.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createClaudeCliClient",
+          "method": "callChatStructured",
+          "description": "A call with tools, or a plain call with a fence taken off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "messages"
+            ]
+          },
+          "code": [
+            {
+              "name": "tools",
+              "description": "The tool definitions.",
+              "required": false
+            },
+            {
+              "name": "options",
+              "description": "onToolProposal, onToolResult, onToolExecute, onToolStep, onUsage, signal, model, structuredOutput.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Rejects with the command's own message when it exits with a failure or cannot start, and when tools are asked for without a tool surface or a gate host. The tool gate itself never fails closed.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "It does not start the tool server or know its tools: the app does. A call with tools has no limit of its own on how long the command runs. Exports to a framework do not carry it yet (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Claude command client"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [
+          "a loopback port; the command it runs"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.claude_cli_node",
+      "description": "The Node ports of the claude command client: a process runner over node:child_process (no input, piped output, UTF-8 per chunk) and the loopback TCP host of the tool gate (newline-delimited requests, one reply each, a peer that resets is ignored).",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/app-node",
+        "exports": [
+          "createNodeProcessRunner",
+          "createNodeToolGateHost"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createNodeProcessRunner",
+          "method": "spawn",
+          "description": "Starts the command.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "command",
+              "args",
+              "cwd"
+            ]
+          },
+          "code": [
+            {
+              "name": "events",
+              "description": "Output, error and end.",
+              "required": true,
+              "type": "ProcessEvents"
+            }
+          ],
+          "returns": "ProcessRunner"
+        },
+        {
+          "export": "createNodeToolGateHost",
+          "method": "listen",
+          "description": "Opens the gate on a free loopback port.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "handle",
+              "description": "Answers one request line.",
+              "required": true
+            }
+          ],
+          "returns": "ToolGateHost"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Rejects when the port cannot be bound. A start failure goes to `onError`.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "docs": {
+        "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.claude_cli_protocol",
+      "description": "The protocol of the local `claude -p` command, as pure functions: a transcript as a system prompt and one prompt (earlier turns framed as really said), the argument lists (no built-in tools, only the given MCP server, the prompt after `--`), reading the result (reply, usage with cache tokens counted in, the main model of several), stream-json read a chunk at a time with tool steps reported, the failure message, a code fence taken off a JSON reply, and the answers to the one-line requests of the read-only tool gate. The gate fails open: anything unreadable, missing or thrown is an allow.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "buildClaudePrompt",
+          "buildClaudePlainArgs",
+          "buildClaudeStreamArgs",
+          "buildClaudeMcpConfig",
+          "parseClaudeCliOutput",
+          "primaryModelFromUsage",
+          "claudeFailureMessage",
+          "stripJsonCodeFence",
+          "stripClaudeMcpToolPrefix",
+          "createClaudeStreamReader",
+          "answerClaudeToolGate",
+          "EMPTY_CLAUDE_MCP_CONFIG"
+        ],
+        "types": [
+          "ParsedClaudeCliOutput",
+          "ClaudeMcpServer",
+          "ClaudeStreamReader",
+          "ClaudeToolGateHandlers"
+        ]
+      },
+      "operations": [
+        {
+          "export": "buildClaudePrompt",
+          "description": "The system prompt and the prompt of a transcript.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "messages"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "systemPrompt": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "export": "buildClaudePlainArgs",
+          "description": "The arguments of a call with no tools and one JSON result.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "systemPrompt": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "systemPrompt",
+              "prompt"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "buildClaudeStreamArgs",
+          "description": "The arguments of a streamed call with one MCP server.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "systemPrompt": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "mcpConfig": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "systemPrompt",
+              "prompt",
+              "mcpConfig"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "buildClaudeMcpConfig",
+          "description": "The `--mcp-config` text for one server named file-tools.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "server": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string"
+                  },
+                  "args": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "env": {
+                    "type": "object",
+                    "properties": {}
+                  }
+                },
+                "required": [
+                  "command",
+                  "args",
+                  "env"
+                ]
+              }
+            },
+            "required": [
+              "server"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "parseClaudeCliOutput",
+          "description": "Reply, usage and model of a result object; text that is not JSON is the reply.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "stdout": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stdout"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "reply": {
+                "type": "string"
+              },
+              "usage": {
+                "type": "object",
+                "properties": {
+                  "inputTokens": {
+                    "type": "number"
+                  },
+                  "outputTokens": {
+                    "type": "number"
+                  },
+                  "costUsd": {
+                    "type": "number"
+                  },
+                  "cachedInputTokens": {
+                    "type": "number"
+                  },
+                  "cacheWriteTokens": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "inputTokens",
+                  "outputTokens"
+                ]
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reply"
+            ]
+          }
+        },
+        {
+          "export": "claudeFailureMessage",
+          "description": "Stderr, else the result of an error object, else the exit code.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "stdout": {
+                "type": "string"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "code": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "stdout",
+              "stderr"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "stripJsonCodeFence",
+          "description": "A fence around the whole reply taken off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "content"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createClaudeStreamReader",
+          "description": "Reads stream-json a chunk at a time.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "onToolStep",
+              "description": "Gets each tool call of an assistant event.",
+              "required": false
+            }
+          ],
+          "returns": "ClaudeStreamReader"
+        },
+        {
+          "export": "answerClaudeToolGate",
+          "description": "The reply line to one request line of the tool gate.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "requestLine": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requestLine"
+            ]
+          },
+          "code": [
+            {
+              "name": "handlers",
+              "description": "onToolProposal, onToolResult, onToolExecute.",
+              "required": true,
+              "type": "ClaudeToolGateHandlers"
+            },
+            {
+              "name": "log",
+              "description": "Where a failing handler is reported.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Reading never throws: a result that is not JSON is the reply. The gate answers allow when it cannot decide.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It builds and reads text; the process and the socket are the client's ports. Output is read as the runner decodes it, so a character split between two chunks is not rejoined (as before). Exports to a framework do not carry it yet (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Claude command protocol"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -5062,6 +5867,888 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.command_table",
+      "description": "The commands of an app in one table: name, usage, description, aliases, and whether each is on every surface (`both`) or on one (`<surface>-only`, with a reason). A surface's command list, its dispatch keys and the command a typed line runs come from the table, and a check finds repeated names, colliding aliases and missing reasons.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "dispatchKey",
+          "commandsFor",
+          "dispatchKeysFor",
+          "checkCommandTable",
+          "matchCommand"
+        ],
+        "types": [
+          "CommandRow",
+          "CommandMatch"
+        ]
+      },
+      "operations": [
+        {
+          "export": "dispatchKey",
+          "description": "The first word of a command name: the key a dispatch table matches on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "commandsFor",
+          "description": "The rows a surface has, in table order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The table.",
+              "required": true,
+              "type": "CommandRow"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "usage": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "aliases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "surfaces": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "usage",
+                "description",
+                "surfaces"
+              ]
+            }
+          },
+          "returns": "CommandRow"
+        },
+        {
+          "export": "dispatchKeysFor",
+          "description": "Every key a surface must handle: command keys and aliases of its rows, once each.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The table.",
+              "required": true,
+              "type": "CommandRow"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "checkCommandTable",
+          "description": "What is wrong with the table: a repeated name, an alias that is another command's key, a missing reason. Empty when sound.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The table.",
+              "required": true,
+              "type": "CommandRow"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "matchCommand",
+          "description": "The command a typed line runs (longest matching name, or an alias) with the text after it; nothing for an ordinary message or a partial word.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "string"
+              },
+              "surface": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "line"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The table.",
+              "required": true,
+              "type": "CommandRow"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "row": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "usage": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "surfaces": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "usage",
+                  "description",
+                  "surfaces"
+                ]
+              },
+              "args": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "args"
+            ]
+          },
+          "returns": "CommandMatch"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "checkCommandTable reports problems and does not throw.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The handlers are each surface's own; the table says which surface has which command. Help text is made by app-node `formatCommandHelp` from the rows.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Command table"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "store",
+          "type": "ConsentStore",
+          "description": "Where the accepted version is kept.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the accepted version, in the store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.consent_gate",
+      "description": "A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "hasConsented",
+          "recordConsent",
+          "runConsentGate",
+          "createStorageConsentStore"
+        ],
+        "types": [
+          "ConsentStore"
+        ]
+      },
+      "operations": [
+        {
+          "export": "hasConsented",
+          "description": "Whether the store holds exactly this version; an unreadable store is no.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "Where the accepted version is kept.",
+              "required": true,
+              "type": "ConsentStore"
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "recordConsent",
+          "description": "Record this version with the time; a failing write is ignored.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "ConsentStore.",
+              "required": true,
+              "type": "ConsentStore"
+            },
+            {
+              "name": "now",
+              "description": "The clock.",
+              "required": false
+            }
+          ]
+        },
+        {
+          "export": "runConsentGate",
+          "description": "Show the notice if needed, then record it. True when it was shown and accepted.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "canAsk": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "version",
+              "canAsk"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "ConsentStore.",
+              "required": true,
+              "type": "ConsentStore"
+            },
+            {
+              "name": "show",
+              "description": "Shows the notice and resolves when the user accepted.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "createStorageConsentStore",
+          "description": "A store over a key-value storage such as localStorage: the version is the stored string.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "storage",
+              "description": "getItem and setItem.",
+              "required": true
+            }
+          ],
+          "returns": "ConsentStore"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A store that cannot be read counts as not accepted; one that cannot be written is ignored, so the notice returns next start.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The notice text and its version number are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Consent gate"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "backend",
+          "type": "FsBackend",
+          "description": "The files, for the writable check.",
+          "required": false,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "one GET to the checked address"
+        ],
+        "storage": [
+          "a probe file written and removed in the checked folder"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.doctor",
+      "description": "The doctor: a list of checks run in order over ports, each giving pass, warn or fail with a label and a reason, and the plain-text report. Ready checks: an HTTP health endpoint, a command that must run, a folder that must exist, a folder that must be writable. A check that throws becomes a failure.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runDoctor",
+          "formatDoctorReport",
+          "summarizeDoctor",
+          "doctorStatus",
+          "checkHttpHealth",
+          "checkCommand",
+          "checkDirectoryExists",
+          "checkDirectoryWritable"
+        ],
+        "types": [
+          "DoctorCheck",
+          "DoctorStatus",
+          "DoctorItem",
+          "HttpHealthOptions",
+          "CommandProbe",
+          "PathKind",
+          "WritableBackend"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runDoctor",
+          "description": "Run the items in order and flatten their results; a throw becomes a failure named by the item.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                }
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "DoctorItem list: {label, run}.",
+              "required": true,
+              "type": "DoctorItem"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "warn": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "label",
+                "ok"
+              ]
+            }
+          },
+          "returns": "DoctorCheck"
+        },
+        {
+          "export": "formatDoctorReport",
+          "description": "One line per check: a tick, a cross with the reason, or a mark for a warning.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "warn": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "ok"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "checks"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "summarizeDoctor",
+          "description": "How many passed, warned and failed, and whether nothing failed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "warn": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "ok"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "checks"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "pass": {
+                "type": "number"
+              },
+              "warn": {
+                "type": "number"
+              },
+              "fail": {
+                "type": "number"
+              },
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pass",
+              "warn",
+              "fail",
+              "ok"
+            ]
+          }
+        },
+        {
+          "export": "doctorStatus",
+          "description": "pass, warn or fail for one check.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "check": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "warn": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "label",
+                  "ok"
+                ]
+              }
+            },
+            "required": [
+              "check"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "warn",
+              "fail"
+            ]
+          }
+        },
+        {
+          "export": "checkHttpHealth",
+          "description": "GET the address plus /health, hard-timed; healthy when the body says {status: \"ok\"}.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "display": {
+                "type": "string"
+              },
+              "timeoutMs": {
+                "type": "number"
+              },
+              "path": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "code": [
+            {
+              "name": "fetch",
+              "description": "The fetch to use.",
+              "required": true,
+              "type": "fetch"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "warn": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label",
+              "ok"
+            ]
+          },
+          "returns": "DoctorCheck"
+        },
+        {
+          "export": "checkCommand",
+          "description": "A command that must run: ok, exited with a code, not found or timed out, as the probe reports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ]
+          },
+          "code": [
+            {
+              "name": "probe",
+              "description": "Runs the command with its own timeout and kill: () => CommandProbe.",
+              "required": true,
+              "type": "CommandProbe"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "warn": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label",
+              "ok"
+            ]
+          },
+          "returns": "DoctorCheck"
+        },
+        {
+          "export": "checkDirectoryExists",
+          "description": "A folder that must exist.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ]
+          },
+          "code": [
+            {
+              "name": "kindOf",
+              "description": "Says directory, other or missing.",
+              "required": true,
+              "type": "PathKind"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "warn": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label",
+              "ok"
+            ]
+          },
+          "returns": "DoctorCheck"
+        },
+        {
+          "export": "checkDirectoryWritable",
+          "description": "A folder that must be writable: writes and removes a probe file.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "dir": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "dir"
+            ]
+          },
+          "code": [
+            {
+              "name": "backend",
+              "description": "mkdir, write and remove (FsBackend).",
+              "required": true,
+              "type": "WritableBackend"
+            },
+            {
+              "name": "join",
+              "description": "The platform's path join.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "warn": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label",
+              "ok"
+            ]
+          },
+          "returns": "DoctorCheck"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Every check returns a result; failures are results, not throws. runDoctor turns a throw from an item into a failure.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The probes (spawn a process, stat a path) are the platform's; the part only judges what they report.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Doctor"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "fs",
@@ -5619,7 +7306,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.fact_memory",
-      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone. The app supplies the store, the clock and what a fact is made of.",
+      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage. The app supplies the store, the clock and what a fact is made of.",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -5646,7 +7333,34 @@
           "mergeFacts",
           "mergeTurnFacts",
           "sameFact",
-          "factId"
+          "factId",
+          "DigestStore",
+          "callDigest",
+          "writeDigest",
+          "conversationDigestId",
+          "endConversation",
+          "executeRecallTool",
+          "recallPointerBlock",
+          "storeDigestReader",
+          "RECALL_MEMORY_TOOL",
+          "FactMemoryReviewer",
+          "FactReviewTrigger",
+          "digestSystemPrompt",
+          "InMemoryDigestReader",
+          "EPISODIC_KEY_PREFIX",
+          "EPISODIC_INDEX_KEY",
+          "EPISODIC_CONVERSATION_PREFIX",
+          "DEFAULT_RETENTION_DAYS",
+          "DIGEST_SYSTEM_MARKER",
+          "DEFAULT_FACT_CATEGORIES",
+          "RECALL_TOOLS",
+          "RECALL_INDEX_LIMIT",
+          "RECALL_POINTER_LINE",
+          "DEFAULT_REVIEW_EVERY",
+          "MAX_REVIEW_OPS",
+          "proposeMemoryOps",
+          "verifyMemoryOps",
+          "buildUserDigest"
         ],
         "types": [
           "MemoryFactShape",
@@ -5656,7 +7370,12 @@
           "RenderOptions",
           "SupersessionInput",
           "AuditEntryOf",
-          "AuditDraftOf"
+          "AuditDraftOf",
+          "SessionDigest",
+          "DigestReader",
+          "ReviewOp",
+          "VerifiedReviewOp",
+          "ReviewerMemoryPort"
         ]
       },
       "operations": [
@@ -6366,6 +8085,202 @@
           }
         },
         {
+          "export": "callDigest",
+          "description": "One bounded model call that writes the handoff digest of a conversation (what it was about, what was done, decided and left open, the next step) and, at the end of a session, the durable statements the user made. It fails closed: a missing secret or instruction judgement, an empty digest or an unusable redaction writes nothing. A secret is replaced by the model's secret-free digest; an instruction-shaped digest is kept but flagged.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              },
+              "prior": {},
+              "extractFacts": {
+                "type": "boolean"
+              },
+              "digestId": {
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "messages",
+              "extractFacts",
+              "digestId",
+              "sessionId"
+            ]
+          },
+          "code": [
+            {
+              "name": "llm",
+              "description": "The model.",
+              "required": true
+            },
+            {
+              "name": "deps",
+              "description": "The app's shortening of a long message, its fact categories and its clock.",
+              "required": true,
+              "type": "DigestCallDeps"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "executeRecallTool",
+          "description": "The read-only recall tool over the digests: with no id an index of the newest, with an id that digest. Everything recalled is wrapped as untrusted context, and a bad id or a failing reader comes back as an error text, never a throw.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "input": {}
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "reader",
+              "description": "The app's digests, newest first, and one by id.",
+              "required": true,
+              "type": "DigestReader"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "proposeMemoryOps",
+          "description": "One bounded model call over the user's own messages of a session (the injected memory block removed) that proposes what to remember or retire because of what held across turns. Nothing from the assistant's replies is a claim, a single one-off request is not a preference, and a failed call proposes nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "transcript": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              },
+              "injectedBlock": {
+                "type": "string"
+              },
+              "existingFacts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "number"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text",
+                    "source"
+                  ]
+                }
+              },
+              "digests": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "transcript",
+              "injectedBlock",
+              "existingFacts"
+            ]
+          },
+          "code": [
+            {
+              "name": "llmClient",
+              "description": "The model.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "verifyMemoryOps",
+          "description": "One bounded model call that checks each proposed entry against what the user actually said: supported, no broader than they stated, not a one-off turned into a rule. A failed call leaves the entries unchecked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ops": {
+                "type": "array",
+                "items": {}
+              },
+              "transcript": {
+                "type": "array",
+                "items": {}
+              },
+              "injectedBlock": {
+                "type": "string"
+              },
+              "existingFacts": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "ops",
+              "transcript",
+              "injectedBlock",
+              "existingFacts"
+            ]
+          },
+          "code": [
+            {
+              "name": "llmClient",
+              "description": "The model.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
           "export": "commitDurable",
           "description": "The one way the durable list changes: replace it and record the change.",
           "input": {
@@ -6443,7 +8358,7 @@
           "Error"
         ]
       },
-      "limits": "Layer 1 only: no extraction of facts from a turn, no digests, recall, reviewer or consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.",
+      "limits": "Layers 1 to 3: no extraction of facts from a turn, no consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Fact memory core"
@@ -7302,6 +9217,63 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the consent file"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.file_consent_store",
+      "description": "A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/app-node",
+        "exports": [
+          "fileConsentStore"
+        ]
+      },
+      "operations": [
+        {
+          "export": "fileConsentStore",
+          "description": "The store: read, write.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "code": [],
+          "returns": "ConsentStore"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "An unreadable file reads as none. A write that fails throws; `recordConsent` ignores it.",
+        "statuses": [],
+        "throws": []
+      },
+      "docs": {
+        "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "fs",
@@ -7602,6 +9574,280 @@
       "limits": "Values are what JSON keeps. A second process writing the same file is not coordinated with.",
       "docs": {
         "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "io",
+          "type": "FirstRunIo",
+          "description": "Asking a question, showing a line, testing a key and saving the patch.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "one key test, when `testKey` is given"
+        ],
+        "storage": [
+          "whatever `save` writes, once, when a key was accepted"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.first_run",
+      "description": "The first-run flow as a state machine: list the providers, take a choice, show how to get a key, take the key (cleaned, shape-checked, optionally tested live, three attempts), and give the patch to save. A terminal runs it over a prompt port; a form feeds the same steps.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "firstRunStart",
+          "firstRunAnswer",
+          "firstRunKeyTested",
+          "runFirstRun"
+        ],
+        "types": [
+          "FirstRunProvider",
+          "FirstRunCopy",
+          "FirstRunOptions",
+          "FirstRunState",
+          "FirstRunTurn",
+          "FirstRunIo"
+        ]
+      },
+      "operations": [
+        {
+          "export": "firstRunStart",
+          "description": "The opening turn: welcome, provider list and the choice question.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "Providers, wording and what to save (FirstRunOptions).",
+              "required": true,
+              "type": "FirstRunOptions"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {},
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ask": {
+                "type": "string"
+              },
+              "testKey": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "number"
+                  },
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "key"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "lines"
+            ]
+          },
+          "returns": "FirstRunTurn"
+        },
+        {
+          "export": "firstRunAnswer",
+          "description": "The turn after the user's answer to the question asked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "state": {},
+              "answer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "answer"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "FirstRunOptions.",
+              "required": true,
+              "type": "FirstRunOptions"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {},
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ask": {
+                "type": "string"
+              },
+              "testKey": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "number"
+                  },
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "key"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "lines"
+            ]
+          },
+          "returns": "FirstRunTurn"
+        },
+        {
+          "export": "firstRunKeyTested",
+          "description": "The turn after the live key test the last turn asked for.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "state": {},
+              "result": {}
+            },
+            "required": [
+              "state",
+              "result"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "FirstRunOptions.",
+              "required": true,
+              "type": "FirstRunOptions"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "state": {},
+              "lines": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ask": {
+                "type": "string"
+              },
+              "testKey": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "number"
+                  },
+                  "key": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "key"
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "lines"
+            ]
+          },
+          "returns": "FirstRunTurn"
+        },
+        {
+          "export": "runFirstRun",
+          "description": "Run the flow to its end over a prompt port.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "FirstRunOptions.",
+              "required": true,
+              "type": "FirstRunOptions"
+            },
+            {
+              "name": "io",
+              "description": "ask, log, optional testKey, and save (FirstRunIo).",
+              "required": true,
+              "type": "FirstRunIo"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "skipped",
+                  "no_key",
+                  "saved"
+                ]
+              },
+              "patch": {}
+            },
+            "required": [
+              "outcome"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Skipping, giving up after three bad keys and saving are outcomes, not errors. A port that throws throws.",
+        "statuses": [
+          "skipped",
+          "no_key",
+          "saved"
+        ],
+        "throws": []
+      },
+      "limits": "Whether to run at all (already configured, not interactive) and the wording are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "First-run flow"
       }
     },
     {
@@ -13303,6 +15549,152 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.log_redaction",
+      "description": "Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group).",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "redactUrlCredentials",
+          "createRedactor",
+          "MASK"
+        ],
+        "types": [
+          "RedactionPattern",
+          "Redactor"
+        ]
+      },
+      "operations": [
+        {
+          "export": "redactUrlCredentials",
+          "description": "A URL with user:password and every query value masked; text that is not a URL, or has nothing to hide, comes back unchanged.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createRedactor",
+          "description": "A redactor over patterns, masking URL credentials in URL-shaped words first (unless turned off).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "patterns": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "replacement": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "urls": {
+                "type": "boolean"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "patterns",
+              "description": "RedactionPattern list: {name, pattern, replacement?}.",
+              "required": true,
+              "type": "RedactionPattern"
+            }
+          ],
+          "returns": "Redactor"
+        },
+        {
+          "export": "createRedactor",
+          "method": "line",
+          "description": "The text with secrets masked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createRedactor",
+          "method": "matched",
+          "description": "The names of the patterns that match the text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure text functions; an invalid pattern fails where the app builds it.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It finds what the patterns describe. A secret that no pattern describes is not found.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Log redaction"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "provider",
@@ -13526,6 +15918,181 @@
         }
       ],
       "limits": "Only an approval applies a change: use it through parts.approval and never offer approve to a model. The log lives in the session (no stored log yet), so a restore reaches changes made since the app opened. Mail text in a subject is outside text.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "network",
+          "type": "NetworkPort",
+          "description": "A fetch-like request function, written by the host (the page fetch, or a native one).",
+          "required": true
+        },
+        {
+          "name": "tokens",
+          "type": "TokenSource",
+          "description": "A valid access token per account, or SignInNeededError when the person must sign in again.",
+          "required": true
+        },
+        {
+          "name": "transport",
+          "type": "ImapTransport",
+          "description": "Runs IMAP commands over a socket; only for IMAP.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [
+          "the mail server",
+          "the token endpoint"
+        ],
+        "storage": [
+          "the remote mailbox, through whatever the provider call does"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_providers",
+      "description": "The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "createGmailProvider",
+          "createGraphProvider",
+          "createImapProvider",
+          "GmailEmailProvider",
+          "GraphEmailProvider",
+          "ImapEmailProvider",
+          "networkFromFetch",
+          "imapPreset",
+          "IMAP_PRESETS",
+          "buildRawMessage",
+          "parseRawMessage",
+          "parseMail",
+          "parseHeaders",
+          "decodeEncodedWords",
+          "SignInNeededError"
+        ],
+        "types": [
+          "NetworkPort",
+          "NetworkRequest",
+          "NetworkResponse",
+          "FetchLike",
+          "TokenSource",
+          "ImapTransport",
+          "ImapCommand",
+          "GmailProviderOptions",
+          "GraphProviderOptions",
+          "ImapProviderOptions",
+          "ImapPreset"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createGmailProvider",
+          "description": "The Gmail provider for an account, over the Gmail REST API.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "account",
+              "description": "The account.",
+              "required": true,
+              "type": "Account"
+            },
+            {
+              "name": "network",
+              "description": "The network port.",
+              "required": true,
+              "type": "NetworkPort"
+            },
+            {
+              "name": "tokens",
+              "description": "The token source.",
+              "required": true,
+              "type": "TokenSource"
+            }
+          ],
+          "returns": "EmailProvider"
+        },
+        {
+          "export": "createGraphProvider",
+          "description": "The Microsoft Graph provider (Outlook mail) for an account.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "account",
+              "description": "The account.",
+              "required": true,
+              "type": "Account"
+            },
+            {
+              "name": "network",
+              "description": "The network port.",
+              "required": true,
+              "type": "NetworkPort"
+            },
+            {
+              "name": "tokens",
+              "description": "The token source.",
+              "required": true,
+              "type": "TokenSource"
+            }
+          ],
+          "returns": "EmailProvider"
+        },
+        {
+          "export": "createImapProvider",
+          "description": "The IMAP provider for an account, over a transport that runs raw commands.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "account",
+              "description": "The account.",
+              "required": true,
+              "type": "Account"
+            },
+            {
+              "name": "transport",
+              "description": "The IMAP transport.",
+              "required": true,
+              "type": "ImapTransport"
+            }
+          ],
+          "returns": "EmailProvider"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Rejects with an EmailProviderError (auth, not_found, rate_limited, network, unsupported, not_permitted); a sign-in problem is a SignInNeededError from the token source, left to propagate.",
+        "statuses": [],
+        "throws": [
+          "EmailProviderError",
+          "SignInNeededError"
+        ]
+      },
+      "limits": "Wrap the provider in the guarded provider so a switched-off action never reaches a server. Mail text is outside text. Reading the mail already on this computer (Apple Mail) is not in this part yet.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -14923,6 +17490,550 @@
       "version": 1,
       "ports": [
         {
+          "name": "ports",
+          "type": "PlanApprovalPorts",
+          "description": "The stored plan and its transitions (the plan store of parts.plans).",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the plan record: abandoned, edited tasks, activated"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.plan_approval",
+      "description": "The decision on a plan that is staged for approval: approve, approve with edits, approve and trust its steps, or decline. A decision is resolved by the approval id (an id that is not the staged one, or a plan that is not awaiting approval, is stale and nothing is touched); no decision or an unknown one leaves the plan staged; edits are all checked before any is written (an unknown task or an empty description fails them all), cancels apply before rewordings, and only approve-with-edits applies them; a failing edit or activation leaves the plan awaiting approval with the record as stored. It moves the record through ports the app gives and says what happened; what to show for each outcome is the app's.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "resolvePlanApproval",
+          "isPlanDecision",
+          "checkPlanEdits"
+        ],
+        "types": [
+          "PlanDecision",
+          "PlanApprovalEdits",
+          "PlanApprovalPorts",
+          "PlanApprovalResolution"
+        ]
+      },
+      "operations": [
+        {
+          "export": "resolvePlanApproval",
+          "description": "Resolve a staged plan; one of stale, no_decision, unrecognised, declined, approved, failed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "planApprovalId": {
+                "type": "string"
+              },
+              "decision": {},
+              "edits": {
+                "type": "object",
+                "properties": {
+                  "cancelTaskIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "editedTasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "description"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "planApprovalId"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "load, abandon, cancelTask, editTask, activate (the plan store has all five) and trust (the app's mark on the plan, needed only for approve-and-trust).",
+              "required": true,
+              "type": "PlanApprovalPorts"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "stale",
+                  "no_decision",
+                  "unrecognised",
+                  "declined",
+                  "approved",
+                  "failed"
+                ]
+              },
+              "plan": {}
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "returns": "PlanApprovalResolution"
+        },
+        {
+          "export": "isPlanDecision",
+          "description": "Whether a value from outside the type system is one of the four decisions.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "checkPlanEdits",
+          "description": "Throws on the first edit that names an unknown task or has an empty description.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "edits": {}
+            },
+            "required": [
+              "plan",
+              "edits"
+            ]
+          },
+          "code": []
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "An edit or the activation that throws gives failed with the record as stored, still awaiting approval; no decision, an unknown decision and a stale id change nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It decides and moves the record; showing the plan, collecting the answer and leaving plan mode stay with the app. The staged record is the plan store's (the approval id lives in it); it is not the approvals part's queue, whose record format differs. Support in the frameworks is missing.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Plan approval"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "client",
+          "type": "ILLMClient",
+          "description": "The model.",
+          "required": true,
+          "nodePort": "model"
+        }
+      ],
+      "modelCalls": "1, or 2 after an answer that was not usable",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.plan_drafting",
+      "description": "One drafting revision of a plan: the model sees the running draft (tasks with dependencies and risk, success criteria, rationale) and the user's message, with no tools, and answers JSON with a reply, tasks, success criteria, rationale, a ready-for-approval flag and optionally one question to ask before going on. The answer is read tolerantly and checked; tasks that are not valid are dropped, a flag that is not a boolean is false, a question that is malformed or fails the app's range check is dropped (and a question forces not ready). Anything that is not a usable draft gives null. One retry with a JSON-only reminder follows a reply that was prose or markup; a failed call is not retried. The prompt, schema and reminder are defaults the app can replace.",
+      "kind": "model",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "draftPlanRevision",
+          "readPlanDraftTurn",
+          "describePlanDraft",
+          "PLAN_DRAFT_SCHEMA",
+          "PLAN_DRAFT_SYSTEM_PROMPT",
+          "PLAN_DRAFT_RETRY_REMINDER"
+        ],
+        "types": [
+          "PlanTaskRisk",
+          "PlanDraftTask",
+          "PlanDraftQuestionBase",
+          "PlanDraftTurnOf",
+          "PlanDraftState",
+          "PlanRevisionRequest"
+        ]
+      },
+      "operations": [
+        {
+          "export": "draftPlanRevision",
+          "description": "Revise the draft for one user message; null when there is no usable draft.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "userMessage": {
+                "type": "string"
+              },
+              "draft": {},
+              "model": {
+                "type": "string"
+              },
+              "groundingContext": {
+                "type": "string"
+              },
+              "system": {
+                "type": "string"
+              },
+              "schema": {
+                "type": "object",
+                "properties": {}
+              },
+              "retryReminder": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "userMessage",
+              "draft"
+            ]
+          },
+          "code": [
+            {
+              "name": "client",
+              "description": "The model client (ILLMClient).",
+              "required": true,
+              "type": "ILLMClient"
+            },
+            {
+              "name": "onUsage",
+              "description": "Called with the usage of each call that reports it.",
+              "required": false
+            },
+            {
+              "name": "checkQuestion",
+              "description": "Throws on a proposed question that is out of range for the app; the question is then dropped.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "readPlanDraftTurn",
+          "description": "Read one drafting answer without calling a model; null for anything that is not a usable draft.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [
+            {
+              "name": "checkQuestion",
+              "description": "Range check of a proposed question.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "describePlanDraft",
+          "description": "The running draft as the one message the model is shown.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "draft": {}
+            },
+            "required": [
+              "draft"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A call that fails, an answer that is not JSON and an answer without a usable task all give null; the caller keeps the draft and says so.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It drafts; whether the user approved, what is stored, grounding the draft in real state, and what to do with a null stay with the app. Support in the frameworks is missing.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Plan drafting"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.plan_question",
+      "description": "Questions about a plan answered from what it recorded: whether a message that only asks about the plan is routed to the recorded state (off, only while a step has failed, or always), whether a stuck plan (a failed step that was not skipped) is set aside for a message that does not continue it, the prompt text for each case (the recorded state with progress and failed reasons, a nudge to ask about the failed step, a note that the plan stopped), and the tasks a run should see (a failed step back to pending, its description carrying why it was rejected). Pure; reading the setting is the app's.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "parsePlanQuestionRouting",
+          "parseStuckPlanResume",
+          "isPlanStuck",
+          "shouldRoutePlanQuestion",
+          "shouldSetAsideStuckPlan",
+          "renderStuckPlanNudge",
+          "planTasksForRun",
+          "renderPlanStopNote",
+          "renderPlanStateBlock"
+        ],
+        "types": [
+          "PlanQuestionRouting"
+        ]
+      },
+      "operations": [
+        {
+          "export": "parsePlanQuestionRouting",
+          "description": "Routing mode from the raw setting: always for always/on/1/true/enabled, off for 0/false/off/no/disabled, else stuck.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "off",
+              "stuck",
+              "always"
+            ]
+          }
+        },
+        {
+          "export": "parseStuckPlanResume",
+          "description": "Whether a stuck plan is resumed only by a message that continues it: on unless the setting is an off word.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "isPlanStuck",
+          "description": "A step failed and was not skipped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {}
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "shouldRoutePlanQuestion",
+          "description": "Whether this turn is answered from the recorded state.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "stuck",
+                  "always"
+                ]
+              },
+              "plan": {},
+              "isPlanQuestion": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "shouldSetAsideStuckPlan",
+          "description": "Whether a stuck plan is set aside: enabled, the message is not a question about it and the judgement said explicitly that it does not continue it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "plan": {},
+              "isPlanQuestion": {
+                "type": "boolean"
+              },
+              "continuesPlan": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "renderStuckPlanNudge",
+          "description": "Prompt addendum for a turn that set a stuck plan aside.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {}
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "planTasksForRun",
+          "description": "The tasks as a run should see them: failed steps back to pending with the reason in the description.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tasks": {}
+            },
+            "required": [
+              "tasks"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "renderPlanStopNote",
+          "description": "The note for a reply that ran a plan and stopped on steps that were not accepted; empty when none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {},
+              "taskNotes": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "renderPlanStateBlock",
+          "description": "The recorded state for the prompt of a turn that only asks about the plan.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {}
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "No failure of its own.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Text and decisions only: the classifier that says a message is a plan question or continues the plan, running the plan, and the wording of the reply are the app's. The prompt texts are the ones Aielia uses. Support in the frameworks is missing.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Plan questions"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "memory",
           "type": "MemoryAdapter",
           "description": "Where the plan record is kept.",
@@ -15449,6 +18560,213 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Durable plans"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [
+          "one GET to the provider in testApiKey"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.provider_setup",
+      "description": "Provider and API-key setup: clean a pasted key, check its shape offline (empty, spaces, another provider's key, too short), ask the provider whether it is accepted, and decide whether the app has the credentials its backend needs or must ask a visitor for a key.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "cleanApiKey",
+          "checkApiKeyFormat",
+          "testApiKey",
+          "hasCredentials",
+          "requiresOwnKey",
+          "isKeyMissing"
+        ],
+        "types": [
+          "KeyRule",
+          "KeyProvider",
+          "KeyTestResult",
+          "CredentialFields"
+        ]
+      },
+      "operations": [
+        {
+          "export": "cleanApiKey",
+          "description": "Strip whitespace and wrapping quotes from a pasted key.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "raw"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "checkApiKeyFormat",
+          "description": "Null when the key looks plausible, else a message for the user.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "provider",
+              "description": "The provider's key rule (KeyProvider.rule).",
+              "required": true,
+              "type": "KeyProvider"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "testApiKey",
+          "description": "Ask the provider a free read-only question; never throws.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "provider",
+              "description": "Name and test request (KeyProvider).",
+              "required": true,
+              "type": "KeyProvider"
+            },
+            {
+              "name": "fetchImpl",
+              "description": "The fetch to use.",
+              "required": false
+            }
+          ],
+          "output": {},
+          "returns": "KeyTestResult"
+        },
+        {
+          "export": "hasCredentials",
+          "description": "Whether the config has the credential its backend needs.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "config": {}
+            },
+            "required": [
+              "config"
+            ]
+          },
+          "code": [
+            {
+              "name": "fields",
+              "description": "Which setting each backend needs (CredentialFields).",
+              "required": true,
+              "type": "CredentialFields"
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "requiresOwnKey",
+          "description": "Whether the build is marked to make a visitor bring a key.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "env": {
+                "type": "object",
+                "properties": {}
+              },
+              "flag": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "env",
+              "flag"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "isKeyMissing",
+          "description": "Whether to steer the visitor to add a key: required, not on the desktop, no credentials.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "required": {
+                "type": "boolean"
+              },
+              "isDesktop": {
+                "type": "boolean"
+              },
+              "hasKey": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "required",
+              "isDesktop",
+              "hasKey"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "testApiKey never throws: no answer is `unverified`, 401 and 403 are `invalid`, other statuses `unverified`. The rest cannot fail.",
+        "statuses": [
+          "valid",
+          "invalid",
+          "unverified"
+        ],
+        "throws": []
+      },
+      "limits": "The providers (names, prefixes, test URLs, walkthrough text) are the app's data. A key that passes the shape check is not known to be valid until it is tested.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Provider and key setup"
       }
     },
     {
@@ -16066,6 +19384,157 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Report file"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.sample_mode",
+      "description": "Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createSampleMode",
+          "chooseDataSource"
+        ],
+        "types": [
+          "SampleMode",
+          "DataSource"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createSampleMode",
+          "description": "The sample mode of an app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "backend": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "backend",
+              "message"
+            ]
+          },
+          "code": [],
+          "returns": "SampleMode"
+        },
+        {
+          "export": "createSampleMode",
+          "method": "answer",
+          "description": "The reply a chat message gets at once: the message with a full stop.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "reply": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reply",
+              "model"
+            ]
+          }
+        },
+        {
+          "export": "createSampleMode",
+          "method": "isSample",
+          "description": "Whether a backend name is the sample's.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "backend": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "createSampleMode",
+          "method": "llm",
+          "description": "A model client that throws the message on every call.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "returns": "ILLMClient"
+        },
+        {
+          "export": "chooseDataSource",
+          "description": "sample when asked for; else live when there is one; else sample if the app falls back, else unavailable.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sample": {
+                "type": "boolean"
+              },
+              "liveAvailable": {
+                "type": "boolean"
+              },
+              "fallbackToSample": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "liveAvailable"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "sample",
+              "live",
+              "unavailable"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "The client's calls throw an Error with the sample message by design.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "The sample data and the sample text are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Sample mode"
       }
     },
     {

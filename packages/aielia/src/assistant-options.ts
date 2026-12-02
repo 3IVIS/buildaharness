@@ -1,4 +1,4 @@
-import { defaultModelForBackend } from '@buildaharness/runtime'
+import { defaultModelForBackend, defineAssembly } from '@buildaharness/runtime'
 import type { PersonalAssistantOptions } from './assistant.js'
 import type { AssistantConfig } from './config.js'
 import { isGoalGraphSuggestEnabled } from './goal-graph-suggest-flag.js'
@@ -38,10 +38,10 @@ export const WEB_FEATURES: AssistantFeatures = { spendCap: true, ambiguityGuard:
 /**
  * The PersonalAssistant.create options derived from AssistantConfig, built once for every surface. Keys a
  * surface leaves unset are omitted rather than passed as undefined, so PersonalAssistant's defaults apply.
+ * The assembly itself (base options, gates by feature preset, undefined omitted) is the shared `defineAssembly`; this is the app's table.
  */
-export function buildAssistantOptions(config: AssistantConfig, platform: AssistantPlatform): PersonalAssistantOptions {
-  const { features } = platform
-  const options: PersonalAssistantOptions = {
+export const buildAssistantOptions: (config: AssistantConfig, platform: AssistantPlatform) => PersonalAssistantOptions = defineAssembly<AssistantConfig, AssistantPlatform, PersonalAssistantOptions, keyof AssistantFeatures>({
+  base: (config, platform) => ({
     llmClient: platform.llmClient,
     // Name the backend's real default when none is set, so spend tracking prices the model that actually runs (not the Anthropic default).
     model: config.model ?? defaultModelForBackend(config.llmBackend),
@@ -63,12 +63,14 @@ export function buildAssistantOptions(config: AssistantConfig, platform: Assista
     webTools: platform.webTools,
     actionTools: platform.actionTools,
     onDebugLog: platform.onDebugLog,
-  }
-  if (features.activeProject) options.activeProject = config.activeProject || platform.workspaceRoot
-  if (features.consolidateOnNewSession) options.consolidateOnNewSession = true
-  if (features.spendCap && (config.sessionCostLimitUsd !== undefined || config.sessionCallLimit !== undefined)) {
-    options.spendCap = { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit }
-  }
-  if (features.ambiguityGuard) options.ambiguityGuardMode = config.ambiguityGuardMode
-  return Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) as PersonalAssistantOptions
-}
+  }),
+  gates: [
+    { feature: 'activeProject', apply: (config, platform) => ({ activeProject: config.activeProject || platform.workspaceRoot }) },
+    { feature: 'consolidateOnNewSession', apply: () => ({ consolidateOnNewSession: true }) },
+    {
+      feature: 'spendCap',
+      apply: (config) => (config.sessionCostLimitUsd !== undefined || config.sessionCallLimit !== undefined ? { spendCap: { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit } } : undefined),
+    },
+    { feature: 'ambiguityGuard', apply: (config) => ({ ambiguityGuardMode: config.ambiguityGuardMode }) },
+  ],
+})

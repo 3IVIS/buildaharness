@@ -7,7 +7,12 @@
  * index.ts and imported by chat-ui.
  */
 
+import { cleanApiKey, checkApiKeyFormat as checkFormat, testApiKey as testKey, type KeyProvider, type KeyTestResult } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
+
+// The key checks are the shared provider_setup part (runtime); this file holds Aielia's providers and wording.
+export { cleanApiKey }
+export type { KeyTestResult }
 
 export type KeyedBackend = Extract<AssistantConfig['llmBackend'], 'anthropic' | 'openai' | 'openrouter' | 'deepseek'>
 
@@ -117,9 +122,45 @@ export function getProviderSetup(backend: KeyedBackend): ProviderSetupInfo {
   return info
 }
 
-/** Pasted keys often carry stray whitespace, newlines, or wrapping quotes — strip them before anything else looks at the value. */
-export function cleanApiKey(raw: string): string {
-  return raw.trim().replace(/^["'`]+|["'`]+$/g, '').trim()
+/** What each provider's key looks like and how to test it. The wording is Aielia's; the checking is the part's. */
+export const KEY_PROVIDERS: Record<KeyedBackend, Pick<KeyProvider, 'rule' | 'test'>> = {
+  anthropic: {
+    rule: {
+      prefix: 'sk-ant-',
+      rejects: [{ prefix: 'sk-or-', message: 'That looks like an OpenRouter key, not an Anthropic one. Go back and pick OpenRouter, or paste an Anthropic key (starts with sk-ant-).' }],
+      wrongMessage: 'Anthropic keys start with sk-ant-. Double-check you copied the right one.',
+    },
+    test: {
+      url: 'https://api.anthropic.com/v1/models?limit=1',
+      headers: { 'x-api-key': '{key}', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    },
+  },
+  openai: {
+    rule: {
+      prefix: 'sk-',
+      rejects: [
+        { prefix: 'sk-ant-', message: 'That looks like an Anthropic key, not an OpenAI one. Go back and pick Anthropic, or paste an OpenAI key (starts with sk-).' },
+        { prefix: 'sk-or-' },
+      ],
+      wrongMessage: 'OpenAI keys start with sk-. Double-check you copied the right one.',
+    },
+    test: { url: 'https://api.openai.com/v1/models', headers: { Authorization: 'Bearer {key}' } },
+  },
+  deepseek: {
+    rule: {
+      prefix: 'sk-',
+      rejects: [
+        { prefix: 'sk-ant-', message: 'That looks like an Anthropic key, not a DeepSeek one. Go back and pick Anthropic, or paste a DeepSeek key (starts with sk-).' },
+        { prefix: 'sk-or-', message: 'That looks like an OpenRouter key, not a DeepSeek one. Go back and pick OpenRouter, or paste a DeepSeek key (starts with sk-).' },
+      ],
+      wrongMessage: 'DeepSeek keys start with sk-. Double-check you copied the right one.',
+    },
+    test: { url: 'https://api.deepseek.com/models', headers: { Authorization: 'Bearer {key}' } },
+  },
+  openrouter: {
+    rule: { prefix: 'sk-or-', wrongMessage: 'OpenRouter keys start with sk-or-. Double-check you copied the right one.' },
+    test: { url: 'https://openrouter.ai/api/v1/key', headers: { Authorization: 'Bearer {key}' } },
+  },
 }
 
 /**
@@ -128,82 +169,15 @@ export function cleanApiKey(raw: string): string {
  * (which is not the same as valid — see testApiKey), otherwise a message to show the user.
  */
 export function checkApiKeyFormat(backend: KeyedBackend, key: string): string | null {
-  const info = getProviderSetup(backend)
-  if (key === '') return 'Nothing was pasted. Copy the key from the provider’s website and paste it here.'
-  if (/\s/.test(key)) return 'That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.'
-  // OpenRouter and Anthropic keys are also "sk-…" shaped, so only flag a mismatch when we can be sure.
-  if (backend === 'anthropic' && !key.startsWith('sk-ant-')) {
-    return key.startsWith('sk-or-')
-      ? 'That looks like an OpenRouter key, not an Anthropic one. Go back and pick OpenRouter, or paste an Anthropic key (starts with sk-ant-).'
-      : `Anthropic keys start with ${info.keyPrefix}. Double-check you copied the right one.`
-  }
-  if (backend === 'openrouter' && !key.startsWith('sk-or-')) {
-    return `OpenRouter keys start with ${info.keyPrefix}. Double-check you copied the right one.`
-  }
-  if (backend === 'openai' && (!key.startsWith('sk-') || key.startsWith('sk-ant-') || key.startsWith('sk-or-'))) {
-    return key.startsWith('sk-ant-')
-      ? 'That looks like an Anthropic key, not an OpenAI one. Go back and pick Anthropic, or paste an OpenAI key (starts with sk-).'
-      : `OpenAI keys start with ${info.keyPrefix}. Double-check you copied the right one.`
-  }
-  if (backend === 'deepseek' && (!key.startsWith('sk-') || key.startsWith('sk-ant-') || key.startsWith('sk-or-'))) {
-    return key.startsWith('sk-ant-')
-      ? 'That looks like an Anthropic key, not a DeepSeek one. Go back and pick Anthropic, or paste a DeepSeek key (starts with sk-).'
-      : key.startsWith('sk-or-')
-        ? 'That looks like an OpenRouter key, not a DeepSeek one. Go back and pick OpenRouter, or paste a DeepSeek key (starts with sk-).'
-        : `DeepSeek keys start with ${info.keyPrefix}. Double-check you copied the right one.`
-  }
-  if (key.length < 20) return 'That looks too short to be a full API key. Make sure you copied the whole thing.'
-  return null
+  getProviderSetup(backend)
+  return checkFormat(KEY_PROVIDERS[backend], key)
 }
-
-export type KeyTestResult =
-  | { status: 'valid' }
-  | { status: 'invalid'; message: string }
-  /** Couldn't reach the provider (offline, blocked, CORS…) — the key may still be fine, so callers let the user continue. */
-  | { status: 'unverified'; message: string }
 
 /**
  * Asks the provider a free, read-only question ("list models" / "who am I") to find out
  * whether the key is accepted, so a typo surfaces during setup instead of as an opaque error
  * on the user's first message. Never throws.
  */
-export async function testApiKey(
-  backend: KeyedBackend,
-  key: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<KeyTestResult> {
-  const request: { url: string; headers: Record<string, string> } =
-    backend === 'anthropic'
-      ? {
-          url: 'https://api.anthropic.com/v1/models?limit=1',
-          headers: {
-            'x-api-key': key,
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true',
-          },
-        }
-      : backend === 'openai'
-        ? { url: 'https://api.openai.com/v1/models', headers: { Authorization: `Bearer ${key}` } }
-        : backend === 'deepseek'
-          ? { url: 'https://api.deepseek.com/models', headers: { Authorization: `Bearer ${key}` } }
-          : { url: 'https://openrouter.ai/api/v1/key', headers: { Authorization: `Bearer ${key}` } }
-
-  const name = getProviderSetup(backend).name
-  let response: Response
-  try {
-    response = await fetchImpl(request.url, { method: 'GET', headers: request.headers, signal: AbortSignal.timeout(10_000) })
-  } catch {
-    return {
-      status: 'unverified',
-      message: `Couldn’t reach ${name} to check the key — are you online? You can continue anyway and it will be tried on your first message.`,
-    }
-  }
-  if (response.ok) return { status: 'valid' }
-  if (response.status === 401 || response.status === 403) {
-    return { status: 'invalid', message: `${name} didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.` }
-  }
-  return {
-    status: 'unverified',
-    message: `${name} answered with an unexpected error (HTTP ${response.status}), so the key couldn’t be checked. You can continue anyway.`,
-  }
+export async function testApiKey(backend: KeyedBackend, key: string, fetchImpl: typeof fetch = fetch): Promise<KeyTestResult> {
+  return testKey({ name: getProviderSetup(backend).name, test: KEY_PROVIDERS[backend].test }, key, fetchImpl)
 }

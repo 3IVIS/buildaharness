@@ -110,7 +110,7 @@ export const CLAIMS = [
     description: 'The claude-cli backend can run web_search (not just fetch_url), given a Brave Search API key.',
     expected: true, // F3 — flip to false only if the wiring is removed
     resolve: () =>
-      fileHas('packages/aielia/src/claude-cli-llm-client.ts', /this\.webTools\b/) &&
+      fileHas('packages/aielia/src/claude-cli-llm-client.ts', /options\.webTools\b/) &&
       fileHas('packages/aielia/src/file-tools-mcp-server.mjs', /\bBRAVE_SEARCH_API_KEY\b/),
   },
   {

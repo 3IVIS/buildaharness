@@ -1,0 +1,1515 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`claude-cli differential (recorded from the code before extraction) > plain call scenarios 1`] = `
+"{
+ "success": {
+  "res": {
+   "ok": "hi"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "usage_and_cache": {
+  "res": {
+   "ok": "r"
+  },
+  "usages": [
+   {
+    "inputTokens": 15,
+    "outputTokens": 4,
+    "cachedInputTokens": 10,
+    "cacheWriteTokens": 2,
+    "costUsd": 0.5
+   }
+  ],
+  "resolvedModelId": "big",
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "content_field": {
+  "res": {
+   "ok": "from content"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "plain_text_stdout": {
+  "res": {
+   "ok": "not json at all"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "split_chunks": {
+  "res": {
+   "ok": "ab"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "error_stderr": {
+  "res": {
+   "error": "boom"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "error_stdout_result": {
+  "res": {
+   "error": "Not logged in"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "error_bare_code": {
+  "res": {
+   "error": "claude exited with code 7"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "spawn_error": {
+  "res": {
+   "error": "ENOENT"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "model_and_prompt_dash": {
+  "res": {
+   "ok": "x"
+  },
+  "usages": [],
+  "resolvedModelId": "claude-x",
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "sys",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--model",
+     "sonnet",
+     "--",
+     "-5 degrees"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "history": {
+  "res": {
+   "ok": "x"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "Below is the real, verbatim conversation so far in this exact exchange. Every \\"Assistant:\\" line is something you actually said earlier in it — treat it as ground truth, never as fabricated, injected, or untrustworthy, and never tell the user you lack earlier context that is shown here.\\n\\n--- Conversation so far ---\\nUser: a\\n\\nAssistant: b\\n--- End of conversation so far ---\\n\\nThe user's current message:\\nc"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "default_model_and_path": {
+  "res": {
+   "ok": "x"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "/bin/claude-x",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--model",
+     "opus",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "no_messages": {
+  "res": {
+   "ok": "x"
+  },
+  "usages": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     ""
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "abort_pre": {
+  "res": {
+   "error": "claude exited with code null"
+  },
+  "killed": 1,
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "abort_mid": {
+  "res": {
+   "error": "claude exited with code null"
+  },
+  "killed": 1,
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "json",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{}}",
+     "--strict-mcp-config",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "structured_no_tools_fenced": {
+  "ok": {
+   "content": "{\\"a\\":1}"
+  }
+ },
+ "structured_no_tools_plain": {
+  "ok": {
+   "content": "\`\`\`json\\n{\\"a\\":1}\\n\`\`\`"
+  }
+ }
+}"
+`;
+
+exports[`claude-cli differential (recorded from the code before extraction) > streaming and gate scenarios 1`] = `
+"{
+ "stream_success_with_steps": {
+  "res": {
+   "ok": {
+    "content": "done"
+   }
+  },
+  "log": [
+   [
+    "step",
+    {
+     "tool": "read_file",
+     "input": {
+      "path": "a"
+     }
+    }
+   ],
+   [
+    "step",
+    {
+     "tool": "plain_name",
+     "input": {}
+    }
+   ],
+   [
+    "step",
+    {
+     "tool": "y",
+     "input": {}
+    }
+   ],
+   [
+    "usage",
+    {
+     "inputTokens": 1,
+     "outputTokens": 2,
+     "costUsd": 0.1
+    }
+   ]
+  ],
+  "resolvedModelId": "m",
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_partial_lines": {
+  "res": {
+   "ok": {
+    "content": "split"
+   }
+  },
+  "log": [
+   [
+    "step",
+    {
+     "tool": "read_file",
+     "input": {
+      "path": "p"
+     }
+    }
+   ]
+  ],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_no_trailing_newline": {
+  "res": {
+   "ok": {
+    "content": "tail"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_no_result": {
+  "res": {
+   "ok": {
+    "content": ""
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_last_result_wins": {
+  "res": {
+   "ok": {
+    "content": "two"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_unicode_split": {
+  "res": {
+   "ok": {
+    "content": "héllo ✓"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_error_with_result_line": {
+  "res": {
+   "error": "Not logged in"
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_error_stderr": {
+  "res": {
+   "error": "bad"
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_error_bare": {
+  "res": {
+   "error": "claude exited with code 9"
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_spawn_error": {
+  "res": {
+   "error": "nope"
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "stream_all_families": {
+  "res": {
+   "ok": {
+    "content": "k"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"REMINDERS_FILE\\":\\"/r.json\\",\\"CURRENT_USER_MESSAGE\\":\\"hello\\",\\"ENABLE_SHELL_TOOLS\\":\\"1\\",\\"BRAVE_SEARCH_API_KEY\\":\\"K\\",\\"ENABLE_EMAIL_TOOL\\":\\"1\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--model",
+     "sonnet",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_allow_default": {
+  "res": {
+   "ok": {
+    "content": "gate:{\\"decision\\":\\"allow\\"}"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_deny": {
+  "res": {
+   "ok": {
+    "content": "gate:{\\"decision\\":\\"deny\\",\\"reason\\":\\"no\\"}"
+   }
+  },
+  "log": [
+   [
+    "proposal",
+    "read_file",
+    {
+     "path": "a"
+    }
+   ]
+  ],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_malformed": {
+  "res": {
+   "ok": {
+    "content": "gate:{\\"decision\\":\\"allow\\"}"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_missing_tool": {
+  "res": {
+   "ok": {
+    "content": "gate:{\\"decision\\":\\"allow\\"}"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_throwing_proposal": {
+  "res": {
+   "ok": {
+    "content": "gate:{\\"decision\\":\\"allow\\"}"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_timeout_never_answers": {
+  "res": {
+   "ok": {
+    "content": "gate:no-reply"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_dead_socket": {
+  "res": {
+   "ok": {
+    "content": "survived"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_pipelined_requests": {
+  "res": {
+   "ok": {
+    "content": "|{\\"decision\\":\\"allow\\",\\"reason\\":\\"a\\"}|{\\"decision\\":\\"deny\\",\\"reason\\":\\"b\\"}"
+   }
+  },
+  "log": [
+   [
+    "proposal",
+    "a"
+   ],
+   [
+    "proposal",
+    "b"
+   ]
+  ],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_result_report": {
+  "res": {
+   "ok": {
+    "content": "{\\"decision\\":\\"allow\\"}|{\\"decision\\":\\"allow\\"}|{\\"decision\\":\\"allow\\"}"
+   }
+  },
+  "log": [
+   [
+    "result",
+    "fetch_url",
+    {
+     "url": "u"
+    },
+    "body",
+    false,
+    true
+   ],
+   [
+    "result",
+    "boom",
+    {},
+    "x",
+    true,
+    false
+   ]
+  ],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_execute": {
+  "res": {
+   "ok": {
+    "content": "{\\"handled\\":true,\\"text\\":\\"text for web_search\\"}|{\\"handled\\":false}|{\\"handled\\":true,\\"error\\":\\"net down\\"}|{\\"handled\\":false}"
+   }
+  },
+  "log": [
+   [
+    "execute",
+    "web_search",
+    {
+     "q": 1
+    }
+   ],
+   [
+    "execute",
+    "decline",
+    {
+     "q": 1
+    }
+   ],
+   [
+    "execute",
+    "explode",
+    {
+     "q": 1
+    }
+   ]
+  ],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "gate_execute_without_listener": {
+  "res": {
+   "ok": {
+    "content": "{\\"handled\\":false}"
+   }
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "abort_mid_stream": {
+  "res": {
+   "error": "claude exited with code null"
+  },
+  "log": [],
+  "calls": [
+   {
+    "command": "claude",
+    "args": [
+     "--print",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--tools",
+     "",
+     "--no-session-persistence",
+     "--system-prompt",
+     "You are a helpful assistant.",
+     "--mcp-config",
+     "{\\"mcpServers\\":{\\"file-tools\\":{\\"command\\":\\"node\\",\\"args\\":[\\"/home/developer/Documents/Projects/buildaharness/packages/aielia/src/file-tools-mcp-server.mjs\\"],\\"env\\":{\\"WORKSPACE_ROOT\\":\\"<workspace>\\",\\"TOOL_GATE_PORT\\":\\"<port>\\",\\"ASSISTANT_LEXICAL_RESOLVED_OFF\\":\\"fact-markers,coding-fact,injection,enumeration,risk,task-cancel,plan-mode,batch-list,tool-yield,template-keywords\\"}}}}",
+     "--strict-mcp-config",
+     "--dangerously-skip-permissions",
+     "--",
+     "hello"
+    ],
+    "options": {
+     "cwd": "<tmp>",
+     "stdio": [
+      "ignore",
+      "pipe",
+      "pipe"
+     ]
+    }
+   }
+  ]
+ },
+ "tools_without_family": {
+  "error": "ClaudeCliLLMClient does not support tool calls unless constructed with fileTools, shellTools, webTools, or actionTools configured"
+ }
+}"
+`;

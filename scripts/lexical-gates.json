@@ -399,8 +399,8 @@
     },
     {
       "id": "api-key-whitespace",
-      "file": "packages/aielia/src/provider-setup.ts",
-      "line": 104,
+      "file": "packages/runtime/src/parts/provider-setup.ts",
+      "line": 42,
       "decides": "rejects API keys containing whitespace",
       "inputs": null,
       "batch": null,
@@ -639,7 +639,7 @@
     },
     {
       "id": "mail-gmail-query-and-errors",
-      "file": "packages/aielia/src/email/providers/gmail.ts",
+      "file": "packages/runtime/src/mail/providers/gmail.ts",
       "line": 96,
       "decides": "escapes search-query operator characters, checks a numeric timestamp, and maps Gmail API error reason codes",
       "inputs": null,
@@ -659,7 +659,7 @@
     },
     {
       "id": "mail-imap-mime",
-      "file": "packages/aielia/src/email/providers/imap-mime.ts",
+      "file": "packages/runtime/src/mail/providers/imap-mime.ts",
       "line": 40,
       "decides": "parses MIME header parameters, boundaries and strips script/style/br markup when converting HTML bodies",
       "inputs": null,
@@ -669,12 +669,22 @@
     },
     {
       "id": "mail-imap-wire",
-      "file": "packages/aielia/src/email/providers/imap-wire.ts",
+      "file": "packages/runtime/src/mail/providers/imap-wire.ts",
       "line": 181,
       "decides": "extracts bracketed IMAP response codes from a server line",
       "inputs": null,
       "batch": null,
       "rationale": "IMAP wire-protocol response-code syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "log-redaction-patterns",
+      "file": "packages/runtime/src/parts/redact.ts",
+      "line": 39,
+      "decides": "compiles caller-supplied secret-shape patterns and masks credentials inside URLs in log lines",
+      "inputs": null,
+      "batch": null,
+      "rationale": "secret token and URL syntax, not natural language; nothing about the meaning of the text is decided",
       "class": "A"
     },
     {
@@ -759,10 +769,11 @@
     "packages/aielia/src/email/untrusted.ts": 1,
     "packages/aielia/src/writer/text-tool-calls.ts": 2,
     "packages/aielia/src/email/providers/gmail-fixture-server.ts": 5,
-    "packages/aielia/src/email/providers/gmail.ts": 1,
+    "packages/runtime/src/mail/providers/gmail.ts": 1,
     "packages/aielia/src/email/providers/imap-fixture-server.ts": 3,
-    "packages/aielia/src/email/providers/imap-mime.ts": 3,
-    "packages/aielia/src/email/providers/imap-wire.ts": 1,
+    "packages/runtime/src/mail/providers/imap-mime.ts": 3,
+    "packages/runtime/src/mail/providers/imap-wire.ts": 1,
+    "packages/runtime/src/parts/redact.ts": 2,
     "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2,
     "packages/aielia/src/email/imap-sign-in.ts": 1,
     "packages/aielia/src/email/sender-profile.ts": 1,
