@@ -374,6 +374,9 @@ jobs:
       - name: Generate the document app with the built command
         run: node packages/app-generator/dist/cli.js packages/doc-triage-reference/design/doc-triage.app.json --out "$RUNNER_TEMP/doc-triage"
 
+      - name: Part catalogue in the guide is up to date
+        run: node scripts/gen-part-catalogue.mjs --check
+
   react-package:
     name: '@buildaharness/react — typecheck, test, build'
     runs-on: ubuntu-latest
