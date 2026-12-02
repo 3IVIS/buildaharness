@@ -4605,6 +4605,638 @@
       "version": 1,
       "ports": [
         {
+          "name": "store",
+          "type": "SettingsStore",
+          "description": "Where the user's choices are kept.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the user's feature choices under one settings key"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.features",
+      "description": "Feature switches of an app: on/off switches, modes with named choices and bounded numbers, each with a default, who may change it, what it requires and a caution. The value is the operator's environment variable, else the user's saved choice, else the default; a change that is not allowed is refused with a reason.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createFeatures",
+          "resolveFeatures",
+          "parseFeatureValue",
+          "featureOn",
+          "featureMode",
+          "featureBudget"
+        ],
+        "types": [
+          "FeatureDef",
+          "FeatureKind",
+          "FeatureValue",
+          "FeatureSource",
+          "FeatureState",
+          "FeatureRow",
+          "FeatureChange",
+          "FeatureReset",
+          "Features",
+          "FeaturesOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createFeatures",
+          "description": "The features of an app over its settings store.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "env": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "defs",
+              "description": "The features (FeatureDef): id, kind, default, who, requires, caution, locked, env.",
+              "required": true,
+              "type": "FeatureDef"
+            },
+            {
+              "name": "store",
+              "description": "Where the user's choices are kept (one object under the key `features`).",
+              "required": true,
+              "type": "SettingsStore"
+            }
+          ],
+          "returns": "Features"
+        },
+        {
+          "export": "createFeatures",
+          "method": "states",
+          "description": "Every feature's state, in order.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "value": {},
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "pinned",
+                    "user",
+                    "default"
+                  ]
+                },
+                "locked": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "value",
+                "source",
+                "locked"
+              ]
+            }
+          },
+          "returns": "FeatureState"
+        },
+        {
+          "export": "createFeatures",
+          "method": "get",
+          "description": "One feature's state.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "value": {},
+              "source": {
+                "type": "string",
+                "enum": [
+                  "pinned",
+                  "user",
+                  "default"
+                ]
+              },
+              "locked": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "value",
+              "source",
+              "locked"
+            ]
+          },
+          "returns": "FeatureState"
+        },
+        {
+          "export": "createFeatures",
+          "method": "on",
+          "description": "Whether a switch is on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "createFeatures",
+          "method": "mode",
+          "description": "The choice a mode is at.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createFeatures",
+          "method": "budget",
+          "description": "The number a budget is at.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "createFeatures",
+          "method": "settings",
+          "description": "Rows for a settings screen: state, description, caution, who may change it, and why not now.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "value": {},
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "pinned",
+                    "user",
+                    "default"
+                  ]
+                },
+                "locked": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "switch",
+                    "mode",
+                    "budget"
+                  ]
+                },
+                "default": {},
+                "choices": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "who": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "operator"
+                  ]
+                },
+                "requires": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "caution": {
+                  "type": "string"
+                },
+                "env": {
+                  "type": "string"
+                },
+                "changeable": {
+                  "type": "boolean"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "value",
+                "source",
+                "locked",
+                "description",
+                "kind",
+                "default",
+                "who",
+                "requires",
+                "changeable"
+              ]
+            }
+          },
+          "returns": "FeatureRow"
+        },
+        {
+          "export": "createFeatures",
+          "method": "set",
+          "description": "Save the user's choice, or refuse with a reason. A string is read as typed (\"on\", \"gated\", \"12\").",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "value": {}
+            },
+            "required": [
+              "id",
+              "value"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "value": {},
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "pinned",
+                      "user",
+                      "default"
+                    ]
+                  },
+                  "locked": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "value",
+                  "source",
+                  "locked"
+                ]
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "FeatureChange"
+        },
+        {
+          "export": "createFeatures",
+          "method": "reset",
+          "description": "Remove the user's choice of one feature, or of all.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "cleared": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "FeatureReset"
+        },
+        {
+          "export": "resolveFeatures",
+          "description": "The same rule without a store: states from definitions, saved choices and the environment.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "persisted": {},
+              "env": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "defs",
+              "description": "The features.",
+              "required": true,
+              "type": "FeatureDef"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "value": {},
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "pinned",
+                    "user",
+                    "default"
+                  ]
+                },
+                "locked": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "value",
+                "source",
+                "locked"
+              ]
+            }
+          },
+          "returns": "FeatureState"
+        },
+        {
+          "export": "parseFeatureValue",
+          "description": "Read a typed-in word for a feature, or say why it does not fit.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "raw"
+            ]
+          },
+          "code": [
+            {
+              "name": "def",
+              "description": "The feature.",
+              "required": true,
+              "type": "FeatureDef"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "value": {},
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          }
+        },
+        {
+          "export": "featureOn",
+          "description": "A switch's value in resolved states.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "states",
+              "description": "Resolved states.",
+              "required": true,
+              "type": "FeatureState"
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "featureMode",
+          "description": "A mode's value in resolved states.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "states",
+              "description": "Resolved states.",
+              "required": true,
+              "type": "FeatureState"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "featureBudget",
+          "description": "A budget's value in resolved states.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "states",
+              "description": "Resolved states.",
+              "required": true,
+              "type": "FeatureState"
+            }
+          ],
+          "output": {
+            "type": "number"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "set and reset return ok false with a reason for an unknown feature, a locked, pinned or operator feature, a missing requirement or a value that does not fit. A pin that is not clearly on or off holds a switch off. Definitions that repeat an id, require what does not exist or require each other in a circle throw when built. A store that fails throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "codegen": [
+        {
+          "template": "wiring.features",
+          "use": "wiring",
+          "operation": "createFeatures",
+          "provides": [
+            "SettingsStore"
+          ]
+        }
+      ],
+      "limits": "It decides what each feature is; what a feature does is the app's code, which asks featureOn, featureMode or featureBudget. Exports to a framework do not carry features.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Feature switches"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "fs",
           "type": "FsBackend",
           "description": "The workspace files.",
@@ -6745,6 +7377,298 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Batch judgement"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "fs",
+          "type": "FsBackend",
+          "description": "The folder's files.",
+          "required": true,
+          "nodePort": "files"
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "one report file in the folder: a report the app wrote earlier is replaced; any other file is refused"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "partial",
+        "crewai": "partial",
+        "mastra": "partial",
+        "microsoft_agent_framework": "partial"
+      },
+      "id": "parts.report_file",
+      "supportCases": {
+        "langgraph": "adapter/tests/test_export_app_design_digest.py",
+        "crewai": "adapter/tests/test_export_app_design_digest.py",
+        "mastra": "adapter/tests/test_export_app_design_digest.py",
+        "microsoft_agent_framework": "adapter/tests/test_export_app_design_digest.py"
+      },
+      "description": "One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "buildReport",
+          "writeReport"
+        ],
+        "types": [
+          "ReportOptions",
+          "ReportFileOptions",
+          "ReportRow",
+          "ReportText",
+          "ReportResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "writeReport",
+          "description": "Reads the records that are on their items' current basis (judgedRecords), builds the report and writes it as `<folder>/<fileName>`. Items with no current record are counted, not listed. Replaces a report the app wrote earlier; refuses any other file of that name.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "extension": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "path",
+                    "name",
+                    "extension",
+                    "size"
+                  ]
+                }
+              },
+              "folder": {
+                "type": "string"
+              },
+              "fileName": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "groupBy": {
+                "type": "string"
+              },
+              "itemsField": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "items",
+              "folder",
+              "fileName",
+              "title"
+            ]
+          },
+          "code": [
+            {
+              "name": "spec",
+              "description": "The item's id and basis: the one the judgement used (documentJudgeParts).",
+              "required": true
+            },
+            {
+              "name": "store",
+              "description": "The record store that holds the answers (RecordStore).",
+              "required": true,
+              "type": "RecordStore"
+            },
+            {
+              "name": "fs",
+              "description": "The folder's files (FsBackend); it needs stat, and rename for an atomic write. Without rename the file is written in place.",
+              "required": true,
+              "type": "FsBackend"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "string"
+              },
+              "answered": {
+                "type": "number"
+              },
+              "listed": {
+                "type": "number"
+              },
+              "unanswered": {
+                "type": "number"
+              },
+              "groups": {
+                "type": "number"
+              },
+              "atomic": {
+                "type": "boolean"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "written",
+              "answered",
+              "listed",
+              "unanswered",
+              "groups",
+              "atomic",
+              "truncated"
+            ]
+          },
+          "returns": "ReportResult"
+        },
+        {
+          "export": "buildReport",
+          "description": "The report text alone, from rows of {id, record}: no file is touched.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "record": {}
+                  },
+                  "required": [
+                    "id",
+                    "record"
+                  ]
+                }
+              },
+              "unanswered": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "groupBy": {
+                "type": "string"
+              },
+              "itemsField": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "rows",
+              "unanswered",
+              "title"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "answered": {
+                "type": "number"
+              },
+              "listed": {
+                "type": "number"
+              },
+              "unanswered": {
+                "type": "number"
+              },
+              "groups": {
+                "type": "number"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "answered",
+              "listed",
+              "unanswered",
+              "groups",
+              "truncated"
+            ]
+          },
+          "returns": "ReportText"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Throws for a file name that is not a plain .md or .txt name, a folder that is not a full path or does not exist, a target that is a folder, a link that leads out of the folder, an existing file that is not a report the app wrote, or a write that fails (the old report stays whole and the temp file is removed).",
+        "statuses": [],
+        "throws": [
+          "Error",
+          "PathOutsideWorkspaceError"
+        ]
+      },
+      "codegen": [
+        {
+          "template": "step.write_report",
+          "use": "step",
+          "operation": "writeReport",
+          "config": {
+            "judgement": "judgement",
+            "folder_setting": "setting",
+            "file_setting": "setting",
+            "title": "text",
+            "group_by": "group_field",
+            "items_field": "list_field"
+          },
+          "optional": [
+            "group_by",
+            "items_field"
+          ],
+          "supplied": [
+            "folder",
+            "fileName",
+            "title",
+            "groupBy",
+            "itemsField"
+          ],
+          "provides": [
+            "FsBackend"
+          ]
+        }
+      ],
+      "outsideText": [
+        {
+          "field": "text",
+          "wrapped": false
+        }
+      ],
+      "limits": "Reports only on kept judgement records. The model's words are data in it, cleaned of line breaks, hidden characters and markup and cut at 500 characters; the text, the folder and the file name come from the app. One group level. The first line is a marker comment: a file without it is never replaced. Cut at 1,000,000 characters (`truncated`).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Report file"
       }
     },
     {

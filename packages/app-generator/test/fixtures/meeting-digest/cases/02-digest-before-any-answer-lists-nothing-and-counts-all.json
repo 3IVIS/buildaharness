@@ -1,0 +1,26 @@
+{
+  "case_version": "0.1",
+  "name": "digest before any answer lists nothing and counts every note",
+  "files": {
+    "mon.md": "Standup. Ann fixes the login bug by Friday. Bob orders the cables.",
+    "tue.txt": "Review. Ann writes the report.",
+    "wed.md": "Nothing was decided."
+  },
+  "model": [],
+  "steps": [
+    {
+      "run": "digest"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {}
+    ],
+    "files": {
+      "mon.md": "Standup. Ann fixes the login bug by Friday. Bob orders the cables.",
+      "tue.txt": "Review. Ann writes the report.",
+      "wed.md": "Nothing was decided.",
+      "digest.md": "<!-- report: written by the app, replaced on each run -->\n# Action items\n\n0 items with an answer, 0 listed.\nItems with no answer yet: 3.\n"
+    }
+  }
+}

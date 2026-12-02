@@ -271,12 +271,21 @@ function FlowEditor({ items, place, ...flow }: { items: TreeItem[]; place: Place
               <strong>{id}</strong> <span className="ds-muted">{String(item.node.node_id ?? item.node.type)}{op ? ` / ${op}` : ''}</span>
               {controls}
               {Object.entries(keys).map(([key, kind]) => {
-                const options = Object.keys(((kind === 'folder_port' ? draft.ports : draft.judgements) as { [k: string]: Json } | undefined) ?? {})
+                const label = `${id} ${key === 'port' ? 'port' : key}`
+                const change = (value: string): void => send({ type: 'setStepConfig', action, nodeId: id, key, value })
+                if (kind === 'text' || kind === 'list_field' || kind === 'group_field') {
+                  // free text: a title, or the name of a field of the judgement's answer; the checks name what is wrong
+                  return (
+                    <div key={key} className="ds-row"><span className="ds-key">{key}</span>
+                      <input aria-label={label} value={String(config[key] ?? '')} onChange={(e) => change(e.target.value)} /></div>
+                  )
+                }
+                const section = kind === 'folder_port' ? draft.ports : kind === 'setting' ? draft.settings : draft.judgements
+                const options = Object.keys((section as { [k: string]: Json } | undefined) ?? {})
                 return (
                   <div key={key} className="ds-row"><span className="ds-key">{key}</span>
-                    <select aria-label={`${id} ${key === 'port' ? 'port' : key}`} value={String(config[key] ?? '')}
-                      onChange={(e) => send({ type: 'setStepConfig', action, nodeId: id, key, value: e.target.value })}>
-                      <option value="">choose a {kind === 'folder_port' ? 'port' : 'judgement'}</option>
+                    <select aria-label={label} value={String(config[key] ?? '')} onChange={(e) => change(e.target.value)}>
+                      <option value="">choose a {kind === 'folder_port' ? 'port' : kind === 'setting' ? 'setting' : 'judgement'}</option>
                       {options.map((o) => <option key={o}>{o}</option>)}
                     </select></div>
                 )

@@ -112,8 +112,8 @@ const find = (catalogue: NodeCatalogue, use: Node) => catalogue.nodes.find((n) =
 /** Only what the generated validator reads; anything else in a schema would be a check the export silently left out. */
 const SCHEMA_KEYS: Record<string, string[]> = {
   object: ['type', 'properties', 'required', 'additionalProperties', 'description'],
-  array: ['type', 'items', 'description'],
-  string: ['type', 'enum', 'minLength', 'description'],
+  array: ['type', 'items', 'maxItems', 'description'],
+  string: ['type', 'enum', 'minLength', 'maxLength', 'description'],
   number: ['type', 'description'],
   integer: ['type', 'description'],
   boolean: ['type', 'description'],
@@ -258,6 +258,11 @@ def _bah_read(value, schema, where):
         raise ValueError(where + ' is not one of the allowed values')
     if kind == 'string' and len(value) < schema.get('minLength', 0):
         raise ValueError(where + ' is too short')
+    # zod counts UTF-16 code units, so an emoji counts two
+    if kind == 'string' and 'maxLength' in schema and len(value.encode('utf-16-le', 'surrogatepass')) // 2 > schema['maxLength']:
+        raise ValueError(where + ' is too long')
+    if kind == 'array' and len(value) > schema.get('maxItems', len(value)):
+        raise ValueError(where + ' has too many elements')
     if kind == 'array':
         return [_bah_read(item, schema['items'], where) for item in value]
     if kind != 'object':
@@ -430,6 +435,8 @@ const MASTRA_READERS = `    const at = (value, path) => path.reduce((v, key) => 
       if (!fits) throw new Error(where + ' is not of type ' + kind)
       if (schema.enum && !schema.enum.includes(value)) throw new Error(where + ' is not one of the allowed values')
       if (kind === 'string' && value.length < (schema.minLength ?? 0)) throw new Error(where + ' is too short')
+      if (kind === 'string' && value.length > (schema.maxLength ?? value.length)) throw new Error(where + ' is too long')
+      if (kind === 'array' && value.length > (schema.maxItems ?? value.length)) throw new Error(where + ' has too many elements')
       if (kind === 'array') return value.map((item) => read(item, schema.items, where))
       if (kind !== 'object') return value
       const missing = (schema.required ?? []).filter((key) => !(key in value))

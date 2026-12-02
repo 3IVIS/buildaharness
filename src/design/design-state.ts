@@ -222,7 +222,9 @@ export function describeParts(catalogue: PartCatalogue): PartSummary[] {
 }
 
 /** What a step of this part needs chosen: config key -> the design section its value comes from. */
-export function stepConfigKeys(part: CataloguePart, operation: string): Record<string, 'folder_port' | 'judgement'> {
+export type StepConfigKind = 'folder_port' | 'judgement' | 'setting' | 'text' | 'list_field' | 'group_field'
+
+export function stepConfigKeys(part: CataloguePart, operation: string): Record<string, StepConfigKind> {
   return (part.codegen ?? []).find((c) => c.use === 'step' && c.operation === operation)?.config ?? {}
 }
 
@@ -427,7 +429,7 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
         const list = listAt(tree, action.into)
         if (!list) return false
         const taken = new Set(flowIds(tree))
-        const id = uniqueId(taken, (action.part.id.split('.').pop() ?? 'step').replace(/_(\w)/g, (_m, c: string) => c.toUpperCase()))
+        const id = uniqueId(taken, (action.part.id.split('.').pop() ?? 'step'))
         list.push({
           kind: 'step',
           node: { id, type: 'registered_node', node_id: action.part.id, node_version: action.part.version, config: { operation: action.operation } },

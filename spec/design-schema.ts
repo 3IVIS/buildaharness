@@ -120,6 +120,35 @@ const Setting = z
   .strict()
 
 // ---------------------------------------------------------------------------
+// Feature switches
+// ---------------------------------------------------------------------------
+
+/** A feature id: lower-case words joined by hyphens (`plan-mode`), or an identifier (`planMode`). */
+const FeatureId = z.string().regex(/^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$/, 'must be lower-case words joined by hyphens, or an identifier such as planMode')
+
+/**
+ * A feature the app has and a person may switch: an on/off switch, a mode with named choices, or a number between limits. Which fields
+ * go with which kind, and the rest of the checks, are in design-validate.ts.
+ */
+const Feature = z
+  .object({
+    id: FeatureId,
+    description: z.string().min(1),
+    kind: z.enum(['switch', 'mode', 'budget']),
+    default: z.union([z.boolean(), z.string(), z.number()]).optional().describe('A switch is off unless this says true. A mode needs one of its choices, a budget a number between min and max.'),
+    choices: z.array(z.string().min(1)).min(2).optional().describe('A mode only.'),
+    min: z.number().optional().describe('A budget only.'),
+    max: z.number().optional().describe('A budget only.'),
+    integer: z.boolean().optional().describe('A budget only: a whole number.'),
+    who: z.enum(['user', 'operator']).describe('user: the person using the app may change it. operator: only the environment variable can.'),
+    requires: z.array(FeatureId).optional().describe('Switches that must be on before this one can be changed from its default.'),
+    caution: z.string().min(1).optional().describe('What to know before changing it, shown next to it.'),
+    locked: z.boolean().optional().describe('Cannot be changed by anyone: it always has its default.'),
+    env: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional().describe('The environment variable that pins it; starts with the identity\'s envPrefix.'),
+  })
+  .strict()
+
+// ---------------------------------------------------------------------------
 // Ports, records
 // ---------------------------------------------------------------------------
 
@@ -223,6 +252,7 @@ const Action = z
     flow: Flow,
     returns: z.array(Ident).optional().describe('The state keys that are the action\'s result.'),
     decision: Ident.optional().describe('A decision staged when the flow ends: nothing happens until a person approves.'),
+    needs_features: z.array(FeatureId).optional().describe('Features that must be on for the action to run; it refuses with a clear message when one is off.'),
   })
   .strict()
 
@@ -235,18 +265,35 @@ const AppStep = z
   })
   .strict()
 
+/**
+ * An action whose body is written by hand. The design says what it is called, what it takes and what it gives; the generator writes
+ * a stub (`src/actions/<name>.ts`) that the person fills in, wires it into the app and the command line like any action, and never
+ * overwrites that file. Refused by exports: an export is made from the design alone and would lack the body.
+ */
+const CustomAction = z
+  .object({
+    description: z.string().min(1),
+    stop: z.enum(['soft', 'hard', 'none']).optional().describe('What stopping the action can do. Default none.'),
+    input: ObjectSchema.describe('What the action takes: scalar properties, which become command-line options.'),
+    output: ObjectSchema.describe('What the action gives back: scalar properties, shown line by line on the command line.'),
+    needs_features: z.array(FeatureId).optional().describe('Features that must be on for the action to run; it refuses with a clear message when one is off.'),
+  })
+  .strict()
+
 export const AppDesign = z
   .object({
     design_version: z.literal('0.1'),
     identity: Identity,
     model: Model.optional(),
     settings: z.record(Ident, Setting),
+    features: z.array(Feature).min(1).optional().describe('Features a person or an operator can switch, with defaults, limits and what each needs.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
     judgements: z.record(Ident, Judgement).optional(),
     decisions: z.record(Ident, Decision).optional(),
     actions: z.record(Kebab, Action),
     app_steps: z.record(Ident, AppStep).optional(),
+    custom_actions: z.record(Kebab, CustomAction).optional().describe('Actions written by hand: the generator writes a stub for each that is never overwritten.'),
     cases: z.string().min(1).optional().describe('Folder of behaviour cases, relative to the project.'),
     exports: z.array(AdapterName).optional().describe('The frameworks the author wants exports for. Whether every part supports them is checked when exporting.'),
   })
@@ -255,6 +302,7 @@ export const AppDesign = z
 
 export type AppDesign = z.infer<typeof AppDesign>
 export type DesignSetting = z.infer<typeof Setting>
+export type DesignFeature = z.infer<typeof Feature>
 export type DesignFolderPort = z.infer<typeof FolderPort>
 export type DesignExtractorPort = z.infer<typeof ExtractorPort>
 export type DesignJudgement = z.infer<typeof Judgement>
@@ -263,10 +311,11 @@ export type DesignMoveDecision = z.infer<typeof MoveDecision>
 export type DesignUndoDecision = z.infer<typeof UndoDecision>
 export type DesignAction = z.infer<typeof Action>
 export type DesignAppStep = z.infer<typeof AppStep>
+export type DesignCustomAction = z.infer<typeof CustomAction>
 export type DesignModel = z.infer<typeof Model>
 export type DesignEntryObject = z.infer<typeof EntryObject>
 export type DesignEntryList = z.infer<typeof EntryList>
 export type DesignEntryScalar = z.infer<typeof EntryScalar>
 export type DesignObjectSchema = z.infer<typeof ObjectSchema>
 
-export { Identity as DesignIdentity, Model as DesignModelSchema, Setting as DesignSettingSchema, Port as DesignPort, Judgement as DesignJudgementSchema, Decision as DesignDecisionSchema, Action as DesignActionSchema, ObjectSchema as DesignObjectSchemaShape }
+export { Feature as DesignFeatureSchema, Identity as DesignIdentity, Model as DesignModelSchema, Setting as DesignSettingSchema, Port as DesignPort, Judgement as DesignJudgementSchema, Decision as DesignDecisionSchema, Action as DesignActionSchema, CustomAction as DesignCustomActionSchema, ObjectSchema as DesignObjectSchemaShape }

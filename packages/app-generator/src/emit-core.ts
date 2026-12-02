@@ -2,6 +2,7 @@
 // decisions and the wiring of the app. Design text enters the code only through `str` and the name functions of text.ts.
 import type { DesignJudgement, DesignSetting } from '@buildaharness/flow-spec/design'
 import type { ActionCode } from './flow.js'
+import { neededFeatures } from './emit-features.js'
 import type { JudgementInfo, Model, MoveInfo } from './model.js'
 import { Lines, camel, importsUsed, longString, member, pascal, prop, str, type ImportCandidate } from './text.js'
 
@@ -74,6 +75,7 @@ export function portsFile(m: Model, header: string): string {
     code.push("/** Where the app keeps its own records, apart from the folders it works on. */", 'dataDir: string')
     code.push('/** Small saved values, such as the spending total. Persistent in the app, in memory in tests. */', 'settings: SettingsStore', 'configFile: string')
     if (m.hasModel) code.push('/** A model client of your own (tests); the configured backend is used when absent. */', 'client?: ILLMClient')
+    if (m.hasFeatures) code.push("/** The operator's environment: a variable here pins a feature. Absent: nothing is pinned. */", 'env?: Readonly<Record<string, string | undefined>>')
     if (m.usesBytes) code.push("/** What identifies a file's content for a move: bytes, not text. Absent in tests, which use the default. */", 'fingerprint?: (path: string) => Promise<string | undefined>')
   })
   code.blank()
@@ -327,11 +329,13 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     for (const mv of movers) code.push(`${mv.mover}: FileMover`)
     for (const r of records) code.push(`${camel(r)}Store: RecordStore<${recordType(r)}>`)
     if (m.hasModel) code.push('/** The model and its spending total; made on first use. */', 'model(): Promise<Model>')
+    if (m.hasFeatures) code.push("/** The design's features: values, choices and the rows of a settings screen. */", 'features: Features')
   })
   code.blank()
-  const pick = ["'fs'", "'dataDir'", "'settings'", ...(m.hasModel ? ["'client'"] : []), ...(m.usesBytes ? ["'fingerprint'"] : [])]
+  const pick = ["'fs'", "'dataDir'", "'settings'", ...(m.hasModel ? ["'client'"] : []), ...(m.usesBytes ? ["'fingerprint'"] : []), ...(m.hasFeatures ? ["'env'"] : [])]
   code.block(`export function createApp(config: Config, platform: Pick<Platform, ${pick.join(' | ')}>): App {`, () => {
     code.push('const { fs } = platform')
+    if (m.hasFeatures) code.push('const features = createAppFeatures(platform.settings, platform.env)')
     if (records.length || movers.length) code.push('const adapter = dataAdapter(platform)')
     for (const r of records) code.push(`const ${camel(r)}Store = adapterRecordStore<${recordType(r)}>(adapter, ${str(`${r}:`)})`)
     for (const mv of movers) code.push(`const ${mv.mover} = ${mv.create}(fs, ${m.ports.get(mv.def.port)!.rootFn}(config), adapter${mv.def.fingerprint === 'bytes' ? ', platform.fingerprint' : ''})`)
@@ -365,9 +369,11 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       code.block('actions: {', () => {
         for (const a of actions) {
           const args = a.deps.map((dep) => {
-            return [...m.ports.values()].some((p) => p.folderFn === dep.key) ? `${dep.key}: ${dep.key}(fs, config)` : dep.key
+            return [...m.ports.values()].some((p) => p.folderFn === dep.key) ? `${dep.key}: ${dep.key}(fs, config)` : dep.wire ? `${dep.key}: ${dep.wire}` : dep.key
           })
-          code.push(`${prop(a.name)}: ${a.fn}(${args.length ? `{ ${args.join(', ')} }` : ''}),`)
+          const action = `${a.fn}(${args.length ? `{ ${args.join(', ')} }` : ''})`
+          const needs = neededFeatures(m, a.name)
+          code.push(`${prop(a.name)}: ${needs.length ? `needing(${str(a.name)}, features, [${needs.map(str).join(', ')}], ${action})` : action},`)
         }
       }, '},')
     }, '})')
@@ -377,6 +383,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       ...movers.map((mv) => mv.mover),
       ...records.map((r) => `${camel(r)}Store`),
       ...(m.hasModel ? ['model: () => getModel(platform.client)'] : []),
+      ...(m.hasFeatures ? ['features'] : []),
     ]
     code.push(`return { ${returned.join(', ')} }`)
   })
@@ -388,6 +395,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     rt('Approvals', true),
     rt('AppSession', true),
     rt('FileMover', true),
+    rt('Features', true),
     rt('ILLMClient', true),
     rt('RecordStore', true),
     rt('TextModel', true),
@@ -398,6 +406,8 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     { module: './ports.js', name: 'Platform', type: true },
     { module: './settings.js', name: 'Config', type: true },
     { module: './decisions/approvals.js', name: 'createAppApprovals' },
+    { module: './features.js', name: 'createAppFeatures' },
+    { module: './features.js', name: 'needing' },
     ...[...m.ports.values()].map((p): ImportCandidate => ({ module: './ports.js', name: p.folderFn })),
     ...[...m.ports.values()].map((p): ImportCandidate => ({ module: './ports.js', name: p.rootFn })),
     ...movers.map((mv): ImportCandidate => ({ module: `./decisions/${mv.file}.js`, name: mv.create })),

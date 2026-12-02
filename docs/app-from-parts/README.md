@@ -134,7 +134,8 @@ One JSON file, `<id>.app.json`. Every object is **strict**: an unknown key is an
 | `decisions` | actions that need a person's yes: `move` (files) and `undo` (see below) |
 | `actions` | what a person can ask for. Each: `description`, `stop` (`soft` stops after the current step, `hard` at once, `none`), a `flow`, `returns` (state keys that are the result), optional `decision` (staged when the flow ends) |
 | `cases` | folder of behaviour cases (section 7) |
-| `app_steps` | a step you will write by hand after generation. The generator refuses it in this version. |
+| `custom_actions` | an action you write by hand: name → `{description, stop?, input, output}`. The generator writes a stub you fill in (see "An action you write yourself"). |
+| `app_steps` | a step inside a flow that you will write by hand. The generator refuses it in this version: use a custom action. |
 
 ### The flow of an action
 
@@ -150,11 +151,46 @@ A flow is the ordinary Build A Harness flow format (`spec_version: "1.0.0"`), re
 
 **An action that only stages or applies a decision** (`move`, `undo`) still needs a flow: `input` → `output` (undo) or `input` → `parts.documents` → `output` (move lists the documents the plan is made from; `plan.from_state` names the state key holding them).
 
-**Parts you can call from a flow** in this version: `parts.documents` (`listDocuments`) and `parts.judge_batch` (`judgeBatch`). Their inputs and outputs are in the [catalogue](parts.md). Other parts exist as library functions you call from code you write after generation.
+**Parts you can call from a flow** in this version: `parts.documents` (`listDocuments`), `parts.judge_batch` (`judgeBatch`) and `parts.report_file` (`writeReport`, see "A report file"). Their inputs and outputs are in the [catalogue](parts.md). Other parts exist as library functions you call from code you write after generation.
 
 ### A judgement
 
-`system` is the instruction; the generator adds the text that tells the model what outside-content tags mean, and wraps every document in them, so a document that gives orders is read as text, not obeyed. `source.port` is a folder port. `records` is where answers are kept. The model must answer `{"<list_key>": [entry, ...]}`; each `entry` follows `entry` (an object of strings, booleans, numbers, integers; `enum` allowed; a string may have `maxLength`; and a property may be a list of flat objects: `"items": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["what", "owner"], "properties": {"what": {"type": "string"}, "owner": {"type": "string"}, "due": {"type": "string", "maxLength": 30}}, "additionalProperties": false}}`, one level only). A string longer than its `maxLength`, a list longer than `maxItems`, or an element that does not fit makes the whole entry unusable: it is dropped like any bad entry, not cut. The app checks all of this; the framework exports do not yet (an export of a design that uses a list or `maxLength` is refused) and `id_field` names the document it is about. An entry that does not fit is dropped, and the document is reported as unanswered, not guessed. A document is asked about again when its text changes: the generated judgement compares a hash of the text the model would see (any edit is noticed, within `maxChars`), not the file size. A record made by an older version, which kept the size, is asked about once more.
+`system` is the instruction; the generator adds the text that tells the model what outside-content tags mean, and wraps every document in them, so a document that gives orders is read as text, not obeyed. `source.port` is a folder port. `records` is where answers are kept. The model must answer `{"<list_key>": [entry, ...]}`; each `entry` follows `entry` (an object of strings, booleans, numbers, integers; `enum` allowed; a string may have `maxLength`; and a property may be a list of flat objects: `"items": {"type": "array", "maxItems": 10, "items": {"type": "object", "required": ["what", "owner"], "properties": {"what": {"type": "string"}, "owner": {"type": "string"}, "due": {"type": "string", "maxLength": 30}}, "additionalProperties": false}}`, one level only). A string longer than its `maxLength`, a list longer than `maxItems`, or an element that does not fit makes the whole entry unusable: it is dropped like any bad entry, not cut. The app checks all of this, and so do the framework exports (the checker the compilers write into each export reads `maxLength`, `maxItems`, required fields and lists of flat objects the same way; a length is counted in UTF-16 units as in the app). `id_field` names the document it is about. An entry that does not fit is dropped, and the document is reported as unanswered, not guessed. A document is asked about again when its text changes: the generated judgement compares a hash of the text the model would see (any edit is noticed, within `maxChars`), not the file size. A record made by an older version, which kept the size, is asked about once more.
+
+### A report file
+
+`parts.report_file` writes one report from the kept answers of a judgement: grouped by a field, each line with the note it came from, and how many items have no current answer yet (never judged, or changed since). The app writes the text, never a model; a model's words are data in it, cleaned of line breaks, hidden characters and markup. The step goes after a `parts.documents` step that lists the judgement's folder:
+
+```json
+{ "id": "report", "type": "registered_node", "node_id": "parts.report_file", "node_version": 1,
+  "config": { "operation": "writeReport", "judgement": "action_items", "folder_setting": "notesFolder", "file_setting": "digestFile",
+              "title": "Action items", "group_by": "owner", "items_field": "items" },
+  "input_map": { "items": "$.state.notes" },
+  "output_map": { "written": "written", "answered": "answered", "listed": "listed", "unanswered": "unanswered" } }
+```
+
+- `folder_setting` and `file_setting` are string settings (not secrets): the folder the file goes into (it must exist) and its name (a plain name ending in `.md` or `.txt`; give the setting a default).
+- `title` is one line. `items_field` is optional: a list of objects in the answer entry (such as `items`), each element one line. `group_by` is optional: a field of the entry, or, with `items_field`, of each element. Other outputs: `groups`, `atomic`, `truncated`.
+- It is written to a temp file and renamed, so a failure leaves the old report whole. The first line of the file is a marker comment: a file of that name without it (yours) is never replaced.
+- If the report goes into the folder the judgement reads, name it in that port's `exclude` (or give it an extension the port does not read); otherwise the next listing would find it and a model would judge it. The validator checks this.
+- No framework export runs this part yet (its support is `missing` everywhere), so an export of a design that uses it is refused, with the step's path.
+
+### An action you write yourself
+
+When no part does what an action needs, declare it. The design says what it takes and gives; you write the body.
+
+```json
+"custom_actions": {
+  "archive-old": {
+    "description": "Move notes older than some days into a folder.",
+    "stop": "soft",
+    "input":  { "type": "object", "properties": { "days": { "type": "integer" }, "dry": { "type": "boolean" } }, "required": ["days"] },
+    "output": { "type": "object", "properties": { "moved": { "type": "number" }, "where": { "type": "string" } }, "required": ["moved"] }
+  }
+}
+```
+
+The generator writes `src/actions/archive-old.ts`: the input check, the result type and a stub that fails with "is not written yet", and wires it into the app, the command line (`--days`, `--dry`) and the README like any action. Write the body of `run` there. The file is yours: the generator writes it once, into a new project, and never overwrites anything. `buildaharness-generate design.json --check --out <project>` says whether the file is present. Input and output properties are scalars (string, boolean, number, integer, or an enum of strings), as for any action. A case may `run` it. Exports refuse a design that has one: an export is made from the design alone.
 
 ### A decision: move files, and undo them
 
@@ -167,6 +203,32 @@ A flow is the ordinary Build A Harness flow format (`spec_version: "1.0.0"`), re
 ```
 
 and an action with `"decision": "move"` (the decision is staged when the flow ends). Nothing moves until a person says yes to what was shown; if a file changed since it was shown, the move is refused and shown again. The destination folder must be listed in the port's `skipFolders` so moved files are not judged again. The move is recorded so `undo` can put the files back, and refuses to overwrite a file that was edited since. `fingerprint: "text"` is exact for text files only. A design with a move and no undo must say `"irreversible": true`.
+
+### Feature switches
+
+A feature is something the app can do that a person or an operator may switch: an on/off switch, a mode, or a number between limits. Aielia's own are the examples: plan mode (`legacy` or `gated`, `legacy` unless chosen), each reasoning layer on or off, a layer only the operator may change by an environment variable, a layer that only works when another is on, and one that is always on.
+
+```json
+"features": [
+  { "id": "plan-mode", "kind": "mode", "choices": ["legacy", "gated"], "default": "legacy", "who": "user",
+    "description": "How durable plans run.", "caution": "A gated plan can run several steps in a row." },
+  { "id": "hypotheses", "kind": "switch", "who": "user", "env": "SWDEMO_HYPOTHESES", "description": "Keep and test hypotheses while working." },
+  { "id": "reviewer-revision", "kind": "switch", "who": "user", "requires": ["hypotheses"],
+    "description": "Reviewer findings change the answer.", "caution": "Costs about four times as many model calls." },
+  { "id": "memory-write-gate", "kind": "switch", "who": "operator", "env": "SWDEMO_MEMORY_WRITE_GATE", "description": "Every memory write is checked for secrets." },
+  { "id": "approval-staging", "kind": "switch", "default": true, "locked": true, "who": "operator", "description": "Writes and commands wait for a yes." }
+]
+```
+
+- **`kind`:** `switch` (off unless `default` is true), `mode` (`choices`, and a `default` among them) or `budget` (`min`, `max`, a `default` between them, optionally `integer`).
+- **`who`:** `user` may change it from the command line or a settings screen; `operator` only through its `env` variable (which must start with the app's `envPrefix`). A user feature may have an `env` too: the operator then pins it, and it shows as pinned.
+- **`requires`:** switches that must be on first. Turning the feature on while one is off is refused, saying which; if the required switch is turned off later, the feature reads as off, with the reason.
+- **`locked`:** always its default, for everyone; it needs a `default` and cannot have an `env`. It is listed so a person can see it is there.
+- **`caution`:** shown next to the feature.
+- **The value** is the operator's variable if set, else the user's saved choice, else the default (`parts.features`). A variable that is not clearly on or off holds a switch off.
+- **Generated:** `src/features.ts` (the list, `featureOn`, `featureMode`, `featureBudget`, `loadFeatureSet(app.features)`), the commands `features list`, `features on <id>`, `features off <id>`, `features set <id> <value>` and `features reset [id]`, `app.features.settings()` (a row per feature with its source, caution and why it cannot be changed, for a settings screen), and a README section. What a feature does is code you write: ask `featureOn` where the behaviour differs.
+- **An action that needs a feature** says so: `"needs_features": ["ask-questions"]` on an action or a custom action. It refuses with a message that names the feature and what to do while it is off.
+- Exports refuse a design with `features`: an exported flow has no settings of its own to switch them with.
 
 ## 5. The generated project
 
@@ -184,7 +246,7 @@ test/cases.test.ts cli.test.ts app.test.ts
 Every file begins with a comment saying it was generated, by which version, from which design. **After generation, edit freely.** To change the app:
 
 - *wording, limits, prompts:* edit the file (`src/judgements/<name>.ts` holds the prompt; limits are in `src/ports.ts`).
-- *add an action:* copy an action file in `src/actions/`, add it to the actions table in `src/app.ts`; the command line and the screen interface pick it up from there. (Changing the design file and generating again makes a *new* project; it does not update this one.)
+- *add an action:* declare it in `custom_actions` and generate a new project, or copy an action file in `src/actions/`, add it to the actions table in `src/app.ts`; the command line and the screen interface pick it up from there. (Changing the design file and generating again makes a *new* project; it does not update this one.)
 - *use another shared part:* import it from `@buildaharness/runtime` (every part is an ordinary function; the [catalogue](parts.md) says which export and how to call it).
 - *a step no part provides:* write it in the app. Whether it should be shared instead: if another app would plausibly need it, needs nothing of this app's data, and is mechanical or safety-related, it belongs in the libraries, not here.
 
@@ -222,8 +284,8 @@ Cases worth having for every app: a good answer; a second run that judges nothin
 
 ## 8. What the generator refuses
 
-An error with the path in the design, never a stub or a partial project. The checks include: an unknown part or operation, an input that nothing feeds, types that disagree, a node type other than the ones above, a flow with more than one output, a secret in the design, a secret setting with a default, a file change with no approval or no undo, a judgement fed from outside a folder port, a folder port with no `maxFileBytes`, two things with one name, a model call without a cap setting, `app_steps`, an extractor port, a backend that needs more than a key, a non-empty output folder.
+An error with the path in the design, never a stub or a partial project. The checks include: an unknown part or operation, an input that nothing feeds, types that disagree, a node type other than the ones above, a flow with more than one output, a secret in the design, a secret setting with a default, a file change with no approval or no undo, a judgement fed from outside a folder port, a folder port with no `maxFileBytes`, two things with one name, a model call without a cap setting, `app_steps`, a report that would be written into the folder it is judged from without being left out, an extractor port, a backend that needs more than a key, a non-empty output folder, a feature whose default does not fit its kind, a locked feature that is pinned, an operator feature with no environment variable, features that require each other in a circle, an action that needs a feature that is not a switch.
 
 ## 9. Frameworks (LangGraph, CrewAI, Mastra, Microsoft Agent Framework)
 
-`buildaharness-export` (`packages/app-exporter`) writes an export of a design for LangGraph, CrewAI, Mastra and Microsoft Agent Framework. Each part's catalogue entry states its support per framework and the test that runs it there; the exporter reads only that, and refuses a part that says `missing` for the framework chosen. Today `parts.documents` and `parts.judge_batch` are `partial` in LangGraph, CrewAI, Mastra and Microsoft Agent Framework (the model is asked at the design's temperature and token limit, except that a LangGraph export calling a gpt-5 model sends no temperature, because langchain-openai omits it for those models and the API accepts only their default, so that call runs at the model's default; the Microsoft Agent Framework export runs the same cases as LangGraph and CrewAI, in `adapter/tests/test_export_app_design.py`). `parts.file_move` is `partial` in all four: the decision cases (move approved, declined, refused after a change, undo, undo leaves an edited file alone) run through the exported `plan_*`/`apply_*` flows in `adapter/tests/test_export_app_design_decisions.py` (LangGraph, CrewAI, Microsoft Agent Framework), with approval driven through the node service, and in `adapter/tests/test_export_app_design_decisions_mastra.py` (Mastra), where no node service runs: the `apply_*` workflow suspends before its step with what is to be approved, and the host resumes it with `{ approved: true }` or `{ approved: false }` (a run that is not approved fails and moves nothing). The Mastra instance that runs it needs storage, because a suspended run is resumed from its snapshot.
+`buildaharness-export` (`packages/app-exporter`) writes an export of a design for LangGraph, CrewAI, Mastra and Microsoft Agent Framework. Each part's catalogue entry states its support per framework and the test that runs it there; the exporter reads only that, and refuses a part that says `missing` for the framework chosen. Today `parts.documents` and `parts.judge_batch` are `partial` in LangGraph, CrewAI, Mastra and Microsoft Agent Framework (the model is asked at the design's temperature and token limit, except that a LangGraph export calling a gpt-5 model sends no temperature, because langchain-openai omits it for those models and the API accepts only their default, so that call runs at the model's default; the Microsoft Agent Framework export runs the same cases as LangGraph and CrewAI, in `adapter/tests/test_export_app_design.py`). `parts.report_file` is `partial` in all four: it is exported as a code step of the shared parts (the report text is written by the step, never by a model), and the meeting-digest design's cases (a digest grouped by owner, a note with no answer counted, a changed note counted and not listed, a model's markup kept inside one line, the report left out of the notes it is built from) run through the exported flows in `adapter/tests/test_export_app_design_digest.py` in LangGraph, CrewAI, Microsoft Agent Framework (code steps in the node service) and Mastra (steps imported). The same file checks that a list or a text over its limit drops only its own entry. A custom action stays refused: an export is made from the design alone and would lack its body. A design with `features` is refused too: `parts.features` is `missing` in all four. `parts.file_move` is `partial` in all four: the decision cases (move approved, declined, refused after a change, undo, undo leaves an edited file alone) run through the exported `plan_*`/`apply_*` flows in `adapter/tests/test_export_app_design_decisions.py` (LangGraph, CrewAI, Microsoft Agent Framework), with approval driven through the node service, and in `adapter/tests/test_export_app_design_decisions_mastra.py` (Mastra), where no node service runs: the `apply_*` workflow suspends before its step with what is to be approved, and the host resumes it with `{ approved: true }` or `{ approved: false }` (a run that is not approved fails and moves nothing). The Mastra instance that runs it needs storage, because a suspended run is resumed from its snapshot.

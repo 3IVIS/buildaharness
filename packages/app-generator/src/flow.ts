@@ -33,6 +33,13 @@ export type Role =
   | 'judgeStatus'
   | 'judgeFailedCalls'
   | 'judgeFirstError'
+  | 'reportWritten'
+  | 'reportAnswered'
+  | 'reportListed'
+  | 'reportUnanswered'
+  | 'reportTruncated'
+  | 'reportOther'
+  | 'customOutput'
 
 export interface KeyInfo {
   key: string
@@ -45,6 +52,15 @@ export interface KeyInfo {
 export interface Dep {
   key: string
   type: string
+  /** What the app passes, when it is not a name in scope in `createApp`. */
+  wire?: string
+}
+
+/** One input of an action as the command line and the input schema have it. */
+export interface InputProp {
+  type: string
+  enum?: string[]
+  description?: string
 }
 
 export interface ReturnedKey extends KeyInfo {
@@ -53,6 +69,12 @@ export interface ReturnedKey extends KeyInfo {
 
 export interface ActionCode {
   name: string
+  description?: string
+  stop: 'soft' | 'hard' | 'none'
+  /** The action's inputs: the properties of the flow's input node, or of the custom action's `input`. */
+  inputs: Record<string, InputProp>
+  /** Written by hand: this is a stub that the generator never overwrites. */
+  custom?: boolean
   file: string
   fn: string
   Pascal: string
@@ -110,8 +132,8 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
   /** A transform's source is read only if its target is. */
   const copies: [from: string, to: string][] = []
   const deps = new Map<string, Dep>()
-  const needDep = (key: string, type: string): string => {
-    deps.set(key, { key, type })
+  const needDep = (key: string, type: string, wire?: string): string => {
+    deps.set(key, { key, type, ...(wire ? { wire } : {}) })
     return `deps.${key}`
   }
   const hoisted = (key: string): boolean => hasCondition || (writes.get(key) ?? 0) > 1
@@ -157,6 +179,7 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
       } else if (n.type === 'registered_node') {
         if (n.node_id === 'parts.documents') listStep(n)
         else if (n.node_id === 'parts.judge_batch') judgeStep(n)
+        else if (n.node_id === 'parts.report_file') reportStep(n)
       }
     }
 
@@ -209,6 +232,47 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
         notAsked: [`${result}.notAsked`, 'string[]', 'judgeNotAsked'],
         failedCalls: [`${result}.failedCalls`, 'number', 'judgeFailedCalls'],
         firstError: [`${result}.firstError`, 'JudgeError | undefined', 'judgeFirstError'],
+      }
+      for (const [field, key] of Object.entries(n.output_map ?? {})) {
+        const [expr, ts, role] = outs[field]!
+        write(key, expr, ts, role, j.name)
+      }
+    }
+
+    function reportStep(n: LooseNode): void {
+      const c = n.config ?? {}
+      const j = m.judgements.get(String(c.judgement))!
+      const items = read(n.input_map!.items!)
+      const folder = needDep(m.ports.get(j.def.source.port)!.folderFn, 'DocumentFolder')
+      const store = needDep(`${camel(j.def.records)}Store`, `RecordStore<${j.recordType}>`)
+      const fs = needDep('fs', 'FsBackend')
+      const setting = (key: string): string => needDep(`setting${pascal(key)}`, m.d.settings[key]!.default === undefined ? 'string | undefined' : 'string', member('config', key))
+      const folderValue = setting(String(c.folder_setting))
+      const fileValue = setting(String(c.file_setting))
+      const used = Object.values(n.output_map ?? {}).some((key) => pass === 1 || reads.has(key))
+      const result = pass === 2 && used ? fresh('reported') : ''
+      if (pass === 2) {
+        const dir = fresh('reportFolder')
+        const file = fresh('reportFile')
+        out.push(`// ${oneLine(n.id)}: one report file from the kept answers of ${str(j.name)}, written by the app (parts.report_file, writeReport)`)
+        out.push(`const ${dir} = ${folderValue}`, `if (!${dir}) throw new AppActionError(${str(`No folder is set (${String(c.folder_setting)}). Set it with: config set ${String(c.folder_setting)} <path>`)})`)
+        out.push(`const ${file} = ${fileValue}`, `if (!${file}) throw new AppActionError(${str(`No report file name is set (${String(c.file_setting)}). Set it with: config set ${String(c.file_setting)} <name>`)})`)
+        out.push(`${used ? `const ${result} = ` : ''}await writeReport(${items}, documentJudgeParts(${folder}), ${store}, {`)
+        out.indent()
+        out.push(`fs: ${fs},`, `folder: ${dir},`, `fileName: ${file},`, `title: ${str(String(c.title))},`)
+        if (c.group_by !== undefined) out.push(`groupBy: ${str(String(c.group_by))},`)
+        if (c.items_field !== undefined) out.push(`itemsField: ${str(String(c.items_field))},`)
+        out.dedent()
+        out.push('})')
+      }
+      const outs: Record<string, [string, string, Role]> = {
+        written: [`${result}.written`, 'string', 'reportWritten'],
+        answered: [`${result}.answered`, 'number', 'reportAnswered'],
+        listed: [`${result}.listed`, 'number', 'reportListed'],
+        unanswered: [`${result}.unanswered`, 'number', 'reportUnanswered'],
+        groups: [`${result}.groups`, 'number', 'reportOther'],
+        atomic: [`${result}.atomic`, 'boolean', 'reportOther'],
+        truncated: [`${result}.truncated`, 'boolean', 'reportTruncated'],
       }
       for (const [field, key] of Object.entries(n.output_map ?? {})) {
         const [expr, ts, role] = outs[field]!
@@ -386,6 +450,9 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
     { module: '@buildaharness/runtime', name: 'listDocuments' },
     { module: '@buildaharness/runtime', name: 'judgeBatch' },
     { module: '@buildaharness/runtime', name: 'judgedRecords' },
+    { module: '@buildaharness/runtime', name: 'writeReport' },
+    { module: '@buildaharness/runtime', name: 'AppActionError' },
+    { module: '@buildaharness/runtime', name: 'FsBackend', type: true },
     { module: '@buildaharness/runtime', name: 'documentJudgeParts' },
     { module: '@buildaharness/runtime', name: 'DocumentFolder', type: true },
     { module: '@buildaharness/runtime', name: 'DocumentRef', type: true },
@@ -400,8 +467,12 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
     ]),
   ]
   const imports = importsUsed(code.toString(), candidates)
+  const inputOf = (input.output_schema?.properties ?? {}) as Record<string, InputProp>
   return {
     name,
+    ...(action.description ? { description: action.description } : {}),
+    stop: action.stop,
+    inputs: inputOf,
     file: `actions/${name}.ts`,
     fn: camel(name),
     Pascal,

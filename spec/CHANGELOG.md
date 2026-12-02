@@ -14,6 +14,20 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
   settings, folder and extractor ports, records, judgements, decisions that need a person's yes, hand-written steps.
   Every object is strict (an unknown key is an error). `validateDesign(raw, catalogue)` also checks references against
   the part descriptions and accepts only straight-line and if/else actions of shared parts. No change to FlowSpec.
+- `custom_actions` (an action written by hand: name, description, `input`, `output`; the generator writes a stub that is never
+  overwritten; exports refuse it) and, for the step config of a part's code template, the kinds `setting`, `text`,
+  `list_field` and `group_field` and a list of `optional` keys (used by `parts.report_file`). Both additive.
+
+### Added — `features` in the app design file (G1)
+
+- Top-level `features`: a list of switches, modes (`choices`) and budgets (`min`, `max`, optionally `integer`), each with an `id`
+  (kebab or identifier), `description`, `default` (a switch is off unless it says true), `who` (`user` or `operator`), and optionally
+  `requires` (switches that must be on), `caution`, `locked` (always its default) and `env` (the operator's variable that pins it).
+  Actions and custom actions may declare `needs_features`. The validator checks unique ids, defaults that fit the kind, no
+  circle in `requires`, that referenced ids exist and are switches, that a locked feature has a default and no `env`, that an
+  operator feature has an `env`, and that exports refuse a design with `features`. All additive: a design without them is unchanged,
+  and the generator writes the same files for it. Part descriptions may carry a code template of `use: "wiring"`
+  (`parts.features`, `wiring.features`).
 
 ### Added — `map_nodes`
 

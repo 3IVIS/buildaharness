@@ -64,12 +64,18 @@ export interface PartFailure {
 export interface PartCodegen {
   /** `step.list_documents`: the template's id, `<use>.<name>`. */
   template: string
-  /** step: a node of an action's flow. decision: a part used through a decision, never as a step. */
-  use: 'step' | 'decision'
+  /** step: a node of an action's flow. decision: a part used through a decision, never as a step. wiring: written into the app itself, from a section of the design. */
+  use: 'step' | 'decision' | 'wiring'
   /** The operation (export) the template calls. */
   operation: string
-  /** step only: config keys besides `operation`, and what each names in the design. */
-  config?: Record<string, 'folder_port' | 'judgement'>
+  /**
+   * step only: config keys besides `operation`, and what each names in the design: a folder port, a judgement, a string setting,
+   * a plain text (one line, up to 200 characters), a field of the judgement's answer entry that is a list of objects (`list_field`),
+   * and a scalar field of that entry, or of the elements of the list field when the step names one (`group_field`).
+   */
+  config?: Record<string, 'folder_port' | 'judgement' | 'setting' | 'text' | 'list_field' | 'group_field'>
+  /** step only: the config keys that may be left out; every other key is required. */
+  optional?: string[]
   /** step only: inputs of the operation the design supplies itself (from the port, the judgement), so a flow does not wire them. */
   supplied?: string[]
   /** Port types of the part the design can supply for this use. */

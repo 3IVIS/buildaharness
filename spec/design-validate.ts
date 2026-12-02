@@ -40,9 +40,11 @@ export interface CataloguePart {
 /** One code template of a part (`PartCodegen` of @buildaharness/nodes). */
 export interface CodegenEntry {
   template: string
-  use: 'step' | 'decision'
+  use: 'step' | 'decision' | 'wiring'
   operation: string
-  config?: Record<string, 'folder_port' | 'judgement'>
+  config?: Record<string, 'folder_port' | 'judgement' | 'setting' | 'text' | 'list_field' | 'group_field'>
+  /** The config keys that may be left out; every other key is required. */
+  optional?: string[]
   supplied?: string[]
   provides: string[]
 }
@@ -67,6 +69,15 @@ const stepTemplates = (part: CataloguePart): Record<string, CodegenEntry> =>
 /** The decision template of a part, if it has one. */
 const decisionTemplate = (part: CataloguePart): CodegenEntry | undefined => (part.codegen ?? []).find((c) => c.use === 'decision')
 
+const CONFIG_WHAT: Record<string, string> = {
+  folder_port: 'the name of a folder port',
+  judgement: 'the name of a judgement',
+  setting: 'the name of a string setting',
+  text: 'one line of text',
+  list_field: 'the name of a list in the answer entry of the judgement',
+  group_field: 'the name of a field to group by',
+}
+const REPORT_FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,99}\.(md|txt)$/
 const RESERVED_ACTIONS = ['config', 'help', 'version', 'resolve', 'answer']
 const RESERVED_NAMES = ['constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty']
 const SECRET_PATTERNS = [
@@ -227,12 +238,14 @@ class Checker {
     this.secrets()
     this.names()
     this.settings()
+    this.features()
     this.model()
     this.ports()
     this.records()
     this.judgements()
     this.decisions()
     this.appSteps()
+    this.customActions()
     for (const [name, action] of Object.entries(this.d.actions)) this.action(name, action)
     this.exportRules()
   }
@@ -257,6 +270,7 @@ class Checker {
       ['judgements', Object.keys(this.d.judgements ?? {})],
       ['decisions', Object.keys(this.d.decisions ?? {})],
       ['app_steps', Object.keys(this.d.app_steps ?? {})],
+      ['custom_actions', Object.keys(this.d.custom_actions ?? {})],
     ]
     for (const [group, names] of groups) {
       const seen = new Map<string, string>()
@@ -269,8 +283,110 @@ class Checker {
       }
     }
     for (const name of Object.keys(this.d.actions)) {
+      if (this.d.features && name === 'features') this.bad(`actions.${name}`, '"features" is the command that lists and switches the design\'s features. Choose another name.')
       if (RESERVED_ACTIONS.includes(name)) this.bad(`actions.${name}`, `"${name}" is a command the app already has (${RESERVED_ACTIONS.join(', ')}). Choose another name.`)
     }
+  }
+
+  // -- features ------------------------------------------------------------------
+
+  private features(): void {
+    const features = this.d.features
+    const settingEnvs = new Map(Object.entries(this.d.settings).filter(([, s]) => s.env).map(([name, s]) => [s.env!, `settings.${name}.env`]))
+    for (const [name, action] of [...Object.entries(this.d.actions), ...Object.entries(this.d.custom_actions ?? {})]) {
+      const at = `${this.d.actions[name] === action ? 'actions' : 'custom_actions'}.${name}.needs_features`
+      for (const [i, id] of (action.needs_features ?? []).entries()) {
+        if (!features) {
+          this.bad(at, 'the design has no `features`, so there is nothing for the action to need')
+          break
+        }
+        const f = features.find((x) => x.id === id)
+        if (!f) this.bad(`${at}[${i}]`, `"${id}" is not a feature of the design`)
+        else if (f.kind !== 'switch') this.bad(`${at}[${i}]`, `"${id}" is a ${f.kind}, not a switch: only a switch is on or off`)
+      }
+    }
+    if (!features) return
+    const wiring = this.catalogue.parts.find((p) => p.codegen?.some((c) => c.use === 'wiring' && c.template === 'wiring.features'))
+    if (!wiring) this.bad('features', 'the part descriptions have no part (parts.features) that says how features are written into an app, so this design cannot be generated')
+    const prefix = `${this.d.identity.envPrefix}_`
+    const byId = new Map<string, number>()
+    const envs = new Map<string, string>(settingEnvs)
+    features.forEach((f, i) => {
+      const at = `features[${i}]`
+      if (byId.has(f.id)) this.bad(`${at}.id`, `"${f.id}" is already the id of features[${byId.get(f.id)}]`)
+      else byId.set(f.id, i)
+      const only = (field: 'choices' | 'min' | 'max' | 'integer', kind: string): void => {
+        if (f[field] !== undefined && f.kind !== kind) this.bad(`${at}.${field}`, `only a ${kind} has ${field}`)
+      }
+      only('choices', 'mode')
+      only('min', 'budget')
+      only('max', 'budget')
+      only('integer', 'budget')
+      if (f.kind === 'switch') {
+        if (f.default !== undefined && typeof f.default !== 'boolean') this.bad(`${at}.default`, 'a switch default is true or false')
+      } else if (f.kind === 'mode') {
+        if (!f.choices) this.bad(`${at}.choices`, 'a mode needs its choices')
+        if (f.default === undefined) this.bad(`${at}.default`, 'a mode needs a default, one of its choices')
+        else if (typeof f.default !== 'string' || (f.choices && !f.choices.includes(f.default))) this.bad(`${at}.default`, `${JSON.stringify(f.default)} is not one of the choices${f.choices ? ` (${f.choices.join(', ')})` : ''}`)
+        if (f.choices && new Set(f.choices).size !== f.choices.length) this.bad(`${at}.choices`, 'has a choice twice')
+      } else {
+        if (f.min === undefined || f.max === undefined) this.bad(`${at}.${f.min === undefined ? 'min' : 'max'}`, 'a budget needs min and max')
+        else if (f.min > f.max) this.bad(`${at}.min`, `${f.min} is above max (${f.max})`)
+        if (f.default === undefined) this.bad(`${at}.default`, 'a budget needs a default number')
+        else if (typeof f.default !== 'number' || (f.min !== undefined && f.max !== undefined && (f.default < f.min || f.default > f.max))) this.bad(`${at}.default`, `${JSON.stringify(f.default)} is not a number between min and max`)
+        else if (f.integer && !Number.isInteger(f.default)) this.bad(`${at}.default`, `${f.default} is not a whole number`)
+      }
+      if (f.locked) {
+        if (f.default === undefined) this.bad(`${at}.default`, 'a locked feature must say its default: it always has that value')
+        if (f.env) this.bad(`${at}.env`, 'a locked feature cannot be pinned: nothing can change it')
+      }
+      if (f.env) {
+        if (!f.env.startsWith(prefix)) this.bad(`${at}.env`, `must start with ${prefix}, the identity's envPrefix`)
+        const other = envs.get(f.env)
+        if (other) this.bad(`${at}.env`, `${f.env} is already the variable of ${other}`)
+        else envs.set(f.env, `${at}.env`)
+      } else if (f.who === 'operator' && !f.locked) this.bad(`${at}.env`, 'an operator feature needs the environment variable that sets it: otherwise nobody can change it')
+    })
+    // requires: the features exist, are switches, and do not go round in a circle
+    const edges = new Map<string, string[]>()
+    features.forEach((f, i) => {
+      const ok: string[] = []
+      for (const [j, id] of (f.requires ?? []).entries()) {
+        const at = `features[${i}].requires[${j}]`
+        const target = features.find((x) => x.id === id)
+        if (id === f.id) this.bad(at, `"${id}" is the feature itself`)
+        else if (!target) this.bad(at, `"${id}" is not a feature of the design`)
+        else if (target.kind !== 'switch') this.bad(at, `"${id}" is a ${target.kind}: only a switch can be required (it is on or off)`)
+        else ok.push(id)
+      }
+      edges.set(f.id, ok)
+    })
+    const state = new Map<string, 1 | 2>()
+    const reported = new Set<string>()
+    const walk = (id: string, trail: string[]): void => {
+      if (state.get(id) === 2) return
+      if (state.get(id) === 1) {
+        const ring = trail.slice(trail.indexOf(id))
+        const first = ring.map((x) => byId.get(x)!).sort((a, b) => a - b)[0]!
+        if (!reported.has(String(first))) {
+          reported.add(String(first))
+          this.bad(`features[${byId.get(id)}].requires`, `go round in a circle: ${[...ring, id].join(' -> ')}`)
+        }
+        return
+      }
+      state.set(id, 1)
+      for (const next of edges.get(id) ?? []) walk(next, [...trail, id])
+      state.set(id, 2)
+    }
+    for (const f of features) walk(f.id, [])
+    // a default that is on must not need what is off by default
+    features.forEach((f, i) => {
+      if (f.kind !== 'switch' || f.default !== true) return
+      for (const id of edges.get(f.id) ?? []) {
+        const need = features.find((x) => x.id === id)!
+        if (need.default !== true) this.bad(`features[${i}].default`, `is on, but it requires "${id}", which is off by default`)
+      }
+    })
   }
 
   // -- settings and model ------------------------------------------------------
@@ -456,6 +572,17 @@ class Checker {
   private appSteps(): void {
     for (const [name, step] of Object.entries(this.d.app_steps ?? {})) {
       for (const r of step.output.required ?? []) if (!step.output.properties[r]) this.bad(`app_steps.${name}.output.required`, `"${r}" is not a property`)
+    }
+  }
+
+  private customActions(): void {
+    for (const [name, action] of Object.entries(this.d.custom_actions ?? {})) {
+      const at = `custom_actions.${name}`
+      if (RESERVED_ACTIONS.includes(name)) this.bad(at, `"${name}" is a command the app already has (${RESERVED_ACTIONS.join(', ')}). Choose another name.`)
+      if (this.d.actions[name]) this.bad(at, `"${name}" is also in actions: an action is a flow or a custom action, not both`)
+      for (const side of ['input', 'output'] as const) {
+        for (const r of action[side].required ?? []) if (!action[side].properties[r]) this.bad(`${at}.${side}.required`, `"${r}" is not a property`)
+      }
     }
   }
 
@@ -703,18 +830,41 @@ class Checker {
 
     let port: string | undefined
     let judgement: DesignJudgement | undefined
-    for (const [key, kind] of Object.entries((template.config ?? {}))) {
+    const wants = Object.entries(template.config ?? {})
+    const named = (key: string): string | undefined => (typeof config[key] === 'string' ? (config[key] as string) : undefined)
+    // the judgement first: a field is a field of its answer entry
+    for (const [key, kind] of [...wants.filter(([, k]) => k === 'judgement'), ...wants.filter(([, k]) => k !== 'judgement')]) {
       const v = config[key]
-      if (typeof v !== 'string') { this.bad(`${at}.config.${key}`, `is required: the name of a ${kind === 'folder_port' ? 'folder port' : 'judgement'}`); continue }
+      if (v === undefined && (template.optional ?? []).includes(key)) continue
+      if (typeof v !== 'string') { this.bad(`${at}.config.${key}`, `is required: ${CONFIG_WHAT[kind]}`); continue }
+      const where = `${at}.config.${key}`
       if (kind === 'folder_port') {
-        if (!this.folderPort(v)) this.bad(`${at}.config.${key}`, `"${v}" is not a folder port`)
+        if (!this.folderPort(v)) this.bad(where, `"${v}" is not a folder port`)
         else port = v
-      } else {
+      } else if (kind === 'judgement') {
         const j = this.d.judgements?.[v]
-        if (!j) this.bad(`${at}.config.${key}`, `"${v}" is not in judgements`)
+        if (!j) this.bad(where, `"${v}" is not in judgements`)
         else judgement = j
+      } else if (kind === 'setting') {
+        const s = this.d.settings[v]
+        if (!s) this.bad(where, `"${v}" is not a setting`)
+        else if (s.type !== 'string' || s.secret) this.bad(where, `"${v}" must be a string setting that is not a secret`)
+      } else if (kind === 'text') {
+        if (v.trim() === '' || v.length > 200 || /[\u0000-\u001f\u007f\u2028\u2029]/.test(v)) this.bad(where, 'must be one line of text, up to 200 characters')
+      } else if (judgement) {
+        const props = judgement.entry.properties as Record<string, { type: string; items?: { properties: Record<string, { type: string }> } }>
+        if (kind === 'list_field') {
+          if (props[v]?.type !== 'array') this.bad(where, `"${v}" is not a list in the answer entry of the judgement (lists: ${Object.keys(props).filter((k) => props[k]!.type === 'array').join(', ') || 'none'})`)
+        } else {
+          const listKey = wants.find(([, k]) => k === 'list_field')?.[0]
+          const list = listKey === undefined ? undefined : named(listKey)
+          const fields = list === undefined ? props : props[list]?.items?.properties
+          if (list !== undefined && !fields) continue // the list field is already reported
+          if (!fields?.[v] || fields[v]!.type === 'array') this.bad(where, `"${v}" is not a single value of ${list === undefined ? 'the answer entry' : `the elements of "${list}"`} (fields: ${Object.keys(fields ?? {}).filter((k) => fields![k]!.type !== 'array').join(', ')})`)
+        }
       }
     }
+    if (part.id === 'parts.report_file') this.reportFile(config, judgement, at)
     this.requiredPorts(part, template.provides, `${at}.node_id`)
     const callsModel = part.modelCalls !== '0'
     if (callsModel && !this.d.model) this.bad(`${at}.node_id`, `"${part.id}" calls a model, and the design has no \`model\` with a spending cap`)
@@ -730,7 +880,7 @@ class Checker {
       if (!stateKey || !stateProps[stateKey]) continue
       if (!typesAgree(stateType(stateKey), asObject(props[key]).type)) this.bad(`${at}.input_map.${key}`, `"${stateKey}" is a ${JSON.stringify(stateType(stateKey))} but "${key}" takes a ${String(asObject(props[key]).type)}`)
       if (this.taintedKeys.get(stateKey) && callsModel) this.bad(`${at}.input_map.${key}`, `"${stateKey}" holds the paths a listing skipped. They are for the person, never for a model.`)
-      if (part.id === 'parts.judge_batch' && key === 'items') {
+      if ((part.id === 'parts.judge_batch' || part.id === 'parts.report_file') && key === 'items') {
         const origin = origins.get(stateKey)
         if (!origin) this.bad(`${at}.input_map.items`, `"${stateKey}" must be the documents listed by a parts.documents step: only documents reach a judgement wrapped`)
         else if (judgement && origin.port !== judgement.source.port) this.bad(`${at}.input_map.items`, `the documents come from the folder port "${origin.port}" but the judgement reads "${judgement.source.port}"`)
@@ -753,12 +903,32 @@ class Checker {
     }
   }
 
+  /** What only a report step needs: its file must not become one of the documents the judgement reads. */
+  private reportFile(config: Record<string, unknown>, judgement: DesignJudgement | undefined, at: string): void {
+    const fileKey = typeof config.file_setting === 'string' ? config.file_setting : undefined
+    const folderKey = typeof config.folder_setting === 'string' ? config.folder_setting : undefined
+    const file = fileKey ? this.d.settings[fileKey] : undefined
+    if (file?.default !== undefined && !(typeof file.default === 'string' && REPORT_FILE_NAME.test(file.default) && !file.default.includes('..'))) {
+      this.bad(`${at}.config.file_setting`, `the default of "${fileKey}" must be a plain file name ending in .md or .txt`)
+    }
+    const source = judgement ? this.folderPort(judgement.source.port) : undefined
+    if (!source || !folderKey || source.root_setting !== folderKey) return
+    // the report goes into the folder the judgement reads: it would be listed, and judged, on the next run
+    const name = typeof file?.default === 'string' ? file.default : undefined
+    const hidden = name !== undefined && (source.exclude?.includes(name) || !source.extensions.some((e) => name.toLowerCase().endsWith(e)))
+    if (!hidden) {
+      this.bad(`${at}.config.file_setting`, `the report is written into the folder the judgement reads ("${folderKey}"), so the next listing would find it and a model would judge it. Give "${fileKey ?? 'the file setting'}" a default that is in the \`exclude\` of the port "${judgement!.source.port}", or has an extension the port does not read`)
+    }
+  }
+
   // -- exports -----------------------------------------------------------------
 
   private exportRules(): void {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
+    if (this.d.features) this.bad('features', 'exports do not carry features: an exported flow has no settings of its own to switch them with. Remove `features` (and `needs_features`) to export, or use the generated project')
     if (Object.keys(this.d.app_steps ?? {}).length) this.bad('app_steps', 'exports refuse a hand-written step: an export is made from the design alone, and would lack it')
+    for (const name of Object.keys(this.d.custom_actions ?? {})) this.bad(`custom_actions.${name}`, 'exports refuse a hand-written action: an export is made from the design alone, and would lack its body')
     const used: [string, string][] = []
     for (const [name, action] of Object.entries(this.d.actions)) {
       for (const [i, n] of (action.flow.nodes as unknown as LooseNode[]).entries()) if (n.type === 'registered_node' && n.node_id) used.push([n.node_id, `actions.${name}.flow.nodes[${i}].node_id`])

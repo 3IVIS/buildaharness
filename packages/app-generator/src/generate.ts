@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { validateDesign, type PartCatalogue } from '@buildaharness/flow-spec/design'
 import { parseCase } from '@buildaharness/runtime/testkit'
 import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFile, portsFile, settingsFile } from './emit-core.js'
+import { compileCustom } from './emit-custom.js'
+import { featuresFile } from './emit-features.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
 import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vitestConfig } from './emit-project.js'
 import { appTestFile, casesTestFile, cliTestFile } from './emit-tests.js'
@@ -18,6 +20,8 @@ export interface GeneratedFile {
   /** Relative to the project folder, with `/`. */
   path: string
   content: string
+  /** A stub of an action the person writes (`custom_actions`): written once, never overwritten, and reported by `--check` as present or not. */
+  yours?: true
 }
 
 /** A behaviour case file of the design: its name and its text. */
@@ -67,7 +71,7 @@ function checkCases(m: ReturnType<typeof buildModel>, cases: readonly CaseFile[]
     try {
       const parsed = parseCase(c.text)
       parsed.steps.forEach((step, i) => {
-        if ('run' in step && !m.d.actions[step.run]) issues.push({ path: `${at}.steps[${i}].run`, message: `"${step.run}" is not an action of the design` })
+        if ('run' in step && !m.d.actions[step.run] && !m.d.custom_actions?.[step.run]) issues.push({ path: `${at}.steps[${i}].run`, message: `"${step.run}" is not an action of the design` })
         if ('decide' in step && !m.hasDecisions) issues.push({ path: `${at}.steps[${i}].decide`, message: 'the design has no decision to answer' })
       })
     } catch (e) {
@@ -103,7 +107,10 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   const designText = `${JSON.stringify(design, null, 2)}\n`
   const designSha = createHash('sha256').update(designText).digest('hex')
 
-  const actions: ActionCode[] = Object.entries(d.actions).map(([name, action]) => compileAction(m, name, action, header))
+  const actions: ActionCode[] = [
+    ...Object.entries(d.actions).map(([name, action]) => compileAction(m, name, action, header)),
+    ...Object.entries(d.custom_actions ?? {}).map(([name, action]) => compileCustom(name, action, header)),
+  ]
   const files: GeneratedFile[] = []
   const add = (path: string, content: string): void => void files.push({ path, content })
 
@@ -120,10 +127,14 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   add('src/settings.ts', settingsFile(m, header))
   add('src/ports.ts', portsFile(m, header))
   if (m.hasModel) add('src/model.ts', modelFile(m, header))
+  if (m.hasFeatures) add('src/features.ts', featuresFile(m, header))
   for (const j of m.judgements.values()) add(`src/judgements/${j.file}.ts`, judgementFile(j, header))
   for (const mv of m.moves.values()) add(`src/decisions/${mv.file}.ts`, moveFile(mv, header))
   if (m.hasDecisions) add('src/decisions/approvals.ts', approvalsFile(m, header))
-  for (const a of actions) add(`src/${a.file}`, a.text)
+  for (const a of actions) {
+    add(`src/${a.file}`, a.text)
+    if (a.custom) files[files.length - 1]!.yours = true
+  }
   add('src/app.ts', appFile(m, actions, header))
   add('src/render.ts', renderFile(m, actions, header))
   add('src/cli.ts', cliFile(m, actions, header))

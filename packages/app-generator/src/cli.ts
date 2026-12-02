@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // buildaharness-generate <design.json> --out <folder>
 import { realpathSync } from 'node:fs'
+import { access } from 'node:fs/promises'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { generateFromFile } from './from-file.js'
@@ -13,7 +15,9 @@ const USAGE = `buildaharness-generate <design.json> --out <folder>
 Writes a standalone TypeScript project from an app design file (<id>.app.json).
 
   -o, --out <folder>   where to write it: a new or empty folder. Nothing is ever overwritten.
-      --check          only check that the design can be generated; write nothing
+      --check          only check that the design can be generated; write nothing. With --out <existing project>, also says
+                       whether each action the design declares as written by hand (custom_actions) is present there: that
+                       file is yours, written once as a stub and never overwritten
   -h, --help
   -v, --version
 
@@ -36,7 +40,14 @@ export async function main(argv: string[], write: (text: string) => void = (t) =
   }
   try {
     const { files, id } = await generateFromFile(positionals[0]!)
-    if (values.check) return write(`${id}: the design can be generated (${files.length} files). Nothing was written.\n`), 0
+    if (values.check) {
+      const yours: string[] = []
+      for (const f of files.filter((x) => x.yours)) {
+        const present = values.out ? await access(join(values.out, f.path)).then(() => true, () => false) : undefined
+        yours.push(`  ${f.path}: yours (written once as a stub, never overwritten)${present === undefined ? '' : present ? ': present' : ': not there yet'}\n`)
+      }
+      return write(`${id}: the design can be generated (${files.length} files). Nothing was written.\n${yours.join('')}`), 0
+    }
     await writeProject(files, values.out!)
     write(`${id}: wrote ${files.length} files to ${values.out}\nNext: cd ${values.out} && npm install && npm test\n`)
     return 0

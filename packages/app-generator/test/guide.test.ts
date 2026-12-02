@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The guide (docs/app-from-parts/README.md) is what a newcomer builds from. Its first design and case are generated here, so the
 // guide cannot drift from what the generator accepts, and the generated cases run against the generated app's own tests elsewhere.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -26,6 +26,31 @@ describe('the guide', () => {
     const kase = jsonAfter('cases/01-keeps-and-drops.json', '{ "case_version"')
     const files = generateProject(design, { cases: [{ name: '01-keeps-and-drops.json', text: JSON.stringify(kase) }] })
     expect(files.map((f) => f.path)).toContain('src/actions/check.ts')
+  })
+
+  it('report step and custom action it shows are accepted by the generator', () => {
+    const design = JSON.parse(readFileSync(join(here, 'fixtures/meeting-digest/meeting-digest.app.json'), 'utf8'))
+    expect(design.actions.digest.flow.nodes.find((n: { id: string }) => n.id === 'report')).toEqual(jsonAfter('### A report file', '{ "id": "report"'))
+    // the custom action block is the inside of an object: wrap it
+    const from = guide.indexOf('### An action you write yourself')
+    const open = guide.indexOf('```json\n"custom_actions"', from)
+    const block = guide.slice(open + '```json\n'.length, guide.indexOf('\n```', open))
+    design.custom_actions = JSON.parse(`{${block}}`).custom_actions
+    const cases = readdirSync(join(here, 'fixtures/meeting-digest/cases')).map((name) => ({ name, text: readFileSync(join(here, 'fixtures/meeting-digest/cases', name), 'utf8') }))
+    expect(generateProject(design, { cases }).map((f) => f.path)).toContain('src/actions/archive-old.ts')
+  })
+
+  it('feature switches it shows are accepted by the generator', () => {
+    const design = JSON.parse(readFileSync(join(here, 'fixtures/switches/switch-demo.app.json'), 'utf8'))
+    const from = guide.indexOf('### Feature switches')
+    const open = guide.indexOf('```json\n"features"', from)
+    const block = guide.slice(open + '```json\n'.length, guide.indexOf('\n```', open))
+    design.features = JSON.parse(`{${block}}`).features
+    design.custom_actions['ask-first'].needs_features = ['hypotheses']
+    design.custom_actions['review-answer'].needs_features = ['reviewer-revision']
+    const files = generateProject(design, { cases: [] })
+    expect(files.map((f) => f.path)).toContain('src/features.ts')
+    expect(files.find((f) => f.path === 'src/features.ts')!.content).toContain("'approval-staging'")
   })
 
   it('names every command it shows', () => {

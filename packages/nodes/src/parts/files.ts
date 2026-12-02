@@ -6,6 +6,7 @@ const folderInputs = obj({ root: str, extensions: list(str), maxFiles: num, maxD
 const folderCode = [code('fs', 'The folder\'s files (FsBackend: readTextFile(path) → text or undefined, writeTextFile(path, text), removeFile, mkdir, readDir; optional realpath and stat); it needs stat, and realpath to see links.', 'FsBackend'), optional('extractors', 'Readers for other formats by extension, e.g. Word: (path, ref) => text.'), optional('mayRead', 'The permission rule, asked before a document is listed or read.', 'DocumentGate')]
 
 const DECISION_CASES = 'adapter/tests/test_export_app_design_decisions.py'
+const DIGEST_CASES = 'adapter/tests/test_export_app_design_digest.py'
 const DECISION_CASES_MASTRA = 'adapter/tests/test_export_app_design_decisions_mastra.py'
 
 export const filesParts = [
@@ -71,6 +72,56 @@ export const filesParts = [
     outsideText: [{ field: 'document', wrapped: false }, { field: 'text', wrapped: true }],
     limits: 'No Word or PDF reader here: give `extractors`. Text files only through the backend; a file with a NUL byte or U+FFFD is `not text`. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is a hash of the document text by default, so any edit within maxChars is noticed (it reads each document once more); basis \'size\' compares the file size alone, and then an edit that keeps the size is not noticed. A record kept under one basis is judged again once under the other.',
     docs: note('Documents of a folder'),
+  }),
+  part({
+    id: 'parts.report_file',
+    // Run through the exported digest action of the meeting-digest design: grouped by owner, a note with no answer counted, a changed note counted
+    // not listed, a model's markup kept inside one line, and the report not listed as a note (test_export_app_design_digest.py, all four frameworks).
+    support: { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' },
+    supportCases: { langgraph: DIGEST_CASES, crewai: DIGEST_CASES, mastra: DIGEST_CASES, microsoft_agent_framework: DIGEST_CASES },
+    description: 'One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['buildReport', 'writeReport'], types: ['ReportOptions', 'ReportFileOptions', 'ReportRow', 'ReportText', 'ReportResult'] },
+    operations: [
+      {
+        export: 'writeReport',
+        description: 'Reads the records that are on their items\' current basis (judgedRecords), builds the report and writes it as `<folder>/<fileName>`. Items with no current record are counted, not listed. Replaces a report the app wrote earlier; refuses any other file of that name.',
+        input: obj({ items: list(documentRef), folder: str, fileName: str, title: str, groupBy: str, itemsField: str }, ['items', 'folder', 'fileName', 'title']),
+        code: [
+          code('spec', 'The item\'s id and basis: the one the judgement used (documentJudgeParts).'),
+          code('store', 'The record store that holds the answers (RecordStore).', 'RecordStore'),
+          code('fs', 'The folder\'s files (FsBackend); it needs stat, and rename for an atomic write. Without rename the file is written in place.', 'FsBackend'),
+        ],
+        output: obj({ written: str, answered: num, listed: num, unanswered: num, groups: num, atomic: bool, truncated: bool }, ['written', 'answered', 'listed', 'unanswered', 'groups', 'atomic', 'truncated']),
+        returns: 'ReportResult',
+      },
+      {
+        export: 'buildReport',
+        description: 'The report text alone, from rows of {id, record}: no file is touched.',
+        input: obj({ rows: list(obj({ id: str, record: {} }, ['id', 'record'])), unanswered: num, title: str, groupBy: str, itemsField: str }, ['rows', 'unanswered', 'title']),
+        code: [],
+        output: obj({ text: str, answered: num, listed: num, unanswered: num, groups: num, truncated: bool }, ['text', 'answered', 'listed', 'unanswered', 'groups', 'truncated']),
+        returns: 'ReportText',
+      },
+    ],
+    ports: [port('fs', 'FsBackend', 'The folder\'s files.', { nodePort: 'files' })],
+    effects: effects('reversible', ['one report file in the folder: a report the app wrote earlier is replaced; any other file is refused']),
+    failure: closed('Throws for a file name that is not a plain .md or .txt name, a folder that is not a full path or does not exist, a target that is a folder, a link that leads out of the folder, an existing file that is not a report the app wrote, or a write that fails (the old report stays whole and the temp file is removed).', ['Error', 'PathOutsideWorkspaceError']),
+    codegen: [
+      {
+        template: 'step.write_report',
+        use: 'step',
+        operation: 'writeReport',
+        config: { judgement: 'judgement', folder_setting: 'setting', file_setting: 'setting', title: 'text', group_by: 'group_field', items_field: 'list_field' },
+        optional: ['group_by', 'items_field'],
+        supplied: ['folder', 'fileName', 'title', 'groupBy', 'itemsField'],
+        provides: ['FsBackend'],
+      },
+    ],
+    outsideText: [{ field: 'text', wrapped: false }],
+    limits: 'Reports only on kept judgement records. The model\'s words are data in it, cleaned of line breaks, hidden characters and markup and cut at 500 characters; the text, the folder and the file name come from the app. One group level. The first line is a marker comment: a file without it is never replaced. Cut at 1,000,000 characters (`truncated`).',
+    docs: note('Report file'),
   }),
   part({
     id: 'parts.file_move',

@@ -1,5 +1,8 @@
 // @vitest-environment node
 // Design 5, "Exports in addition": always an error with the design path of the problem, never a stub or a silent drop.
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ExportError, loadPartCatalogue } from '../src/index.js'
 import { docTriage, exportDesign, notes } from './designs.js'
@@ -95,11 +98,22 @@ describe('what an export cannot say', () => {
     expect(paths(refused(d))).toEqual(['judgements.needs_action.entry.properties.score'])
   })
 
-  it('refuses a list in an answer entry and a string length limit: the export\'s answer checker reads flat scalars only (the app can)', () => {
+  it('refuses an enum on a number inside a list of an answer entry', () => {
     const d = docTriage()
-    d.judgements.needs_action.entry.properties.items = { type: 'array', items: { type: 'object', properties: { what: { type: 'string' } } } }
+    d.judgements.needs_action.entry.properties.items = { type: 'array', items: { type: 'object', properties: { score: { type: 'integer', enum: ['1', '2'] } } } }
+    expect(paths(refused(d))).toEqual(['judgements.needs_action.entry.properties.items.items.properties.score'])
+  })
+
+  it.each(['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework'] as const)('exports a list and length limits in an answer entry in %s: the checker the compilers write reads them', (runtime) => {
+    const d = docTriage()
+    d.judgements.needs_action.entry.properties.items = { type: 'array', maxItems: 20, items: { type: 'object', required: ['what'], properties: { what: { type: 'string' }, due: { type: 'string', maxLength: 40 } } } }
     d.judgements.needs_action.entry.properties.summary = { type: 'string', maxLength: 200 }
-    expect(paths(refused(d))).toEqual(['judgements.needs_action.entry.properties.items', 'judgements.needs_action.entry.properties.summary.maxLength'])
+    const r = exportDesign(d, { runtime, ...shipped() })
+    const manifest = JSON.parse(r.files.find((f) => f.path === 'manifest.json')!.content)
+    const entries = manifest.nodes.find((n: { id: string }) => n.id.endsWith('.judge')).output.properties.entries.items.properties
+    expect(entries.summary.maxLength).toBe(200)
+    expect(entries.items.maxItems).toBe(20)
+    expect(entries.items.items.properties.due.maxLength).toBe(40)
   })
 
   it('warns when the answer has no limit, and the export sets one', () => {
@@ -143,5 +157,35 @@ describe('--only', () => {
     const d = docTriage()
     d.app_steps = { custom: { description: 'a step', input: { type: 'object', properties: {} }, output: { type: 'object', properties: {} } } }
     expect(paths(refused(d, { runtime: 'langgraph', only: ['list'] }))).toEqual(['app_steps'])
+  })
+})
+
+describe('the report part and actions written by hand', () => {
+  const digest = (): Record<string, any> =>
+    JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../app-generator/test/fixtures/meeting-digest/meeting-digest.app.json'), 'utf8'))
+
+  it.each(['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework'] as const)('exports a design with a report step in %s as a code step of the shared parts', (runtime) => {
+    const r = exportDesign(digest(), { runtime, ...shipped() })
+    const flow = JSON.parse(r.files.find((f) => f.path === 'flows/digest.flow.json')!.content)
+    expect(flow.nodes.find((n: { id: string }) => n.id === 'report').node_id).toBe('meeting-digest.report_file.digest.report')
+    expect(r.files.find((f) => f.path === 'manifest.json')!.content).toContain('"meeting-digest.report_file.digest.report"')
+    expect(r.files.find((f) => f.path === 'host/steps.ts')!.content).toContain('"reports"')
+  })
+
+  it('refuses a report step that names a part of another support: the catalogue says what the exporter may use', () => {
+    const catalogue = loadPartCatalogue()
+    const edited = JSON.parse(JSON.stringify(catalogue)) as ReturnType<typeof loadPartCatalogue>
+    const part = (edited as unknown as { parts: { id: string; support: Record<string, string> }[] }).parts.find((p) => p.id === 'parts.report_file')!
+    part.support.langgraph = 'missing'
+    const e = refused(digest(), { runtime: 'langgraph', catalogue: edited })
+    expect(e.issues[0]!.message).toContain('"parts.report_file" is not supported in langgraph (support: missing)')
+  })
+
+  it('refuses an action written by hand: an export is made from the design alone', () => {
+    const d = docTriage() as Record<string, any>
+    d.custom_actions = { archive: { description: 'x', input: { type: 'object', properties: {} }, output: { type: 'object', properties: {} } } }
+    const e = refused(d, { runtime: 'langgraph', ...shipped() })
+    expect(paths(e)).toEqual(['custom_actions.archive'])
+    expect(e.issues[0]!.message).toContain('hand-written action')
   })
 })

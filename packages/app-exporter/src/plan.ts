@@ -1,6 +1,6 @@
 // What the steps of an export are configured with, read from a validated design, and the refusals that are the exporter's own.
 import type { AppDesign } from '@buildaharness/flow-spec/design'
-import type { EntryProperty, StepsDesign, StepsJudgement, StepsMove, StepsPort, StepsUndo } from './lib/steps-lib.js'
+import type { EntryProperty, StepsDesign, StepsJudgement, StepsMove, StepsPort, StepsReport, StepsUndo } from './lib/steps-lib.js'
 import type { Issue } from './errors.js'
 
 /** Used when a judgement does not say; an export needs a limit. Said in the README. */
@@ -14,6 +14,9 @@ export interface StepsPlan {
   warnings: string[]
   issues: Issue[]
 }
+
+/** The key of the step that writes the report of an action's node. */
+export const reportKey = (action: string, node: string): string => `${action}.${node}`
 
 /** The environment variable of a setting: the one the design names, else the app's prefix and the setting's name. */
 export function envOf(d: AppDesign, setting: string): string {
@@ -50,13 +53,13 @@ export function planSteps(d: AppDesign): StepsPlan {
 
   const judgements: Record<string, StepsJudgement> = {}
   for (const [name, j] of Object.entries(d.judgements ?? {})) {
+    const scalar = (p: { type: string; enum?: string[] }, path: string): void => {
+      if (p.enum && p.type !== 'string') bad(path, `an enum on a ${p.type} cannot be checked by an export; give the property type "string"`)
+    }
     for (const [key, p] of Object.entries(j.entry.properties)) {
       if (p.type === 'array') {
-        bad(`judgements.${name}.entry.properties.${key}`, 'a list in an answer entry cannot be checked by an export yet: only the app checks it. Use flat properties for an export')
-        continue
-      }
-      if (p.maxLength !== undefined) bad(`judgements.${name}.entry.properties.${key}.maxLength`, 'a length limit cannot be checked by an export yet: only the app checks it')
-      if (p.enum && p.type !== 'string') bad(`judgements.${name}.entry.properties.${key}`, `an enum on a ${p.type} cannot be checked by an export; give the property type "string"`)
+        for (const [k, q] of Object.entries(p.items.properties)) scalar(q, `judgements.${name}.entry.properties.${key}.items.properties.${k}`)
+      } else scalar(p, `judgements.${name}.entry.properties.${key}`)
     }
     if (j.max_tokens === undefined) warnings.push(`judgements.${name}.max_tokens is not set: the export limits an answer to ${DEFAULT_MAX_TOKENS} tokens.`)
     judgements[name] = {
@@ -100,11 +103,32 @@ export function planSteps(d: AppDesign): StepsPlan {
     }
   }
 
+  // a report file for every step of an action that writes one
+  const reports: Record<string, StepsReport> = {}
+  const settingOf = (key: string): { env: string; setting: string; default?: string } => {
+    const def = d.settings[key]?.default
+    return { env: envOf(d, key), setting: key, ...(typeof def === 'string' ? { default: def } : {}) }
+  }
+  for (const [action, a] of Object.entries(d.actions)) {
+    for (const n of a.flow.nodes as unknown as Record<string, any>[]) {
+      if (n.type !== 'registered_node' || n.node_id !== 'parts.report_file') continue
+      const c = (n.config ?? {}) as Record<string, unknown>
+      reports[reportKey(action, String(n.id))] = {
+        judgement: String(c.judgement),
+        folder: settingOf(String(c.folder_setting)),
+        file: settingOf(String(c.file_setting)),
+        title: String(c.title),
+        ...(c.group_by !== undefined ? { groupBy: String(c.group_by) } : {}),
+        ...(c.items_field !== undefined ? { itemsField: String(c.items_field) } : {}),
+      }
+    }
+  }
+
   // `partial` for every framework the exporter writes, so a flow lowered for one compiles for another from the same manifest.
   const support: StepsDesign['support'] = { langgraph: 'partial', crewai: 'partial', mastra: 'partial', microsoft_agent_framework: 'partial' }
 
   return {
-    steps: { appId: d.identity.id, dataEnv: `${d.identity.envPrefix}_DATA_DIR`, ports, judgements, decisions, support },
+    steps: { appId: d.identity.id, dataEnv: `${d.identity.envPrefix}_DATA_DIR`, ports, judgements, decisions, ...(Object.keys(reports).length ? { reports } : {}), support },
     warnings,
     issues,
   }

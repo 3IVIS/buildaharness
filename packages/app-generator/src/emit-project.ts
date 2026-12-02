@@ -1,4 +1,5 @@
 // The files around the code: package.json, TypeScript and test settings, .gitignore, README, and the copy of the design.
+import { featuresReadme } from './emit-features.js'
 import type { ActionCode } from './flow.js'
 import type { Model } from './model.js'
 import { GENERATOR_NAME, GENERATOR_VERSION, LIBRARIES } from './version.js'
@@ -76,15 +77,23 @@ export function readme(m: Model, actions: ActionCode[], caseCount: number): stri
   lines.push('## Run it', '', '```', 'npm install', 'npm run build', `node dist/main.js config set ${[...m.ports.values()][0]?.port.root_setting ?? '<setting>'} <value>`, ...(d.model ? [`node dist/main.js config set ${d.model.key_setting} <your key>`] : []), `node dist/main.js ${actions[0]?.name ?? '--help'}`, '```', '')
   lines.push('## Commands', '', row(['command', 'what it does', 'stop']), row(['---', '---', '---']))
   for (const a of actions) {
-    const action = d.actions[a.name]!
-    lines.push(row([`\`${a.name}\``, action.description ?? '', action.stop]))
+    lines.push(row([`\`${a.name}\``, a.description ?? '', a.stop]))
   }
-  lines.push(row(['`config get [key]`, `config set <key> <value>`', 'show or change a setting; a secret is never shown', 'none']), '')
+  lines.push(row(['`config get [key]`, `config set <key> <value>`', 'show or change a setting; a secret is never shown', 'none']))
+  if (m.hasFeatures) lines.push(row(['`features list`, `features on|off <id>`, `features set <id> <value>`, `features reset [id]`', 'show or change the design\'s features; a pinned, locked or operator feature is refused with the reason', 'none']))
+  lines.push('')
+  const custom = actions.filter((a) => a.custom)
+  if (custom.length) {
+    lines.push('## Actions written by hand', '', 'The design declares these actions, and the generator wrote a stub for each. The stub fails until you write the action; the file is yours, and the generator never overwrites it.', '')
+    for (const a of custom) lines.push(`- \`${a.name}\`: \`src/${a.file}\``)
+    lines.push('')
+  }
   lines.push('## Settings', '', row(['setting', 'type', 'default', 'environment variable', 'help']), row(['---', '---', '---', '---', '---']))
   for (const [key, s] of Object.entries(d.settings)) {
     lines.push(row([`\`${key}\``, s.type + (s.secret ? ' (secret)' : ''), s.default === undefined ? '' : JSON.stringify(s.default), s.env ? `\`${s.env}\`` : '', s.help ?? '']))
   }
   lines.push('', `Settings are kept in \`~/.buildaharness/${id}/config.json\`; a variable overrides the file. A secret is stored there, so keep that folder private.`, '')
+  if (m.hasFeatures) lines.push(...featuresReadme(m, actions))
   if (m.hasDecisions) {
     lines.push('## Decisions', '', 'Nothing that changes files happens on its own. The action puts the change up as a decision; the command line shows exactly what will change and asks. Approving applies only what was shown, and only if the files are still as they were shown.', '')
     for (const mv of m.moves.values()) {
@@ -95,6 +104,7 @@ export function readme(m: Model, actions: ActionCode[], caseCount: number): stri
   lines.push('## Tests', '', '```', 'npm test', '```', '', `The tests use a scripted model and no network. \`test/cases.test.ts\` runs the ${caseCount} behaviour case${caseCount === 1 ? '' : 's'} in \`cases/\` (copied from the design) through the app interface; \`test/cli.test.ts\` and \`test/app.test.ts\` check the command line and the app against the design.`, '')
   lines.push('## Where things are', '', '| file | what |', '| --- | --- |')
   lines.push('| `src/identity.ts`, `src/settings.ts` | name, version and the settings table |', '| `src/ports.ts` | the only file that touches the platform: files, data folder, clock |')
+  if (m.hasFeatures) lines.push('| `src/features.ts` | the features of the design, their resolved values and the gate an action puts in front of itself |')
   if (m.hasModel) lines.push('| `src/model.ts` | the model client behind the spending cap |', '| `src/judgements/` | the question put to the model, its answer format and what is kept |')
   if (m.hasDecisions) lines.push('| `src/decisions/` | the file moves and the approval that guards them |')
   lines.push('| `src/actions/` | one function per action, straight-line code |', '| `src/app.ts` | the actions and decisions as the interface a screen or a command line drives |', '| `src/cli.ts`, `src/render.ts` | the command line and what it prints |', '| `cases/` | the design\'s behaviour cases |', '')

@@ -26,6 +26,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.cli_render`](#partscli_render) | code / wiring | Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown. |
 | [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block. |
 | [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
+| [`parts.features`](#partsfeatures) | code / wiring | Feature switches of an app: on/off switches, modes with named choices and bounded numbers, each with a default, who may change it, what it requires and a caution. The value is the operator's environment variable, else the user's saved choice, else the default; a change that is not allowed is refused with a reason. |
 | [`parts.file_changes`](#partsfile_changes) | code / wiring | Text files as a change-log subject, and snapshots of a workspace to see what a command changed. |
 | [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
 | [`parts.file_settings_store`](#partsfile_settings_store) | code / wiring | A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other. |
@@ -42,6 +43,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.parse_model_json`](#partsparse_model_json) | code / helper | Reads JSON from a model reply, recovering it from a code fence or surrounding prose. |
 | [`parts.pinned_fetch`](#partspinned_fetch) | code / wiring | A fetch for Node that connects only to the address that passed the check. |
 | [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
+| [`parts.report_file`](#partsreport_file) | code / step | One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename. |
 | [`parts.session_spend_limit`](#partssession_spend_limit) | code / helper | A per-session limit on cost and turns, checked before a turn starts. |
 | [`parts.settings_store`](#partssettings_store) | code / wiring | Small saved values by key; the in-memory store. |
 | [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
@@ -816,6 +818,54 @@ const input = await documentModelInput(folder, documents[0]!)   // { ok: true, t
 - **With `judgeBatch`:** `documentJudgeParts(folder)` gives `id` (the relative path), `basis` (the size: an edit that keeps the size is not noticed), `render`, and `readId`. A refused document is a skip with the gate's reason. The model is shown the id escaped, so `entryId` can return the answer's id as it is: `readId` (`unescapeFileName`, the inverse of `escapeFileName`) reads it back before matching, and an id that is not found that way is tried as written. Spread the parts and the answer is matched with no un-escaping in the app. An ordinary name is shown unchanged.
 - **Not covered:** reading a binary file's bytes, watching a folder, following links on purpose.
 
+## parts.features
+
+Feature switches of an app: on/off switches, modes with named choices and bounded numbers, each with a default, who may change it, what it requires and a caution. The value is the operator's environment variable, else the user's saved choice, else the default; a change that is not allowed is refused with a reason.
+
+- **Import:** `@buildaharness/runtime`: `createFeatures`, `resolveFeatures`, `parseFeatureValue`, `featureOn`, `featureMode`, `featureBudget`
+- **Types:** `FeatureDef`, `FeatureKind`, `FeatureValue`, `FeatureSource`, `FeatureState`, `FeatureRow`, `FeatureChange`, `FeatureReset`, `Features`, `FeaturesOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the user's feature choices under one settings key
+- **Ports it needs:** `store` (SettingsStore, required): Where the user's choices are kept.
+- **Failure:** reports. set and reset return ok false with a reason for an unknown feature, a locked, pinned or operator feature, a missing requirement or a value that does not fit. A pin that is not clearly on or off holds a switch off. Definitions that repeat an id, require what does not exist or require each other in a circle throw when built. A store that fails throws. Throws: `Error`.
+- **Limits:** It decides what each feature is; what a feature does is the app's code, which asks featureOn, featureMode or featureBudget. Exports to a framework do not carry features.
+- **Generated by the app generator as:** `wiring.features` (wiring, `createFeatures`). A part with no template cannot be used in a design.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createFeatures` | The features of an app over its settings store. | key?: string, env?: object | Features |
+| `createFeatures` | Every feature's state, in order. |  | array |
+| `createFeatures` | One feature's state. | id: string | id: string, value: any, source: "pinned" \| "user" \| "default", locked: boolean, reason?: string |
+| `createFeatures` | Whether a switch is on. | id: string | boolean |
+| `createFeatures` | The choice a mode is at. | id: string | string |
+| `createFeatures` | The number a budget is at. | id: string | number |
+| `createFeatures` | Rows for a settings screen: state, description, caution, who may change it, and why not now. |  | array |
+| `createFeatures` | Save the user's choice, or refuse with a reason. A string is read as typed ("on", "gated", "12"). | id: string, value: any | ok: boolean, state?: object, notes?: array<string>, reason?: string |
+| `createFeatures` | Remove the user's choice of one feature, or of all. | id?: string | ok: boolean, cleared?: array<string>, reason?: string |
+| `resolveFeatures` | The same rule without a store: states from definitions, saved choices and the environment. | persisted?: any, env?: object | array |
+| `parseFeatureValue` | Read a typed-in word for a feature, or say why it does not fit. | raw: string | ok: boolean, value?: any, reason?: string |
+| `featureOn` | A switch's value in resolved states. | id: string | boolean |
+| `featureMode` | A mode's value in resolved states. | id: string | string |
+| `featureBudget` | A budget's value in resolved states. | id: string | number |
+
+### Usage note
+
+```ts
+const features = createFeatures({ defs: FEATURES, store: settingsStore, env: process.env })
+if (await features.on('semantic-compaction')) { /* ... */ }
+const change = await features.set('plan-mode', 'gated')   // { ok: false, reason } when refused
+const rows = await features.settings()                     // for a settings screen
+```
+
+- **Value:** the operator's environment variable (`pinned`) > the user's saved choice (`user`) > the default. A switch is off unless its default is true. States are `{ id, value, source, locked, reason? }`.
+- **Kinds:** `switch` (on/off), `mode` (one of `choices`), `budget` (a number between `min` and `max`, optionally whole).
+- **Who:** a `who: 'operator'` feature is read only from its variable; a stored value for it is ignored. A `locked` feature always has its default.
+- **Requires:** a feature that differs from its default while a switch it `requires` is off reads as its default, with the reason; `set` refuses it. Turning a required switch off is allowed, and the result names the features that now read as off.
+- **Never on by accident:** a pin that is not clearly on or off holds a switch off, with the reason; a stored value of the wrong type, a word that is not a choice or a number out of range is ignored, never coerced.
+- **Persists** the user's choices as one object under the key `features` of the app's `SettingsStore`. `reset(id?)` removes them.
+- **Failure:** `set` and `reset` return `{ ok: false, reason }` for an unknown id, a locked or pinned feature, an operator feature, a missing requirement or a bad value. A failing store throws its own error. `createFeatures` throws for definitions that repeat an id, require what does not exist or require each other in a circle.
+- `resolveFeatures(defs, persisted, env)` is the same rule without a store; `featureOn`, `featureMode` and `featureBudget` read a value from resolved states.
+
 ## parts.file_changes
 
 Text files as a change-log subject, and snapshots of a workspace to see what a command changed.
@@ -1228,6 +1278,42 @@ const r = await judgeBatch(threads, {
 - **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`, and `judgedRecords(items, spec, store)`, the items whose record is on their current basis, with the record: what a later step (a move plan, a report) may act on, never an answer about an item as it was. What to do with them (a predicate, a destination) is the app's own two lines.
 - **`ask`** is a `TextModel`: the run's `signal` arrives as `options.signal`.
 - **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
+
+## parts.report_file
+
+One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename.
+
+- **Import:** `@buildaharness/runtime`: `buildReport`, `writeReport`
+- **Types:** `ReportOptions`, `ReportFileOptions`, `ReportRow`, `ReportText`, `ReportResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: one report file in the folder: a report the app wrote earlier is replaced; any other file is refused
+- **Ports it needs:** `fs` (FsBackend, required): The folder's files.
+- **Failure:** closed. Throws for a file name that is not a plain .md or .txt name, a folder that is not a full path or does not exist, a target that is a folder, a link that leads out of the folder, an existing file that is not a report the app wrote, or a write that fails (the old report stays whole and the temp file is removed). Throws: `Error`, `PathOutsideWorkspaceError`.
+- **Outside text:** [{"field":"text","wrapped":false}]
+- **Limits:** Reports only on kept judgement records. The model's words are data in it, cleaned of line breaks, hidden characters and markup and cut at 500 characters; the text, the folder and the file name come from the app. One group level. The first line is a marker comment: a file without it is never replaced. Cut at 1,000,000 characters (`truncated`).
+- **Generated by the app generator as:** `step.write_report` (step, `writeReport`). A part with no template cannot be used in a design.
+- **Support:** langgraph: partial, crewai: partial, mastra: partial, microsoft_agent_framework: partial
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `writeReport` | Reads the records that are on their items' current basis (judgedRecords), builds the report and writes it as `<folder>/<fileName>`. Items with no current record are counted, not listed. Replaces a report the app wrote earlier; refuses any other file of that name. | items: array<object>, folder: string, fileName: string, title: string, groupBy?: string, itemsField?: string | written: string, answered: number, listed: number, unanswered: number, groups: number, atomic: boolean, truncated: boolean |
+| `buildReport` | The report text alone, from rows of {id, record}: no file is touched. | rows: array<object>, unanswered: number, title: string, groupBy?: string, itemsField?: string | text: string, answered: number, listed: number, unanswered: number, groups: number, truncated: boolean |
+
+### Usage note
+
+```ts
+const r = await writeReport(documents, documentJudgeParts(folder), store, {
+  fs, folder: '/notes', fileName: 'digest.md',
+  title: 'Action items', groupBy: 'owner', itemsField: 'items',
+})
+```
+
+- **What it does:** takes the items that have a record on their current basis (`judgedRecords`), builds one markdown report from the records, and writes it. `buildReport(rows, unanswered, options)` is the text alone.
+- **Options:** `title`; `groupBy`, a field of each record, or, with `itemsField`, of each element of that list of objects (a record or element without it goes under "(none)"); `itemsField`, the record field that holds the list. Each line is the element's other scalar fields and the item's path. Groups and lines are sorted, so the same records give the same text.
+- **Counts:** the report says how many items have an answer, how many lines are listed, and how many items have no current record yet (never judged, or changed since): those are counted, never listed.
+- **Never model-written:** the text, the folder and the file name come from the app; a model's words are data in it, cleaned of line breaks, hidden characters and markup. The file name must be a plain name ending in `.md` or `.txt`; a name with a path, a leading dot or `..` is refused. The folder must exist; a link that leads out of it is refused. The first line of the file is a marker comment; a file that exists without it is not a report of the app and is never replaced.
+- **Write:** to `.<name>.tmp` in the folder, then renamed over the old report, so a failure leaves the old report whole. A backend without `rename` writes in place (`atomic: false` in the result). The report is cut at 1,000,000 characters and says so (`truncated`).
+- **Failure:** throws for a bad file name or folder, a target that is a folder, or a write that fails (the temp file is removed).
+- **Not covered:** other formats, several files, reports of anything but kept judgement records.
 
 ## parts.session_spend_limit
 

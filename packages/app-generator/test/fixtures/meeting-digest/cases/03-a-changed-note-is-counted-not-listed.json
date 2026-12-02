@@ -1,0 +1,63 @@
+{
+  "case_version": "0.1",
+  "name": "a note changed since it was answered is counted, not listed",
+  "files": {
+    "mon.md": "Standup. Ann fixes the login bug.",
+    "tue.txt": "Review."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You list the action items"
+      },
+      "reply": {
+        "json": {
+          "notes": [
+            {
+              "noteId": "mon.md",
+              "summary": "s",
+              "items": [
+                {
+                  "what": "fix the login bug",
+                  "owner": "Ann"
+                }
+              ]
+            },
+            {
+              "noteId": "tue.txt",
+              "summary": "s",
+              "items": []
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "extract"
+    },
+    {
+      "write": {
+        "mon.md": "Standup. Ann now fixes something else."
+      }
+    },
+    {
+      "run": "digest"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "mon.md": "written",
+        "tue.txt": "written"
+      },
+      {}
+    ],
+    "files": {
+      "mon.md": "Standup. Ann now fixes something else.",
+      "tue.txt": "Review.",
+      "digest.md": "<!-- report: written by the app, replaced on each run -->\n# Action items\n\n1 item with an answer, 0 listed.\nItems with no answer yet: 1.\n"
+    }
+  }
+}

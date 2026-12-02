@@ -17,6 +17,8 @@ await writeProject(files, '../doc-triage')                               // a ne
 
 `generateProject(design, { cases })` is the same without the disk: it takes the parsed design and the case files and returns `{ path, content }[]`.
 
+A design with `features` (switches, modes and budgets with a default, who may change them, what each needs and a caution) also gets `src/features.ts`, the commands `features list|on|off|set|reset`, a settings-screen listing (`app.features.settings()`) and a README section, from `parts.features`; actions may declare `needs_features`. See `docs/app-from-parts/README.md`, "Feature switches".
+
 ## Options
 
 | | |
@@ -42,11 +44,15 @@ test/cases.test.ts cli.test.ts app.test.ts
 
 Every file that can carry a comment starts with one saying it is generated, by which generator version, from which design. `package.json` records the same under `generated`. The same design and generator version give the same bytes (no clock, no random, no machine paths).
 
+## Actions you write
+
+An action declared in `custom_actions` (name, description, `input`, `output`) gets a stub, `src/actions/<name>.ts`, that typechecks, is wired into the app and the command line, and fails with "is not written yet" until you write it. The generator writes only into a new or empty folder, so it never overwrites that file; `--check --out <project>` says whether it is present. A report file from kept answers needs no code: use the `parts.report_file` step (guide: "A report file").
+
 ## What it refuses
 
 Always an error with the design path of the cause, never a stub, a silent drop or a partial project. The generator first runs the design validator (unknown parts, unwired inputs, type disagreements, unsupported node types, cycles, a secret in the design, a secret setting with a default, a file change with no approval or no undo, a judgement fed from outside a folder port, a folder port without a size limit, name collisions, a model call without a cap setting, ...). On top of that it refuses what this version has no reviewed code for:
 
-- a hand-written step (`app_steps`) and an extractor port (Word, PDF)
+- a hand-written step inside a flow (`app_steps`; declare a `custom_actions` action instead) and an extractor port (Word, PDF)
 - model backends that need more than a key (`proxy`, `claude-cli`)
 - two judgements keeping their answers in one record store; a decision staged by two actions
 - a flow with more than one output node

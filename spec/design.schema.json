@@ -153,6 +153,98 @@
             "pattern": "^[a-z][a-zA-Z0-9_]*$"
           }
         },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "switch",
+                  "mode",
+                  "budget"
+                ]
+              },
+              "default": {
+                "type": [
+                  "boolean",
+                  "string",
+                  "number"
+                ],
+                "description": "A switch is off unless this says true. A mode needs one of its choices, a budget a number between min and max."
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 2,
+                "description": "A mode only."
+              },
+              "min": {
+                "type": "number",
+                "description": "A budget only."
+              },
+              "max": {
+                "type": "number",
+                "description": "A budget only."
+              },
+              "integer": {
+                "type": "boolean",
+                "description": "A budget only: a whole number."
+              },
+              "who": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "operator"
+                ],
+                "description": "user: the person using the app may change it. operator: only the environment variable can."
+              },
+              "requires": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                },
+                "description": "Switches that must be on before this one can be changed from its default."
+              },
+              "caution": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What to know before changing it, shown next to it."
+              },
+              "locked": {
+                "type": "boolean",
+                "description": "Cannot be changed by anyone: it always has its default."
+              },
+              "env": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]*$",
+                "description": "The environment variable that pins it; starts with the identity's envPrefix."
+              }
+            },
+            "required": [
+              "id",
+              "description",
+              "kind",
+              "who"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "description": "Features a person or an operator can switch, with defaults, limits and what each needs."
+        },
         "ports": {
           "type": "object",
           "additionalProperties": {
@@ -4673,6 +4765,14 @@
                 "type": "string",
                 "pattern": "^[a-z][a-zA-Z0-9_]*$",
                 "description": "A decision staged when the flow ends: nothing happens until a person approves."
+              },
+              "needs_features": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                },
+                "description": "Features that must be on for the action to run; it refuses with a clear message when one is off."
               }
             },
             "required": [
@@ -4823,6 +4923,165 @@
           "propertyNames": {
             "pattern": "^[a-z][a-zA-Z0-9_]*$"
           }
+        },
+        "custom_actions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "stop": {
+                "type": "string",
+                "enum": [
+                  "soft",
+                  "hard",
+                  "none"
+                ],
+                "description": "What stopping the action can do. Default none."
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "object"
+                  },
+                  "properties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "string",
+                            "boolean",
+                            "number",
+                            "integer"
+                          ]
+                        },
+                        "enum": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    }
+                  },
+                  "required": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": "boolean",
+                    "const": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "properties"
+                ],
+                "additionalProperties": false,
+                "description": "What the action takes: scalar properties, which become command-line options."
+              },
+              "output": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "object"
+                  },
+                  "properties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "string",
+                            "boolean",
+                            "number",
+                            "integer"
+                          ]
+                        },
+                        "enum": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    }
+                  },
+                  "required": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": "boolean",
+                    "const": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "properties"
+                ],
+                "additionalProperties": false,
+                "description": "What the action gives back: scalar properties, shown line by line on the command line."
+              },
+              "needs_features": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                },
+                "description": "Features that must be on for the action to run; it refuses with a clear message when one is off."
+              }
+            },
+            "required": [
+              "description",
+              "input",
+              "output"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          },
+          "description": "Actions written by hand: the generator writes a stub for each that is never overwritten."
         },
         "cases": {
           "type": "string",

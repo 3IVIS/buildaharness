@@ -1,6 +1,6 @@
 // What the generator reads out of a validated design, and the refusals that are the generator's own: things the design format
 // allows (or a later version will) but this version has no reviewed code for. Every refusal names the design path.
-import type { AppDesign, DesignFolderPort, DesignJudgement, DesignMoveDecision, DesignUndoDecision } from '@buildaharness/flow-spec/design'
+import type { AppDesign, DesignFeature, DesignFolderPort, DesignJudgement, DesignMoveDecision, DesignUndoDecision } from '@buildaharness/flow-spec/design'
 import { camel, kebab, pascal, RESERVED, upperSnake } from './text.js'
 
 export interface Issue {
@@ -67,6 +67,9 @@ export interface Model {
   hasModel: boolean
   hasDecisions: boolean
   usesBytes: boolean
+  /** The design's features; empty when it has none. */
+  features: DesignFeature[]
+  hasFeatures: boolean
 }
 
 export function buildModel(d: AppDesign): Model {
@@ -121,6 +124,8 @@ export function buildModel(d: AppDesign): Model {
     hasModel: judgements.size > 0,
     hasDecisions: moves.size + undos.size > 0,
     usesBytes: [...moves.values()].some((m) => m.def.fingerprint === 'bytes'),
+    features: d.features ?? [],
+    hasFeatures: (d.features ?? []).length > 0,
   }
 }
 
@@ -128,7 +133,7 @@ export function buildModel(d: AppDesign): Model {
 export const TAKEN_BY_CODE = new Set([
   'input', 'ctx', 'deps', 'z', 'Input', 'returned', 'plan', 'wanted', 'current', 'last', 'DocumentRef', 'listDocuments', 'judgeBatch',
   'judgedRecords', 'documentJudgeParts', 'ActionSpec', 'AppActionContext', 'RecordStore', 'FileMover', 'TextModel', 'DocumentFolder',
-  'JudgeError', 'JudgeStatus', 'Promise', 'Object', 'Array', 'Number', 'String', 'Boolean', 'Record', 'Map', 'Set', 'JSON', 'Math',
+  'JudgeError', 'JudgeStatus', 'writeReport', 'buildReport', 'AppActionError', 'FsBackend', 'IDENTITY', 'Promise', 'Object', 'Array', 'Number', 'String', 'Boolean', 'Record', 'Map', 'Set', 'JSON', 'Math',
 ])
 
 /** Problems only this generator has (the validator has already passed). Throws one error naming all of them. */
@@ -185,7 +190,9 @@ export function refuseWhatCannotBeGenerated(m: Model): void {
     claim(mv.create, `decisions.${mv.name}`)
     claim(mv.constant, `decisions.${mv.name}`)
   }
+  if (m.hasFeatures) for (const name of ['needing', 'createAppFeatures', 'FEATURES', 'featureLines', 'featuresCommand', 'loadFeatureSet']) claim(`action:${name}`, 'features')
   for (const [name] of Object.entries(d.actions)) claim(`action:${camel(name)}`, `actions.${name}`)
+  for (const [name] of Object.entries(d.custom_actions ?? {})) claim(`action:${camel(name)}`, `custom_actions.${name}`)
   const fileNames = new Map<string, string>()
   const file = (kind: string, name: string, path: string): void => {
     const key = `${kind}/${kebab(name)}`
@@ -196,6 +203,7 @@ export function refuseWhatCannotBeGenerated(m: Model): void {
   for (const j of m.judgements.values()) file('judgements', j.name, `judgements.${j.name}`)
   for (const mv of m.moves.values()) file('decisions', mv.name, `decisions.${mv.name}`)
   for (const name of Object.keys(d.actions)) file('actions', name, `actions.${name}`)
+  for (const name of Object.keys(d.custom_actions ?? {})) file('actions', name, `custom_actions.${name}`)
 
   // state keys of flows
   for (const [name, action] of Object.entries(d.actions)) {

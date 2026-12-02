@@ -140,6 +140,18 @@ export async function executeFileTool(ctx: FileToolsContext, toolName: string, i
 
 // ── Pending-action staging (generalized from pending-write staging, T2 of the file-tools plan) ──
 
+/*
+ * Share-or-keep (2026-12-02): KEPT in Chat, not moved onto `createApprovals`/`fileStore` (@buildaharness/runtime/approval).
+ * Why: (1) the record here is `{id, stagedAt, kind, ...payload}`; the shared one is `{id, kind, payload, basis, shown,
+ * fingerprint, stagedAt}`, so writing the same files would need an encode hook that drops fields and a decode hook that
+ * invents them. (2) The shared approve step binds approval to a fingerprint of a re-computed preview; Chat applies by id
+ * after the person said yes in the conversation, so adopting it would change what approval means, not only the format.
+ * (3) The shared store claims by renaming `<id>.json` to `<id>.claimed`; the claude-cli MCP server, the sweep and chained
+ * records only know `.json`, so stored data and in-flight sessions would change. (4) `file-tools-mcp-server.mjs` is plain
+ * .mjs and writes these files itself, so it cannot import the shared part anyway. The stored formats are pinned by
+ * `stored-formats.test.ts`; revisit only together with an agreed, versioned migration of both writers.
+ */
+
 export type PendingActionPayload =
   | { kind: 'write'; path: string; content: string }
   | { kind: 'shell'; command: string; cwd: string }

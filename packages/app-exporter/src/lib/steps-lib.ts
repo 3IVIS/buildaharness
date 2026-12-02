@@ -22,6 +22,7 @@ import {
   listDocuments,
   readBatchEntries,
   unescapeFileName,
+  writeReport,
   type Approvals,
   type DocumentFolder,
   type FileMover,
@@ -33,10 +34,22 @@ import {
 // What the design says, as data
 // ---------------------------------------------------------------------------
 
-export interface EntryProperty {
+export interface EntryScalar {
   type: 'string' | 'boolean' | 'number' | 'integer'
   enum?: string[]
+  /** The most characters a string may have: a longer one makes the whole entry unusable (it is dropped, not cut). */
+  maxLength?: number
 }
+
+/** A list of flat objects, such as `items: [{what, owner, due?}]`. One level only. */
+export interface EntryList {
+  type: 'array'
+  items: { properties: Record<string, EntryScalar>; required?: string[] }
+  /** The most elements: more makes the whole entry unusable. */
+  maxItems?: number
+}
+
+export type EntryProperty = EntryScalar | EntryList
 
 export interface StepsPort {
   /** The environment variable that holds the folder. */
@@ -66,6 +79,19 @@ export interface StepsJudgement {
   maxTokens: number
   /** What the model is asked at; 0 when left out. */
   temperature?: number
+}
+
+/** A report file written from the kept answers of a judgement (`parts.report_file`): one step per node of the design that uses the part. */
+export interface StepsReport {
+  /** The judgement whose records are listed. */
+  judgement: string
+  /** Where the folder comes from: the environment variable of the setting, else its default. */
+  folder: { env: string; setting: string; default?: string }
+  /** Where the file name comes from, the same way. */
+  file: { env: string; setting: string; default?: string }
+  title: string
+  groupBy?: string
+  itemsField?: string
 }
 
 export interface StepsMove {
@@ -98,6 +124,8 @@ export interface StepsDesign {
   ports: Record<string, StepsPort>
   judgements: Record<string, StepsJudgement>
   decisions: Record<string, StepsMove | StepsUndo>
+  /** Report files, by `<action>.<node>`. Left out when the design has none. */
+  reports?: Record<string, StepsReport>
   support: { langgraph: 'partial' | 'full' | 'missing'; crewai: 'partial' | 'full' | 'missing'; mastra: 'partial' | 'full' | 'missing'; microsoft_agent_framework: 'partial' | 'full' | 'missing' }
 }
 
@@ -114,6 +142,8 @@ export const stepIds = {
   report: (app: string, judgement: string): string => `${app}.${judgement}.report`,
   plan: (app: string, decision: string): string => `${app}.${decision}.plan`,
   apply: (app: string, decision: string): string => `${app}.${decision}.apply`,
+  /** `key` is `<action>.<node>` of the design's step that writes the report. */
+  reportFile: (app: string, key: string): string => `${app}.report_file.${key}`,
 }
 
 // ---------------------------------------------------------------------------
@@ -126,6 +156,8 @@ export interface ExportApp {
   records(name: string): RecordStore<Record<string, unknown>>
   mover(decision: string): FileMover
   approvals(): Approvals
+  /** A setting's value: its environment variable, else the design's default. */
+  setting(from: { env: string; default?: string }): string | undefined
 }
 
 declare module '@buildaharness/nodes' {
@@ -193,6 +225,7 @@ export function createExportApp(design: StepsDesign, o: ExportAppOptions): Expor
     },
     records: (name) => adapterRecordStore<Record<string, unknown>>(adapter(), `${name}:`),
     mover: moverFor,
+    setting: (from) => o.env[from.env] || from.default,
     approvals() {
       if (!approvals) {
         const kinds: Record<string, FileMover['moveKind'] | FileMover['undoKind']> = {}
@@ -215,27 +248,63 @@ const Batch = z.object({ ids: z.array(z.string()), bases: z.array(z.string()), t
 const Written = z.object({ id: z.string(), record: z.record(z.string(), z.unknown()) })
 const Review = z.object({ status: z.enum(['ok', 'error']), outputs: z.record(z.string(), z.unknown()).optional(), error: z.string().optional() })
 
-/** One answer entry, as the design describes it. A bad entry loses only itself. */
-export function entrySchema(entry: StepsJudgement['entry']): z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown> {
+const scalarSchema = (p: EntryScalar): z.ZodTypeAny => {
+  if (p.enum) return z.enum(p.enum as [string, ...string[]])
+  if (p.type === 'integer') return z.number().int()
+  if (p.type === 'number') return z.number()
+  if (p.type === 'boolean') return z.boolean()
+  return p.maxLength !== undefined ? z.string().max(p.maxLength) : z.string()
+}
+
+const objectShape = (properties: Record<string, EntryProperty>, required: readonly string[]): z.ZodObject<z.ZodRawShape> => {
   const shape: Record<string, z.ZodTypeAny> = {}
-  for (const [key, p] of Object.entries(entry.properties)) {
-    const base = p.enum ? z.enum(p.enum as [string, ...string[]]) : p.type === 'integer' ? z.number().int() : p.type === 'number' ? z.number() : p.type === 'boolean' ? z.boolean() : z.string()
-    shape[key] = entry.required.includes(key) ? base : base.optional()
+  for (const [key, p] of Object.entries(properties)) {
+    let base: z.ZodTypeAny
+    if (p.type === 'array') {
+      const list = z.array(objectShape(p.items.properties, p.items.required ?? []))
+      base = p.maxItems !== undefined ? list.max(p.maxItems) : list
+    } else base = scalarSchema(p)
+    shape[key] = required.includes(key) ? base : base.optional()
   }
-  return z.object(shape) as unknown as z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown>
+  return z.object(shape)
+}
+
+/** One answer entry, as the design describes it (as the app's own check reads it: lists of flat objects, length and size limits). A bad entry loses only itself. */
+export function entrySchema(entry: StepsJudgement['entry']): z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown> {
+  return objectShape(entry.properties, entry.required) as unknown as z.ZodType<Record<string, unknown>, z.ZodTypeDef, unknown>
+}
+
+/** Free text is cut at 500 characters when kept, unless the design limited its length already (as the app keeps it). */
+const cuttable = (p: EntryProperty): p is EntryScalar => p.type === 'string' && !p.enum && p.maxLength === undefined
+
+/** One scalar or list as it is kept. `value` is absent only for an optional property. */
+function keep(p: EntryProperty, value: unknown, required: boolean): { keep: boolean; value?: unknown } {
+  if (p.type === 'array') {
+    if (value === undefined) return { keep: false }
+    const items = (value as Record<string, unknown>[]).map((x) => {
+      const out: Record<string, unknown> = {}
+      for (const [k, q] of Object.entries(p.items.properties)) {
+        const r = keep(q, x[k], (p.items.required ?? []).includes(k))
+        if (r.keep) out[k] = r.value
+      }
+      return out
+    })
+    return { keep: true, value: items }
+  }
+  if (required) return { keep: true, value: cuttable(p) ? (value as string).slice(0, 500) : value }
+  if (cuttable(p)) return value ? { keep: true, value: (value as string).slice(0, 500) } : { keep: false }
+  return value !== undefined ? { keep: true, value } : { keep: false }
 }
 
 /** What is kept for a document. The model's words are cut, so a long answer cannot fill the store (as the app's judgement does). */
 function recordOf(j: StepsJudgement, entry: Record<string, unknown>, id: string): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const [key, p] of Object.entries(j.entry.properties)) {
-    const value = entry[key]
-    const cuttable = p.type === 'string' && !p.enum
     if (key === j.idField) out[key] = id
-    else if (j.entry.required.includes(key)) out[key] = cuttable ? (value as string).slice(0, 500) : value
-    else if (cuttable) {
-      if (value) out[key] = (value as string).slice(0, 500)
-    } else if (value !== undefined) out[key] = value
+    else {
+      const r = keep(p, entry[key], j.entry.required.includes(key))
+      if (r.keep) out[key] = r.value
+    }
   }
   return out
 }
@@ -446,6 +515,41 @@ export function createSteps(design: StepsDesign): StepNode[] {
             }
           })
           return { status: 'complete', written, settled: [], alreadyDone, skipped: skippedAll, unanswered, failed, notAsked: [], failedCalls, ...(firstError ? { firstError } : {}) }
+        },
+      }),
+    )
+  }
+
+  for (const [key, r] of Object.entries(design.reports ?? {})) {
+    const j = design.judgements[r.judgement]
+    if (!j) throw new Error(`The report "${key}" names the judgement "${r.judgement}", which the design does not have`)
+    nodes.push(
+      defineNode({
+        ...c,
+        id: stepIds.reportFile(app, key),
+        description: `Writes one report file from the kept answers of "${r.judgement}": grouped${r.groupBy ? ` by ${r.groupBy}` : ''}, with a count of the items that have no current answer. Written by the app, never by a model.`,
+        kind: 'code',
+        effects: { level: 'reversible', network: [], storage: ['the judged records', 'one report file in the folder: a report the app wrote earlier is replaced; any other file is refused'] },
+        budget: { modelCalls: 0, timeMs: 60_000 },
+        input: z.object({ items: z.array(DocRef) }),
+        output: z.object({ written: z.string(), answered: z.number(), listed: z.number(), unanswered: z.number(), groups: z.number(), atomic: z.boolean(), truncated: z.boolean() }),
+        failure: 'closed',
+        ports: ['app'],
+        run: async ({ items }, { ports }) => {
+          const folder = ports.app.setting(r.folder)
+          if (!folder) throw new Error(`No folder is set (${r.folder.setting}): give the folder in ${r.folder.env}`)
+          const fileName = ports.app.setting(r.file)
+          if (!fileName) throw new Error(`No report file name is set (${r.file.setting}): give it in ${r.file.env}`)
+          const port = ports.app.folder(j.port)
+          const result = await writeReport(items, documentJudgeParts(port), ports.app.records(j.records), {
+            fs: port.fs,
+            folder,
+            fileName,
+            title: r.title,
+            ...(r.groupBy !== undefined ? { groupBy: r.groupBy } : {}),
+            ...(r.itemsField !== undefined ? { itemsField: r.itemsField } : {}),
+          })
+          return result
         },
       }),
     )

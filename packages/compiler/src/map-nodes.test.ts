@@ -75,6 +75,18 @@ describe.each(RUNTIMES)('map_nodes in %s', (runtime) => {
     const formatted = { type: 'object', properties: { verdicts: { type: 'array', items: { type: 'string', format: 'email' } } } }
     expect(refusal(flow(), runtime, withModel({ output: formatted }))).toContain('uses format')
     expect(refusal(flow(), runtime, withModel({ input: { type: 'object', additionalProperties: true } }))).toContain('keeps unknown fields')
+    const patterned = { type: 'object', properties: { verdicts: { type: 'array', items: { type: 'string', pattern: '^a' } } } }
+    expect(refusal(flow(), runtime, withModel({ output: patterned }))).toContain('uses pattern')
     expect(refusal(flow(), runtime, withModel({ support: { ...support, [runtime]: 'missing' } }))).toContain('does not support')
+  })
+})
+
+describe.each(RUNTIMES)('length limits of an answer in %s', (runtime) => {
+  const limited = { type: 'object', properties: { verdicts: { type: 'array', maxItems: 2, items: { type: 'object', required: ['id'], properties: { id: { type: 'string', maxLength: 5 }, tags: { type: 'array', maxItems: 3, items: { type: 'string' } } } } } } }
+
+  it('accepts maxLength and maxItems and writes a check for each', () => {
+    const { code: out } = compileSpec(flow(), runtime, withModel({ output: limited }))
+    expect(out).toMatch(/too long/)
+    expect(out).toMatch(/too many elements/)
   })
 })

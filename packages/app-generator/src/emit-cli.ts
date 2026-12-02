@@ -63,6 +63,18 @@ function linesFor(m: Model, a: ActionCode): string {
   if (first) out.push(`...(r.${first.key} ? [\`First error (\${r.${first.key}.kind.replace('_', ' ')}): \${show(r.${first.key}.message)}\`] : []),`)
   const notAsked = find('judgeNotAsked')
   if (notAsked) out.push(`...ids('Not asked', r.${notAsked.key}),`)
+  const written2 = find('reportWritten')
+  if (written2) out.push(`\`Report written: \${show(r.${written2.key})}\`,`)
+  const answered = find('reportAnswered')
+  const listed = find('reportListed')
+  if (answered) out.push(`\`\${r.${answered.key}} with an answer${listed ? `, \${r.${listed.key}} listed` : ''}.\`,`)
+  const noAnswer = find('reportUnanswered')
+  if (noAnswer) out.push(`\`Items with no answer yet: \${r.${noAnswer.key}}.\`,`)
+  const cut = find('reportTruncated')
+  if (cut) out.push(`...(r.${cut.key} ? ['The report was cut: it was too long.'] : []),`)
+  for (const o of a.returns.filter((x) => x.role === 'customOutput')) {
+    out.push(o.optional ? `...(r.${o.key} !== undefined ? [\`${o.key}: \${show(String(r.${o.key}))}\`] : []),` : `\`${o.key}: \${show(String(r.${o.key}))}\`,`)
+  }
   const skipped = find('listSkipped')
   const truncated = find('listTruncated')
   if (skipped || truncated) out.push(`...leftOut(${skipped ? `r.${skipped.key}` : '[]'}, ${truncated ? `r.${truncated.key}` : 'undefined'}),`)
@@ -115,20 +127,17 @@ function commandOptions(inputs: Record<string, Prop>): string {
 
 export function cliFile(m: Model, actions: ActionCode[], header: string): string {
   const d = m.d
-  const inputsOf = (a: ActionCode): Record<string, Prop> => {
-    const flow = d.actions[a.name]!.flow
-    const input = flow.nodes.find((n) => n.type === 'input') as unknown as { output_schema?: { properties?: Record<string, Prop> } }
-    return input.output_schema?.properties ?? {}
-  }
+  const inputsOf = (a: ActionCode): Record<string, Prop> => a.inputs
   const code = new Lines()
   code.block('const ARGS: ArgSpec = {', () => {
     code.push('name: IDENTITY.id,', 'version: IDENTITY.version,', `summary: ${str(oneLine(d.identity.name))},`)
     code.block('commands: {', () => {
       for (const a of actions) {
-        const help = d.actions[a.name]!.description ?? `run ${a.name}`
+        const help = a.description ?? `run ${a.name}`
         code.push(`${prop(a.name)}: { help: ${str(oneLine(help))}${commandOptions(inputsOf(a))} },`)
       }
       code.push("config: { help: 'config get [key]  |  config set <key> <value>' },")
+      if (m.hasFeatures) code.push("features: { help: 'features list | on <id> | off <id> | set <id> <value> | reset [id]' },")
     }, '},')
   }, '}')
   code.blank()
@@ -168,7 +177,11 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     code.push("if (parsed.kind === 'help') return say(commandLineHelp(ARGS)), 0", "if (parsed.kind === 'version') return say(ARGS.version), 0", "if (parsed.kind === 'error') return say(`${parsed.message}\\nTry --help.`), 2", 'if (!parsed.command) return say(commandLineHelp(ARGS)), 2', '')
     code.push('const env = o.env ?? process.env', 'const store = jsonConfigStore<Config>(o.platform.configFile, { warn: say })')
     code.push("const fromEnv = settings.fromEnv(env, 'cli')", 'fromEnv.warnings.forEach(say)', 'const { config, overridden } = settings.resolve(await store.load(), fromEnv.values)', '')
-    code.push("if (parsed.command === 'config') return configCommand(say, parsed.words, config, overridden, store)", '')
+    code.push("if (parsed.command === 'config') return configCommand(say, parsed.words, config, overridden, store)")
+    if (m.hasFeatures) {
+      code.push("if (parsed.command === 'features') {", '  const result = await featuresCommand(createAppFeatures(o.platform.settings, env), parsed.words)', '  result.lines.forEach(say)', '  return result.code', '}')
+    }
+    code.push('')
     code.push('const invalid = settings.invalid(config)', "if (invalid.length) return say(`These settings must be above zero: ${invalid.join(', ')}.`), 2")
     for (const p of folders) {
       const setting = p.port.root_setting
@@ -181,7 +194,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     code.push('  host = createCliHost({ identity: IDENTITY, input: o.input, output: o.output, env, nonInteractive: o.nonInteractive })')
     code.push('} catch (e) {', '  if (e instanceof StartupError) return say(e.message), 2', '  throw e', '}')
     code.block('try {', () => {
-      code.push('const app = createApp(config, o.platform)')
+      code.push(m.hasFeatures ? 'const app = createApp(config, { ...o.platform, env })' : 'const app = createApp(config, o.platform)')
       code.push('return await runAction(host, app.session, parsed.command, INPUTS[parsed.command]?.(parsed.options) ?? {})')
     }, '} finally {')
     code.push('  host.close()', '}')
@@ -240,6 +253,8 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     { module: RUNTIME, name: 'SettingError' },
     { module: RUNTIME, name: 'AppSession', type: true },
     { module: './app.js', name: 'createApp' },
+    { module: './features.js', name: 'createAppFeatures' },
+    { module: './features.js', name: 'featuresCommand' },
     { module: './identity.js', name: 'IDENTITY' },
     { module: './ports.js', name: 'Platform', type: true },
     { module: './settings.js', name: 'settings' },
@@ -256,6 +271,6 @@ export function mainFile(header: string): string {
 }
 
 export function indexFile(m: Model, header: string): string {
-  void m
-  return `${header}\n\nexport { createApp, type App } from './app.js'\nexport { runCli, type CliOptions } from './cli.js'\nexport { IDENTITY } from './identity.js'\nexport { settings, type Config } from './settings.js'\nexport { nodePlatform, type Platform } from './ports.js'\n`
+  const features = m.hasFeatures ? "export { FEATURES, featureBudget, featureMode, featureOn, loadFeatureSet, type FeatureId, type FeatureSet } from './features.js'\n" : ''
+  return `${header}\n\nexport { createApp, type App } from './app.js'\nexport { runCli, type CliOptions } from './cli.js'\n${features}export { IDENTITY } from './identity.js'\nexport { settings, type Config } from './settings.js'\nexport { nodePlatform, type Platform } from './ports.js'\n`
 }

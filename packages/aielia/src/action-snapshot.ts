@@ -14,7 +14,10 @@ import {
  * path guard are the same job as the shared parts in `@buildaharness/runtime/changes` (`file-changes.ts`,
  * `workspace-path.ts`), which this file used to copy, so they are SHARED and re-exported here under the old
  * names. KEPT in Chat: the `.undo-log/` entry shapes, the cap of 20, `buildRevertPlan` and the staged 'revert'
- * kind, because they are on-disk formats read by the MCP server and by existing sessions. Behaviour is the same
+ * kind, because they are on-disk formats read by the MCP server and by existing sessions (pinned by `stored-formats.test.ts`).
+ * The shared `createChangeLog` records `{actionId, kind, label, at, status, entries[{id,before,after}], notUndoable}` through a
+ * Subject and checks each item has not changed since; the `.undo-log` entries are flat per-kind records with no such check, so
+ * moving would change stored data and what undo promises (2026-12-02). Behaviour is the same
  * except two supersets that come with the shared part: a NUL byte also counts as binary, and `.changes` is also
  * an excluded directory.
  */

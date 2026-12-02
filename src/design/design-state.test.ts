@@ -36,12 +36,12 @@ describe('reducer', () => {
       { type: 'addStep', action: 'list', part: part('parts.judge_batch'), operation: 'judgeBatch' },
     ])
     const flow = (s.draft.actions as any).list.flow
-    expect(flow.nodes.map((n: any) => n.id)).toEqual(['start', 'documents', 'judgeBatch', 'done'])
+    expect(flow.nodes.map((n: any) => n.id)).toEqual(['start', 'documents', 'judge_batch', 'done'])
     expect(isLinearFlow((s.draft.actions as any).list)).toBe(true)
     expect(s.selectedAction).toBe('list')
     expect(s.dirty).toBe(true)
-    const moved = run([{ type: 'moveStep', action: 'list', nodeId: 'judgeBatch', by: -1 }], s)
-    expect((moved.draft.actions as any).list.flow.nodes.map((n: any) => n.id)).toEqual(['start', 'judgeBatch', 'documents', 'done'])
+    const moved = run([{ type: 'moveStep', action: 'list', nodeId: 'judge_batch', by: -1 }], s)
+    expect((moved.draft.actions as any).list.flow.nodes.map((n: any) => n.id)).toEqual(['start', 'judge_batch', 'documents', 'done'])
     const removed = run([{ type: 'removeStep', action: 'list', nodeId: 'documents' }], moved)
     expect(isLinearFlow((removed.draft.actions as any).list)).toBe(true)
   })
@@ -167,12 +167,15 @@ describe('sections added in step E', () => {
     expect(checks.every((c) => !c.ok && c.reasons.some((r) => r.path === 'app_steps'))).toBe(true)
     expect(exportChecks(starterDraft(), catalogue).every((c) => c.ok && c.reasons.length === 0)).toBe(true)
     // a framework a used part lacks is reported only for that framework
-    const lacking = catalogue.parts.find((p) => (p.codegen ?? []).some((c) => c.use === 'step') && Object.values(p.support ?? {}).includes('missing'))
-    if (lacking) {
-      const op = lacking.codegen!.find((c) => c.use === 'step')!.operation
-      const t = run([{ type: 'addAction', name: 'x' }, { type: 'addStep', action: 'x', part: lacking, operation: op }])
-      const missing = Object.entries(lacking.support!).filter(([, l]) => l === 'missing').map(([f]) => f)
-      for (const c of exportChecks(t.draft, catalogue)) if (missing.includes(c.framework)) expect(c.ok).toBe(false)
+    const lacking = {
+      ...catalogue,
+      parts: catalogue.parts.map((p) => (p.id === 'parts.documents' ? { ...p, support: { ...p.support!, mastra: 'missing' as const } } : p)),
     }
+    // the document app uses parts.documents: with that part missing in Mastra only, only Mastra is reported
+    const doc = JSON.parse(readFileSync(resolve(__dirname, '../../packages/doc-triage-reference/design/doc-triage.app.json'), 'utf8')) as Draft
+    const byFramework = Object.fromEntries(exportChecks(doc, lacking).map((c) => [c.framework, c]))
+    expect(byFramework.mastra!.ok).toBe(false)
+    expect(byFramework.mastra!.reasons.some((r) => /missing/.test(r.message))).toBe(true)
+    expect(byFramework.langgraph!.reasons.some((r) => /parts\.documents/.test(r.message))).toBe(false)
   })
 })

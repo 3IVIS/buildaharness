@@ -1,0 +1,89 @@
+{
+  "design_version": "0.1",
+  "identity": { "id": "switch-demo", "name": "Switch demo", "version": "0.1.0", "envPrefix": "SWDEMO" },
+  "settings": {
+    "label": { "type": "string", "default": "demo", "help": "A name shown in the replies." },
+    "shout": { "type": "boolean", "help": "Show replies in capitals." }
+  },
+  "features": [
+    {
+      "id": "plan-mode",
+      "description": "How durable plans run: legacy keeps today's behaviour, gated runs steps one at a time behind a check.",
+      "kind": "mode",
+      "choices": ["legacy", "gated"],
+      "default": "legacy",
+      "who": "user",
+      "caution": "A gated plan can run several steps in a row."
+    },
+    {
+      "id": "ask-questions",
+      "description": "The assistant may stop and ask a question instead of guessing.",
+      "kind": "switch",
+      "who": "user"
+    },
+    {
+      "id": "hypotheses",
+      "description": "Keep and test hypotheses while working.",
+      "kind": "switch",
+      "who": "user",
+      "env": "SWDEMO_HYPOTHESES"
+    },
+    {
+      "id": "reviewer-revision",
+      "description": "Reviewer findings change the answer.",
+      "kind": "switch",
+      "who": "user",
+      "requires": ["hypotheses"],
+      "caution": "Costs about four times as many model calls."
+    },
+    {
+      "id": "memory-write-gate",
+      "description": "Every memory write is checked for secrets before it is kept.",
+      "kind": "switch",
+      "who": "operator",
+      "env": "SWDEMO_MEMORY_WRITE_GATE"
+    },
+    {
+      "id": "semantic-compaction",
+      "description": "Long conversations are summarised.",
+      "kind": "switch",
+      "default": true,
+      "who": "user",
+      "env": "SWDEMO_SEMANTIC_COMPACTION"
+    },
+    {
+      "id": "approval-staging",
+      "description": "Writes and commands wait for a person's yes.",
+      "kind": "switch",
+      "default": true,
+      "locked": true,
+      "who": "operator"
+    },
+    {
+      "id": "max-steps",
+      "description": "The most steps one plan may take.",
+      "kind": "budget",
+      "min": 1,
+      "max": 20,
+      "integer": true,
+      "default": 8,
+      "who": "user"
+    }
+  ],
+  "actions": {},
+  "custom_actions": {
+    "review-answer": {
+      "description": "Review the last answer with the reviewer pass.",
+      "stop": "soft",
+      "needs_features": ["reviewer-revision"],
+      "input": { "type": "object", "properties": { "note": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "findings": { "type": "number" } }, "required": ["findings"] }
+    },
+    "ask-first": {
+      "description": "Ask a question before doing anything.",
+      "needs_features": ["ask-questions"],
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "asked": { "type": "boolean" } } }
+    }
+  }
+}

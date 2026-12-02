@@ -1,5 +1,6 @@
 // The tests of the generated project: the design's cases through the app interface (the same files every target of the design
 // must pass), and a few checks of the command line and of the app against its design.
+import { featuresAppTests, featuresCliTests } from './emit-features.js'
 import type { ActionCode } from './flow.js'
 import type { Model } from './model.js'
 import { Lines, importsUsed, prop, str, type ImportCandidate } from './text.js'
@@ -125,7 +126,7 @@ export function appTestFile(m: Model, actions: ActionCode[], header: string): st
     `    const app = createApp(config, { fs: fakeFs(), dataDir: '/data', settings: createMemorySettingsStore()${m.hasModel ? ', client: scriptedModel([])' : ''} })`,
     '    const described = app.session.describe().actions',
     `    expect(described.map((a) => a.name).sort()).toEqual([${actions.map((a) => str(a.name)).sort().join(', ')}])`,
-    `    expect(Object.fromEntries(described.map((a) => [a.name, a.stop]))).toEqual({ ${actions.map((a) => `${prop(a.name)}: ${str(m.d.actions[a.name]!.stop)}`).join(', ')} })`,
+    `    expect(Object.fromEntries(described.map((a) => [a.name, a.stop]))).toEqual({ ${actions.map((a) => `${prop(a.name)}: ${str(a.stop)}`).join(', ')} })`,
     '  })',
     '',
     "  it('has the settings of the design, with their defaults and variables', () => {",
@@ -137,7 +138,9 @@ export function appTestFile(m: Model, actions: ActionCode[], header: string): st
       break
     }
   }
-  code.push('  })', '})')
+  code.push('  })')
+  if (m.hasFeatures) code.push(...featuresAppTests(m, actions, rootsOf(m, "'/docs'"), m.hasModel))
+  code.push('})')
   const pre = '\n// The app must be what its design says.\n'
   return assemble(header, code.toString(), [
     value(RT, 'createMemorySettingsStore'),
@@ -147,6 +150,7 @@ export function appTestFile(m: Model, actions: ActionCode[], header: string): st
     value('vitest', 'expect'),
     value('vitest', 'it'),
     value('../src/app.js', 'createApp'),
+    value('../src/features.js', 'FEATURES'),
     value('../src/identity.js', 'IDENTITY'),
     value('../src/settings.js', 'settings'),
   ], pre)
@@ -227,6 +231,7 @@ export function cliTestFile(m: Model, actions: ActionCode[], header: string): st
       '  })',
     )
   }
+  if (m.hasFeatures) code.push(...featuresCliTests(m))
   code.push('})')
   const pre = '\n// The command line, over a real temporary folder and a scripted model.\n'
   return assemble(header, code.toString(), [

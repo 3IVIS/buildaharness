@@ -276,7 +276,7 @@ describe('shared part descriptions', () => {
     expect(templates.map((t) => t.template).filter((t, i, all) => all.indexOf(t) !== i)).toEqual([])
     for (const t of templates) {
       expect(t.template.startsWith(`${t.use}.`), t.template).toBe(true)
-      expect(t.part.role, t.template).toBe('step')
+      expect(t.part.role, t.template).toBe(t.use === 'wiring' ? 'wiring' : 'step')
       expect(t.part.operations.some((o) => o.export === t.operation && o.method === undefined), `${t.template}: no operation ${t.operation}`).toBe(true)
       const op = t.part.operations.find((o) => o.export === t.operation && o.method === undefined)!
       for (const key of t.supplied ?? []) expect(inputNames(op), `${t.template}: supplies unknown input ${key}`).toContain(key)

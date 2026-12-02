@@ -50,9 +50,9 @@ export interface Ran {
 }
 
 /** Runs `node <script> ...args` in `cwd`, collecting both outputs. */
-export function node(cwd: string, script: string, args: string[] = []): Promise<Ran> {
+export function node(cwd: string, script: string, args: string[] = [], env: Record<string, string> = {}): Promise<Ran> {
   return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [script, ...args], { cwd, env: { ...process.env, NO_COLOR: '1', CI: '1' } })
+    const child = spawn(process.execPath, [script, ...args], { cwd, env: { ...process.env, NO_COLOR: '1', CI: '1', ...env } })
     let out = ''
     child.stdout.on('data', (d: Buffer) => (out += d.toString()))
     child.stderr.on('data', (d: Buffer) => (out += d.toString()))

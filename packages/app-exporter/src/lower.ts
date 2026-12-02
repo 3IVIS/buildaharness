@@ -4,6 +4,7 @@
 // apply flow has no model, so a repeated run cannot change what was shown.
 import type { AppDesign, DesignAction } from '@buildaharness/flow-spec/design'
 import { stepIds, type StepsDesign } from './lib/steps-lib.js'
+import { reportKey } from './plan.js'
 import type { Issue } from './errors.js'
 
 type Json = Record<string, any>
@@ -98,8 +99,10 @@ export function lowerAction(name: string, action: DesignAction, design: AppDesig
       // what left the judge node now leaves the report node
       edges = edges.map((e) => (e.from === n.id ? { ...e, from: reportId } : e))
       edges.push({ type: 'direct', from: n.id, to: mapId }, { type: 'direct', from: mapId, to: reportId })
+    } else if (n.node_id === 'parts.report_file') {
+      nodes.push({ id: n.id, type: 'registered_node', node_id: stepIds.reportFile(app, reportKey(name, String(n.id))), node_version: 1, input_map: structuredClone(n.input_map ?? {}), output_map: structuredClone(n.output_map ?? {}) })
     } else {
-      issues.push({ path: `${at}.node_id`, message: `"${n.node_id}" has no lowering: an export has a template only for parts.documents and parts.judge_batch as steps` })
+      issues.push({ path: `${at}.node_id`, message: `"${n.node_id}" has no lowering: an export has a template only for parts.documents, parts.judge_batch and parts.report_file as steps` })
     }
   }
 

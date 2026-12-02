@@ -217,6 +217,41 @@ const r = await judgeBatch(threads, {
 - **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
 
 
+## Report file
+
+```ts
+const r = await writeReport(documents, documentJudgeParts(folder), store, {
+  fs, folder: '/notes', fileName: 'digest.md',
+  title: 'Action items', groupBy: 'owner', itemsField: 'items',
+})
+```
+
+- **What it does:** takes the items that have a record on their current basis (`judgedRecords`), builds one markdown report from the records, and writes it. `buildReport(rows, unanswered, options)` is the text alone.
+- **Options:** `title`; `groupBy`, a field of each record, or, with `itemsField`, of each element of that list of objects (a record or element without it goes under "(none)"); `itemsField`, the record field that holds the list. Each line is the element's other scalar fields and the item's path. Groups and lines are sorted, so the same records give the same text.
+- **Counts:** the report says how many items have an answer, how many lines are listed, and how many items have no current record yet (never judged, or changed since): those are counted, never listed.
+- **Never model-written:** the text, the folder and the file name come from the app; a model's words are data in it, cleaned of line breaks, hidden characters and markup. The file name must be a plain name ending in `.md` or `.txt`; a name with a path, a leading dot or `..` is refused. The folder must exist; a link that leads out of it is refused. The first line of the file is a marker comment; a file that exists without it is not a report of the app and is never replaced.
+- **Write:** to `.<name>.tmp` in the folder, then renamed over the old report, so a failure leaves the old report whole. A backend without `rename` writes in place (`atomic: false` in the result). The report is cut at 1,000,000 characters and says so (`truncated`).
+- **Failure:** throws for a bad file name or folder, a target that is a folder, or a write that fails (the temp file is removed).
+- **Not covered:** other formats, several files, reports of anything but kept judgement records.
+
+## Feature switches
+
+```ts
+const features = createFeatures({ defs: FEATURES, store: settingsStore, env: process.env })
+if (await features.on('semantic-compaction')) { /* ... */ }
+const change = await features.set('plan-mode', 'gated')   // { ok: false, reason } when refused
+const rows = await features.settings()                     // for a settings screen
+```
+
+- **Value:** the operator's environment variable (`pinned`) > the user's saved choice (`user`) > the default. A switch is off unless its default is true. States are `{ id, value, source, locked, reason? }`.
+- **Kinds:** `switch` (on/off), `mode` (one of `choices`), `budget` (a number between `min` and `max`, optionally whole).
+- **Who:** a `who: 'operator'` feature is read only from its variable; a stored value for it is ignored. A `locked` feature always has its default.
+- **Requires:** a feature that differs from its default while a switch it `requires` is off reads as its default, with the reason; `set` refuses it. Turning a required switch off is allowed, and the result names the features that now read as off.
+- **Never on by accident:** a pin that is not clearly on or off holds a switch off, with the reason; a stored value of the wrong type, a word that is not a choice or a number out of range is ignored, never coerced.
+- **Persists** the user's choices as one object under the key `features` of the app's `SettingsStore`. `reset(id?)` removes them.
+- **Failure:** `set` and `reset` return `{ ok: false, reason }` for an unknown id, a locked or pinned feature, an operator feature, a missing requirement or a bad value. A failing store throws its own error. `createFeatures` throws for definitions that repeat an id, require what does not exist or require each other in a circle.
+- `resolveFeatures(defs, persisted, env)` is the same rule without a store; `featureOn`, `featureMode` and `featureBudget` read a value from resolved states.
+
 ## App identity and settings table
 
 ```ts

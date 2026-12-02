@@ -97,6 +97,8 @@ const sortMapStep = createStep({
       if (!fits) throw new Error(where + ' is not of type ' + kind)
       if (schema.enum && !schema.enum.includes(value)) throw new Error(where + ' is not one of the allowed values')
       if (kind === 'string' && value.length < (schema.minLength ?? 0)) throw new Error(where + ' is too short')
+      if (kind === 'string' && value.length > (schema.maxLength ?? value.length)) throw new Error(where + ' is too long')
+      if (kind === 'array' && value.length > (schema.maxItems ?? value.length)) throw new Error(where + ' has too many elements')
       if (kind === 'array') return value.map((item) => read(item, schema.items, where))
       if (kind !== 'object') return value
       const missing = (schema.required ?? []).filter((key) => !(key in value))
