@@ -1,5 +1,6 @@
 import type { ArticleMeta } from './article-model.js'
 import { nextCommentId, type WriterComment } from './writer-chat-state.js'
+import { refreshAnchors } from '@buildaharness/runtime'
 import { textUnitAt, type TextRange } from './article-source-links.js'
 
 /**
@@ -24,24 +25,17 @@ export function commentsInRange(meta: ArticleMeta, range: TextRange): WriterComm
   return meta.comments.filter((c) => c.span && !c.outdated && c.span.start < range.end && c.span.end > range.start)
 }
 
-function nearest(markdown: string, quote: string, hint: number): number {
-  let best = -1
-  let at = markdown.indexOf(quote)
-  while (at !== -1) {
-    if (best === -1 || Math.abs(at - hint) < Math.abs(best - hint)) best = at
-    at = markdown.indexOf(quote, at + 1)
-  }
-  return best
-}
-
 /** Follows each comment's text through an edit; a comment whose text is gone is marked outdated (and keeps its words). */
 export function refreshComments(meta: ArticleMeta, markdown: string): ArticleMeta {
   if (!meta.comments.some((c) => c.span)) return meta
-  const comments = meta.comments.map((c) => {
-    if (!c.span) return c
-    const at = nearest(markdown, c.span.quote, c.span.start)
-    if (at === -1) return c.outdated ? c : { ...c, outdated: true }
-    return at === c.span.start && !c.outdated ? c : { ...c, outdated: undefined, span: { ...c.span, start: at, end: at + c.span.quote.length } }
+  const comments = refreshAnchors(meta.comments, markdown, {
+    rules: ['exact'],
+    anchorOf: (c) => (c.span ? { quote: c.span.quote, start: c.span.start } : undefined),
+    settle: (c, now) => {
+      if (!c.span) return c
+      if (!now.found) return c.outdated ? c : { ...c, outdated: true }
+      return now.start === c.span.start && !c.outdated ? c : { ...c, outdated: undefined, span: { ...c.span, start: now.start, end: now.start + c.span.quote.length } }
+    },
   })
   return { ...meta, comments }
 }

@@ -1,3 +1,4 @@
+import { resolveWriteRoute as coreResolveWriteRoute, type MemoryWriteMode, type WriteRoute } from '@buildaharness/runtime'
 import type { UserFact } from './fact-extraction.js'
 
 /**
@@ -14,9 +15,8 @@ import type { UserFact } from './fact-extraction.js'
  *               that would have been durable waits in the pending queue for `/memory confirm`.
  *               Facts the user stated in their own words (`user_asserted`) are the user writing.
  */
-export type MemoryWriteMode = 'auto' | 'staged' | 'user_only'
-export const MEMORY_WRITE_MODES: readonly MemoryWriteMode[] = ['auto', 'staged', 'user_only']
-export const DEFAULT_MEMORY_WRITE_MODE: MemoryWriteMode = 'staged'
+export { MEMORY_WRITE_MODES, DEFAULT_MEMORY_WRITE_MODE, resolveMemoryWriteMode } from '@buildaharness/runtime'
+export type { MemoryWriteMode, WriteRoute } from '@buildaharness/runtime'
 
 /**
  * Which writer produced the candidate. `in_turn` is the classifier/lexical pass that already
@@ -27,22 +27,6 @@ export const DEFAULT_MEMORY_WRITE_MODE: MemoryWriteMode = 'staged'
 export type MemoryWriter = 'in_turn' | 'digest' | 'reviewer' | 'consolidation'
 export type CrossTurnWriter = Exclude<MemoryWriter, 'in_turn'>
 
-export type WriteRoute = 'durable' | 'pending' | 'session'
-
-/** Unknown / absent values resolve to the default instead of throwing: a typo must never silently widen write authority. */
-export function resolveMemoryWriteMode(raw: unknown): MemoryWriteMode {
-  return typeof raw === 'string' && (MEMORY_WRITE_MODES as readonly string[]).includes(raw) ? (raw as MemoryWriteMode) : DEFAULT_MEMORY_WRITE_MODE
-}
-
 export function resolveWriteRoute(mode: MemoryWriteMode, writer: MemoryWriter, fact: Pick<UserFact, 'source' | 'durable' | 'confidence'>): WriteRoute {
-  if (writer === 'in_turn') {
-    if (fact.source !== 'model_inferred') return fact.durable ? 'durable' : 'session'
-    if (!fact.durable) return 'session'
-    if (fact.confidence === 'high') return mode === 'user_only' ? 'pending' : 'durable'
-    if (fact.confidence === 'medium') return 'pending'
-    return 'session'
-  }
-  // Cross-turn writers: only a durable, non-low-confidence candidate is worth more than session scope.
-  if (!fact.durable || fact.confidence === 'low') return 'session'
-  return mode === 'auto' ? 'durable' : 'pending'
+  return coreResolveWriteRoute(mode, writer, fact)
 }

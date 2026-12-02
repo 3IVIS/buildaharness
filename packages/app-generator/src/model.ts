@@ -41,6 +41,8 @@ export interface JudgementInfo {
   ask: string
   file: string
   callType: string
+  /** The mailbox port the judgement reads, when it reads mail rather than documents. */
+  mailbox?: string
 }
 
 export interface MoveInfo {
@@ -65,6 +67,8 @@ export interface Model {
   /** undo decision name -> the move it undoes */
   undos: Map<string, DesignUndoDecision>
   hasModel: boolean
+  /** Some judgement reads a mailbox: the platform brings a mailbox host. */
+  usesMailbox: boolean
   hasDecisions: boolean
   usesBytes: boolean
   /** The design's features; empty when it has none. */
@@ -89,6 +93,7 @@ export function buildModel(d: AppDesign): Model {
       ask: `ask${pascal(name)}`,
       file: kebab(name),
       callType: kebab(name),
+      ...(d.ports?.[def.source.port]?.kind === 'mailbox' ? { mailbox: def.source.port } : {}),
     })
   }
   const moves = new Map<string, MoveInfo>()
@@ -122,6 +127,7 @@ export function buildModel(d: AppDesign): Model {
     moves,
     undos,
     hasModel: judgements.size > 0,
+    usesMailbox: [...judgements.values()].some((j) => j.mailbox !== undefined),
     hasDecisions: moves.size + undos.size > 0,
     usesBytes: [...moves.values()].some((m) => m.def.fingerprint === 'bytes'),
     features: d.features ?? [],
@@ -132,7 +138,7 @@ export function buildModel(d: AppDesign): Model {
 /** The names a flow's state keys must not take: JavaScript words, and what generated action code uses itself. */
 export const TAKEN_BY_CODE = new Set([
   'input', 'ctx', 'deps', 'z', 'Input', 'returned', 'plan', 'wanted', 'current', 'last', 'DocumentRef', 'listDocuments', 'judgeBatch',
-  'judgedRecords', 'documentJudgeParts', 'ActionSpec', 'AppActionContext', 'RecordStore', 'FileMover', 'TextModel', 'DocumentFolder',
+  'judgedRecords', 'judgeBatchFrom', 'MailThreadItems', 'documentJudgeParts', 'ActionSpec', 'AppActionContext', 'RecordStore', 'FileMover', 'TextModel', 'DocumentFolder',
   'JudgeError', 'JudgeStatus', 'writeReport', 'buildReport', 'AppActionError', 'FsBackend', 'IDENTITY', 'Promise', 'Object', 'Array', 'Number', 'String', 'Boolean', 'Record', 'Map', 'Set', 'JSON', 'Math',
 ])
 

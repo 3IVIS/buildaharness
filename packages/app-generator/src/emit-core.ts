@@ -4,6 +4,7 @@ import type { DesignJudgement, DesignSetting } from '@buildaharness/flow-spec/de
 import type { ActionCode } from './flow.js'
 import { neededFeatures } from './emit-features.js'
 import type { JudgementInfo, Model, MoveInfo } from './model.js'
+import { MAIL_JUDGEMENT_PARTS, mailJudgementImports, mailJudgementSignature, readsMail } from './emit-mail-judgement.js'
 import { Lines, camel, importsUsed, longString, member, pascal, prop, str, type ImportCandidate } from './text.js'
 
 const RUNTIME = '@buildaharness/runtime'
@@ -76,6 +77,7 @@ export function portsFile(m: Model, header: string): string {
     code.push('/** Small saved values, such as the spending total. Persistent in the app, in memory in tests. */', 'settings: SettingsStore', 'configFile: string')
     if (m.hasModel) code.push('/** A model client of your own (tests); the configured backend is used when absent. */', 'client?: ILLMClient')
     if (m.hasFeatures) code.push("/** The operator's environment: a variable here pins a feature. Absent: nothing is pinned. */", 'env?: Readonly<Record<string, string | undefined>>')
+    if (m.usesMailbox) code.push('/** Where mail comes from: the provider for each mailbox of the design. Written by the host; absent in the command line until it is. */', 'mailbox?: MailboxHost')
     if (m.usesBytes) code.push("/** What identifies a file's content for a move: bytes, not text. Absent in tests, which use the default. */", 'fingerprint?: (path: string) => Promise<string | undefined>')
   })
   code.blank()
@@ -132,6 +134,7 @@ export function portsFile(m: Model, header: string): string {
     { module: NODE, name: 'nodeFsBackend' },
     { module: './identity.js', name: 'IDENTITY' },
     { module: './settings.js', name: 'Config', type: true },
+    { module: './mailboxes.js', name: 'MailboxHost', type: true },
   ]
   return finish(header, code.toString(), imports)
 }
@@ -251,10 +254,12 @@ export function judgementFile(j: JudgementInfo, header: string): string {
     for (const [key, p] of props) code.push(`${prop(key)}${required.has(key) ? '' : '?'}: ${p.type === 'array' ? itemTs(p) : tsOf(p)}`)
   })
   code.blank()
-  code.block(`export function ${j.fn}(folder: DocumentFolder): JudgeSpec<DocumentRef, ${j.entryType}, ${j.recordType}> {`, () => {
+  const mail = readsMail(j)
+  code.block(mail ? mailJudgementSignature(j) : `export function ${j.fn}(folder: DocumentFolder): JudgeSpec<DocumentRef, ${j.entryType}, ${j.recordType}> {`, () => {
     code.block('return {', () => {
-      code.push('// id, basis (a hash of the text, so an edited file is judged again), render (the permission gate, then the wrapped text) and', '// readId (the model is shown the name escaped; its answer is read back to the real name)')
-      code.push('...documentJudgeParts(folder),', 'system: `${PROMPT}\\n\\n${UNTRUSTED_CONTENT_PROMPT}`,', `listKey: ${j.constant}.listKey,`, `entry: ${j.entryType},`, `entryId: (entry) => ${member('entry', def.id_field)},`)
+      if (mail) code.push(...MAIL_JUDGEMENT_PARTS.slice(0, 2))
+      else code.push('// id, basis (a hash of the text, so an edited file is judged again), render (the permission gate, then the wrapped text) and', '// readId (the model is shown the name escaped; its answer is read back to the real name)')
+      code.push(mail ? MAIL_JUDGEMENT_PARTS[2]! : '...documentJudgeParts(folder),', 'system: `${PROMPT}\\n\\n${UNTRUSTED_CONTENT_PROMPT}`,', `listKey: ${j.constant}.listKey,`, `entry: ${j.entryType},`, `entryId: (entry) => ${member('entry', def.id_field)},`)
       code.block('toRecord: (entry, item) => ({', () => {
         for (const [key, p] of props) {
           const value = member('entry', key)
@@ -267,7 +272,7 @@ export function judgementFile(j: JudgementInfo, header: string): string {
       }, '}),')
     })
   })
-  return finish(header, code.toString(), [rt('UNTRUSTED_CONTENT_PROMPT'), rt('documentJudgeParts'), rt('DocumentFolder', true), rt('DocumentRef', true), rt('JudgeSpec', true), { module: 'zod', name: 'z' }])
+  return finish(header, code.toString(), [rt('UNTRUSTED_CONTENT_PROMPT'), rt('documentJudgeParts'), rt('DocumentFolder', true), rt('DocumentRef', true), rt('JudgeSpec', true), ...mailJudgementImports, { module: 'zod', name: 'z' }])
 }
 
 // -- decisions -----------------------------------------------------------------------------------------------------------------
@@ -332,9 +337,9 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     if (m.hasFeatures) code.push("/** The design's features: values, choices and the rows of a settings screen. */", 'features: Features')
   })
   code.blank()
-  const pick = ["'fs'", "'dataDir'", "'settings'", ...(m.hasModel ? ["'client'"] : []), ...(m.usesBytes ? ["'fingerprint'"] : []), ...(m.hasFeatures ? ["'env'"] : [])]
+  const pick = ["'fs'", "'dataDir'", "'settings'", ...(m.hasModel ? ["'client'"] : []), ...(m.usesBytes ? ["'fingerprint'"] : []), ...(m.hasFeatures ? ["'env'"] : []), ...(m.usesMailbox ? ["'mailbox'"] : [])]
   code.block(`export function createApp(config: Config, platform: Pick<Platform, ${pick.join(' | ')}>): App {`, () => {
-    code.push('const { fs } = platform')
+    if (!(m.usesMailbox && m.ports.size === 0 && !m.hasDecisions)) code.push('const { fs } = platform')
     if (m.hasFeatures) code.push('const features = createAppFeatures(platform.settings, platform.env)')
     if (records.length || movers.length) code.push('const adapter = dataAdapter(platform)')
     for (const r of records) code.push(`const ${camel(r)}Store = adapterRecordStore<${recordType(r)}>(adapter, ${str(`${r}:`)})`)
@@ -408,6 +413,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     { module: './decisions/approvals.js', name: 'createAppApprovals' },
     { module: './features.js', name: 'createAppFeatures' },
     { module: './features.js', name: 'needing' },
+    { module: './mailboxes.js', name: 'connectMailbox' },
     ...[...m.ports.values()].map((p): ImportCandidate => ({ module: './ports.js', name: p.folderFn })),
     ...[...m.ports.values()].map((p): ImportCandidate => ({ module: './ports.js', name: p.rootFn })),
     ...movers.map((mv): ImportCandidate => ({ module: `./decisions/${mv.file}.js`, name: mv.create })),

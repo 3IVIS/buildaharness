@@ -48,7 +48,7 @@ export const modelParts = [
     description: 'Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['judgeBatch', 'estimateBatch', 'judgedRecords', 'readBatchEntries'], types: ['JudgeSpec', 'JudgeOptions', 'JudgedBatch', 'JudgeError', 'JudgeStatus'] },
+    implementation: { import: RUNTIME, exports: ['judgeBatch', 'judgeBatchFrom', 'estimateBatch', 'judgedRecords', 'readBatchEntries'], types: ['JudgeSpec', 'JudgeOptions', 'JudgedBatch', 'JudgeError', 'JudgeStatus'] },
     operations: [
       {
         export: 'judgeBatch',

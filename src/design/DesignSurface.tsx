@@ -8,10 +8,10 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useS
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import partsFile from '@buildaharness/nodes/parts.json'
 import {
-  convertValue, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
+  booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
-import type { DesignAction, DesignState, Json, PartSummary, Place, TreeItem } from './design-state'
+import type { DesignAction, DesignState, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
 
 const catalogue = partsFile as unknown as PartCatalogue
 
@@ -273,19 +273,22 @@ function FlowEditor({ items, place, ...flow }: { items: TreeItem[]; place: Place
               {Object.entries(keys).map(([key, kind]) => {
                 const label = `${id} ${key === 'port' ? 'port' : key}`
                 const change = (value: string): void => send({ type: 'setStepConfig', action, nodeId: id, key, value })
-                if (kind === 'text' || kind === 'list_field' || kind === 'group_field') {
-                  // free text: a title, or the name of a field of the judgement's answer; the checks name what is wrong
+                const options = stepConfigOptions(draft, keys, config, key)
+                if (!options) {
+                  // free text: a title; the checks name what is wrong
                   return (
                     <div key={key} className="ds-row"><span className="ds-key">{key}</span>
                       <input aria-label={label} value={String(config[key] ?? '')} onChange={(e) => change(e.target.value)} /></div>
                   )
                 }
-                const section = kind === 'folder_port' ? draft.ports : kind === 'setting' ? draft.settings : draft.judgements
-                const options = Object.keys((section as { [k: string]: Json } | undefined) ?? {})
+                const current = String(config[key] ?? '')
+                const optional = part ? stepConfigOptional(part, op, key) : false
+                const noun = kind === 'folder_port' ? 'port' : kind === 'setting' ? 'setting' : kind === 'judgement' ? 'judgement' : 'field'
                 return (
                   <div key={key} className="ds-row"><span className="ds-key">{key}</span>
-                    <select aria-label={label} value={String(config[key] ?? '')} onChange={(e) => change(e.target.value)}>
-                      <option value="">choose a {kind === 'folder_port' ? 'port' : kind === 'setting' ? 'setting' : 'judgement'}</option>
+                    <select aria-label={label} value={current} onChange={(e) => change(e.target.value)}>
+                      <option value="">{optional ? 'none' : `choose a ${noun}`}</option>
+                      {current !== '' && !options.includes(current) && <option>{current}</option>}
                       {options.map((o) => <option key={o}>{o}</option>)}
                     </select></div>
                 )
@@ -373,6 +376,143 @@ function AddByName({ placeholder, onAdd, state, make }: { placeholder: string; o
   )
 }
 
+/** A multi-picker of feature ids: checkboxes, so an id cannot be misspelt. `onToggle` sends the change. */
+function FeaturePicker({ label, chosen, options, onToggle }: { label: string; chosen: string[]; options: string[]; onToggle: (id: string) => void }) {
+  const all = [...new Set([...options, ...chosen])]
+  if (all.length === 0) return null
+  return (
+    <div className="ds-row" role="group" aria-label={label}>
+      <span className="ds-key">{label.split('.').pop()}</span>
+      {all.map((o) => <label key={o}><input type="checkbox" aria-label={`${label}: ${o}`} checked={chosen.includes(o)} onChange={() => onToggle(o)} /> {o}</label>)}
+    </div>
+  )
+}
+
+const strings = (v: Json | undefined): string[] => (Array.isArray(v) ? v.map(String) : [])
+
+/** A "none" choice plus the options: for a field that may be left out. */
+function OptionalChoice({ value, options, label, none, onPick }: { value: Json | undefined; options: string[]; label: string; none: string; onPick: (v: string | undefined) => void }) {
+  const current = value === undefined ? '' : String(value)
+  return (
+    <select aria-label={label} value={current} onChange={(e) => onPick(e.target.value === '' ? undefined : e.target.value)}>
+      <option value="">{none}</option>
+      {current !== '' && !options.includes(current) && <option>{current}</option>}
+      {options.map((o) => <option key={o}>{o}</option>)}
+    </select>
+  )
+}
+
+/** One feature: click a value to edit it; the fields shown follow its kind. */
+function FeatureEditor({ feature }: { feature: { [k: string]: Json } }) {
+  const { state, send } = useContext(FieldsContext)!
+  const id = String(feature.id)
+  const label = (f: string) => `features.${id}.${f}`
+  const set = (field: string, value: Json | undefined) => send({ type: 'setFeature', id, field: field as never, value })
+  const kind = String(feature.kind) as FeatureKind
+  const num = (field: string) => (v: Json | undefined) => set(field, v === undefined ? undefined : typeof v === 'number' ? v : Number.isFinite(Number(v)) ? Number(v) : String(v))
+  return (
+    <div className="ds-fields">
+      <div className="ds-row"><span className="ds-key">description</span><Editable label={label('description')} value={feature.description} onCommit={(v) => set('description', v)} /></div>
+      <div className="ds-row"><span className="ds-key">kind</span>
+        <select aria-label={label('kind')} value={kind} onChange={(e) => send({ type: 'setFeatureKind', id, kind: e.target.value as FeatureKind })}>
+          {FEATURE_KINDS.map((k) => <option key={k}>{k}</option>)}
+        </select></div>
+      <div className="ds-row"><span className="ds-key">default</span>
+        {kind === 'switch' ? (
+          <input type="checkbox" aria-label={label('default')} checked={feature.default === true} onChange={(e) => set('default', e.target.checked)} />
+        ) : kind === 'mode' ? (
+          <Choice label={label('default')} value={feature.default} options={strings(feature.choices)} onPick={(v) => set('default', v)} />
+        ) : (
+          <Editable label={label('default')} value={feature.default} onCommit={num('default')} />
+        )}</div>
+      {kind === 'mode' && <div className="ds-row"><span className="ds-key">choices</span><Editable label={label('choices')} value={feature.choices ?? []} onCommit={(v) => set('choices', v)} /></div>}
+      {kind === 'budget' && (
+        <>
+          <div className="ds-row"><span className="ds-key">min</span><Editable label={label('min')} value={feature.min} onCommit={num('min')} /></div>
+          <div className="ds-row"><span className="ds-key">max</span><Editable label={label('max')} value={feature.max} onCommit={num('max')} /></div>
+          <div className="ds-row"><span className="ds-key">integer</span>
+            <input type="checkbox" aria-label={label('integer')} checked={feature.integer === true} onChange={(e) => set('integer', e.target.checked)} /></div>
+        </>
+      )}
+      <div className="ds-row"><span className="ds-key">who</span>
+        <select aria-label={label('who')} value={String(feature.who)} onChange={(e) => set('who', e.target.value)}><option>user</option><option>operator</option></select></div>
+      <FeaturePicker label={label('requires')} chosen={strings(feature.requires)} options={featureIds(state.draft).filter((x) => x !== id)} onToggle={(o) => send({ type: 'toggleFeatureRequires', id, requires: o })} />
+      <div className="ds-row"><span className="ds-key">caution</span><Editable label={label('caution')} value={feature.caution} onCommit={(v) => set('caution', v)} /></div>
+      <div className="ds-row"><span className="ds-key">locked</span>
+        <input type="checkbox" aria-label={label('locked')} checked={feature.locked === true} onChange={(e) => set('locked', e.target.checked)} /></div>
+      <div className="ds-row"><span className="ds-key">env</span><Editable label={label('env')} value={feature.env} onCommit={(v) => set('env', v)} /></div>
+    </div>
+  )
+}
+
+/** A tool the model may call: effect, class, output, the feature that enables it, and the decision that stages it. */
+function ToolEditor({ name, tool }: { name: string; tool: { [k: string]: Json } }) {
+  const { state, send } = useContext(FieldsContext)!
+  const label = (f: string) => `tools.${name}.${f}`
+  const set = (field: string, value: Json | undefined) => send({ type: 'setTool', name, field: field as never, value })
+  const decisions = isObj(state.draft.decisions) ? Object.keys(state.draft.decisions) : []
+  const stage = isObj(tool.stage) ? tool.stage.decision : undefined
+  return (
+    <div className="ds-fields">
+      <div className="ds-row"><span className="ds-key">description</span><Editable label={label('description')} value={tool.description} onCommit={(v) => set('description', v)} /></div>
+      <div className="ds-row"><span className="ds-key">effect</span><Choice label={label('effect')} value={tool.effect} options={[...TOOL_EFFECTS]} onPick={(v) => set('effect', v)} /></div>
+      <div className="ds-row"><span className="ds-key">harness_class</span><Choice label={label('harness_class')} value={tool.harness_class} options={[...HARNESS_CLASSES]} onPick={(v) => set('harness_class', v)} /></div>
+      <div className="ds-row"><span className="ds-key">output</span><OptionalChoice label={label('output')} value={tool.output} options={['data', 'untrusted']} none="data (default)" onPick={(v) => set('output', v)} /></div>
+      <div className="ds-row"><span className="ds-key">enabled_by</span><OptionalChoice label={label('enabled_by')} value={tool.enabled_by} options={featureIds(state.draft)} none="always" onPick={(v) => set('enabled_by', v)} /></div>
+      <div className="ds-row"><span className="ds-key">stage</span><OptionalChoice label={label('stage')} value={stage} options={decisions} none="no approval" onPick={(v) => set('stage', v)} /></div>
+    </div>
+  )
+}
+
+/** A hand-written action: description, stop, the features it needs, and the properties it takes and gives. */
+function CustomActionEditor({ name, value }: { name: string; value: { [k: string]: Json } }) {
+  const { state, send } = useContext(FieldsContext)!
+  const label = (f: string) => `custom_actions.${name}.${f}`
+  const schema = (key: 'input' | 'output') => {
+    const v = value[key]
+    return isObj(v) && isObj(v.properties) ? v.properties : {}
+  }
+  return (
+    <div className="ds-fields">
+      <div className="ds-row"><span className="ds-key">description</span><Editable label={label('description')} value={value.description} onCommit={(v) => send({ type: 'setCustomAction', name, field: 'description', value: v })} /></div>
+      <div className="ds-row"><span className="ds-key">stop</span>
+        <select aria-label={label('stop')} value={String(value.stop ?? 'none')} onChange={(e) => send({ type: 'setCustomAction', name, field: 'stop', value: e.target.value })}>
+          <option>none</option><option>soft</option><option>hard</option></select></div>
+      <FeaturePicker label={label('needs_features')} chosen={strings(value.needs_features)} options={featureIds(state.draft)} onToggle={(o) => send({ type: 'toggleNeedsFeature', section: 'custom_actions', name, feature: o })} />
+      {(['input', 'output'] as const).map((key) => (
+        <div key={key}><div className="ds-key">{key}</div><SchemaProperties value={schema(key)} path={['custom_actions', name, key, 'properties']} /></div>
+      ))}
+    </div>
+  )
+}
+
+/** A mailbox port: route and read setting are chosen, the two exclusion lists are chips, the limits are numbers. */
+function MailboxEditor({ name, port }: { name: string; port: { [k: string]: Json } }) {
+  const { state, send } = useContext(FieldsContext)!
+  const label = (f: string) => `ports.${name}.${f}`
+  const setField = (field: string, value: Json | undefined) => send({ type: 'setMailbox', port: name, field: field as never, value })
+  const number = (field: string) => (v: Json | undefined) => setField(field, v === undefined ? undefined : typeof v === 'number' ? v : Number.isFinite(Number(v)) ? Number(v) : String(v))
+  return (
+    <div className="ds-fields">
+      <div className="ds-row"><span className="ds-key">route</span><Choice label={label('route')} value={port.route} options={['imap', 'apple_mail', 'gmail', 'graph']} onPick={(v) => setField('route', v)} /></div>
+      <div className="ds-row"><span className="ds-key">read_setting</span><Choice label={label('read_setting')} value={port.read_setting} options={booleanSettings(state.draft)} onPick={(v) => setField('read_setting', v)} /></div>
+      {(['exclude_folders', 'exclude_senders'] as MailboxList[]).map((list) => (
+        <div key={list} className="ds-row" role="group" aria-label={label(list)}>
+          <span className="ds-key">{list}</span>
+          {strings(port[list]).map((item) => (
+            <span key={item} className="ds-tag">{item}
+              <button className="btn btn--icon" aria-label={`Remove ${item} from ${label(list)}`} onClick={() => send({ type: 'removeMailboxExclude', port: name, list, value: item })}>×</button></span>
+          ))}
+          <AddByName placeholder={`Add to ${label(list)}`} state={state} onAdd={send} make={(value) => ({ type: 'addMailboxExclude', port: name, list, value })} />
+        </div>
+      ))}
+      <div className="ds-row"><span className="ds-key">folder</span><Editable label={label('folder')} value={port.folder} onCommit={(v) => setField('folder', v)} /></div>
+      <div className="ds-row"><span className="ds-key">window_days</span><Editable label={label('window_days')} value={port.window_days} onCommit={number('window_days')} /></div>
+      <div className="ds-row"><span className="ds-key">maxThreads</span><Editable label={label('maxThreads')} value={port.maxThreads} onCommit={number('maxThreads')} /></div>
+    </div>
+  )
+}
+
 function Catalogue({ parts, onAdd, canAdd }: { parts: PartSummary[]; onAdd: (p: PartSummary, op: string) => void; canAdd: boolean }) {
   const [open, setOpen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -445,6 +585,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
   }
 
   const [decisionKind, setDecisionKind] = useState<'move' | 'undo'>('move')
+  const [featureKind, setFeatureKind] = useState<FeatureKind>('switch')
+  const featureEntries = Array.isArray(draft.features) ? draft.features.filter(isObj) : []
   const exports = useMemo(() => exportChecks(state.draft, cat), [state.draft, cat])
   const chosenExports = Array.isArray(draft.exports) ? draft.exports : []
 
@@ -457,12 +599,15 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
           <details key={name} open={issuesUnder(validation.issues, `${key}.${name}`).length > 0}>
             <summary>
               {name}
-              <button className="btn btn--icon" aria-label={`Remove ${name}`} onClick={() => dispatch({ type: 'remove', path: [key, name] })}>×</button>
+              <button className="btn btn--icon" aria-label={`Remove ${name}`} onClick={() => dispatch(key === 'tools' ? { type: 'removeTool', name } : key === 'custom_actions' ? { type: 'removeCustomAction', name } : { type: 'remove', path: [key, name] })}>×</button>
             </summary>
             {isObj(v) && key === 'decisions' && typeof v.part === 'string' && (
               <p className="ds-muted">Approval kind of {v.part.split('@')[0]}: {partApproval(cat, v.part) ?? 'unknown part'}; this decision needs {String(v.needs)}.</p>
             )}
-            {isObj(v) && <Fields value={v} path={[key, name]} />}
+            {isObj(v) && key === 'ports' && v.kind === 'mailbox' ? <MailboxEditor name={name} port={v} />
+              : isObj(v) && key === 'tools' ? <ToolEditor name={name} tool={v} />
+              : isObj(v) && key === 'custom_actions' ? <CustomActionEditor name={name} value={v} />
+              : isObj(v) && <Fields value={v} path={[key, name]} />}
           </details>
         ))}
         <AddByName placeholder={placeholder} state={state} onAdd={send} make={make} />
@@ -509,8 +654,28 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
             )}
           </section>
           {section('settings', 'Settings', (name) => ({ type: 'addSetting', name }), 'New setting name')}
+          <section className="ds-block" aria-label="Features">
+            <h3>Features</h3>
+            {featureEntries.map((f) => (
+              <details key={String(f.id)}>
+                <summary>
+                  {String(f.id)} <span className="ds-muted">{String(f.kind)}</span>
+                  <button className="btn btn--icon" aria-label={`Remove feature ${String(f.id)}`} onClick={() => send({ type: 'removeFeature', id: String(f.id) })}>×</button>
+                </summary>
+                <FeatureEditor feature={f} />
+              </details>
+            ))}
+            <AddByName placeholder="New feature id" state={state} onAdd={send} make={(id) => ({ type: 'addFeature', id, kind: featureKind })} />
+            <select aria-label="Feature kind" value={featureKind} onChange={(e) => setFeatureKind(e.target.value as FeatureKind)}>
+              <option value="switch">switch (on or off)</option><option value="mode">mode (named choices)</option><option value="budget">budget (a number)</option>
+            </select>
+          </section>
+          {section('tools', 'Tools', (name) => ({ type: 'addTool', name }), 'New tool name')}
           {section('ports', 'Ports', (name) => ({ type: 'addPort', name }), 'New folder port name',
-            <AddByName placeholder="New extractor name" state={state} onAdd={send} make={(name) => ({ type: 'addExtractor', name })} />)}
+            <>
+              <AddByName placeholder="New extractor name" state={state} onAdd={send} make={(name) => ({ type: 'addExtractor', name })} />
+              <AddByName placeholder="New mailbox name" state={state} onAdd={send} make={(name) => ({ type: 'addMailbox', name })} />
+            </>)}
           {section('records', 'Records', (name) => ({ type: 'addRecords', name }), 'New records name')}
           {section('judgements', 'Judgements', (name) => ({ type: 'addJudgement', name }), 'New judgement name')}
           {section('decisions', 'Decisions', (name) => ({ type: 'addDecision', name, operation: decisionKind }), 'New decision name',
@@ -518,6 +683,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
               <option value="move">move (needs approval)</option><option value="undo">undo (of a move)</option>
             </select>)}
           {section('app_steps', 'App steps', (name) => ({ type: 'addAppStep', name }), 'New app step name')}
+          {section('custom_actions', 'Custom actions', (name) => ({ type: 'addCustomAction', name }), 'New custom action name')}
           <section className="ds-block" aria-label="Exports">
             <h3>Exports</h3>
             {FRAMEWORKS.map((f) => (
@@ -550,6 +716,8 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
                       {Object.keys(draft.decisions as object).map((d) => <option key={d}>{d}</option>)}
                     </select></div>
                 )}
+                <FeaturePicker label={`actions.${selected}.needs_features`} chosen={strings(selectedAction.needs_features)} options={featureIds(draft)}
+                  onToggle={(o) => send({ type: 'toggleNeedsFeature', section: 'actions', name: selected, feature: o })} />
                 <div className="ds-row"><span className="ds-key">returns</span>
                   <Editable label="returns" value={selectedAction.returns ?? []} onCommit={(v) => send(v === undefined ? { type: 'remove', path: ['actions', selected, 'returns'] } : { type: 'set', path: ['actions', selected, 'returns'], value: v })} /></div>
                 {tree ? (

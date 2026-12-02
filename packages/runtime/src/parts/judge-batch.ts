@@ -8,6 +8,7 @@ import type { ProgressListener } from '../progress'
 import { SpendCapReachedError } from '../spend'
 import type { TextModel } from './ask-model'
 import { parseModelJson } from './model-json'
+import type { ItemSource } from '../mail/item-source'
 
 export interface StoredRecord<R> {
   record: R
@@ -298,6 +299,27 @@ export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I
   else if (o.signal?.aborted && out.unanswered.length + out.notAsked.length > 0 && finished.size < batches.length) out.status = 'aborted'
   else out.status = run.status
   return out
+}
+
+/**
+ * `judgeBatch` over any `ItemSource`: the source's items (all pages, at most `maxPages`, default 100) are judged as `judgeBatch` judges a
+ * list. A folder of documents is one source (`documentItemSource`), a mailbox another (`mailThreadSource`). The source decides what it lists;
+ * what a model is shown is still the spec's `render`.
+ */
+export async function judgeBatchFrom<I, E, R>(
+  source: ItemSource<I>,
+  spec: JudgeSpec<I, E, R>,
+  o: JudgeOptions<I, R> & { since?: string; maxPages?: number },
+): Promise<JudgeResult<R>> {
+  const items: I[] = []
+  let pageToken: string | undefined
+  for (let i = 0; i < (o.maxPages ?? 100); i++) {
+    const page = await source.list({ ...(pageToken ? { pageToken } : {}), ...(o.since ? { since: o.since } : {}) })
+    items.push(...page.items)
+    if (!page.nextPageToken) break
+    pageToken = page.nextPageToken
+  }
+  return judgeBatch(items, spec, o)
 }
 
 /** Records for one process: nothing is remembered after it ends, so there is nothing to resume. */

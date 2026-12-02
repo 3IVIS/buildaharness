@@ -55,8 +55,8 @@ export function casesTestFile(m: Model, actions: ActionCode[], header: string): 
   }
   code.push('/** The app as a case drives it: actions by name, the pending decision answered by choice, the kept records read back from the data folder. */')
   code.block('function target(env: CaseEnv): CaseTarget {', () => {
-    code.push(`const { config } = settings.resolve(${rootsOf(m, 'env.root')})`)
-    code.push('const app = createApp(config, { fs: env.fs, dataDir: DATA, settings: createMemorySettingsStore(), client: env.model })')
+    code.push(m.usesMailbox ? `const { config } = settings.resolve({ ...${rootsOf(m, 'env.root')}, ...env.config } as never)` : `const { config } = settings.resolve(${rootsOf(m, 'env.root')})`)
+    code.push(`const app = createApp(config, { fs: env.fs, dataDir: DATA, settings: createMemorySettingsStore(), client: env.model${m.usesMailbox ? ', mailbox: { provider: () => { if (!env.mailbox) throw new Error("the case has no mailbox"); return env.mailbox } }' : ''} })`)
     if (m.hasDecisions) code.push('let pending: Decision | undefined', 'let decided = ' + "''" + ' // the design\'s name of the decision that is pending')
     code.blank()
     code.block('async function finish(job: ReturnType<typeof app.session.start>): Promise<Awaited<typeof job.done>> {', () => {

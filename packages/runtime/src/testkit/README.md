@@ -45,6 +45,7 @@ assertCase(c, observed)
 - **Steps:** `{run, input}`, `{decide}`, and `{write, remove}` to change the folder between them.
 - **Observed:** model requests in order, records, the outcome per item for each `run`/`decide` step, and the folder's files afterwards. Error wording is not observed.
 - **Compared:** only the parts `expect` has. `records`, each step's outcomes and `files` are compared whole; in `calls` the number is, and the fields given.
+- **Mailbox and settings:** a case may hold `mailbox` (`folders`: names, the first is the inbox; `messages`: `id`, `from`, `subject`, `body`, optional `folder`, `date`, `thread`) and `config` (settings the app starts with). `runCase` gives the target `env.mailbox` (an in-memory `EmailProvider`) and `env.config`. `expect.notInCalls` lists texts no model request may contain (the privacy gate).
 - **Real folder:** pass `{ fs, root }` (an empty folder; the backend needs `stat`). Everything under it counts as the app's files, so keep app data elsewhere.
 - **Exports:** `observeRequest(body)` gives the same observation from an OpenAI-compatible request, and `checkCase(observedA, observedB)` compares two runs.
 - **Not covered:** symlinks in fixtures, spending cap, progress, stop and resume (test those directly), a runner for the framework exports.

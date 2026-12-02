@@ -266,6 +266,816 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.anchored_proposals",
+      "description": "Proposed replacements of quoted text. Nothing changes the text until a proposal is accepted; one whose quoted text is no longer where it was cannot be accepted as it stands. Accept (with the person's own wording when given), reject, edit and accept as the two steps, refresh, expire, and a fingerprint of what the person was shown.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "proposeReplacement",
+          "refreshProposals",
+          "acceptProposal",
+          "rejectProposal",
+          "editProposal",
+          "expireProposals",
+          "proposalFingerprint",
+          "nextProposalId",
+          "DEFAULT_PROPOSAL_MESSAGES"
+        ],
+        "types": [
+          "Proposal",
+          "ProposalState",
+          "ProposalStatus",
+          "ProposalMessages",
+          "ProposeResult",
+          "AcceptResult",
+          "ProposalChangeResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "proposeReplacement",
+          "description": "Record a pending proposal for a quote found in the text; the text is not changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "replacement": {
+                "type": "string"
+              },
+              "from": {
+                "type": "number"
+              },
+              "idPrefix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "quote",
+              "replacement",
+              "idPrefix"
+            ]
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The proposals so far.",
+              "required": true,
+              "type": "Proposal"
+            },
+            {
+              "name": "make",
+              "description": "Builds the app's own proposal from the base one.",
+              "required": true
+            },
+            {
+              "name": "messages",
+              "description": "The words of a refusal.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "list": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "span": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "quote": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "quote"
+                      ]
+                    },
+                    "replacement": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "accepted",
+                        "rejected",
+                        "edited_accepted",
+                        "stale"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "span",
+                    "replacement",
+                    "state"
+                  ]
+                }
+              },
+              "proposal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "span": {
+                    "type": "object",
+                    "properties": {
+                      "start": {
+                        "type": "number"
+                      },
+                      "end": {
+                        "type": "number"
+                      },
+                      "quote": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "start",
+                      "end",
+                      "quote"
+                    ]
+                  },
+                  "replacement": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "accepted",
+                      "rejected",
+                      "edited_accepted",
+                      "stale"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "span",
+                  "replacement",
+                  "state"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "ProposeResult"
+        },
+        {
+          "export": "refreshProposals",
+          "description": "Pending proposals whose text is gone become stale; moved ones get the new span.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The proposals.",
+              "required": true,
+              "type": "Proposal"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "span": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "number"
+                    },
+                    "end": {
+                      "type": "number"
+                    },
+                    "quote": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end",
+                    "quote"
+                  ]
+                },
+                "replacement": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "accepted",
+                    "rejected",
+                    "edited_accepted",
+                    "stale"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "span",
+                "replacement",
+                "state"
+              ]
+            }
+          }
+        },
+        {
+          "export": "acceptProposal",
+          "description": "Apply a pending proposal (or the person's own wording) if its quote is still there; later ones shift, overlapping ones go stale.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "edited": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The proposals.",
+              "required": true,
+              "type": "Proposal"
+            },
+            {
+              "name": "messages",
+              "description": "The words of a refusal.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "list": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "span": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "quote": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "quote"
+                      ]
+                    },
+                    "replacement": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "accepted",
+                        "rejected",
+                        "edited_accepted",
+                        "stale"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "span",
+                    "replacement",
+                    "state"
+                  ]
+                }
+              },
+              "accepted": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "span": {
+                    "type": "object",
+                    "properties": {
+                      "start": {
+                        "type": "number"
+                      },
+                      "end": {
+                        "type": "number"
+                      },
+                      "quote": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "start",
+                      "end",
+                      "quote"
+                    ]
+                  },
+                  "replacement": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "accepted",
+                      "rejected",
+                      "edited_accepted",
+                      "stale"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "span",
+                  "replacement",
+                  "state"
+                ]
+              },
+              "at": {
+                "type": "number"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "unknown",
+                  "not_pending",
+                  "stale"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "AcceptResult"
+        },
+        {
+          "export": "rejectProposal",
+          "description": "Mark a pending proposal rejected.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The proposals.",
+              "required": true,
+              "type": "Proposal"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "list": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "span": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "quote": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "quote"
+                      ]
+                    },
+                    "replacement": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "accepted",
+                        "rejected",
+                        "edited_accepted",
+                        "stale"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "span",
+                    "replacement",
+                    "state"
+                  ]
+                }
+              },
+              "status": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "ProposalChangeResult"
+        },
+        {
+          "export": "editProposal",
+          "description": "Change a pending proposal's replacement: step one of an edited accept.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "replacement": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "replacement"
+            ]
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The proposals.",
+              "required": true,
+              "type": "Proposal"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "list": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "span": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "number"
+                        },
+                        "end": {
+                          "type": "number"
+                        },
+                        "quote": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "quote"
+                      ]
+                    },
+                    "replacement": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "accepted",
+                        "rejected",
+                        "edited_accepted",
+                        "stale"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "span",
+                    "replacement",
+                    "state"
+                  ]
+                }
+              },
+              "status": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "ProposalChangeResult"
+        },
+        {
+          "export": "expireProposals",
+          "description": "Pending proposals older than a time become stale, never dropped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "number"
+              },
+              "ttlMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "now",
+              "ttlMs"
+            ]
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The proposals.",
+              "required": true,
+              "type": "Proposal"
+            },
+            {
+              "name": "createdOf",
+              "description": "The creation time of a proposal.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "span": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "number"
+                    },
+                    "end": {
+                      "type": "number"
+                    },
+                    "quote": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end",
+                    "quote"
+                  ]
+                },
+                "replacement": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "accepted",
+                    "rejected",
+                    "edited_accepted",
+                    "stale"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "span",
+                "replacement",
+                "state"
+              ]
+            }
+          }
+        },
+        {
+          "export": "proposalFingerprint",
+          "description": "A hash of the quote, the replacement and the text at the span, for a decision.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "p": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "span": {
+                    "type": "object",
+                    "properties": {
+                      "start": {
+                        "type": "number"
+                      },
+                      "end": {
+                        "type": "number"
+                      },
+                      "quote": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "start",
+                      "end",
+                      "quote"
+                    ]
+                  },
+                  "replacement": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "accepted",
+                      "rejected",
+                      "edited_accepted",
+                      "stale"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "span",
+                  "replacement",
+                  "state"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "p",
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "nextProposalId",
+          "description": "The next unused id with a prefix.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "prefix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "prefix"
+            ]
+          },
+          "code": [
+            {
+              "name": "list",
+              "description": "The proposals.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A refusal is a result with a status and a reason; nothing throws.",
+        "statuses": [
+          "invalid",
+          "unknown",
+          "not_pending",
+          "stale"
+        ],
+        "throws": []
+      },
+      "limits": "Pure: the list and the text go in and come out; the app stores them, and does its own follow-up of an accept. The approval of an accept is the app's, bound to proposalFingerprint.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Anchored proposals"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.app_identity",
       "description": "Who an app is, as data: id, name, version, environment prefix and earlier storage names.",
       "kind": "code",
@@ -4603,6 +5413,855 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the app's fact lists, through its store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.fact_memory",
+      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone. The app supplies the store, the clock and what a fact is made of.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "MEMORY_WRITE_MODES",
+          "DEFAULT_MEMORY_WRITE_MODE",
+          "factLine",
+          "isUnconfirmed",
+          "isNearDuplicateText",
+          "withoutBlankKey",
+          "sameKeyAs",
+          "admitCandidate",
+          "excludeInjectedBlock",
+          "resolveWriteRoute",
+          "resolveMemoryWriteMode",
+          "renderFactsBlock",
+          "planSupersession",
+          "appendAuditEntries",
+          "checkUndoable",
+          "undoGroupMembers",
+          "withholdForgotten",
+          "commitDurable",
+          "mergeFacts",
+          "mergeTurnFacts",
+          "sameFact",
+          "factId"
+        ],
+        "types": [
+          "MemoryFactShape",
+          "FactStorePort",
+          "AdmitDecision",
+          "RenderedFacts",
+          "RenderOptions",
+          "SupersessionInput",
+          "AuditEntryOf",
+          "AuditDraftOf"
+        ]
+      },
+      "operations": [
+        {
+          "export": "admitCandidate",
+          "description": "The write gate for one candidate: admit, keep for the session only, flag for the pending queue, or drop. Never reads the wording; it reads the model's judgement.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "candidate": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "extractedAt": {
+                    "type": "string"
+                  },
+                  "durable": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "judgement": {
+                    "type": "object",
+                    "properties": {
+                      "containsSecret": {
+                        "type": "boolean"
+                      },
+                      "redactedText": {
+                        "type": "string"
+                      },
+                      "looksLikeInstruction": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "text",
+                  "extractedAt",
+                  "durable",
+                  "source"
+                ]
+              },
+              "gateOn": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "candidate",
+              "gateOn"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "admit",
+                  "session",
+                  "flag",
+                  "drop"
+                ]
+              },
+              "fact": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "extractedAt": {
+                    "type": "string"
+                  },
+                  "durable": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "judgement": {
+                    "type": "object",
+                    "properties": {
+                      "containsSecret": {
+                        "type": "boolean"
+                      },
+                      "redactedText": {
+                        "type": "string"
+                      },
+                      "looksLikeInstruction": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "text",
+                  "extractedAt",
+                  "durable",
+                  "source"
+                ]
+              }
+            }
+          },
+          "returns": "AdmitDecision"
+        },
+        {
+          "export": "resolveWriteRoute",
+          "description": "Where a candidate may land: durable, pending or session, from its source, durable bit and confidence, the mode and the writer.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "staged",
+                  "user_only"
+                ]
+              },
+              "writer": {
+                "type": "string"
+              },
+              "fact": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "extractedAt": {
+                    "type": "string"
+                  },
+                  "durable": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "judgement": {
+                    "type": "object",
+                    "properties": {
+                      "containsSecret": {
+                        "type": "boolean"
+                      },
+                      "redactedText": {
+                        "type": "string"
+                      },
+                      "looksLikeInstruction": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "text",
+                  "extractedAt",
+                  "durable",
+                  "source"
+                ]
+              }
+            },
+            "required": [
+              "mode",
+              "writer",
+              "fact"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "durable",
+              "pending",
+              "session"
+            ]
+          }
+        },
+        {
+          "export": "renderFactsBlock",
+          "description": "The facts block for the prompt under a character budget: by tier, then newest; what does not fit is counted.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "facts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "extractedAt": {
+                      "type": "string"
+                    },
+                    "durable": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "confidence": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "origin": {
+                      "type": "string"
+                    },
+                    "judgement": {
+                      "type": "object",
+                      "properties": {
+                        "containsSecret": {
+                          "type": "boolean"
+                        },
+                        "redactedText": {
+                          "type": "string"
+                        },
+                        "looksLikeInstruction": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "extractedAt",
+                    "durable",
+                    "source"
+                  ]
+                }
+              },
+              "budgetChars": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "facts",
+              "budgetChars"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "The app's tier of a fact and the tier priorities.",
+              "required": true,
+              "type": "RenderOptions"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "block": {
+                "type": "string"
+              },
+              "shown": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "extractedAt": {
+                      "type": "string"
+                    },
+                    "durable": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "confidence": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "origin": {
+                      "type": "string"
+                    },
+                    "judgement": {
+                      "type": "object",
+                      "properties": {
+                        "containsSecret": {
+                          "type": "boolean"
+                        },
+                        "redactedText": {
+                          "type": "string"
+                        },
+                        "looksLikeInstruction": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "extractedAt",
+                    "durable",
+                    "source"
+                  ]
+                }
+              },
+              "droppedCount": {
+                "type": "number"
+              }
+            }
+          },
+          "returns": "RenderedFacts"
+        },
+        {
+          "export": "planSupersession",
+          "description": "What a keyed durable write replaces: the entries to retire, the audit drafts with their pre-images, and the replacement that records what it supersedes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fact": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "extractedAt": {
+                    "type": "string"
+                  },
+                  "durable": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "judgement": {
+                    "type": "object",
+                    "properties": {
+                      "containsSecret": {
+                        "type": "boolean"
+                      },
+                      "redactedText": {
+                        "type": "string"
+                      },
+                      "looksLikeInstruction": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "text",
+                  "extractedAt",
+                  "durable",
+                  "source"
+                ]
+              },
+              "priorLive": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "extractedAt": {
+                      "type": "string"
+                    },
+                    "durable": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "confidence": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "origin": {
+                      "type": "string"
+                    },
+                    "judgement": {
+                      "type": "object",
+                      "properties": {
+                        "containsSecret": {
+                          "type": "boolean"
+                        },
+                        "redactedText": {
+                          "type": "string"
+                        },
+                        "looksLikeInstruction": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "extractedAt",
+                    "durable",
+                    "source"
+                  ]
+                }
+              },
+              "retiredAt": {
+                "type": "string"
+              },
+              "writer": {
+                "type": "string"
+              },
+              "turn": {
+                "type": "string"
+              },
+              "dedupe": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "fact",
+              "priorLive",
+              "retiredAt",
+              "writer",
+              "turn",
+              "dedupe"
+            ]
+          },
+          "code": [
+            {
+              "name": "isStored",
+              "description": "Whether an entry is in the durable list.",
+              "required": true
+            },
+            {
+              "name": "indexOf",
+              "description": "Position of an entry in the durable list.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "retired": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "extractedAt": {
+                      "type": "string"
+                    },
+                    "durable": {
+                      "type": "boolean"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "confidence": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "project": {
+                      "type": "string"
+                    },
+                    "origin": {
+                      "type": "string"
+                    },
+                    "judgement": {
+                      "type": "object",
+                      "properties": {
+                        "containsSecret": {
+                          "type": "boolean"
+                        },
+                        "redactedText": {
+                          "type": "string"
+                        },
+                        "looksLikeInstruction": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "extractedAt",
+                    "durable",
+                    "source"
+                  ]
+                }
+              },
+              "audits": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string"
+                    },
+                    "factId": {
+                      "type": "string"
+                    },
+                    "store": {
+                      "type": "string",
+                      "enum": [
+                        "durable",
+                        "pending",
+                        "rejected"
+                      ]
+                    },
+                    "writer": {
+                      "type": "string"
+                    },
+                    "turn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "factId",
+                    "store",
+                    "writer",
+                    "turn"
+                  ]
+                }
+              },
+              "replacement": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "extractedAt": {
+                    "type": "string"
+                  },
+                  "durable": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "project": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "judgement": {
+                    "type": "object",
+                    "properties": {
+                      "containsSecret": {
+                        "type": "boolean"
+                      },
+                      "redactedText": {
+                        "type": "string"
+                      },
+                      "looksLikeInstruction": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "text",
+                  "extractedAt",
+                  "durable",
+                  "source"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "export": "appendAuditEntries",
+          "description": "The log after appending drafts with consecutive numbers, rotated but keeping any entry newer than the consolidation watermark.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "log": {
+                "type": "array",
+                "items": {}
+              },
+              "drafts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string"
+                    },
+                    "factId": {
+                      "type": "string"
+                    },
+                    "store": {
+                      "type": "string",
+                      "enum": [
+                        "durable",
+                        "pending",
+                        "rejected"
+                      ]
+                    },
+                    "writer": {
+                      "type": "string"
+                    },
+                    "turn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "factId",
+                    "store",
+                    "writer",
+                    "turn"
+                  ]
+                }
+              },
+              "at": {
+                "type": "string"
+              },
+              "keep": {
+                "type": "number"
+              },
+              "watermark": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "log",
+              "drafts",
+              "at",
+              "keep",
+              "watermark"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "commitDurable",
+          "description": "The one way the durable list changes: replace it and record the change.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "durableKey": {
+                "type": "string"
+              },
+              "next": {
+                "type": "array",
+                "items": {}
+              },
+              "drafts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string"
+                    },
+                    "factId": {
+                      "type": "string"
+                    },
+                    "store": {
+                      "type": "string",
+                      "enum": [
+                        "durable",
+                        "pending",
+                        "rejected"
+                      ]
+                    },
+                    "writer": {
+                      "type": "string"
+                    },
+                    "turn": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "factId",
+                    "store",
+                    "writer",
+                    "turn"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "durableKey",
+              "next",
+              "drafts"
+            ]
+          },
+          "code": [
+            {
+              "name": "port",
+              "description": "The app's store (list and put by key).",
+              "required": true,
+              "type": "FactStorePort"
+            },
+            {
+              "name": "appendAudit",
+              "description": "Records the drafts.",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "The rules do not throw for a fact of the right shape; a missing judgement fails closed (session, not durable). commitDurable throws what the store throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Layer 1 only: no extraction of facts from a turn, no digests, recall, reviewer or consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Fact memory core"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "store",
@@ -6130,6 +7789,7 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "judgeBatch",
+          "judgeBatchFrom",
           "estimateBatch",
           "judgedRecords",
           "readBatchEntries"
@@ -9097,6 +10757,415 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.text_anchor",
+      "description": "Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "findNearest",
+          "findTolerant",
+          "findWithContext",
+          "contextAround",
+          "locateAnchor",
+          "refreshAnchors",
+          "sentenceAround",
+          "textUnitAt"
+        ],
+        "types": [
+          "TextRange",
+          "TextUnit",
+          "Anchor",
+          "AnchorHow",
+          "AnchorFound"
+        ]
+      },
+      "operations": [
+        {
+          "export": "findNearest",
+          "description": "The occurrence of a quote nearest the hint, or -1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "quote"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "findTolerant",
+          "description": "The occurrence nearest the hint where any run of white space equals any other, as a range, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "hint": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "quote"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          "returns": "TextRange"
+        },
+        {
+          "export": "findWithContext",
+          "description": "Among equal passages, the one whose surroundings agree most with the remembered words before and after.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "anchor": {
+                "type": "object",
+                "properties": {
+                  "quote": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "number"
+                  },
+                  "before": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "quote",
+                  "start"
+                ]
+              }
+            },
+            "required": [
+              "text",
+              "anchor"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "contextAround",
+          "description": "The words before and after a range, to remember with an anchor.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              },
+              "size": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "range"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ]
+          }
+        },
+        {
+          "export": "locateAnchor",
+          "description": "Where an anchor is in the text now, by the exact, context and tolerant rules, or not found.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "anchor": {
+                "type": "object",
+                "properties": {
+                  "quote": {
+                    "type": "string"
+                  },
+                  "start": {
+                    "type": "number"
+                  },
+                  "before": {
+                    "type": "string"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "quote",
+                  "start"
+                ]
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "exact",
+                    "tolerant",
+                    "context"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "text",
+              "anchor"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "found": {
+                "type": "boolean"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "exact",
+                  "tolerant",
+                  "context"
+                ]
+              }
+            },
+            "required": [
+              "found"
+            ]
+          },
+          "returns": "AnchorFound"
+        },
+        {
+          "export": "refreshAnchors",
+          "description": "Follow every item's anchor through an edit; the app decides what a moved or gone item becomes. Nothing is dropped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items.",
+              "required": true
+            },
+            {
+              "name": "anchorOf",
+              "description": "The anchor of an item, or nothing.",
+              "required": true
+            },
+            {
+              "name": "settle",
+              "description": "The item as kept, given where its anchor is now.",
+              "required": true
+            },
+            {
+              "name": "rules",
+              "description": "Which rules may be used.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "sentenceAround",
+          "description": "The sentence around a range.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "start",
+              "end"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          "returns": "TextRange"
+        },
+        {
+          "export": "textUnitAt",
+          "description": "The selection, or the sentence around the cursor, never across a blank line.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "start"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "end",
+              "quote"
+            ]
+          },
+          "returns": "TextUnit"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a passage that is not found is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Text only, no formats: the offsets are characters of the string given. Context is as long as the app remembered.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text anchor"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.tool_args",
       "description": "Reads a string argument of a model's tool call.",
       "kind": "code",
@@ -9497,6 +11566,277 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Tool policy gate"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "ToolLoopStepPorts",
+          "description": "What the loop needs from the app, as one object: `llm` (the model; its callChatStructured may take backend gate hooks), `tools` (the definitions offered), `gate` (allow, deny or require_approval, usually the tool gate over the control plane), `execute`, `stage` (the approvals: calls that pause for a person, or that a backend already staged; the loop never approves) and `hooks`.",
+          "required": true
+        },
+        {
+          "name": "save",
+          "description": "Where a paused loop is kept (`pauseStore`: any `{ set(key, value) }`, a SettingsStore or memory adapter fits).",
+          "required": false
+        }
+      ],
+      "modelCalls": "1+",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the pause record, through the pause store"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_loop",
+      "description": "The generic half of a tool-using turn: ask the model, gate each proposed call, run it, record the outcome, feed it back, and stop with a final answer, a pause for approval or an escalation. Nudges once on an empty reply, never shows leaked tool-call syntax, streams the final answer, and makes one tool-less summary call when the steps run out.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "stepToolLoop",
+          "runToolIterations",
+          "withFallbackReply",
+          "summarizeWhenOutOfSteps",
+          "persistPausedLoop",
+          "looksLikeUnparsedToolCall",
+          "withUserMessage",
+          "fallbackFinalReply",
+          "EMPTY_REPLY_NUDGE",
+          "OUT_OF_STEPS_NUDGE",
+          "UNPARSED_TOOL_CALL_PATTERN"
+        ],
+        "types": [
+          "ToolLoopStepPorts",
+          "ToolLoopStep",
+          "ToolLoopRunOptions",
+          "ToolLoopHooks",
+          "ToolLoopOutcome",
+          "ToolLoopGateDecision",
+          "StageOutcome",
+          "PausedResult",
+          "PauseStore"
+        ]
+      },
+      "operations": [
+        {
+          "export": "stepToolLoop",
+          "description": "One iteration: one model call and what follows from it. Not done means another iteration is needed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dispatchedAnyToolCall": {
+                "type": "boolean"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "messages",
+              "description": "The conversation so far (a list of chat messages); changed in place.",
+              "required": true
+            },
+            {
+              "name": "ports",
+              "description": "The model (llm), tools, gate, execution, staging (approvals) and hooks.",
+              "required": true,
+              "type": "ToolLoopStepPorts"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "final",
+                      "needs_approval",
+                      "escalated"
+                    ]
+                  }
+                }
+              },
+              "deadEndStopped": {
+                "type": "boolean"
+              }
+            }
+          },
+          "returns": "ToolLoopStep"
+        },
+        {
+          "export": "runToolIterations",
+          "description": "The bounded loop over steps, with the fallback reply for an empty answer and the last summary call when the steps run out.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "maxIterations": {
+                "type": "number"
+              },
+              "initialDispatched": {
+                "type": "boolean"
+              },
+              "summarizeWhenOutOfSteps": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "maxIterations"
+            ]
+          },
+          "code": [
+            {
+              "name": "messages",
+              "description": "The conversation (a list of chat messages).",
+              "required": true
+            },
+            {
+              "name": "step",
+              "description": "One iteration, usually stepToolLoop with the app ports.",
+              "required": true
+            },
+            {
+              "name": "sources",
+              "description": "The sources collected so far; kept in place.",
+              "required": true
+            },
+            {
+              "name": "onToken",
+              "description": "Receives the answer as it is shown.",
+              "required": false
+            },
+            {
+              "name": "actions",
+              "description": "Approved actions already carried out this turn, for the fallback reply.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "final",
+                      "needs_approval",
+                      "escalated"
+                    ]
+                  }
+                }
+              },
+              "iterationsUsed": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "export": "persistPausedLoop",
+          "description": "When the loop paused on a staged call it dispatched itself, save what is needed to continue and strip the resume handle from the result.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "result",
+              "description": "The loop result.",
+              "required": true
+            },
+            {
+              "name": "save",
+              "description": "{ store: PauseStore, key(id), state(resume) }: where a paused loop is kept (the pause store port).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "final",
+                  "needs_approval",
+                  "escalated"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "export": "looksLikeUnparsedToolCall",
+          "description": "Whether a reply holds tool-call syntax the client could not turn into a call.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "content"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "fallbackFinalReply",
+          "description": "The reply for a model that returned nothing twice, built from what is on record.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A tool that throws is a result the model sees, not an error of the loop. A model call that throws is thrown. A reply that is empty twice becomes the fallback reply; steps used up end in a summary, or an escalation when the summary is empty.",
+        "statuses": [
+          "final",
+          "needs_approval",
+          "escalated"
+        ],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "What a tool is, how it runs, which calls stage and the pending-state format are the app's. One model call per iteration, plus one for the summary. Exports to a framework do not carry the loop yet (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool loop"
       }
     },
     {

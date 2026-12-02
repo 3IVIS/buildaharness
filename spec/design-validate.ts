@@ -234,6 +234,11 @@ class Checker {
     return p?.kind === 'folder' ? p : undefined
   }
 
+  private mailboxOf(name: string): DesignMailboxPort | undefined {
+    const p = this.d.ports?.[name]
+    return p?.kind === 'mailbox' ? p : undefined
+  }
+
   run(): void {
     this.secrets()
     this.names()
@@ -486,7 +491,7 @@ class Checker {
       }
     }
     for (const e of p.exclude_senders ?? []) if (!/^@?[^\s@]+(@[^\s@]+)?$/.test(e)) this.bad(`${at}.exclude_senders`, `"${e}" must be an address or @domain`)
-    // a mailbox is not a folder: a judgement or decision that names one as its folder is refused where it is checked (folderPort)
+    // a mailbox is not a folder: a decision that names one as its folder is refused where it is checked (folderPort); a judgement may read one (mailboxOf)
   }
 
   private records(): void {
@@ -499,7 +504,7 @@ class Checker {
   private judgements(): void {
     for (const [name, j] of Object.entries(this.d.judgements ?? {})) {
       const at = `judgements.${name}`
-      if (!this.folderPort(j.source.port)) this.bad(`${at}.source.port`, `"${j.source.port}" is not a folder port. Outside text reaches a model only from a folder port, whose documents are wrapped.`)
+      if (!this.folderPort(j.source.port) && !this.mailboxOf(j.source.port)) this.bad(`${at}.source.port`, `"${j.source.port}" is not a folder port or a mailbox port. Outside text reaches a model only from a folder port, whose documents are wrapped, or a mailbox port, whose mail passes the privacy gate and is wrapped.`)
       if (!this.d.records?.[j.records]) this.bad(`${at}.records`, `"${j.records}" is not in records`)
       const props = j.entry.properties
       if (!props[j.id_field]) this.bad(`${at}.id_field`, `"${j.id_field}" is not a property of the entry`)
@@ -579,6 +584,7 @@ class Checker {
       else if (prop.type === 'array') this.bad(`${at}.plan.where.field`, `"${field}" is a list, which cannot be compared with a value`)
       else if (typeof plan.where.equals !== (prop.type === 'integer' ? 'number' : prop.type)) this.bad(`${at}.plan.where.equals`, `"${field}" is a ${prop.type}, so it cannot be compared with ${JSON.stringify(plan.where.equals)}`)
     }
+    for (const j of judged) if (this.mailboxOf(j.source.port)) this.bad(`${at}.plan.records`, 'these answers are about mail, and a move decision moves files')
     if (judged.length === 0) this.bad(`${at}.plan.records`, `no judgement keeps its answers in "${plan.records}"`)
     this.destination(plan.to, `${at}.plan.to`)
     const first = plan.to.split('/')[0]!
@@ -907,9 +913,13 @@ class Checker {
     const inputSchema = asObject(op.input)
     const props = asObject(inputSchema.properties)
     const mapped = n.input_map ?? {}
+    // a judgement over a mailbox lists its own items (the threads the privacy gate lets through): its items are not wired
+    const overMail = part.id === 'parts.judge_batch' && judgement !== undefined && this.mailboxOf(judgement.source.port) !== undefined
+    const supplied = [...(template.supplied ?? []), ...(overMail ? ['items'] : [])]
+    if (part.id === 'parts.report_file' && judgement && this.mailboxOf(judgement.source.port)) this.bad(`${at}.config.judgement`, `"${config.judgement as string}" reads a mailbox: a report is written from the documents of a folder port`)
     for (const [key, ref] of Object.entries(mapped)) {
       if (!(key in props)) { this.bad(`${at}.input_map.${key}`, `"${part.id}" has no input "${key}" (inputs: ${Object.keys(props).join(', ')})`); continue }
-      if ((template.supplied ?? []).includes(key)) this.bad(`${at}.input_map.${key}`, `"${key}" comes from the design (${judgement ? 'the judgement' : 'the port'}); do not wire it`)
+      if (supplied.includes(key)) this.bad(`${at}.input_map.${key}`, `"${key}" comes from the design (${judgement ? 'the judgement' : 'the port'}); do not wire it`)
       const stateKey = read(ref, `input_map.${key}`)
       if (!stateKey || !stateProps[stateKey]) continue
       if (!typesAgree(stateType(stateKey), asObject(props[key]).type)) this.bad(`${at}.input_map.${key}`, `"${stateKey}" is a ${JSON.stringify(stateType(stateKey))} but "${key}" takes a ${String(asObject(props[key]).type)}`)
@@ -922,7 +932,7 @@ class Checker {
     }
     for (const required of asArray(inputSchema.required)) {
       const key = String(required)
-      if (!(key in mapped) && !(template.supplied ?? []).includes(key)) this.bad(`${at}.input_map`, `required input "${key}" of "${part.id}" is not wired`)
+      if (!(key in mapped) && !supplied.includes(key)) this.bad(`${at}.input_map`, `required input "${key}" of "${part.id}" is not wired`)
     }
 
     // outputs

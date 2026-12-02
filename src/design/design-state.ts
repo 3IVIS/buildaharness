@@ -271,6 +271,174 @@ export type DesignAction =
   | { type: 'toggleExtractor'; port: string; extractor: string }
   /** Change the type of the value a move plan compares with (`plan.where.equals`), converting what is there. */
   | { type: 'setEqualsKind'; decision: string; kind: ValueKind }
+  /** Add a feature (a switch unless `kind` says otherwise). Ids are unique. */
+  | { type: 'addFeature'; id: string; kind?: FeatureKind }
+  /** Remove a feature; refused while another feature, a tool or an action still names it. */
+  | { type: 'removeFeature'; id: string }
+  /** Change the kind of a feature; the fields that belong to the old kind are replaced by those of the new one. */
+  | { type: 'setFeatureKind'; id: string; kind: FeatureKind }
+  /** Change one field of a feature; an undefined value (or an empty text) removes an optional field. */
+  | { type: 'setFeature'; id: string; field: FeatureField; value: Json | undefined }
+  /** Add or remove one feature from another feature's `requires`. */
+  | { type: 'toggleFeatureRequires'; id: string; requires: string }
+  | { type: 'addTool'; name: string }
+  | { type: 'removeTool'; name: string }
+  /** Change one field of a tool; `stage` takes the name of a decision (or undefined to remove it). */
+  | { type: 'setTool'; name: string; field: ToolField; value: Json | undefined }
+  | { type: 'addCustomAction'; name: string }
+  | { type: 'removeCustomAction'; name: string }
+  | { type: 'setCustomAction'; name: string; field: 'description' | 'stop'; value: Json | undefined }
+  /** Add or remove one feature from the `needs_features` of an action or a custom action. */
+  | { type: 'toggleNeedsFeature'; section: 'actions' | 'custom_actions'; name: string; feature: string }
+  /** Add a mailbox port (and a boolean read setting that starts off, when the design has none). */
+  | { type: 'addMailbox'; name: string }
+  | { type: 'setMailbox'; port: string; field: MailboxField; value: Json | undefined }
+  | { type: 'addMailboxExclude'; port: string; list: MailboxList; value: string }
+  | { type: 'removeMailboxExclude'; port: string; list: MailboxList; value: string }
+
+
+export type FeatureKind = 'switch' | 'mode' | 'budget'
+export const FEATURE_KINDS: readonly FeatureKind[] = ['switch', 'mode', 'budget']
+export type FeatureField = 'description' | 'default' | 'choices' | 'min' | 'max' | 'integer' | 'who' | 'caution' | 'locked' | 'env'
+export type ToolField = 'description' | 'effect' | 'harness_class' | 'output' | 'enabled_by' | 'stage'
+export type MailboxField = 'route' | 'read_setting' | 'folder' | 'window_days' | 'maxThreads'
+export type MailboxList = 'exclude_folders' | 'exclude_senders'
+export const TOOL_EFFECTS = ['read', 'local', 'review', 'reversible', 'outward'] as const
+export const HARNESS_CLASSES = ['read', 'write', 'execute', 'network'] as const
+export const MAILBOX_ROUTES = ['imap', 'apple_mail', 'gmail', 'graph'] as const
+
+const FEATURE_ID = /^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
+const ENV_NAME = /^[A-Z][A-Z0-9_]*$/
+
+/** The features of the draft (objects only), in order. */
+function featureList(draft: Draft): { [key: string]: Json }[] {
+  return Array.isArray(draft.features) ? draft.features.filter(isObject) : []
+}
+export const featureIds = (draft: Draft): string[] => featureList(draft).map((f) => String(f.id))
+const featureOf = (draft: Draft, id: string) => featureList(draft).find((f) => f.id === id)
+
+/** Who names a feature: other features (requires), tools (enabled_by), actions and custom actions (needs_features). Empty: free to remove. */
+export function featureUsers(draft: Draft, id: string): string[] {
+  const users: string[] = []
+  for (const f of featureList(draft)) if (Array.isArray(f.requires) && f.requires.includes(id)) users.push(`feature "${String(f.id)}"`)
+  if (isObject(draft.tools)) for (const [n, t] of Object.entries(draft.tools)) if (isObject(t) && t.enabled_by === id) users.push(`tool "${n}"`)
+  for (const key of ['actions', 'custom_actions'] as const) {
+    const sec = draft[key]
+    if (isObject(sec)) for (const [n, a] of Object.entries(sec)) if (isObject(a) && Array.isArray(a.needs_features) && a.needs_features.includes(id)) users.push(`${key === 'actions' ? 'action' : 'custom action'} "${n}"`)
+  }
+  return users
+}
+
+/** The fields a feature of this kind has, besides the common ones. */
+function defaultsFor(kind: FeatureKind): { [key: string]: Json } {
+  if (kind === 'mode') return { choices: ['off', 'on'], default: 'off' }
+  if (kind === 'budget') return { min: 0, max: 10, default: 0 }
+  return { default: false }
+}
+
+function newFeature(id: string, kind: FeatureKind): { [key: string]: Json } {
+  return { id, description: 'Say what this switches.', kind, ...defaultsFor(kind), who: 'user' }
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** Why this feature field change is refused, or null. */
+function featureFieldRefusal(draft: Draft, feature: { [key: string]: Json }, field: FeatureField, value: Json | undefined): string | null {
+  const kind = feature.kind
+  const empty = value === undefined || value === '' || (Array.isArray(value) && value.length === 0)
+  switch (field) {
+    case 'description':
+      return typeof value === 'string' && value.trim() !== '' ? null : 'A feature needs a description.'
+    case 'who':
+      return value === 'user' || value === 'operator' ? null : 'Who is "user" or "operator".'
+    case 'default':
+      if (kind === 'switch') return typeof value === 'boolean' ? null : 'The default of a switch is on or off.'
+      if (kind === 'mode') return typeof value === 'string' && Array.isArray(feature.choices) && feature.choices.includes(value) ? null : 'The default of a mode is one of its choices.'
+      if (!isNum(value)) return 'The default of a budget is a number.'
+      if (isNum(feature.min) && value < feature.min) return `The default is below the minimum (${feature.min}).`
+      if (isNum(feature.max) && value > feature.max) return `The default is above the maximum (${feature.max}).`
+      if (feature.integer === true && !Number.isInteger(value)) return 'The budget is a whole number.'
+      return null
+    case 'choices':
+      if (kind !== 'mode') return 'Only a mode has choices.'
+      if (!Array.isArray(value) || value.length < 2 || !value.every((x) => typeof x === 'string' && x !== '')) return 'A mode needs at least two choices.'
+      return new Set(value).size === value.length ? null : 'The choices must differ from each other.'
+    case 'min':
+    case 'max': {
+      if (kind !== 'budget') return 'Only a budget has limits.'
+      if (empty) return null
+      if (!isNum(value)) return `The ${field}imum is a number.`
+      if (field === 'min' && isNum(feature.max) && value > feature.max) return 'The minimum is above the maximum.'
+      if (field === 'max' && isNum(feature.min) && value < feature.min) return 'The maximum is below the minimum.'
+      return null
+    }
+    case 'integer':
+      return kind === 'budget' ? (typeof value === 'boolean' || empty ? null : 'Whole number is on or off.') : 'Only a budget can be a whole number.'
+    case 'caution':
+      return empty || typeof value === 'string' ? null : 'A caution is text.'
+    case 'locked':
+      return empty || typeof value === 'boolean' ? null : 'Locked is on or off.'
+    case 'env':
+      return empty || (typeof value === 'string' && ENV_NAME.test(value)) ? null : 'An environment variable is upper case letters, digits and _.'
+    default:
+      void draft
+      return `"${String(field)}" is not a field of a feature.`
+  }
+}
+
+const toolOf = (draft: Draft, name: string) => (isObject(draft.tools) && isObject(draft.tools[name]) ? (draft.tools[name] as { [key: string]: Json }) : undefined)
+const customOf = (draft: Draft, name: string) => (isObject(draft.custom_actions) && isObject(draft.custom_actions[name]) ? (draft.custom_actions[name] as { [key: string]: Json }) : undefined)
+const portOf = (draft: Draft, name: string) => (isObject(draft.ports) && isObject(draft.ports[name]) ? (draft.ports[name] as { [key: string]: Json }) : undefined)
+
+/** The boolean settings a mailbox can use as its read setting (one that does not start on). */
+export function booleanSettings(draft: Draft): string[] {
+  return isObject(draft.settings) ? Object.entries(draft.settings).filter(([, s]) => isObject(s) && s.type === 'boolean').map(([k]) => k) : []
+}
+
+/** Set `value` at `key`, or remove the key when the value is empty. */
+function putOrDrop(target: { [key: string]: Json }, key: string, value: Json | undefined): void {
+  if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) delete target[key]
+  else target[key] = value
+}
+
+/** Delete a section that has been emptied: an empty `features`, `tools` or `custom_actions` would still make exports refuse the design. */
+function dropIfEmpty(draft: Draft, key: string): void {
+  const v = draft[key]
+  if (v === undefined) return
+  if (Array.isArray(v) ? v.length === 0 : isObject(v) && Object.keys(v).length === 0) delete draft[key]
+}
+
+/** The choices for a step config key of a given kind, taken from the design; undefined for free text. */
+export function stepConfigOptions(draft: Draft, keys: Record<string, StepConfigKind>, config: { [key: string]: Json }, key: string): string[] | undefined {
+  const kind = keys[key]
+  const names = (sec: string, only?: (x: { [k: string]: Json }) => boolean): string[] => {
+    const v = draft[sec]
+    return isObject(v) ? Object.entries(v).filter(([, x]) => !only || (isObject(x) && only(x))).map(([k]) => k) : []
+  }
+  if (kind === 'folder_port') return names('ports', (x) => x.kind === 'folder')
+  if (kind === 'judgement') return names('judgements')
+  if (kind === 'setting') return names('settings', (x) => x.type === 'string' && x.secret !== true)
+  if (kind !== 'list_field' && kind !== 'group_field') return undefined
+  const judgementKey = Object.keys(keys).find((k) => keys[k] === 'judgement')
+  const j = judgementKey && isObject(draft.judgements) ? draft.judgements[String(config[judgementKey] ?? '')] : undefined
+  const props = isObject(j) && isObject(j.entry) && isObject(j.entry.properties) ? j.entry.properties : {}
+  const type = (v: Json | undefined) => (isObject(v) ? v.type : undefined)
+  if (kind === 'list_field') return Object.entries(props).filter(([, v]) => type(v) === 'array').map(([k]) => k)
+  const listKey = Object.keys(keys).find((k) => keys[k] === 'list_field')
+  const list = listKey ? config[listKey] : undefined
+  let fields: { [key: string]: Json } = props
+  if (typeof list === 'string' && list !== '') {
+    const item = props[list]
+    const items = isObject(item) ? item.items : undefined
+    fields = isObject(items) && isObject(items.properties) ? items.properties : {}
+  }
+  return Object.entries(fields).filter(([, v]) => type(v) !== 'array').map(([k]) => k)
+}
+
+/** True when the step's config key may be left out (the part's `optional` list). */
+export function stepConfigOptional(part: CataloguePart, operation: string, key: string): boolean {
+  return ((part.codegen ?? []).find((c) => c.use === 'step' && c.operation === operation)?.optional ?? []).includes(key)
+}
 
 /** Set or remove the value at a path inside the draft. Intermediate objects are created; arrays are not grown. */
 function setAt(draft: Draft, path: (string | number)[], value: Json | undefined): boolean {
@@ -511,6 +679,111 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
       where.equals = convertValue(where.equals, action.kind)
       return true
     }
+    case 'addFeature': {
+      const list = Array.isArray(draft.features) ? draft.features : (draft.features = [])
+      list.push(newFeature(action.id, action.kind ?? 'switch'))
+      return true
+    }
+    case 'removeFeature':
+      draft.features = featureList(draft).filter((f) => f.id !== action.id)
+      dropIfEmpty(draft, 'features')
+      return true
+    case 'setFeatureKind': {
+      const f = featureOf(draft, action.id)
+      if (!f) return false
+      for (const k of ['choices', 'min', 'max', 'integer', 'default']) delete f[k]
+      Object.assign(f, defaultsFor(action.kind))
+      f.kind = action.kind
+      return true
+    }
+    case 'setFeature': {
+      const f = featureOf(draft, action.id)
+      if (!f) return false
+      // a switch default of false and locked of false are the defaults: keep the file short
+      if (action.field === 'choices' && Array.isArray(action.value)) {
+        f.choices = action.value
+        if (!action.value.includes(f.default as string)) f.default = action.value[0] as string
+        return true
+      }
+      if ((action.field === 'locked' || action.field === 'integer') && action.value === false) delete f[action.field]
+      else if (action.field === 'description' || action.field === 'who' || action.field === 'default') f[action.field] = action.value as Json
+      else putOrDrop(f, action.field, action.value)
+      return true
+    }
+    case 'toggleFeatureRequires': {
+      const f = featureOf(draft, action.id)
+      if (!f) return false
+      const current = Array.isArray(f.requires) ? f.requires.map(String) : []
+      putOrDrop(f, 'requires', current.includes(action.requires) ? current.filter((x) => x !== action.requires) : [...current, action.requires])
+      return true
+    }
+    case 'addTool':
+      section(draft, 'tools')[action.name] = { effect: 'read', harness_class: 'read' }
+      return true
+    case 'removeTool':
+      delete section(draft, 'tools')[action.name]
+      dropIfEmpty(draft, 'tools')
+      return true
+    case 'setTool': {
+      const t = toolOf(draft, action.name)
+      if (!t) return false
+      if (action.field === 'stage') {
+        if (typeof action.value === 'string' && action.value !== '') t.stage = { decision: action.value }
+        else delete t.stage
+      } else if (action.field === 'effect' || action.field === 'harness_class') t[action.field] = action.value as Json
+      else putOrDrop(t, action.field, action.value)
+      return true
+    }
+    case 'addCustomAction':
+      section(draft, 'custom_actions')[action.name] = {
+        description: 'Say what this action does.',
+        input: { type: 'object', properties: {} },
+        output: { type: 'object', properties: {} },
+      }
+      return true
+    case 'removeCustomAction':
+      delete section(draft, 'custom_actions')[action.name]
+      dropIfEmpty(draft, 'custom_actions')
+      return true
+    case 'setCustomAction': {
+      const a = customOf(draft, action.name)
+      if (!a) return false
+      if (action.field === 'description') a.description = action.value as Json
+      else putOrDrop(a, 'stop', action.value)
+      return true
+    }
+    case 'toggleNeedsFeature': {
+      const a = (section(draft, action.section) as { [k: string]: Json })[action.name]
+      if (!isObject(a)) return false
+      const current = Array.isArray(a.needs_features) ? a.needs_features.map(String) : []
+      putOrDrop(a, 'needs_features', current.includes(action.feature) ? current.filter((x) => x !== action.feature) : [...current, action.feature])
+      return true
+    }
+    case 'addMailbox': {
+      const settings = section(draft, 'settings')
+      let read = booleanSettings(draft).find((k) => !(isObject(settings[k]) && settings[k].default === true))
+      if (!read) {
+        read = uniqueId(new Set(Object.keys(settings)), `${action.name}Read`)
+        settings[read] = { type: 'boolean', default: false, help: 'Lets a model read this mailbox.' }
+      }
+      section(draft, 'ports')[action.name] = { kind: 'mailbox', route: 'imap', read_setting: read }
+      return true
+    }
+    case 'setMailbox': {
+      const p = portOf(draft, action.port)
+      if (!p) return false
+      if (action.field === 'route' || action.field === 'read_setting') p[action.field] = action.value as Json
+      else putOrDrop(p, action.field, action.value)
+      return true
+    }
+    case 'addMailboxExclude':
+    case 'removeMailboxExclude': {
+      const p = portOf(draft, action.port)
+      if (!p) return false
+      const current = Array.isArray(p[action.list]) ? (p[action.list] as Json[]).map(String) : []
+      putOrDrop(p, action.list, action.type === 'addMailboxExclude' ? [...current, action.value.trim()] : current.filter((x) => x !== action.value))
+      return true
+    }
     case 'removeStep':
     case 'moveStep':
     case 'setStepConfig':
@@ -613,6 +886,101 @@ export function explainRefusal(state: DesignState, action: DesignAction): string
       }
       return null
     }
+    case 'addFeature':
+      if (!FEATURE_ID.test(action.id)) return 'A feature id is lower-case words joined by hyphens, or an identifier such as planMode.'
+      if (action.kind !== undefined && !FEATURE_KINDS.includes(action.kind)) return `"${String(action.kind)}" is not a kind of feature.`
+      return featureIds(state.draft).includes(action.id) ? `There is already a feature "${action.id}".` : null
+    case 'removeFeature': {
+      if (!featureOf(state.draft, action.id)) return `There is no feature "${action.id}".`
+      const users = featureUsers(state.draft, action.id)
+      return users.length ? `"${action.id}" is still used by ${users.join(', ')}.` : null
+    }
+    case 'setFeatureKind':
+      if (!featureOf(state.draft, action.id)) return `There is no feature "${action.id}".`
+      return FEATURE_KINDS.includes(action.kind) ? null : `"${String(action.kind)}" is not a kind of feature.`
+    case 'setFeature': {
+      const f = featureOf(state.draft, action.id)
+      return f ? featureFieldRefusal(state.draft, f, action.field, action.value) : `There is no feature "${action.id}".`
+    }
+    case 'toggleFeatureRequires': {
+      if (!featureOf(state.draft, action.id)) return `There is no feature "${action.id}".`
+      if (action.requires === action.id) return 'A feature cannot require itself.'
+      return featureIds(state.draft).includes(action.requires) ? null : `There is no feature "${action.requires}".`
+    }
+    case 'addTool':
+      if (!IDENT.test(action.name)) return 'A tool name starts with a lower-case letter and uses letters, digits and _.'
+      return names('tools').includes(action.name) ? `There is already a tool "${action.name}".` : null
+    case 'removeTool':
+      return toolOf(state.draft, action.name) ? null : `There is no tool "${action.name}".`
+    case 'setTool': {
+      if (!toolOf(state.draft, action.name)) return `There is no tool "${action.name}".`
+      const v = action.value
+      const empty = v === undefined || v === ''
+      switch (action.field) {
+        case 'description':
+          return null
+        case 'effect':
+          return (TOOL_EFFECTS as readonly Json[]).includes(v as Json) ? null : 'An effect is read, local, review, reversible or outward.'
+        case 'harness_class':
+          return (HARNESS_CLASSES as readonly Json[]).includes(v as Json) ? null : 'A class is read, write, execute or network.'
+        case 'output':
+          return empty || v === 'data' || v === 'untrusted' ? null : 'The output is data or untrusted.'
+        case 'enabled_by':
+          return empty || (typeof v === 'string' && featureIds(state.draft).includes(v)) ? null : `There is no feature "${String(v)}".`
+        case 'stage':
+          return empty || (typeof v === 'string' && names('decisions').includes(v)) ? null : `There is no decision "${String(v)}".`
+        default:
+          return `"${String((action as { field: unknown }).field)}" is not a field of a tool.`
+      }
+    }
+    case 'addCustomAction':
+      if (!KEBAB.test(action.name)) return 'An action name is lower-case words joined by hyphens, such as "send-digest".'
+      return names('custom_actions').includes(action.name) || names('actions').includes(action.name) ? `There is already an action "${action.name}".` : null
+    case 'removeCustomAction':
+      return customOf(state.draft, action.name) ? null : `There is no custom action "${action.name}".`
+    case 'setCustomAction':
+      if (!customOf(state.draft, action.name)) return `There is no custom action "${action.name}".`
+      if (action.field === 'description') return typeof action.value === 'string' && action.value.trim() !== '' ? null : 'A custom action needs a description.'
+      return action.value === undefined || action.value === 'none' || action.value === 'soft' || action.value === 'hard' ? null : 'Stop is none, soft or hard.'
+    case 'toggleNeedsFeature': {
+      const target = isObject(state.draft[action.section]) ? (state.draft[action.section] as { [k: string]: Json })[action.name] : undefined
+      if (!isObject(target)) return `There is no ${action.section === 'actions' ? 'action' : 'custom action'} "${action.name}".`
+      const has = Array.isArray(target.needs_features) && target.needs_features.includes(action.feature)
+      return has || featureIds(state.draft).includes(action.feature) ? null : `There is no feature "${action.feature}".`
+    }
+    case 'addMailbox':
+      if (!IDENT.test(action.name)) return 'A port name starts with a lower-case letter and uses letters, digits and _.'
+      return names('ports').includes(action.name) ? `There is already a port "${action.name}".` : null
+    case 'setMailbox': {
+      const p = portOf(state.draft, action.port)
+      if (!p || p.kind !== 'mailbox') return `"${action.port}" is not a mailbox port.`
+      const v = action.value
+      switch (action.field) {
+        case 'route':
+          return (MAILBOX_ROUTES as readonly Json[]).includes(v as Json) ? null : 'A route is imap, apple_mail, gmail or graph.'
+        case 'read_setting':
+          return typeof v === 'string' && booleanSettings(state.draft).includes(v) ? null : 'The read setting is a boolean setting of the design.'
+        case 'folder':
+          return v === undefined || typeof v === 'string' ? null : 'A folder is text.'
+        case 'window_days':
+        case 'maxThreads':
+          return v === undefined || (typeof v === 'number' && Number.isInteger(v) && v > 0) ? null : 'This is a whole number above zero.'
+        default:
+          return `"${String((action as { field: unknown }).field)}" is not a field of a mailbox.`
+      }
+    }
+    case 'addMailboxExclude':
+    case 'removeMailboxExclude': {
+      const p = portOf(state.draft, action.port)
+      if (!p || p.kind !== 'mailbox') return `"${action.port}" is not a mailbox port.`
+      if (action.list !== 'exclude_folders' && action.list !== 'exclude_senders') return `"${String(action.list)}" is not a list of a mailbox.`
+      const value = action.value.trim()
+      const has = Array.isArray(p[action.list]) && (p[action.list] as Json[]).map(String).includes(action.type === 'addMailboxExclude' ? value : action.value)
+      if (action.type === 'removeMailboxExclude') return has ? null : `"${action.value}" is not in the list.`
+      if (value === '') return 'Type a name first.'
+      if (action.list === 'exclude_senders' && !value.includes('@')) return 'A sender is an address, or @domain for a whole domain.'
+      return has ? `"${value}" is already in the list.` : null
+    }
     case 'toggleBackend': {
       const model = state.draft.model
       if (!isObject(model)) return 'The design has no model.'
@@ -667,6 +1035,8 @@ export function fieldChoices(draft: Draft, catalogue: PartCatalogue, path: reado
   }
   if (/^ports\.[^.]+\.root_setting$/.test(p) || /^model\.(backend|key|cap)_setting$/.test(p)) return names('settings')
   if (/^ports\.[^.]+\.format$/.test(p)) return ['word', 'pdf']
+  if (/^ports\.[^.]+\.route$/.test(p)) return [...MAILBOX_ROUTES]
+  if (/^ports\.[^.]+\.read_setting$/.test(p)) return booleanSettings(draft)
   if (/^judgements\.[^.]+\.source\.port$/.test(p) || /^decisions\.[^.]+\.port$/.test(p)) return names('ports', (x) => x.kind === 'folder')
   if (/^judgements\.[^.]+\.records$/.test(p) || /^decisions\.[^.]+\.plan\.records$/.test(p)) return names('records')
   if (/^decisions\.[^.]+\.of$/.test(p)) return names('decisions', (x) => x.operation === 'move')

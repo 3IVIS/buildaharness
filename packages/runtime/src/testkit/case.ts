@@ -5,6 +5,9 @@ import { z } from 'zod'
 import type { FsBackend } from '../memory/fs-backend'
 import { canonicalJson } from '../parts/canonical'
 import type { JudgeResult } from '../parts/judge-batch'
+import { createMemoryMailbox } from '../mail/memory-mail'
+import type { Account, Folder, Message } from '../mail/model'
+import type { EmailProvider } from '../mail/provider'
 import { fakeFs } from './fs'
 import { observeCall, scriptedModel, type ObservedCall, type ScriptedModel, type ScriptedRule } from './scripted-model'
 
@@ -45,17 +48,41 @@ const step = z.union([
   z.object({ write: files.optional(), remove: z.array(path).optional() }).strict(),
 ])
 
+/** A small mailbox for a case: folders by name (the first is the inbox) and messages written shortly. */
+const mailboxData = z
+  .object({
+    address: z.string().optional(),
+    folders: z.array(z.string().min(1)).min(1),
+    messages: z.array(
+      z
+        .object({
+          id: z.string().min(1),
+          from: z.string().min(1),
+          subject: z.string(),
+          body: z.string(),
+          folder: z.string().optional(),
+          date: z.string().optional(),
+          thread: z.string().optional(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+export type CaseMailbox = z.infer<typeof mailboxData>
+
 const expected = z
   .object({
     calls: z.array(z.object({ system: z.string().optional(), user: z.string().optional(), temperature: z.number().optional(), maxTokens: z.number().optional() }).strict()).optional(),
     records: z.record(z.unknown()).optional(),
     outcomes: z.array(z.record(z.string())).optional(),
     files: files.optional(),
+    /** Texts that no model request may contain (the privacy gate: excluded mail never reaches a model). */
+    notInCalls: z.array(z.string().min(1)).optional(),
   })
   .strict()
 
 const appCase = z
-  .object({ case_version: z.literal('0.1'), name: z.string(), files: files.optional(), model: z.array(rule).default([]), steps: z.array(step), expect: expected })
+  .object({ case_version: z.literal('0.1'), name: z.string(), files: files.optional(), mailbox: mailboxData.optional(), config: z.record(z.unknown()).optional(), model: z.array(rule).default([]), steps: z.array(step), expect: expected })
   .strict()
 
 export type CaseStep = { run: string; input?: unknown } | { decide: string } | { write?: Record<string, string>; remove?: string[] }
@@ -78,12 +105,17 @@ export interface Expected {
   records?: Record<string, unknown>
   outcomes?: Record<string, string>[]
   files?: Record<string, string>
+  notInCalls?: string[]
 }
 
 export interface AppCase {
   case_version: '0.1'
   name: string
   files?: Record<string, string>
+  /** A mailbox for an app that reads mail. */
+  mailbox?: CaseMailbox
+  /** Settings the app starts with, by key. */
+  config?: Record<string, unknown>
   model: ScriptedRule[]
   steps: CaseStep[]
   expect: Expected
@@ -104,6 +136,9 @@ export interface CaseEnv {
   fs: FsBackend
   root: string
   model: ScriptedModel
+  /** The case's mailbox, as a provider (an in-memory one); absent when the case has none. */
+  mailbox?: EmailProvider
+  config?: Record<string, unknown>
 }
 
 /** The app under test, as the case drives it. The test writes this; nothing here depends on an app interface. */
@@ -146,6 +181,35 @@ async function writeAll(fs: FsBackend, root: string, entries: Record<string, str
   }
 }
 
+const slug = (name: string): string => name.trim().toLowerCase()
+
+/** The in-memory mailbox a case describes. Folder ids are the names in lower case; the first folder is the inbox. */
+export function mailboxOfCase(data: CaseMailbox): EmailProvider {
+  const address = data.address ?? 'me@example.test'
+  const folders: Folder[] = data.folders.map((name, i) => ({ id: slug(name), accountId: 'case', providerId: slug(name), name, kind: i === 0 ? 'inbox' : 'custom', unreadCount: 0 }))
+  const messages: Message[] = data.messages.map((m, i) => ({
+    id: m.id,
+    accountId: 'case',
+    threadId: m.thread ?? `t-${m.id}`,
+    providerId: m.id,
+    folderIds: [slug(m.folder ?? data.folders[0]!)],
+    from: { address: m.from },
+    to: [{ address }],
+    cc: [],
+    subject: m.subject,
+    date: m.date ?? new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    headers: {},
+    textBody: m.body,
+    attachments: [],
+    flags: { read: false, starred: false, draft: false },
+  }))
+  return createMemoryMailbox({
+    account: { id: 'case', provider: 'fake', address, displayName: 'Case', aieliaMayRead: true, excludedFolders: [], excludedSenders: [] } satisfies Account,
+    folders,
+    messages,
+  })
+}
+
 /** Runs a case's steps against the app `setup` builds, and returns what was observed. An action that throws, throws here. */
 export async function runCase(c: AppCase, setup: (env: CaseEnv) => CaseTarget | Promise<CaseTarget>, options: RunCaseOptions = {}): Promise<CaseRun> {
   const fs = options.fs ?? fakeFs()
@@ -154,7 +218,7 @@ export async function runCase(c: AppCase, setup: (env: CaseEnv) => CaseTarget | 
   await fs.mkdir(root)
   await writeAll(fs, root, c.files ?? {})
   const model = scriptedModel(c.model)
-  const target = await setup({ fs, root, model })
+  const target = await setup({ fs, root, model, ...(c.mailbox ? { mailbox: mailboxOfCase(c.mailbox) } : {}), ...(c.config ? { config: c.config } : {}) })
   const outcomes: Record<string, string>[] = []
   for (const s of c.steps) {
     if ('run' in s) outcomes.push((await target.run(s.run, s.input)) ?? {})
@@ -213,6 +277,11 @@ export function checkCase(expect: Expected, observed: Observed & { unmatched?: O
     })
   }
   if (expect.files) compareMap('files', expect.files, observed.files, out)
+  for (const text of expect.notInCalls ?? []) {
+    observed.calls.forEach((call, i) => {
+      if (`${call.system}\n${call.user}`.includes(text)) out.push(`calls[${i}]: a model request holds ${show(text)}, which no model may read`)
+    })
+  }
   return out
 }
 

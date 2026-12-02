@@ -1,3 +1,4 @@
+import { sentenceAround } from '@buildaharness/runtime'
 import type { ArticleMeta } from './article-model.js'
 import { effectiveSourceStatus } from './article-rules.js'
 import { currentLookup } from './article-verify.js'
@@ -23,19 +24,9 @@ export interface ClaimMark {
   status: string
 }
 
-const SENTENCE_END = new Set(['.', '!', '?'])
 const WORSE: Record<MarkTone, number> = { ok: 0, tried: 1, look: 2, bad: 3 }
 
-/** The sentence around a quote: back to the end of the previous sentence or the start of the line, forward to the end punctuation or the end of the line. */
-export function sentenceAround(text: string, start: number, end: number): { start: number; end: number } {
-  let s = start
-  while (s > 0 && text[s - 1] !== '\n' && !(SENTENCE_END.has(text[s - 1]) && /\s/.test(text[s] ?? ''))) s--
-  // A list bullet, quote mark or heading hash at the start of the line is not part of the sentence.
-  while (s < start && (/\s/.test(text[s]) || '-*+>#'.includes(text[s]))) s++
-  let e = end
-  while (e < text.length && text[e] !== '\n' && !(SENTENCE_END.has(text[e - 1]) && (e === text.length || /\s/.test(text[e])))) e++
-  return { start: s, end: e }
-}
+export { sentenceAround }
 
 export function claimMarks(meta: ArticleMeta, markdown: string): ClaimMark[] {
   const marks: ClaimMark[] = []

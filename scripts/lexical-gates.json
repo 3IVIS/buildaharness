@@ -349,8 +349,8 @@
     },
     {
       "id": "unparsed-tool-call",
-      "file": "packages/aielia/src/agent-loop.ts",
-      "line": 200,
+      "file": "packages/runtime/src/parts/tool-loop.ts",
+      "line": 40,
       "decides": "detects raw tool-call markup leaked into model output",
       "inputs": null,
       "batch": null,
@@ -740,7 +740,7 @@
   ],
   "scanBaseline": {
     "packages/aielia/src/activity-log.ts": 1,
-    "packages/aielia/src/agent-loop.ts": 1,
+    "packages/runtime/src/parts/tool-loop.ts": 1,
     "packages/aielia/src/assistant-session.ts": 1,
     "packages/aielia/src/contradiction-checker.ts": 1,
     "packages/aielia/src/fact-extraction.ts": 3,

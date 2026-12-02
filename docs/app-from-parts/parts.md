@@ -7,6 +7,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | Part | Role | What it does |
 |---|---|---|
 | [`parts.activity_log`](#partsactivity_log) | code / wiring | A record of jobs without content (kind, end, time, cost), its summary and the usual duration. |
+| [`parts.anchored_proposals`](#partsanchored_proposals) | code / wiring | Proposed replacements of quoted text. Nothing changes the text until a proposal is accepted; one whose quoted text is no longer where it was cannot be accepted as it stands. Accept (with the person's own wording when given), reject, edit and accept as the two steps, refresh, expire, and a fingerprint of what the person was shown. |
 | [`parts.app_identity`](#partsapp_identity) | code / wiring | Who an app is, as data: id, name, version, environment prefix and earlier storage names. |
 | [`parts.app_paths`](#partsapp_paths) | code / wiring | Where an app keeps its data and settings in the user's home. |
 | [`parts.app_session`](#partsapp_session) | code / wiring | The app-to-screen interface: an app declares named actions with typed input; a screen or command line starts them, follows their events and answers their decisions and questions. |
@@ -26,6 +27,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.cli_render`](#partscli_render) | code / wiring | Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown. |
 | [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block. |
 | [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
+| [`parts.fact_memory`](#partsfact_memory) | code / helper | The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone. The app supplies the store, the clock and what a fact is made of. |
 | [`parts.features`](#partsfeatures) | code / wiring | Feature switches of an app: on/off switches, modes with named choices and bounded numbers, each with a default, who may change it, what it requires and a caution. The value is the operator's environment variable, else the user's saved choice, else the default; a change that is not allowed is refused with a reason. |
 | [`parts.file_changes`](#partsfile_changes) | code / wiring | Text files as a change-log subject, and snapshots of a workspace to see what a command changed. |
 | [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
@@ -51,9 +53,11 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.settings_store`](#partssettings_store) | code / wiring | Small saved values by key; the in-memory store. |
 | [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
 | [`parts.shell_command`](#partsshell_command) | code / wiring | Runs an already approved shell command with a reduced environment, a time limit and limited network. |
+| [`parts.text_anchor`](#partstext_anchor) | code / wiring | Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor. |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
 | [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_gate`](#partstool_gate) | code / wiring | Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call. |
+| [`parts.tool_loop`](#partstool_loop) | code / step | The generic half of a tool-using turn: ask the model, gate each proposed call, run it, record the outcome, feed it back, and stop with a final answer, a pause for approval or an escalation. Nudges once on an empty reply, never shows leaked tool-call syntax, streams the final answer, and makes one tool-less summary call when the steps run out. |
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
 | [`parts.versioned_format`](#partsversioned_format) | code / wiring | A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again. |
 | [`parts.web_address`](#partsweb_address) | code / helper | Checks that a URL points to a public address. |
@@ -104,6 +108,32 @@ const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, us
 - **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
 - **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
 - **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
+
+## parts.anchored_proposals
+
+Proposed replacements of quoted text. Nothing changes the text until a proposal is accepted; one whose quoted text is no longer where it was cannot be accepted as it stands. Accept (with the person's own wording when given), reject, edit and accept as the two steps, refresh, expire, and a fingerprint of what the person was shown.
+
+- **Import:** `@buildaharness/runtime`: `proposeReplacement`, `refreshProposals`, `acceptProposal`, `rejectProposal`, `editProposal`, `expireProposals`, `proposalFingerprint`, `nextProposalId`, `DEFAULT_PROPOSAL_MESSAGES`
+- **Types:** `Proposal`, `ProposalState`, `ProposalStatus`, `ProposalMessages`, `ProposeResult`, `AcceptResult`, `ProposalChangeResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A refusal is a result with a status and a reason; nothing throws. Statuses: `invalid`, `unknown`, `not_pending`, `stale`.
+- **Limits:** Pure: the list and the text go in and come out; the app stores them, and does its own follow-up of an accept. The approval of an accept is the app's, bound to proposalFingerprint.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `proposeReplacement` | Record a pending proposal for a quote found in the text; the text is not changed. | text: string, quote: string, replacement: string, from?: number, idPrefix: string | ok: boolean, list?: array<object>, proposal?: object, status?: string, reason?: string |
+| `refreshProposals` | Pending proposals whose text is gone become stale; moved ones get the new span. | text: string | array |
+| `acceptProposal` | Apply a pending proposal (or the person's own wording) if its quote is still there; later ones shift, overlapping ones go stale. | text: string, id: string, edited?: string | ok: boolean, text?: string, list?: array<object>, accepted?: object, at?: number, status?: "unknown" \| "not_pending" \| "stale", reason?: string |
+| `rejectProposal` | Mark a pending proposal rejected. | id: string | ok: boolean, list?: array<object>, status?: string, reason?: string |
+| `editProposal` | Change a pending proposal's replacement: step one of an edited accept. | id: string, replacement: string | ok: boolean, list?: array<object>, status?: string, reason?: string |
+| `expireProposals` | Pending proposals older than a time become stale, never dropped. | now: number, ttlMs: number | array |
+| `proposalFingerprint` | A hash of the quote, the replacement and the text at the span, for a decision. | p: object, text: string | string |
+| `nextProposalId` | The next unused id with a prefix. | prefix: string | string |
+
+### Usage note
+
+A proposal is `{ id, span: { start, end, quote }, replacement, state }` plus whatever the app adds. `proposeReplacement` records a pending one for a quote found in the text (the text is not changed). `acceptProposal` replaces the quote nearest where it was, refuses when it is gone (`stale`), shifts later pending proposals with the text and stales overlapping ones; the app does its own follow-up from the returned `accepted` and `at`. `rejectProposal`, `editProposal` (the first step of an edited accept: change the replacement, show it again, accept as it stands; `acceptProposal(..., edited)` does both at once and records `edited_accepted`), `refreshProposals` (stale or moved), `expireProposals` (older than a time becomes stale, never dropped) and `proposalFingerprint` (a hash of quote, replacement and the text at the span, for a decision). `messages` replaces the wording of any refusal.
 
 ## parts.app_identity
 
@@ -820,8 +850,33 @@ const input = await documentModelInput(folder, documents[0]!)   // { ok: true, t
 - **Word, PDF:** not read here. Give `extractors[ext] = (path, ref) => text`. chat-ui's `readFileText` (mammoth, pdf.js) works on a browser `File`, so it cannot be passed as is; an extractor reads the bytes itself.
 - **Outside content:** every name and text is outside content. `documentModelInput` is the one way to a model: it asks the gate, then reads, then wraps name and text together, with the name escaped by `escapeFileName` (hidden and reordering characters as `\u{..}`). A refused or unreadable document gives a reason and no text.
 - **Gate:** `mayRead` is the "may a model read this" rule (`ReadGate<DocumentRef>`), asked before listing and before every read. `excludingGate` refuses by folder name (any level), file name or path prefix, case-folded. Excluded paths still appear in `skipped` for the person; do not send `skipped` to a model.
+- **Any source of items:** `judgeBatchFrom(source, spec, options)` lists an `ItemSource` (all pages) and judges what it lists; `documentItemSource(folder)` is the folder as one, and `mailThreadSource` (`@buildaharness/runtime/mail`) is the threads of a mailbox, with `mailJudgeParts` for what a model is shown of one (privacy gate checked again, text wrapped as outside text). For documents the result is the same as `judgeBatch` over the listing.
 - **With `judgeBatch`:** `documentJudgeParts(folder)` gives `id` (the relative path), `basis` (the size: an edit that keeps the size is not noticed), `render`, and `readId`. A refused document is a skip with the gate's reason. The model is shown the id escaped, so `entryId` can return the answer's id as it is: `readId` (`unescapeFileName`, the inverse of `escapeFileName`) reads it back before matching, and an id that is not found that way is tried as written. Spread the parts and the answer is matched with no un-escaping in the app. An ordinary name is shown unchanged.
 - **Not covered:** reading a binary file's bytes, watching a folder, following links on purpose.
+
+## parts.fact_memory
+
+The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone. The app supplies the store, the clock and what a fact is made of.
+
+- **Import:** `@buildaharness/runtime`: `MEMORY_WRITE_MODES`, `DEFAULT_MEMORY_WRITE_MODE`, `factLine`, `isUnconfirmed`, `isNearDuplicateText`, `withoutBlankKey`, `sameKeyAs`, `admitCandidate`, `excludeInjectedBlock`, `resolveWriteRoute`, `resolveMemoryWriteMode`, `renderFactsBlock`, `planSupersession`, `appendAuditEntries`, `checkUndoable`, `undoGroupMembers`, `withholdForgotten`, `commitDurable`, `mergeFacts`, `mergeTurnFacts`, `sameFact`, `factId`
+- **Types:** `MemoryFactShape`, `FactStorePort`, `AdmitDecision`, `RenderedFacts`, `RenderOptions`, `SupersessionInput`, `AuditEntryOf`, `AuditDraftOf`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the app's fact lists, through its store
+- **Failure:** reports. The rules do not throw for a fact of the right shape; a missing judgement fails closed (session, not durable). commitDurable throws what the store throws. Throws: `Error`.
+- **Limits:** Layer 1 only: no extraction of facts from a turn, no digests, recall, reviewer or consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `admitCandidate` | The write gate for one candidate: admit, keep for the session only, flag for the pending queue, or drop. Never reads the wording; it reads the model's judgement. | candidate: object, gateOn: boolean | action?: "admit" \| "session" \| "flag" \| "drop", fact?: object |
+| `resolveWriteRoute` | Where a candidate may land: durable, pending or session, from its source, durable bit and confidence, the mode and the writer. | mode: "auto" \| "staged" \| "user_only", writer: string, fact: object | string |
+| `renderFactsBlock` | The facts block for the prompt under a character budget: by tier, then newest; what does not fit is counted. | facts: array<object>, budgetChars: number | block?: string, shown?: array<object>, droppedCount?: number |
+| `planSupersession` | What a keyed durable write replaces: the entries to retire, the audit drafts with their pre-images, and the replacement that records what it supersedes. | fact: object, priorLive: array<object>, retiredAt: string, writer: string, turn: string, dedupe: boolean | retired?: array<object>, audits?: array<object>, replacement?: object |
+| `appendAuditEntries` | The log after appending drafts with consecutive numbers, rotated but keeping any entry newer than the consolidation watermark. | log: array, drafts: array<object>, at: string, keep: number, watermark: number | array |
+| `commitDurable` | The one way the durable list changes: replace it and record the change. | durableKey: string, next: array, drafts: array<object> |  |
+
+### Usage note
+
+The pure rules of a user-facts memory (layer 1 of `parts.fact_memory`), with no clock, ids or storage of their own. `admitCandidate(candidate, gateOn)` is the write gate: with it off the candidate passes unchanged; on, a model-inferred (or non-user-origin) candidate with no complete judgement fails closed to `session`, a secret is replaced by the model's secret-free text or dropped when nothing is left, an instruction-shaped claim is `flag`ged for the pending queue, and a non-user origin never promotes. `resolveWriteRoute(mode, writer, fact)` says `durable`, `pending` or `session` from the fact's source, durable bit and confidence (modes `auto`, `staged`, `user_only`; an unknown mode is the default). `renderFactsBlock(facts, budget, { tierOf, tierPriority })` renders under a character budget by tier, then newest, and counts what did not fit. `planSupersession` says what a keyed durable write retires (same key and project) and returns the audit drafts with pre-images and the replacement. `appendAuditEntries` numbers drafts after the log and rotates it, keeping any entry newer than the consolidation watermark; `checkUndoable`, `undoGroupMembers` and `withholdForgotten` read the log. `commitDurable(port, key, next, drafts, appendAudit)` is the one way the durable list changes. Storage is the app's `FactStorePort` (`list` and `put` by key). Extraction, tiers and the classifier stay in the app. The Python twin is `adapter/harness/agent_memory`; both follow `spec/memory-core.json`.
 
 ## parts.features
 
@@ -1036,7 +1091,7 @@ Settings kept in one JSON file: merged on save, written whole and owner-only.
 
 Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged.
 
-- **Import:** `@buildaharness/runtime`: `judgeBatch`, `estimateBatch`, `judgedRecords`, `readBatchEntries`
+- **Import:** `@buildaharness/runtime`: `judgeBatch`, `judgeBatchFrom`, `estimateBatch`, `judgedRecords`, `readBatchEntries`
 - **Types:** `JudgeSpec`, `JudgeOptions`, `JudgedBatch`, `JudgeError`, `JudgeStatus`
 - **Model calls:** one per batch (batchSize, default 20). **Approval:** none. **Effects:** reversible; stores: one record per item, in the record store
 - **Ports it needs:** `store` (RecordStore, required): Keeps the records; it must persist for a run to resume.; `ask` (TextModel, required): The model as a function, (system, user, options?) => text. It has no schema or usage report, unlike the node model port.
@@ -1507,6 +1562,32 @@ Runs an already approved shell command with a reduced environment, a time limit 
 |---|---|---|---|
 | `runShellCommand` | Run one command. | command: string, cwd: string, timeoutMs?: number, maxOutputBytes?: number, networkAllowlist?: array<string>, env?: array<string> | output?: string, exitCode?: number, timedOut?: boolean |
 
+## parts.text_anchor
+
+Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor.
+
+- **Import:** `@buildaharness/runtime`: `findNearest`, `findTolerant`, `findWithContext`, `contextAround`, `locateAnchor`, `refreshAnchors`, `sentenceAround`, `textUnitAt`
+- **Types:** `TextRange`, `TextUnit`, `Anchor`, `AnchorHow`, `AnchorFound`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a passage that is not found is a result.
+- **Limits:** Text only, no formats: the offsets are characters of the string given. Context is as long as the app remembered.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `findNearest` | The occurrence of a quote nearest the hint, or -1. | text: string, quote: string, hint?: number | number |
+| `findTolerant` | The occurrence nearest the hint where any run of white space equals any other, as a range, or nothing. | text: string, quote: string, hint?: number | start: number, end: number |
+| `findWithContext` | Among equal passages, the one whose surroundings agree most with the remembered words before and after. | text: string, anchor: object | number |
+| `contextAround` | The words before and after a range, to remember with an anchor. | text: string, range: object, size?: number | before: string, after: string |
+| `locateAnchor` | Where an anchor is in the text now, by the exact, context and tolerant rules, or not found. | text: string, anchor: object, rules?: array<string> | found: boolean, start?: number, end?: number, how?: "exact" \| "tolerant" \| "context" |
+| `refreshAnchors` | Follow every item's anchor through an edit; the app decides what a moved or gone item becomes. Nothing is dropped. | text: string | array |
+| `sentenceAround` | The sentence around a range. | text: string, start: number, end: number | start: number, end: number |
+| `textUnitAt` | The selection, or the sentence around the cursor, never across a blank line. | text: string, start: number, end?: number | start: number, end: number, quote: string |
+
+### Usage note
+
+`findNearest(text, quote, hint)` is the occurrence of a quote nearest where it was (the first on a tie; -1 when absent or empty). `findTolerant` allows any run of white space in the text to stand for any run in the quote. `findWithContext(text, anchor)` chooses between equal passages by the words remembered before and after (`contextAround` takes them). `locateAnchor(text, anchor, rules?)` tries exact, then context, then tolerant, and reports `found` with `how`, or not found; `rules` limits it, so an app whose stored anchors were made by the exact rule alone passes `['exact']`. `refreshAnchors(items, text, { anchorOf, settle })` returns a list of the same length: `settle` is given each item and where its anchor is now, and keeps it (Write marks a comment `outdated` and a suggestion `stale`; nothing is dropped). `sentenceAround` and `textUnitAt` find the sentence or selection under a cursor. All pure.
+
 ## parts.tool_args
 
 Reads a string argument of a model's tool call.
@@ -1585,6 +1666,38 @@ const policy = toolPolicyFrom(manifest, () => ({ controlState: current }), askTh
 - **Failure:** never throws; an entry that cannot be read counts as unlisted. A caller that cannot ask a person treats `require_approval` as refusal.
 - **Not this:** it decides on the tool's name only, never its arguments, and runs nothing. Binding a yes to what was shown is the approval part.
 - **In a flow:** the policy can only add to what a tool or node itself declares.
+
+## parts.tool_loop
+
+The generic half of a tool-using turn: ask the model, gate each proposed call, run it, record the outcome, feed it back, and stop with a final answer, a pause for approval or an escalation. Nudges once on an empty reply, never shows leaked tool-call syntax, streams the final answer, and makes one tool-less summary call when the steps run out.
+
+- **Import:** `@buildaharness/runtime`: `stepToolLoop`, `runToolIterations`, `withFallbackReply`, `summarizeWhenOutOfSteps`, `persistPausedLoop`, `looksLikeUnparsedToolCall`, `withUserMessage`, `fallbackFinalReply`, `EMPTY_REPLY_NUDGE`, `OUT_OF_STEPS_NUDGE`, `UNPARSED_TOOL_CALL_PATTERN`
+- **Types:** `ToolLoopStepPorts`, `ToolLoopStep`, `ToolLoopRunOptions`, `ToolLoopHooks`, `ToolLoopOutcome`, `ToolLoopGateDecision`, `StageOutcome`, `PausedResult`, `PauseStore`
+- **Model calls:** 1+. **Approval:** caller. **Effects:** reversible; stores: the pause record, through the pause store
+- **Ports it needs:** `ports` (ToolLoopStepPorts, required): What the loop needs from the app, as one object: `llm` (the model; its callChatStructured may take backend gate hooks), `tools` (the definitions offered), `gate` (allow, deny or require_approval, usually the tool gate over the control plane), `execute`, `stage` (the approvals: calls that pause for a person, or that a backend already staged; the loop never approves) and `hooks`.; `save` (undefined, optional): Where a paused loop is kept (`pauseStore`: any `{ set(key, value) }`, a SettingsStore or memory adapter fits).
+- **Failure:** reports. A tool that throws is a result the model sees, not an error of the loop. A model call that throws is thrown. A reply that is empty twice becomes the fallback reply; steps used up end in a summary, or an escalation when the summary is empty. Statuses: `final`, `needs_approval`, `escalated`. Throws: `Error`.
+- **Limits:** What a tool is, how it runs, which calls stage and the pending-state format are the app's. One model call per iteration, plus one for the summary. Exports to a framework do not carry the loop yet (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `stepToolLoop` | One iteration: one model call and what follows from it. Not done means another iteration is needed. | dispatchedAnyToolCall?: boolean | done?: boolean, result?: object, deadEndStopped?: boolean |
+| `runToolIterations` | The bounded loop over steps, with the fallback reply for an empty answer and the last summary call when the steps run out. | maxIterations: number, initialDispatched?: boolean, summarizeWhenOutOfSteps?: boolean | result?: object, iterationsUsed?: number |
+| `persistPausedLoop` | When the loop paused on a staged call it dispatched itself, save what is needed to continue and strip the resume handle from the result. |  | kind?: "final" \| "needs_approval" \| "escalated" |
+| `looksLikeUnparsedToolCall` | Whether a reply holds tool-call syntax the client could not turn into a call. | content: string | boolean |
+| `fallbackFinalReply` | The reply for a model that returned nothing twice, built from what is on record. | actions?: array<string> | string |
+
+### Usage note
+
+```ts
+const out = await runToolIterations({ messages, maxIterations: 8, sources, llm, summaryOptions, summarizeWhenOutOfSteps: true, onToken,
+  step: (dispatched) => stepToolLoop(messages, dispatched, ports) })   // ports: llm, tools, callOptions, gate, execute, stage, hooks
+const saved = await persistPausedLoop(out.result, { store, key: (id) => `loop-pending:${id}`, state: (resume) => ({ ...resume }) })
+```
+
+- **What it does:** the generic half of a tool-using turn. One iteration asks the model, nudges once on an empty reply, never shows leaked tool-call syntax, runs each proposed call through the gate, records the outcome, folds the result back, and streams the final answer with markup held back. The loop ends with `final`, `needs_approval` (from the app's `stage` port) or `escalated`; when the steps run out one tool-less summary call is made.
+- **Ports:** `llm`, `tools`, `gate(call)` (allow, deny, require_approval; usually the tool gate over the control plane), `execute(call)`, `stage` (calls that pause for approval, and calls a backend already staged), `hooks` (reporting, trace, outcome recording), `callOptions` (model and backend gate hooks, passed straight to the client). Pause storage is `persistPausedLoop` over any `{ set }` store.
+- **Not this:** what a tool is (names, running, staging kinds, source quoting) and the pending-state format stay the app's. Held by the differential snapshots in `packages/aielia/src/agent-loop.differential.test.ts`; support is `missing` in all four frameworks.
 
 ## parts.url_provenance
 

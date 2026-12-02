@@ -30,7 +30,7 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
-import { wrapUntrusted, type SettingsStore } from '@buildaharness/runtime'
+import { editProposal, findNearest, wrapUntrusted, type SettingsStore } from '@buildaharness/runtime'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
@@ -168,13 +168,8 @@ export interface ResolveReport {
 
 /** Where a claim's sentence is now: the occurrence of the quote nearest to where it was, since an edit elsewhere moves it. Unchanged when the quote is gone. */
 function nearestOccurrence(markdown: string, quote: string, was: number): number {
-  let best = was
-  let bestGap = Number.POSITIVE_INFINITY
-  for (let at = markdown.indexOf(quote); at !== -1; at = markdown.indexOf(quote, at + 1)) {
-    const gap = Math.abs(at - was)
-    if (gap < bestGap) { best = at; bestGap = gap }
-  }
-  return best
+  const at = findNearest(markdown, quote, was)
+  return at === -1 ? was : at
 }
 
 export class ArticleService {
@@ -1314,10 +1309,9 @@ export class ArticleService {
   /** The writer changes the replacement text of a waiting suggestion before accepting it. */
   async editSuggestion(id: string, suggestionId: string, replacement: string): Promise<{ ok: boolean; reason?: string }> {
     const b = await this.get(id)
-    const sg = b.meta.suggestions.find((x) => x.id === suggestionId)
-    if (!sg) return { ok: false, reason: `No suggestion ${suggestionId}.` }
-    if (sg.state !== 'pending') return { ok: false, reason: `Suggestion ${suggestionId} is ${sg.state}, not pending.` }
-    await this.store.save(id, { ...b, meta: { ...b.meta, suggestions: b.meta.suggestions.map((x) => (x.id === suggestionId ? { ...x, replacement } : x)) } })
+    const r = editProposal(b.meta.suggestions, suggestionId, replacement, { unknown: (i) => `No suggestion ${i}.`, notPending: (i, st) => `Suggestion ${i} is ${st}, not pending.` })
+    if (!r.ok) return { ok: false, reason: r.reason }
+    await this.store.save(id, { ...b, meta: { ...b.meta, suggestions: r.list } })
     return { ok: true }
   }
 

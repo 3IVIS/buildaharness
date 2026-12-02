@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { askJson } from './ask-json.js'
-import { wrapUntrusted } from '@buildaharness/runtime'
+import { textUnitAt, wrapUntrusted, type TextRange, type TextUnit } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Link } from './article-model.js'
 
 /**
@@ -10,55 +10,8 @@ import type { ArticleMeta, Claim, Link } from './article-model.js'
  * cursor) is only stored; a model then proposes which claims it bears on, and the writer confirms.
  */
 
-export interface TextRange {
-  start: number
-  end: number
-}
-
-export interface TextUnit extends TextRange {
-  quote: string
-}
-
-const isEnd = (c: string): boolean => c === '.' || c === '!' || c === '?'
-const isSpace = (c: string | undefined): boolean => c === undefined || c === ' ' || c === '\n' || c === '\t' || c === '\r'
-
-/** The selection (trimmed) if there is one, else the sentence around the cursor, never crossing a blank line. A heading line is its own unit. */
-export function textUnitAt(markdown: string, start: number, end: number = start): TextUnit | undefined {
-  const lo = Math.max(0, Math.min(start, end))
-  const hi = Math.min(markdown.length, Math.max(start, end))
-  if (hi > lo) {
-    let a = lo
-    let b = hi
-    while (a < b && isSpace(markdown[a])) a++
-    while (b > a && isSpace(markdown[b - 1])) b--
-    return b > a ? { start: a, end: b, quote: markdown.slice(a, b) } : undefined
-  }
-  // paragraph bounds: the nearest blank lines around the cursor
-  const before = markdown.lastIndexOf('\n\n', lo - 1)
-  const after = markdown.indexOf('\n\n', lo)
-  const pStart = before === -1 ? 0 : before + 2
-  const pEnd = after === -1 ? markdown.length : after
-  // a heading line stands alone
-  const lineStart = markdown.lastIndexOf('\n', lo - 1) + 1
-  const lineEndAt = markdown.indexOf('\n', lo)
-  const lineEnd = lineEndAt === -1 ? markdown.length : lineEndAt
-  if (markdown[lineStart] === '#') return trimUnit(markdown, lineStart, lineEnd)
-  let a = pStart
-  for (let i = lo - 1; i >= pStart; i--) {
-    if (isEnd(markdown[i]) && isSpace(markdown[i + 1])) { a = i + 1; break }
-  }
-  let b = pEnd
-  for (let i = lo; i < pEnd; i++) {
-    if (isEnd(markdown[i]) && isSpace(markdown[i + 1])) { b = i + 1; break }
-  }
-  return trimUnit(markdown, a, b)
-}
-
-function trimUnit(markdown: string, a: number, b: number): TextUnit | undefined {
-  while (a < b && isSpace(markdown[a])) a++
-  while (b > a && isSpace(markdown[b - 1])) b--
-  return b > a ? { start: a, end: b, quote: markdown.slice(a, b) } : undefined
-}
+export type { TextRange, TextUnit }
+export { textUnitAt }
 
 /** Factual claims whose text overlaps the range. */
 export function claimsInRange(meta: ArticleMeta, range: TextRange): Claim[] {

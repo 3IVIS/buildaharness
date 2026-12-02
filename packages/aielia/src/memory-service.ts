@@ -1,7 +1,12 @@
 import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySequenceEntry, ExperienceStoreData, ExternalContradictionInput } from '@buildaharness/harness'
+import {
+  admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, factLine, mergeFacts, mergeTurnFacts,
+  sameFact, factId, isUnconfirmed, sameKeyAs, planSupersession, appendAuditEntries as coreAppendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten as coreWithholdForgotten,
+  type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
+} from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient, TokenUsage, ChatMessage } from '@buildaharness/runtime'
 import { explicitEnvOverride } from './layer-policy-wiring.js'
-import { extractFactsFromTurn, migrateFact, withoutBlankKey, tierForFact, isKnowledgeTier, type UserFact, type CandidateJudgement } from './fact-extraction.js'
+import { extractFactsFromTurn, migrateFact, withoutBlankKey, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
 import { checkForContradictions, semanticContradictionEnabled, type BeliefCandidate, type Corroboration } from './contradiction-checker.js'
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
 import { SUMMARY_HEADER } from './transcript-compaction.js'
@@ -51,18 +56,7 @@ export const ARCHIVED_FACTS_KEY: string = STORE_KEYS.archive
 
 export type AuditOp = 'add' | 'replace' | 'retire' | 'remove' | 'confirm' | 'reject' | 'undo' | 'archive' | 'restore'
 
-/** A forgotten fact's text must not reappear in an export just because the undo log keeps it: drop the images of every entry about a fact that a `forget` removed. */
-function withholdForgotten(log: AuditEntry[]): AuditEntry[] {
-  const forgotten = log.filter((e) => e.op === 'remove' && e.writer === 'forget' && e.before !== undefined).map((e) => e.before as UserFact)
-  if (forgotten.length === 0) return log
-  const isForgotten = (f: UserFact | undefined): boolean => f !== undefined && forgotten.some((g) => sameFact(g, f))
-  return log.map((e) => {
-    const touched = forgotten.some((g) => e.factId === factId(g)) || isForgotten(e.before) || isForgotten(e.after)
-    if (!touched) return e
-    const { before, after, ...rest } = e
-    return { ...rest, factId: `withheld:${e.seq}`, withheld: true, ...(before && !isForgotten(before) ? { before } : {}), ...(after && !isForgotten(after) ? { after } : {}) }
-  })
-}
+const withholdForgotten = (log: AuditEntry[]): AuditEntry[] => coreWithholdForgotten<UserFact, AuditOp>(log)
 
 export interface AuditEntry {
   seq: number
@@ -281,105 +275,28 @@ export function memoryEventsEnabled(env?: Record<string, string | undefined>): b
 }
 
 /** Outcome of `admitCandidate()` for one candidate. `session` = kept session-scoped only, never durable or pending. */
-export interface AdmitDecision {
-  action: 'admit' | 'session' | 'flag' | 'drop'
-  fact: UserFact
-}
+export type AdmitDecision = CoreAdmitDecision<UserFact>
 
 /**
- * The single judgement step every writer's candidate passes through before it can be promoted (M2).
- * Pure: the judgements were produced by the same LLM call that produced the fact. Always strips the
- * transient `judgement`. With the gate off the candidate is returned unchanged (`admit`). With it on,
- * for a `model_inferred` candidate: a missing judgement fails closed (`session`, durable bit cleared);
- * a secret is replaced by the model's secret-free text, or dropped when the claim is the secret; an
- * instruction-shaped claim is `flag`ged for the pending queue. A non-`user` origin never promotes.
+ * The single judgement step every writer's candidate passes through before it can be promoted (M2). The rule lives in
+ * the shared part (`admitCandidate` in `@buildaharness/runtime`); this keeps the app's name and `UserFact` type.
  */
 export function admitCandidate(candidate: UserFact, gateOn: boolean): AdmitDecision {
-  const { judgement, ...bare } = withoutBlankKey(candidate)
-  let fact: UserFact = { origin: 'user', ...bare }
-  if (!gateOn) return { action: 'admit', fact: bare }
-  // M3: a non-user origin (the session digest) is judged too, so a secret is redacted before it is
-  // stored, but it can never be promoted: a clean result is `session`, not `admit`.
-  const nonUser = fact.origin !== 'user'
-  if (!nonUser && fact.source !== 'model_inferred') return { action: 'admit', fact }
-  const j: CandidateJudgement = judgement ?? {}
-  if (typeof j.containsSecret !== 'boolean' || typeof j.looksLikeInstruction !== 'boolean') {
-    return { action: 'session', fact: { ...fact, durable: false } }
-  }
-  if (j.containsSecret) {
-    const redacted = (j.redactedText ?? '').trim()
-    if (!redacted) return { action: 'drop', fact }
-    fact = { ...fact, text: redacted, evidence: undefined }
-  }
-  if (j.looksLikeInstruction) return { action: 'flag', fact: { ...fact, flagged: true } }
-  return nonUser ? { action: 'session', fact: { ...fact, durable: false } } : { action: 'admit', fact }
+  return coreAdmitCandidate(candidate, gateOn)
 }
 
-/** Removes verbatim copies of the injected memory block from text bound for candidate extraction (feedback-loop prevention). Structural: it removes the exact block this service rendered, not a pattern. */
-export function excludeInjectedBlock(text: string, injectedBlock: string): string {
-  const block = injectedBlock.trim()
-  return block ? text.split(block).join('') : text
-}
+export const excludeInjectedBlock: (text: string, injectedBlock: string) => string = coreExcludeInjectedBlock
 
 const TIER_PRIORITY: Record<string, number> = CONTRACT_TIER_PRIORITY
 
-export interface RenderedFacts {
-  block: string
-  /** Facts actually placed in the block, in render order. */
-  shown: UserFact[]
-  /** In-scope live facts that did not fit the budget. */
-  droppedCount: number
-}
+export type RenderedFacts = CoreRenderedFacts<UserFact>
 
 /**
- * Renders facts by priority and character budget, not by position: identity/preference first, then
- * semantic, then episodic/session facts; within a tier newest statement first, then most recently
- * injected. A fact is dropped only when the budget is spent, and the drop is counted. No
- * query-relevance ranking (D2: no lexical scoring). Pure.
+ * Renders facts by priority and character budget, not by position (the rule is the shared part's `renderFactsBlock`;
+ * the app supplies its tier of a fact and the tier priorities). Pure.
  */
 export function renderFactsBlock(inScope: UserFact[], budgetChars: number): RenderedFacts {
-  const live = inScope.filter((f) => !f.retiredAt)
-  const ranked = live
-    .map((f, i) => ({ f, i, p: f.durable ? (TIER_PRIORITY[tierForFact(f)] ?? 1) : 2 }))
-    .sort((a, b) =>
-      a.p - b.p
-      || (b.f.extractedAt ?? '').localeCompare(a.f.extractedAt ?? '')
-      || (b.f.lastInjectedAt ?? '').localeCompare(a.f.lastInjectedAt ?? '')
-      || b.i - a.i)
-  const header = '\nKnown facts about the user:\n'
-  const shown: UserFact[] = []
-  const lines: string[] = []
-  let used = header.length
-  for (const { f } of ranked) {
-    const line = factLine(f)
-    const cost = line.length + (lines.length > 0 ? 1 : 0)
-    if (used + cost > budgetChars) continue // a shorter later fact may still fit
-    lines.push(line)
-    shown.push(f)
-    used += cost
-  }
-  return { block: lines.length > 0 ? `${header}${lines.join('\n')}` : '', shown, droppedCount: live.length - shown.length }
-}
-
-/** Durable facts first, then session facts whose text isn't already present among them — so a
- * fact recorded as durable (an allergy, a name) doesn't show up twice within the same session it
- * was stated in, but does reappear on its own once /new clears the session list. */
-function mergeFacts(durableFacts: UserFact[], sessionFacts: UserFact[]): UserFact[] {
-  const durableTexts = new Set(durableFacts.map(f => f.text))
-  return [...durableFacts, ...sessionFacts.filter(f => !durableTexts.has(f.text))]
-}
-
-/**
- * Case-insensitive substring containment, not fuzzy matching — deliberately narrow so a genuinely
- * distinct fact is never dropped for merely sharing a few words with another. Used by
- * `recordFacts()` (Phase 2 of the internal plan)
- * to recognize when the lexical pass and the LLM caught the same underlying statement in different
- * phrasing ("My name is Priya" / "the user's name is Priya").
- */
-function isNearDuplicateText(a: string, b: string): boolean {
-  const la = a.toLowerCase()
-  const lb = b.toLowerCase()
-  return la.includes(lb) || lb.includes(la)
+  return coreRenderFactsBlock(inScope, budgetChars, { tierOf: tierForFact, tierPriority: TIER_PRIORITY })
 }
 
 /**
@@ -396,17 +313,6 @@ export function modelInferredFactsEnabled(env?: Record<string, string | undefine
   const raw = String(source.AUDIT_MODEL_INFERRED_FACTS ?? '').trim().toLowerCase()
   if (raw === '') return true
   return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
-}
-
-/**
- * Combines this turn's two fact-capture passes into one ordered list: the free lexical pass
- * first, then any LLM-derived fact whose text isn't a near-duplicate of something the lexical pass
- * already caught (see isNearDuplicateText). Both passes are always considered now (Phase 2) —
- * neither gates the other the way the old "LLM only when lexical found nothing" fallback did.
- */
-function mergeTurnFacts(lexicalFacts: UserFact[], llmFacts: UserFact[]): UserFact[] {
-  const novelLlmFacts = llmFacts.filter((llmFact) => !lexicalFacts.some((lexFact) => isNearDuplicateText(lexFact.text, llmFact.text)))
-  return [...lexicalFacts, ...novelLlmFacts]
 }
 
 /**
@@ -446,38 +352,12 @@ export function buildTurnFacts(sessionId: string, userMessage: string, statedFac
   return mergeTurnFacts(lexicalFacts, llmFacts)
 }
 
-/** Text-and-timestamp identity match — the same (text, extractedAt) pair a fact was captured with, used to find-and-remove/find-and-update one specific entry in a UserFact[] without a dedicated id field. */
-function sameFact(a: UserFact, b: UserFact): boolean {
-  return a.text === b.text && a.extractedAt === b.extractedAt
-}
-
 function proposalSignature(kind: string, ids: string[], text?: string): string {
   return `${kind}|${[...ids].sort().join('||')}|${text ?? ''}`
 }
 
-function factId(f: UserFact): string {
-  return `${f.text}|${f.extractedAt}`
-}
-
 function toBeliefCandidates(facts: UserFact[], prefix: string): BeliefCandidate[] {
   return facts.map((f, i) => ({ id: `${prefix}-${i}`, statement: f.text }))
-}
-
-/**
- * Phase 4 of the internal plan: confidence must
- * reach the model's own reasoning, not just the promotion logic — an unconfirmed guess spliced
- * into the system prompt unqualified would read exactly as certain as a confirmed fact. Only
- * medium/low-confidence `model_inferred` facts get the "(unconfirmed)" suffix; a high-confidence
- * `model_inferred` fact, anything `user_asserted`, and anything already promoted/confirmed (which
- * `promoteConfirmedFact()` re-sources to `externally_verified`, clearing `confidence`) render
- * unqualified.
- */
-function isUnconfirmed(f: UserFact): boolean {
-  return f.source === 'model_inferred' && (f.confidence === 'medium' || f.confidence === 'low')
-}
-
-function factLine(f: UserFact): string {
-  return `- ${f.text}${isUnconfirmed(f) ? ' (unconfirmed)' : ''}`
 }
 
 /** One memory operation: its pending writes, and the events to hand to the sinks once those writes have landed. */
@@ -588,16 +468,14 @@ export class MemoryService {
     if (route === 'durable') {
       const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
       // A keyed candidate replaces the live entry with the same key (M1 supersession), exactly as the in-turn and confirm paths do.
-      const priors = fact.key && memoryBudgetedRenderEnabled() ? durable.filter((f) => f.key === fact.key && (f.project ?? '') === (fact.project ?? '')) : []
+      const priors = fact.key && memoryBudgetedRenderEnabled() ? durable.filter(sameKeyAs(fact)) : []
       if (priors.length > 0) {
         if (priors.some((p) => p.text === fact.text)) return { route, fact }
-        const retiredAt = this.clock()
+        const plan = planSupersession<UserFact>({ fact, priorLive: priors, retiredAt: this.clock(), writer, turn: sessionId, dedupe: false, isStored: () => true, indexOf: (p) => durable.indexOf(p) })
         const retired = (await repo.list<UserFact>(RETIRED_FACTS_KEY))
-        repo.put(RETIRED_FACTS_KEY, [...retired, ...priors.map((p) => ({ ...p, retiredAt }))])
-        const replacement: UserFact = { ...fact, supersedes: priors[priors.length - 1].text }
-        const drafts: AuditDraft[] = priors.map((p, i) => ({ op: i === priors.length - 1 ? 'replace' as const : 'retire' as const, factId: factId(p), before: p, ...(i === priors.length - 1 ? { after: replacement } : {}), index: durable.indexOf(p), store: 'durable' as const, writer, turn: sessionId }))
-        await this.commitDurable(repo, [...durable.filter((f) => !priors.includes(f)), replacement], drafts)
-        return { route, fact: replacement }
+        repo.put(RETIRED_FACTS_KEY, [...retired, ...plan.retired])
+        await this.commitDurable(repo, [...durable.filter((f) => !priors.includes(f)), plan.replacement], plan.audits)
+        return { route, fact: plan.replacement }
       }
       await this.commitDurable(repo, [...durable, fact], [{ op: 'add', factId: factId(fact), after: fact, store: 'durable', writer, turn: sessionId }])
     } else if (route === 'pending') {
@@ -810,15 +688,10 @@ export class MemoryService {
 
   private async appendAuditEntries(drafts: AuditDraft[], repo: MemoryTransaction): Promise<void> {
     const log = (await repo.list<AuditEntry>(AUDIT_LOG_KEY))
-    let seq = log.length > 0 ? log[log.length - 1].seq : 0
-    const at = this.clock()
-    let next = [...log, ...drafts.map((d) => ({ ...d, seq: ++seq, at }))]
-    if (next.length > AUDIT_LOG_KEEP) {
-      const watermark = ((await this.memory.get(CONSOLIDATION_STATE_KEY)) as { lastSeq?: number } | undefined)?.lastSeq ?? 0
-      const cutoff = next.length - AUDIT_LOG_KEEP
-      next = next.filter((e, i) => i >= cutoff || e.seq > watermark)
-    }
-    repo.put(AUDIT_LOG_KEY, next)
+    // The watermark is only read when the log is long enough to rotate (as before).
+    const rotates = log.length + drafts.length > AUDIT_LOG_KEEP
+    const watermark = rotates ? (((await this.memory.get(CONSOLIDATION_STATE_KEY)) as { lastSeq?: number } | undefined)?.lastSeq ?? 0) : 0
+    repo.put(AUDIT_LOG_KEY, coreAppendAuditEntries<UserFact, AuditOp>(log, drafts, { at: this.clock(), keep: AUDIT_LOG_KEEP, watermark }))
   }
 
   /** `/memory history` — newest last; the last `limit` entries. */
@@ -838,17 +711,15 @@ export class MemoryService {
 
   private async undoInTransaction(repo: MemoryTransaction, seq: number, sessionId: string): Promise<{ ok: boolean; message: string }> {
     const log = (await repo.list<AuditEntry>(AUDIT_LOG_KEY))
-    const entry = log.find((e) => e.seq === seq)
-    if (!entry) return { ok: false, message: `No audit entry #${seq}.` }
-    if (entry.op === 'undo') return { ok: false, message: `Entry #${seq} is itself an undo.` }
-    if (log.some((e) => e.undoes === seq)) return { ok: false, message: `Entry #${seq} was already undone.` }
-    if (entry.erased) return { ok: false, message: `Entry #${seq} was erased from history and cannot be restored.` }
+    const checked = checkUndoable<UserFact, AuditOp>(log, seq)
+    if ('message' in checked) return { ok: false, message: checked.message }
+    const entry = checked.entry
     if (!entry.group) {
       await this.undoEntry(repo, entry, sessionId)
       return { ok: true, message: `Undid #${seq} (${entry.op}): ${(entry.before ?? entry.after)?.text ?? entry.factId}` }
     }
     // M5: a consolidation change is several entries; undo reverts all of them, newest first, so the store comes back exactly.
-    const members = log.filter((e) => e.group === entry.group && e.op !== 'undo' && !log.some((u) => u.undoes === e.seq)).sort((x, y) => y.seq - x.seq)
+    const members = undoGroupMembers<UserFact, AuditOp>(log, entry.group)
     for (const m of members) await this.undoEntry(repo, m, sessionId)
     return { ok: true, message: `Undid #${seq} and ${members.length - 1} related change(s) (${entry.group}).` }
   }
@@ -1186,26 +1057,16 @@ export class MemoryService {
         const route = resolveWriteRoute(mode, 'in_turn', fact)
         // A candidate that must wait for the user (pending route) never retires what is already stored: the old value stays live until the user confirms the new one.
         if (memoryBudgetedRenderEnabled() && fact.key && route !== 'pending') {
-          const key = fact.key
-          const sameKey = (f: UserFact): boolean => f.key === key && (f.project ?? '') === (fact.project ?? '')
+          const sameKey = sameKeyAs(fact)
           const priorLive = [...durableFacts, ...sessionFacts].filter(sameKey)
           // Restating the same value is a no-op, not a new entry.
           if (priorLive.some((f) => f.text === fact.text)) { declines.push(this.decisionEvent('decline', 'duplicate', fact, turn)); continue }
           // Only a candidate that is itself headed for the durable store may replace anything: a session-only
           // (non-durable or low-confidence) guess must never destroy a durable entry with the same key.
           if (priorLive.length > 0 && route === 'durable') {
-            const retiredAt = this.clock()
-            const seen = new Set<string>()
-            for (const old of priorLive) {
-              const id = factId(old)
-              if (seen.has(id)) continue
-              seen.add(id)
-              retiredNow.push({ ...old, retiredAt })
-              if (durableFacts.some((d) => sameFact(d, old))) {
-                const isLast = old === priorLive[priorLive.length - 1]
-                audits.push({ op: isLast ? 'replace' : 'retire', factId: id, before: old, ...(isLast ? { after: { ...fact, supersedes: old.text } } : {}), index: indexAtStart(old), store: 'durable', writer: 'recordFacts:supersede', turn })
-              }
-            }
+            const plan = planSupersession<UserFact>({ fact, priorLive, retiredAt: this.clock(), writer: 'recordFacts:supersede', turn, dedupe: true, isStored: (old) => durableFacts.some((d) => sameFact(d, old)), indexOf: indexAtStart })
+            retiredNow.push(...plan.retired)
+            audits.push(...plan.audits)
             if (durableFacts.some(sameKey)) { durableFacts = durableFacts.filter((f) => !sameKey(f)); durableChanged = true }
             sessionFacts = sessionFacts.filter((f) => !sameKey(f))
             fact = { ...fact, supersedes: priorLive[priorLive.length - 1].text }

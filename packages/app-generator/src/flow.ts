@@ -2,6 +2,7 @@
 // the steps that have a reviewed template: no interpreter, no graph at run time. One function per template.
 import type { DesignAction } from '@buildaharness/flow-spec/design'
 import type { Model } from './model.js'
+import { mailActionImports, mailboxDep, readsMail } from './emit-mail-judgement.js'
 import { Lines, importsUsed, camel, member, oneLine, pascal, prop, sentence, str, type ImportCandidate } from './text.js'
 
 interface LooseNode {
@@ -200,18 +201,25 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
 
     function judgeStep(n: LooseNode): void {
       const j = m.judgements.get(String(n.config?.judgement))!
-      const items = read(n.input_map!.items!)
+      const mail = readsMail(j)
+      // over a mailbox the judgement lists its own threads (behind the privacy gate); over a folder the items come from an earlier listing
+      const items = mail ? '' : read(n.input_map!.items!)
       const again = n.input_map?.again ? read(n.input_map.again) : undefined
-      const folder = needDep(m.ports.get(j.def.source.port)!.folderFn, 'DocumentFolder')
+      const folder = mail ? '' : needDep(m.ports.get(j.def.source.port)!.folderFn, 'DocumentFolder')
+      const box = mail ? mailboxDep(j.def.source.port, (m.d.ports![j.def.source.port] as { read_setting: string }).read_setting) : undefined
+      const openBox = box ? needDep(box.key, box.type, box.wire) : ''
       const ask = needDep(j.ask, 'TextModel')
       const store = needDep(`${camel(j.def.records)}Store`, `RecordStore<${j.recordType}>`)
       const ready = needDep('ready', '() => Promise<void>')
       const used = Object.values(n.output_map ?? {}).some((key) => pass === 1 || reads.has(key))
       const result = pass === 2 && used ? fresh('judged') : ''
       if (pass === 2) {
-        out.push(`// ${oneLine(n.id)}: judge the documents, ${j.def.batch_size ?? 20} to a model call (parts.judge_batch, judgeBatch)`)
+        out.push(`// ${oneLine(n.id)}: judge the ${mail ? 'mail threads' : 'documents'}, ${j.def.batch_size ?? 20} to a model call (parts.judge_batch, ${mail ? 'judgeBatchFrom' : 'judgeBatch'})`)
         out.push(`await ${ready}()`)
-        out.push(`${used ? `const ${result} = ` : ''}await judgeBatch(${items}, ${j.fn}(${folder}), {`)
+        if (mail) {
+          const mailbox = fresh('mailbox')
+          out.push(`const ${mailbox} = ${openBox}()`, `${used ? `const ${result} = ` : ''}await judgeBatchFrom(${mailbox}, ${j.fn}(${mailbox}), {`)
+        } else out.push(`${used ? `const ${result} = ` : ''}await judgeBatch(${items}, ${j.fn}(${folder}), {`)
         out.indent()
         out.push(`ask: ${ask},`, `store: ${store},`)
         if (j.def.batch_size !== undefined) out.push(`batchSize: ${j.constant}.batchSize,`)
@@ -449,6 +457,7 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
     { module: '@buildaharness/runtime', name: 'ActionSpec', type: true },
     { module: '@buildaharness/runtime', name: 'listDocuments' },
     { module: '@buildaharness/runtime', name: 'judgeBatch' },
+    ...mailActionImports,
     { module: '@buildaharness/runtime', name: 'judgedRecords' },
     { module: '@buildaharness/runtime', name: 'writeReport' },
     { module: '@buildaharness/runtime', name: 'AppActionError' },

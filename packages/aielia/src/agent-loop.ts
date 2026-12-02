@@ -16,7 +16,11 @@ import type {
   ToolDefinition,
   ReminderStore,
 } from '@buildaharness/runtime'
-import { mapList, wrapUntrusted, withInjectionWarning } from '@buildaharness/runtime'
+import {
+  mapList, wrapUntrusted, withInjectionWarning,
+  stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
+  EMPTY_REPLY_NUDGE, type ToolLoopStepPorts, type StageOutcome,
+} from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
 import type { DebugLogEntry } from './debug-log.js'
 import type { TraceEvent } from './trace-events.js'
@@ -80,39 +84,12 @@ export interface ToolLoopPendingState {
   actions?: string[]
 }
 
-/** Sent when the model returns an empty final answer, before the one retry. */
 /** For a reply that held only a line shaped like the system's action record: the actions it listed were not run, so unlike the blank-reply nudge this one sends the model back to its tools. */
 export const RECORD_ONLY_REPLY_NUDGE =
   'Your last reply held only a line shaped like the system\'s action record, no answer, and the system ran nothing it listed. Do what the user asked now with your tools if it is still wanted, then reply in plain text with what you did and found. Never write a "Recorded by the system" line yourself.'
 
-export const EMPTY_REPLY_NUDGE =
-  'Your last reply was empty. This check is automatic and is not from the user. Answer the user\'s message now in plain text: if you did work this turn, say what you did and what you found; if the message needs no work, just answer it. Do not call a tool unless something is still unfinished.'
-
-/** The nudge with the user's message quoted, so the model answers that message and not the nudge (benchmark scenario 12 turn 1: told to "summarize", it answered a summary request the user never made). */
-export function withUserMessage(nudge: string, userMessage: string): string {
-  const asked = userMessage.trim().replace(/\s+/g, ' ').slice(0, 400)
-  return asked ? `${nudge} The user's message you are answering: "${asked}".` : nudge
-}
-
-/** True for a nudge this loop sent itself (the quoted user message varies, so the constant is matched as a prefix). */
-function isOwnReplyNudge(content: string): boolean {
-  return content.startsWith(EMPTY_REPLY_NUDGE) || content.startsWith(RECORD_ONLY_REPLY_NUDGE)
-}
-
-/** Sent when a turn used all its tool steps, before the one tool-less summary call. */
-export const OUT_OF_STEPS_NUDGE =
-  'You have used all the tool steps available for this turn. Reply now in plain text: say what you did, what worked, and what is still unfinished. Do not call any tool.'
-
-/**
- * The reply used when the model returns nothing twice in a row: built only from what is on record, so the user
- * never gets an empty message. `actions` is the turn's list of carried-out approved actions (see describeAppliedAction).
- */
-export function fallbackFinalReply(actions: string[] | undefined): string {
-  if (actions && actions.length > 0) {
-    return `I carried out the following, but could not produce a written summary: ${actions.join('; ')}. Ask me for details on any of them and I will go through it.`
-  }
-  return 'I could not produce an answer to that — the model returned an empty reply twice. Please try again or rephrase.'
-}
+// The generic nudges, the reply fallback and the leaked-tool-call guard live in the shared tool_loop part (runtime); re-exported so callers keep their import.
+export { EMPTY_REPLY_NUDGE, OUT_OF_STEPS_NUDGE, withUserMessage, fallbackFinalReply, looksLikeUnparsedToolCall } from '@buildaharness/runtime'
 
 export const toolLoopPendingKey = (pendingActionId: string): string => `loop-pending:${pendingActionId}`
 
@@ -250,34 +227,6 @@ export function buildBatchBudgetTrace(
     totalCallsUsed: resolutions.reduce((sum, r) => sum + r.callsUsed, 0),
     perItemOutcomes: resolutions.map((r) => ({ item: r.item, status: r.status, callsUsed: r.callsUsed })),
   }
-}
-
-// Some OpenAI-compatible providers/models (observed live: OpenRouter's z-ai/glm-5.2) don't
-// reliably populate the structured tool_calls field even when they intend to call a tool —
-// they emit their own inline pseudo-XML tool-call syntax as plain content instead (e.g.
-// `<tool_call>web_search<arg_key>query</arg_key><arg_value>...</arg_value></tool_call>`).
-// parseToolCalls (openai-compatible-client.ts) only ever reads the structured field, so that
-// content would otherwise look like an ordinary "no more tool calls" final answer and get
-// shown to the user as raw tags instead of a real reply. Detected below and never surfaced.
-//
-// The second alternative is a generic backstop for any model's own special-token tool-call
-// convention that openai-compatible-client.ts's parseLeakedToolCallSyntax couldn't recover
-// (e.g. an invoked tool name that didn't match anything actually registered — observed live:
-// deepseek/deepseek-v4-flash-0731 leaking a fullwidth-vertical-bar-delimited
-// `<｜DSML｜tool_calls>`/`<｜DSML｜invoke name="shell">` block for a "shell" tool that doesn't
-// exist here, the real one being "run_shell_command"). That U+FF5C-delimited tag shape is
-// vanishingly unlikely in ordinary prose, so matching it generically — regardless of the
-// namespace token between the bars — catches other models' variants of the same failure mode
-// without needing a new case added here each time.
-const UNPARSED_TOOL_CALL_PATTERN = /<tool_call>|<\/?｜[^｜<>]{1,32}｜(?:tool_calls?|invoke|parameter)\b/i
-
-// Exported so any other call site that takes a model's plain-text reply at face value can
-// apply the same guard — action-approval-service.ts's post-execution synthesis call is the
-// first such case: it uses callChatSync (no tools, no callChatStructured recovery/retry
-// machinery at all), so without this it has zero protection against exactly the same leaked
-// tool-call text this guards the tool-calling loop against.
-export function looksLikeUnparsedToolCall(content: string): boolean {
-  return UNPARSED_TOOL_CALL_PATTERN.test(content)
 }
 
 /**
@@ -797,30 +746,9 @@ export class AgentLoop {
     return this.persistPausedLoop(result, { sessionId, userMessage, riskHint, messages, sources, iterationsUsed })
   }
 
-  /** One last model call without tools after the step budget ran out; undefined if it fails or returns nothing. */
-  private async summarizeWhenOutOfSteps(messages: ChatMessage[], onToken?: (token: string) => void, onUsage?: (usage: TokenUsage) => void): Promise<string | undefined> {
-    try {
-      const response = await this.llmClient.callChatStructured(
-        [...messages, { role: 'user', content: OUT_OF_STEPS_NUDGE }],
-        undefined,
-        { model: this.model(), onUsage },
-      )
-      const text = response.content.trim()
-      if (text === '') return undefined
-      onToken?.(text)
-      return text
-    } catch {
-      return undefined
-    }
-  }
-
   /** Replaces an empty final answer (the model returned nothing twice) with fallbackFinalReply, shown through onToken like any answer. */
   private withFallbackReply(result: ToolLoopResult, actions: string[] | undefined, onToken?: (token: string) => void): ToolLoopResult {
-    if (result.kind !== 'final') return result
-    if (result.content.trim() !== '') return result
-    const content = fallbackFinalReply(actions)
-    onToken?.(content)
-    return { ...result, content }
+    return withSharedFallbackReply(result, actions, onToken)
   }
 
   private flatLoopTools(): ToolDefinition[] {
@@ -843,21 +771,21 @@ export class AgentLoop {
     result: ToolLoopResult,
     ctx: { sessionId: string; userMessage: string; riskHint: TurnIntentClassification['riskLevel']; messages: ChatMessage[]; sources: AssistantSource[]; iterationsUsed: number; actions?: string[] },
   ): Promise<ToolLoopResult> {
-    if (result.kind !== 'needs_approval' || !result.resume) return result
-    const { resume, ...rest } = result
-    const state: ToolLoopPendingState = {
-      sessionId: ctx.sessionId,
-      userMessage: ctx.userMessage,
-      riskHint: ctx.riskHint,
-      messages: [...ctx.messages],
-      sources: ctx.sources,
-      iterationsUsed: ctx.iterationsUsed,
-      toolCall: resume.toolCall,
-      assistantContent: resume.assistantContent,
-      actions: ctx.actions,
-    }
-    await this.memory.set(toolLoopPendingKey(rest.pendingActionId), state)
-    return rest
+    return persistSharedPausedLoop(result as Extract<ToolLoopResult, { kind: 'needs_approval' }>, {
+      store: this.memory,
+      key: toolLoopPendingKey,
+      state: (resume: StagedCallResume): ToolLoopPendingState => ({
+        sessionId: ctx.sessionId,
+        userMessage: ctx.userMessage,
+        riskHint: ctx.riskHint,
+        messages: [...ctx.messages],
+        sources: ctx.sources,
+        iterationsUsed: ctx.iterationsUsed,
+        toolCall: resume.toolCall,
+        assistantContent: resume.assistantContent,
+        actions: ctx.actions,
+      }),
+    }) as Promise<ToolLoopResult>
   }
 
   /**
@@ -927,31 +855,22 @@ export class AgentLoop {
     actions?: string[],
   ): Promise<{ result: ToolLoopResult; iterationsUsed: number; sources: AssistantSource[]; deadEndStopped?: boolean }> {
     const sources: AssistantSource[] = [...initialSources]
-    let dispatchedAnyToolCall = initialDispatched
-
-    for (let iteration = 0; iteration < maxIterations; iteration++) {
-      const step = await this.runToolIterationStep(
+    // The loop shape, the fallback reply and the last tool-less summary are the shared tool_loop part; this class keeps what a tool is.
+    return runSharedToolIterations<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>>({
+      messages,
+      maxIterations,
+      sources,
+      initialDispatched,
+      onToken,
+      actions,
+      llm: this.llmClient,
+      summaryOptions: { model: this.model(), onUsage },
+      summarizeWhenOutOfSteps: !onToolResult,
+      step: (dispatchedAnyToolCall) => this.runToolIterationStep(
         messages, tools, sessionId, userMessage, sources, dispatchedAnyToolCall,
         onToken, onToolStep, onUsage, onToolResult, riskHint, controlPlaneState,
-      )
-      if (step.done) {
-        const result = this.withFallbackReply(step.result, actions, onToken)
-        return { result, iterationsUsed: iteration + 1, sources, deadEndStopped: step.deadEndStopped }
-      }
-      dispatchedAnyToolCall = step.dispatchedAnyToolCall
-    }
-
-    // Out of steps (benchmark scenario 15: after many approved writes and test runs the user got only "Tool loop exceeded 1
-    // iterations"). The flat loop makes one last call without tools so the user gets what was done and what is unfinished.
-    if (!onToolResult) {
-      const summary = await this.summarizeWhenOutOfSteps(messages, onToken, onUsage)
-      if (summary) return { result: { kind: 'final', content: summary, sources }, iterationsUsed: maxIterations, sources }
-    }
-    return {
-      result: { kind: 'escalated', reason: `Tool loop exceeded ${maxIterations} iterations without producing a final answer.` },
-      iterationsUsed: maxIterations,
-      sources,
-    }
+      ),
+    }) as Promise<{ result: ToolLoopResult; iterationsUsed: number; sources: AssistantSource[]; deadEndStopped?: boolean }>
   }
 
   /**
@@ -1032,23 +951,38 @@ export class AgentLoop {
       onToolStep?.({ tool, input, summary: summarizeToolStep(tool, input), deniedReason: reason })
     }
 
-    {
+    // The iteration itself (empty-reply nudge, leaked-tool-call guard, streamed final answer, gate, run, record) is the shared
+    // tool_loop part; what is Chat's is passed in: the model options (claude-cli gate hooks), the gate, how a tool runs, and
+    // which calls stage for approval.
+    const ports: ToolLoopStepPorts<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>> = {
+      llm: this.llmClient,
+      tools,
+      userMessage,
+      sources,
+      onToken,
+      onToolResult,
+      recordOnly: {
+        is: (content) => containsActionRecord(content) && stripActionRecord(content).trim() === '',
+        nudge: RECORD_ONLY_REPLY_NUDGE,
+      },
+      ownNudges: [EMPTY_REPLY_NUDGE, RECORD_ONLY_REPLY_NUDGE],
+      streamOptions: { model: this.model(), onUsage },
       // For the claude-cli backend, this one call may run several tool round trips
       // internally (Claude Code's own agentic loop) before returning — onToolStep here is
       // what makes those otherwise-invisible calls show up live; for the proxy backend,
       // this backend option is simply never invoked (one call = one round trip, already
       // visible below), so reportStep covers it there instead.
-      const response = await this.llmClient.callChatStructured(messages, tools, {
+      callOptions: {
         model: this.model(),
         onToolStep: onToolStep ? (event) => reportStep(event.tool, event.input) : undefined,
         onUsage,
         // Phase D0: for a backend that can intercept its own internal tool loop before a
         // read-only call executes (currently ClaudeCliLLMClient — see its own doc comment),
         // this is the propose→gate half of propose→gate→execute: the exact same deterministic
-        // checkToolPolicy gate the manual dispatch loop below already runs for every call it
+        // checkToolPolicy gate the manual dispatch loop already runs for every call it
         // makes directly, now also covering the calls this backend used to resolve invisibly.
         // A backend without such an internal loop (the proxy client) never calls this — its
-        // calls come back as response.toolCalls and are gated inline below instead.
+        // calls come back as response.toolCalls and are gated inline instead.
         onToolProposal: async (tool, input) => {
           const policy = this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState)
           if (policy.decision === 'ALLOW') return { decision: 'allow' }
@@ -1057,7 +991,7 @@ export class AgentLoop {
         },
         // The report half: a backend that runs its own tool loop (claude-cli) hands back what each
         // read-only call returned, so this turn's sources carry the raw text the grounding check
-        // compares the reply to — the manual dispatch loop below does the same for the calls it
+        // compares the reply to — the manual dispatch loop does the same for the calls it
         // makes itself. Same tools and same `path` meaning as that loop's own source push.
         // Run fetch_url / web_search on this side when web tools are configured, so a claude-cli
         // fetch gets the same SSRF guard, injected fetch and LLM injection check the manual dispatch
@@ -1093,284 +1027,28 @@ export class AgentLoop {
             sources.push({ tool, path: String(input.query ?? input.url), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
           }
         },
-      })
-
-      if (!response.toolCalls || response.toolCalls.length === 0) {
-        // A reply that is only a forged "Recorded by the system" line is as empty as a blank one: the line is removed before the
-        // user sees it, and nothing it lists was run (benchmark scenario 09 turn 3, "now git log -5": the model wrote the line instead of
-        // calling the tool, the stripped reply was blank, and no audit ran on it).
-        const recordOnly = response.content.trim() !== '' && containsActionRecord(response.content) && stripActionRecord(response.content).trim() === ''
-        if (response.content.trim() === '' || recordOnly) {
-          // An empty (or reasoning-only) completion is not an answer. Ask once more with a nudge; a second empty
-          // one ends the loop with an empty final, which the caller replaces with a fallback (fallbackFinalReply).
-          const last = messages[messages.length - 1]
-          if (last?.role === 'user' && isOwnReplyNudge(last.content)) {
-            this.onDebugLog?.({ kind: 'note', sessionId, content: `the model returned ${recordOnly ? 'only a forged action record' : 'an empty final reply'} again after a nudge; using a fallback reply` })
-            return { done: true, result: { kind: 'final', content: '', sources } }
-          }
-          this.onDebugLog?.({ kind: 'note', sessionId, content: recordOnly ? 'the reply was only a forged action record and nothing it listed was run; retrying once with a nudge' : 'the model returned an empty final reply; retrying once with a nudge' })
-          messages.push({ role: 'user', content: withUserMessage(recordOnly ? RECORD_ONLY_REPLY_NUDGE : EMPTY_REPLY_NUDGE, userMessage) })
-          return { done: false, dispatchedAnyToolCall }
-        }
-        if (looksLikeUnparsedToolCall(response.content)) {
-          // Never show this to the user as if it were a real answer — nudge the model to
-          // either call a tool properly or answer in plain text, and retry. Bounded by the
-          // same maxIterations cap as any other iteration (enforced by the wrapper's loop): a
-          // model that keeps doing this falls through to the 'escalated' return below instead
-          // of ever reaching the user.
-          messages.push({ role: 'assistant', content: response.content })
-          messages.push({
-            role: 'user',
-            content: 'Your last reply contained unparsed tool-call syntax (a literal "<tool_call>" tag) instead of either a real tool call or a plain-text answer. Do not include any tool-call-like tags in your reply — either call a tool, or answer in plain text.',
-          })
-          return { done: false, dispatchedAnyToolCall }
-        }
-
-        if (!onToken) return { done: true, result: { kind: 'final', content: response.content, sources } }
-
-        if (!dispatchedAnyToolCall) {
-          // No tool result was ever manually folded into `messages` this turn — true for
-          // the claude-cli backend, whose own agentic loop resolves every tool call
-          // invisibly inside the one callChatStructured call already made above. Re-asking
-          // via callChat here would replay the *original* question with none of that
-          // context (and, for ClaudeCliLLMClient specifically, --mcp-config stripped back
-          // to zero tools — see EMPTY_MCP_CONFIG), so it isn't "the same answer, streamed"
-          // at all — it's the model's ungrounded blind guess, silently overwriting a
-          // correct, tool-grounded reply with a wrong one. Just deliver the already-correct
-          // content through onToken directly; no second call, no risk of losing grounding.
-          onToken(response.content)
-          return { done: true, result: { kind: 'final', content: response.content, sources } }
-        }
-
-        // Re-request the same final answer as a real streamed completion — only
-        // reached once this loop has actually dispatched a tool call itself (the proxy
-        // backend's shape), where `messages` already carries the enriched tool-result
-        // history, so re-asking here gets an equally-grounded answer, just delivered
-        // token-by-token instead of all at once.
-        // The re-request carries no tools, so a model that wanted to call one (observed: deepseek's DSML
-        // markup after a resumed approval) can answer with its raw tool-call syntax. That must never reach
-        // the user: output is held back while it could still be such markup (it starts with '<'), and a
-        // streamed answer that turns out to be markup is replaced by the answer the tools-enabled call
-        // above already produced (`response.content`, checked clean at the top of this step).
-        let streamed = ''
-        let held = ''
-        let released = false
-        let emitted = 0
-        const HOLD_LIMIT = 64
-        for await (const token of this.llmClient.callChat(messages, { model: this.model(), onUsage })) {
-          streamed += token
-          if (released) {
-            // Emit only text that cannot be (the start of) tool-call markup: stop at a complete marker, and
-            // hold back a trailing '<...' whose tag has not closed yet.
-            const marker = UNPARSED_TOOL_CALL_PATTERN.exec(streamed)
-            let limit = marker ? marker.index : streamed.length
-            const open = streamed.lastIndexOf('<', limit - 1)
-            if (!marker && open >= emitted && !streamed.includes('>', open)) limit = open
-            if (limit > emitted) {
-              onToken(streamed.slice(emitted, limit))
-              emitted = limit
-            }
-            continue
-          }
-          held += token
-          const lead = held.trimStart()
-          // Markup is held to the end; anything else starting with '<' is let through once its tag has closed (or
-          // it is clearly not a tool-call tag), so ordinary HTML-ish answers still stream.
-          const couldBeMarkup = lead.startsWith('<') && (UNPARSED_TOOL_CALL_PATTERN.test(lead) || (!lead.includes('>') && lead.length < HOLD_LIMIT))
-          if (lead.length > 0 && !couldBeMarkup) {
-            released = true
-            onToken(held)
-            emitted = held.length
-          }
-        }
-        if (streamed.trim() === '') {
-          // The streamed re-ask came back empty; the tools-enabled call above already produced a real answer.
-          this.onDebugLog?.({ kind: 'note', sessionId, content: 'the streamed final answer was empty; using the answer from the preceding call' })
-          onToken(response.content)
-          return { done: true, result: { kind: 'final', content: response.content, sources } }
-        }
-        const markup = UNPARSED_TOOL_CALL_PATTERN.exec(streamed)
-        if (markup) {
-          if (!released) {
-            onToken(response.content)
-            return { done: true, result: { kind: 'final', content: response.content, sources } }
-          }
-          // Prose was already shown; keep it, drop the markup that follows.
-          streamed = streamed.slice(0, markup.index).trimEnd() || response.content
-        } else if (!released && held) {
-          onToken(held)
-        } else if (released && emitted < streamed.length) {
-          onToken(streamed.slice(emitted))
-        }
-        return { done: true, result: { kind: 'final', content: streamed, sources } }
-      }
-
-      // The Claude CLI backend's own agentic loop resolves read/list/web calls internally
-      // within one subprocess call, and — because write_file/run_shell_command must never
-      // execute inline for that backend either — its MCP tool handler already staged the
-      // action itself before returning here. It signals that with this synthetic tool name
-      // instead of write_file/run_shell_command, so we adopt the id it already staged rather
-      // than staging a second, redundant pending action.
-      const alreadyStagedCall = response.toolCalls.find(call => call.name === '__staged_action')
-      if (alreadyStagedCall) {
-        const { id, kind, ...payload } = alreadyStagedCall.input as { id: string; kind: 'write' | 'shell' | 'email' } & Record<string, unknown>
-        if (kind === 'write') {
-          const { path, content } = payload as { path: string; content: string }
-          const previousContent = this.fileTools
-            ? await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, path)
-            : undefined
-          return {
-            done: true,
-            result: {
-              kind: 'needs_approval',
-              reason: `Proposes writing to "${path}":\n${formatWriteDiff(previousContent, content)}`,
-              pendingActionId: id,
-              pendingActionKind: 'write',
-            },
-          }
-        }
-        if (kind === 'email') {
-          const { to, subject, body, cc, bcc } = payload as { to: string; subject: string; body: string; cc?: string; bcc?: string }
-          return {
-            done: true,
-            result: {
-              kind: 'needs_approval',
-              reason: formatEmailApprovalReason({ to, subject, body, cc, bcc }),
-              pendingActionId: id,
-              pendingActionKind: 'email',
-            },
-          }
-        }
-        const { command, cwd } = payload as { command: string; cwd: string }
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: shellApprovalReason(command, cwd),
-            pendingActionId: id,
-            pendingActionKind: 'shell',
-          },
-        }
-      }
-
-      const writeCall = response.toolCalls.find(call => call.name === 'write_file')
-      if (writeCall) {
-        if (!this.fileTools) throw new Error('write_file tool call received but fileTools is not configured')
-        reportStep('write_file', writeCall.input)
-        // Stop immediately — don't execute any other tool calls from this same
-        // response — and stage the write rather than ever touching real disk.
-        const unread = await this.unreadExistingFile(sessionId, writeCall.input, sources)
-        if (unread) return this.stagingRejected(messages, response, writeCall, new Error(unread), controlPlaneState)
-        let result: Awaited<ReturnType<typeof executeFileTool>>
-        try {
-          result = await executeFileTool(this.fileTools, 'write_file', writeCall.input)
-        } catch (err) {
-          return this.stagingRejected(messages, response, writeCall, err, controlPlaneState)
-        }
-        if (result.kind !== 'staged_write') {
-          throw new Error('write_file executor returned an unexpected result kind')
-        }
-        const previousContent = await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, result.path)
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: `Proposes writing to "${result.path}":\n${formatWriteDiff(previousContent, result.content)}`,
-            pendingActionId: result.id,
-            pendingActionKind: 'write',
-            resume: { toolCall: writeCall, assistantContent: response.content },
-          },
-        }
-      }
-
-      const shellCall = response.toolCalls.find(call => call.name === 'run_shell_command')
-      if (shellCall) {
-        if (!this.shellTools) throw new Error('run_shell_command tool call received but shellTools is not configured')
-        reportStep('run_shell_command', shellCall.input)
-        // Every run_shell_command call is gated, full stop — there is no "safe subset" that
-        // skips staging, including an identical repeat of an already-resolved (command, cwd) pair
-        // (its result may no longer reflect current state).
-        let result: Awaited<ReturnType<typeof executeShellTool>>
-        try {
-          result = await executeShellTool(this.shellTools, 'run_shell_command', shellCall.input)
-        } catch (err) {
-          return this.stagingRejected(messages, response, shellCall, err, controlPlaneState)
-        }
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: shellApprovalReason(result.command, result.cwd),
-            pendingActionId: result.id,
-            pendingActionKind: 'shell',
-            resume: { toolCall: shellCall, assistantContent: response.content },
-          },
-        }
-      }
-
-      const emailCall = response.toolCalls.find(call => call.name === 'send_email')
-      if (emailCall) {
-        if (!this.actionTools) throw new Error('send_email tool call received but actionTools is not configured')
-        reportStep('send_email', emailCall.input)
-        // Same as write_file/run_shell_command: stop immediately, stage the proposal, never deliver
-        // inline. executeActionTool throws InvalidEmailArgsError on a malformed recipient — that is
-        // handed back to the model as a tool error (stagingRejected), not thrown out of the turn.
-        let result: Awaited<ReturnType<typeof executeActionTool>>
-        try {
-          result = await executeActionTool(this.actionTools, 'send_email', emailCall.input)
-        } catch (err) {
-          return this.stagingRejected(messages, response, emailCall, err, controlPlaneState)
-        }
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: formatEmailApprovalReason(result),
-            pendingActionId: result.id,
-            pendingActionKind: 'email',
-            resume: { toolCall: emailCall, assistantContent: response.content },
-          },
-        }
-      }
-
-      messages.push({ role: 'assistant', content: response.content, toolCalls: response.toolCalls })
-      for (const call of response.toolCalls) {
-        reportStep(call.name, call.input)
-        // Phase 4/4c: deterministic, harness-state-informed gate, checked before this call
-        // executes rather than only classified in advance and never re-checked — see
-        // tool-policy.ts. controlPlaneState?.controlState is the live ControlState built from
-        // every earlier tool call this turn (see recordToolOutcome below) — undefined only for
-        // this turn's very first tool call, or a caller that never wired one in.
-        // A name that was never offered and is not a declared tool is a made-up one: nothing can run for it, so it goes
-        // back to the model as a tool error instead of asking the person to approve something that does not exist.
-        const madeUp = !isDeclaredTool(call.name) && !tools.some((tool) => tool.name === call.name)
-        const policy = madeUp ? undefined : this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState)
-        if (policy?.decision === 'DENY') {
-          const resultText = `Denied by tool policy: ${policy.reason}`
-          reportDenied(call.name, call.input, policy.reason)
-          messages.push({ role: 'tool', content: resultText, toolCallId: call.id })
-          this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false })
-          continue
-        }
-        if (policy?.decision === 'REQUIRE_APPROVAL') {
-          // Unlike write_file/run_shell_command (which stage a concrete, resumable action by ID
-          // — see file-tools.ts's stagePendingAction), a read-only tool call ToolPolicy flags here
-          // has nothing concrete to stage: the harness's own control state, not a specific
-          // pending mutation, is what's asking for a human to look at this turn before more tool
-          // use continues. Surfaced as an escalation (same shape maxIterations exhaustion already
-          // uses below) rather than a fabricated needs_approval with no real pendingActionId
-          // behind it.
-          return {
-            done: true,
-            result: { kind: 'escalated', reason: policy.reason },
-          }
-        }
-        let resultText: string
-        let toolOk = true
-        let toolNegative = false
-        try {
-          if (madeUp) throw new Error(`Unknown tool: ${call.name}`)
-          resultText = await this.executeToolCall(call.name, call.input, userMessage, onUsage)
+      },
+      isDeclared: isDeclaredTool,
+      // Phase 4/4c: deterministic, harness-state-informed gate, checked before this call
+      // executes rather than only classified in advance and never re-checked — see
+      // tool-policy.ts. controlPlaneState?.controlState is the live ControlState built from
+      // every earlier tool call this turn — undefined only for this turn's very first tool call,
+      // or a caller that never wired one in.
+      gate: (call) => {
+        const policy = this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState)
+        return { decision: policy.decision === 'ALLOW' ? 'allow' : policy.decision === 'DENY' ? 'deny' : 'require_approval', reason: policy.reason }
+      },
+      execute: (call) => this.executeToolCall(call.name, call.input, userMessage, onUsage),
+      // A missing file is the tool working and answering "no such file", not a fault (ToolOutcome.negative).
+      isNotFound: (err) => err instanceof ToolNotFoundError,
+      stage: (response) => this.stageCalls(response, sources, sessionId, reportStep),
+      hooks: {
+        step: reportStep,
+        denied: reportDenied,
+        refused: (call) => this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false }),
+        stagingRejected: (call) => this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false }),
+        note: (content) => this.onDebugLog?.({ kind: 'note', sessionId, content }),
+        succeeded: (call, resultText) => {
           this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: true })
           this.onDebugLog?.({
             kind: 'tool_call',
@@ -1378,84 +1056,175 @@ export class AgentLoop {
             content: `${call.name}(${JSON.stringify(call.input)}) →\n${resultText.slice(0, 4000)}${resultText.length > 4000 ? `\n… (truncated, ${resultText.length} chars total)` : ''}`,
           })
           // Only a call that actually succeeded grounds the reply in something
-          // real — a rejected path/URL or tool error below is reported to the
+          // real — a rejected path/URL or tool error is reported to the
           // model but isn't a source.
           if (call.name === 'read_file' || call.name === 'list_directory') {
             sources.push({ tool: call.name, path: String(call.input.path), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
           } else if (call.name === 'web_search' || call.name === 'fetch_url') {
             sources.push({ tool: call.name, path: String(call.input.query ?? call.input.url), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
           }
-        } catch (err) {
-          // A rejected path or tool error is reported back to the model as a
-          // tool result, not thrown — matches the "clear decline, never a
-          // silent no-op dressed up as success" baseline this plan preserves.
+        },
+        failed: (call, err, resultText) => {
           // Also logged here (not just fed to the model) — this catch otherwise leaves the
           // real cause invisible everywhere: it never reaches App.tsx's own catch (no
           // exception propagates past this point), and the model's own paraphrase of the
           // error in its final reply is rarely the actual message.
           console.error(`[tool call failed] ${call.name}`, err)
           this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false })
-          resultText = `Error: ${err instanceof Error ? err.message : String(err)}`
           this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${call.name}(${JSON.stringify(call.input)}) → ${resultText}` })
-          // A missing file is the tool working and answering "no such file", not a fault (ToolOutcome.negative).
-          toolNegative = err instanceof ToolNotFoundError
-          toolOk = toolNegative
-        }
+        },
         // Phase 4c: feed this call's outcome into the same live ControlState checkToolPolicy
         // reads at the top of the next iteration of this loop — a short summary only, never the
         // full resultText (which can be large or come from untrusted web content).
-        if (controlPlaneState) {
+        outcome: ({ call, ok, negative, text }) => {
+          if (!controlPlaneState) return
           recordToolOutcome(controlPlaneState, {
             toolName: call.name,
-            ok: toolOk,
-            negative: toolNegative,
+            ok,
+            negative,
             callKey: `${call.name}:${JSON.stringify(call.input)}`,
-            summary: toolNegative ? `${call.name} found nothing: ${resultText.slice(0, 200)}` : toolOk ? `${call.name} succeeded` : `${call.name} failed: ${resultText.slice(0, 200)}`,
+            summary: negative ? `${call.name} found nothing: ${text.slice(0, 200)}` : ok ? `${call.name} succeeded` : `${call.name} failed: ${text.slice(0, 200)}`,
           })
-        }
-        messages.push({ role: 'tool', content: resultText, toolCallId: call.id })
-
-        if (onToolResult && onToolResult(call.name, resultText) === 'stop') {
-          return { done: true, result: { kind: 'final', content: response.content, sources }, deadEndStopped: true }
-        }
-      }
+        },
+      },
     }
-
-    return { done: false, dispatchedAnyToolCall: true }
+    return stepToolLoop(messages, dispatchedAnyToolCall, ports)
   }
 
   /**
-   * A staging call (write_file / run_shell_command / send_email) was rejected before anything was staged — a path or
-   * cwd outside the workspace, a malformed recipient. The tool descriptions promise "rejected immediately": that is a
-   * tool error the model sees and can correct, exactly like a failed read, not an exception that ends the turn.
-   * Every tool call in the response gets a result (the provider requires one per call id).
+   * The calls that never run inline: write_file, run_shell_command and send_email are staged for approval (the loop pauses),
+   * and a call the claude-cli backend's MCP server already staged (`__staged_action`) is adopted instead of staged twice.
+   * undefined means none of the response's calls is one of these. A staging call refused before anything was staged
+   * (a path or cwd outside the workspace, a malformed recipient) comes back as `rejected`.
    */
-  private stagingRejected(
-    messages: ChatMessage[],
-    response: { content: string; toolCalls?: ToolCallResult[] },
-    rejected: ToolCallResult,
-    err: unknown,
-    controlPlaneState: TurnControlPlaneState | undefined,
-  ): { done: false; dispatchedAnyToolCall: boolean } {
-    const detail = err instanceof Error ? err.message : String(err)
-    this.onTrace?.({ kind: 'tool_call', tool: rejected.name, ok: false })
-    messages.push({ role: 'assistant', content: response.content, toolCalls: response.toolCalls })
-    for (const call of response.toolCalls ?? []) {
-      messages.push({
-        role: 'tool',
-        content: call.id === rejected.id ? `Error: ${detail}` : 'Not executed: another tool call in the same reply was rejected. Call this tool again on its own if it is still needed.',
-        toolCallId: call.id,
-      })
+  private async stageCalls(
+    response: { content: string; toolCalls: ToolCallResult[] },
+    sources: AssistantSource[],
+    sessionId: string,
+    reportStep: (tool: string, input: Record<string, unknown>) => void,
+  ): Promise<StageOutcome<Extract<ToolLoopResult, { kind: 'needs_approval' }>> | undefined> {
+    const alreadyStagedCall = response.toolCalls.find(call => call.name === '__staged_action')
+    if (alreadyStagedCall) {
+      const { id, kind, ...payload } = alreadyStagedCall.input as { id: string; kind: 'write' | 'shell' | 'email' } & Record<string, unknown>
+      if (kind === 'write') {
+        const { path, content } = payload as { path: string; content: string }
+        const previousContent = this.fileTools
+          ? await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, path)
+          : undefined
+        return {
+          kind: 'paused',
+          result: {
+            kind: 'needs_approval',
+            reason: `Proposes writing to "${path}":\n${formatWriteDiff(previousContent, content)}`,
+            pendingActionId: id,
+            pendingActionKind: 'write',
+          },
+        }
+      }
+      if (kind === 'email') {
+        const { to, subject, body, cc, bcc } = payload as { to: string; subject: string; body: string; cc?: string; bcc?: string }
+        return {
+          kind: 'paused',
+          result: {
+            kind: 'needs_approval',
+            reason: formatEmailApprovalReason({ to, subject, body, cc, bcc }),
+            pendingActionId: id,
+            pendingActionKind: 'email',
+          },
+        }
+      }
+      const { command, cwd } = payload as { command: string; cwd: string }
+      return {
+        kind: 'paused',
+        result: {
+          kind: 'needs_approval',
+          reason: shellApprovalReason(command, cwd),
+          pendingActionId: id,
+          pendingActionKind: 'shell',
+        },
+      }
     }
-    if (controlPlaneState) {
-      recordToolOutcome(controlPlaneState, {
-        toolName: rejected.name,
-        ok: false,
-        callKey: `${rejected.name}:${JSON.stringify(rejected.input)}`,
-        summary: `${rejected.name} failed: ${detail.slice(0, 200)}`,
-      })
+
+    const writeCall = response.toolCalls.find(call => call.name === 'write_file')
+    if (writeCall) {
+      if (!this.fileTools) throw new Error('write_file tool call received but fileTools is not configured')
+      reportStep('write_file', writeCall.input)
+      // Stop immediately — don't execute any other tool calls from this same
+      // response — and stage the write rather than ever touching real disk.
+      const unread = await this.unreadExistingFile(sessionId, writeCall.input, sources)
+      if (unread) return { kind: 'rejected', call: writeCall, error: new Error(unread) }
+      let result: Awaited<ReturnType<typeof executeFileTool>>
+      try {
+        result = await executeFileTool(this.fileTools, 'write_file', writeCall.input)
+      } catch (err) {
+        return { kind: 'rejected', call: writeCall, error: err }
+      }
+      if (result.kind !== 'staged_write') {
+        throw new Error('write_file executor returned an unexpected result kind')
+      }
+      const previousContent = await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, result.path)
+      return {
+        kind: 'paused',
+        result: {
+          kind: 'needs_approval',
+          reason: `Proposes writing to "${result.path}":\n${formatWriteDiff(previousContent, result.content)}`,
+          pendingActionId: result.id,
+          pendingActionKind: 'write',
+          resume: { toolCall: writeCall, assistantContent: response.content },
+        },
+      }
     }
-    return { done: false, dispatchedAnyToolCall: true }
+
+    const shellCall = response.toolCalls.find(call => call.name === 'run_shell_command')
+    if (shellCall) {
+      if (!this.shellTools) throw new Error('run_shell_command tool call received but shellTools is not configured')
+      reportStep('run_shell_command', shellCall.input)
+      // Every run_shell_command call is gated, full stop — there is no "safe subset" that
+      // skips staging, including an identical repeat of an already-resolved (command, cwd) pair
+      // (its result may no longer reflect current state).
+      let result: Awaited<ReturnType<typeof executeShellTool>>
+      try {
+        result = await executeShellTool(this.shellTools, 'run_shell_command', shellCall.input)
+      } catch (err) {
+        return { kind: 'rejected', call: shellCall, error: err }
+      }
+      return {
+        kind: 'paused',
+        result: {
+          kind: 'needs_approval',
+          reason: shellApprovalReason(result.command, result.cwd),
+          pendingActionId: result.id,
+          pendingActionKind: 'shell',
+          resume: { toolCall: shellCall, assistantContent: response.content },
+        },
+      }
+    }
+
+    const emailCall = response.toolCalls.find(call => call.name === 'send_email')
+    if (emailCall) {
+      if (!this.actionTools) throw new Error('send_email tool call received but actionTools is not configured')
+      reportStep('send_email', emailCall.input)
+      // Same as write_file/run_shell_command: stop immediately, stage the proposal, never deliver
+      // inline. executeActionTool throws InvalidEmailArgsError on a malformed recipient — that is
+      // handed back to the model as a tool error (stagingRejected), not thrown out of the turn.
+      let result: Awaited<ReturnType<typeof executeActionTool>>
+      try {
+        result = await executeActionTool(this.actionTools, 'send_email', emailCall.input)
+      } catch (err) {
+        return { kind: 'rejected', call: emailCall, error: err }
+      }
+      return {
+        kind: 'paused',
+        result: {
+          kind: 'needs_approval',
+          reason: formatEmailApprovalReason(result),
+          pendingActionId: result.id,
+          pendingActionKind: 'email',
+          resume: { toolCall: emailCall, assistantContent: response.content },
+        },
+      }
+    }
+    return undefined
   }
 
   /**
