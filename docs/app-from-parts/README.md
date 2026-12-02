@@ -107,13 +107,7 @@ npx buildaharness-generate note-check.app.json --out ../note-check
 cd ../note-check && npm install && npm test
 ```
 
-Until the libraries are in a registry, the generated project must be pointed at the same packed libraries. In its `package.json`, add an `overrides` block (and the same paths under `dependencies` for `@buildaharness/runtime` and `@buildaharness/app-node`), exactly as in the folder you installed from, with paths that reach your `libs/` folder:
-
-```json
-"overrides": { "@buildaharness/runtime": "file:../libs/buildaharness-runtime-0.3.4.tgz", "@buildaharness/app-node": "file:../libs/buildaharness-app-node-0.1.0.tgz", "@buildaharness/harness": "file:../libs/buildaharness-harness-0.3.3.tgz", "@buildaharness/flow-spec": "file:../libs/buildaharness-flow-spec-1.1.0.tgz", "@buildaharness/nodes": "file:../libs/buildaharness-nodes-0.1.0.tgz" }
-```
-
-Without it, `npm install` fetches an older published `@buildaharness/runtime` that lacks these parts.
+The generated project's libraries (`@buildaharness/runtime` 0.3.5 and `@buildaharness/app-node`) come from the npm registry, so `npm install` needs no overrides or packed files. (The generator itself is still installed from the packed libraries in section 2.)
 
 Run it (it needs a real model key; the tests need none):
 

@@ -29,6 +29,6 @@ describe('the guide', () => {
   })
 
   it('names every command it shows', () => {
-    for (const word of ['buildaharness-generate', '--check', '--out', 'overrides', 'cases/']) expect(guide).toContain(word)
+    for (const word of ['buildaharness-generate', '--check', '--out', 'cases/']) expect(guide).toContain(word)
   })
 })
