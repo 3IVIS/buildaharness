@@ -1,0 +1,227 @@
+# Build an app from shared parts
+
+This guide is for someone who wants an app (a command-line tool today, a screen later) that uses what Build A Harness already has, and does not want to rewrite it: reading a folder of documents, asking a model about each one with a spending cap, keeping the answers, moving files only after a person says yes, undoing it.
+
+You describe the app in one file, the **design**. A generator writes a normal TypeScript project from it. From then on the project is yours: edit it freely, the generator never touches it again and never reads it back. Nothing here runs your app; Build A Harness is where you *design* it and the libraries it uses.
+
+Pages: this one, [the part catalogue](parts.md) (what each shared part does, its inputs, outputs, failure and support). The design file is described by `design.schema.json` (JSON Schema; it ships in the `@buildaharness/flow-spec` package).
+
+## 1. What you get
+
+```
+design file (my-app.app.json)  --buildaharness-generate-->  a project folder
+                                                            src/ cases/ test/ package.json
+                                                            (depends on @buildaharness/runtime and @buildaharness/app-node)
+```
+
+The project has a command line, the app's actions as short functions, a spending cap, settings (a file, environment variables, a command-line option), and tests that run the app against a scripted model: no network, no key, no cost.
+
+The shared code is in two published libraries:
+
+| Library | Holds |
+|---|---|
+| `@buildaharness/runtime` | the parts that also run in a browser: ask a model and read its answer, wrap outside text, spending cap, approval, undo log, documents, judging in batches, the app-to-screen interface, the test kit (`@buildaharness/runtime/testkit`) |
+| `@buildaharness/app-node` | the Node.js side: a settings file, real files, a shell, the command line |
+
+Parts that need to know a particular app's data stay in the app. A design uses a part by naming it; the [catalogue](parts.md) lists them.
+
+## 2. Install
+
+Your registry or the folder you were given holds the packed libraries (`*.tgz`). In an empty folder:
+
+```bash
+npm init -y
+npm install ./libs/*.tgz          # flow-spec, harness, runtime, nodes, app-node, app-generator
+npx buildaharness-generate --help
+```
+
+Node 20 or later.
+
+## 3. A first design, end to end
+
+The smallest useful design judges the notes in a folder. Save as `note-check.app.json`. (A complete second example with cases ships in the generator package: `node_modules/@buildaharness/app-generator/examples/notes/`.)
+
+```json
+{
+  "design_version": "0.1",
+  "identity": { "id": "note-check", "name": "Note check", "version": "0.1.0", "envPrefix": "NOTECHECK" },
+  "model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd", "export_model": "gpt-5-mini" },
+  "settings": {
+    "notesFolder": { "type": "string", "env": "NOTECHECK_FOLDER", "help": "The folder of notes." },
+    "provider":    { "type": "enum", "choices": ["anthropic", "openai"], "default": "openai", "env": "NOTECHECK_PROVIDER", "help": "Which model provider to use." },
+    "apiKey":      { "type": "string", "secret": true, "env": "NOTECHECK_API_KEY", "help": "The provider's API key." },
+    "budgetUsd":   { "type": "positive", "default": 0.5, "env": "NOTECHECK_BUDGET_USD", "help": "No model call starts once this much has been spent, in dollars." }
+  },
+  "ports": { "notes": { "kind": "folder", "root_setting": "notesFolder", "extensions": [".md"], "maxFileBytes": 20000, "maxChars": 4000, "maxFiles": 200, "maxDepth": 2 } },
+  "records": { "verdicts": { "persist": true } },
+  "judgements": {
+    "keep_or_drop": {
+      "system": "You sort notes. Each note is shown as \"Note: <path>\" followed by its text. For every note say whether it is worth keeping. Answer with JSON only: {\"verdicts\": [{\"noteId\": \"<the path exactly as shown>\", \"keep\": true or false}]}. One entry per note.",
+      "source": { "port": "notes" },
+      "records": "verdicts",
+      "list_key": "verdicts",
+      "id_field": "noteId",
+      "entry": { "type": "object", "required": ["noteId", "keep"], "properties": { "noteId": { "type": "string" }, "keep": { "type": "boolean" } }, "additionalProperties": false },
+      "batch_size": 3, "max_tokens": 1024, "temperature": 0.2
+    }
+  },
+  "actions": {
+    "check": {
+      "description": "Decide which notes are worth keeping. Running it again looks only at new or changed notes.",
+      "stop": "soft",
+      "flow": {
+        "spec_version": "1.0.0", "id": "check",
+        "state_schema": { "type": "object", "properties": { "recheck": { "type": "boolean" }, "notes": { "type": "array" }, "leftOut": { "type": "array" }, "status": { "type": "string" }, "kept": { "type": "array" } } },
+        "nodes": [
+          { "id": "start", "type": "input", "output_schema": { "type": "object", "properties": { "recheck": { "type": "boolean", "description": "look at notes that already have an answer too" } } } },
+          { "id": "find", "type": "registered_node", "node_id": "parts.documents", "node_version": 1, "config": { "operation": "listDocuments", "port": "notes" }, "output_map": { "documents": "notes", "skipped": "leftOut" } },
+          { "id": "sort", "type": "registered_node", "node_id": "parts.judge_batch", "node_version": 1, "config": { "operation": "judgeBatch", "judgement": "keep_or_drop" }, "input_map": { "items": "$.state.notes", "again": "$.state.recheck" }, "output_map": { "status": "status", "written": "kept" } },
+          { "id": "done", "type": "output" }
+        ],
+        "edges": [ { "type": "direct", "from": "start", "to": "find" }, { "type": "direct", "from": "find", "to": "sort" }, { "type": "direct", "from": "sort", "to": "done" } ]
+      },
+      "returns": ["status", "kept", "leftOut"]
+    }
+  },
+  "cases": "cases/"
+}
+```
+
+The design says `"cases": "cases/"`, so the generator wants at least one behaviour case next to it. Save as `cases/01-keeps-and-drops.json`:
+
+```json
+{ "case_version": "0.1", "name": "keeps and drops",
+  "files": { "idea.md": "Build the shelf on Saturday.", "lunch.md": "Soup." },
+  "model": [{ "when": { "system": "You sort notes" }, "reply": { "json": { "verdicts": [
+    { "noteId": "idea.md", "keep": true }, { "noteId": "lunch.md", "keep": false } ] } } }],
+  "steps": [{ "run": "check" }],
+  "expect": { "calls": [{ "temperature": 0.2, "maxTokens": 1024 }], "outcomes": [{ "idea.md": "written", "lunch.md": "written" }],
+    "records": { "idea.md": { "noteId": "idea.md", "keep": true }, "lunch.md": { "noteId": "lunch.md", "keep": false } } } }
+```
+
+Generate, install, test:
+
+```bash
+npx buildaharness-generate note-check.app.json --check          # says whether it can be generated
+npx buildaharness-generate note-check.app.json --out ../note-check
+cd ../note-check && npm install && npm test
+```
+
+Until the libraries are in a registry, the generated project must be pointed at the same packed libraries. In its `package.json`, add an `overrides` block (and the same paths under `dependencies` for `@buildaharness/runtime` and `@buildaharness/app-node`), exactly as in the folder you installed from, with paths that reach your `libs/` folder:
+
+```json
+"overrides": { "@buildaharness/runtime": "file:../libs/buildaharness-runtime-0.3.4.tgz", "@buildaharness/app-node": "file:../libs/buildaharness-app-node-0.1.0.tgz", "@buildaharness/harness": "file:../libs/buildaharness-harness-0.3.3.tgz", "@buildaharness/flow-spec": "file:../libs/buildaharness-flow-spec-1.1.0.tgz", "@buildaharness/nodes": "file:../libs/buildaharness-nodes-0.1.0.tgz" }
+```
+
+Without it, `npm install` fetches an older published `@buildaharness/runtime` that lacks these parts.
+
+Run it (it needs a real model key; the tests need none):
+
+```bash
+npm run build
+NOTECHECK_FOLDER=~/notes NOTECHECK_API_KEY=... node dist/main.js check
+# or keep them in the app's settings file: node dist/main.js config set notesFolder ~/notes
+```
+
+## 4. The design file
+
+One JSON file, `<id>.app.json`. Every object is **strict**: an unknown key is an error. `design.schema.json` is the full reference; the parts you will use:
+
+| Key | What it is |
+|---|---|
+| `identity` | `id` (folder name, lower-case words with hyphens), `name`, `version`, `envPrefix` (upper-case, prefix of environment variables) |
+| `model` | which backends, and the names of three settings: which backend, the API key (secret), the spending cap in dollars. **Every app that calls a model needs a cap.** Backends needing more than a key (`proxy`, `claude-cli`) are refused by this generator version. `export_model` is only used by framework exports. |
+| `settings` | name → `{type: string / number / positive / boolean / enum / list, default?, choices?, integer?, secret?, env?, help?}`. A secret has no default and is never shown or written. `env` must start with the `envPrefix`. |
+| `ports` | what the app touches outside itself. `kind: "folder"`: `root_setting` (a string setting holding the folder), `extensions`, **`maxFileBytes` (required)**, optional `maxFiles`, `maxDepth`, `maxChars`, `skipFolders`, `exclude` (names no model may read). `kind: "extractor"` (Word, PDF) is declared but refused by this version. |
+| `records` | name → `{persist: true}`. Kept answers; a judgement needs a persistent one: running again skips what is already judged. |
+| `judgements` | one question put to a model about each item of a folder, in batches (see below) |
+| `decisions` | actions that need a person's yes: `move` (files) and `undo` (see below) |
+| `actions` | what a person can ask for. Each: `description`, `stop` (`soft` stops after the current step, `hard` at once, `none`), a `flow`, `returns` (state keys that are the result), optional `decision` (staged when the flow ends) |
+| `cases` | folder of behaviour cases (section 7) |
+| `app_steps` | a step you will write by hand after generation. The generator refuses it in this version. |
+
+### The flow of an action
+
+A flow is the ordinary Build A Harness flow format (`spec_version: "1.0.0"`), restricted to a straight line:
+
+- An `input` node first: its `output_schema.properties` are the action's inputs (these become command-line options and the screen's form).
+- `registered_node` nodes that call a part: `node_id` (such as `parts.documents`), `node_version: 1`, `config.operation` (which function of the part), the settings the part needs in `config` (a `port` or `judgement` name from this design), `input_map` (part input → `"$.state.<key>"`) and `output_map` (part output → state key). `state_schema.properties` lists every state key.
+- `transform` nodes: `mapping: [{from: "$.state.a", to: "$.state.b"}]` to copy a value.
+- `condition` nodes: one if/else, `branches: [{condition: {expr: "$.state.key == 'value'"}, target: "<node id>"}]` and `default_target`. `==` and `!=` against a literal only.
+- an `output` node last. Edges are `{type: "direct", from, to}`.
+
+**Parts you can call from a flow** in this version: `parts.documents` (`listDocuments`) and `parts.judge_batch` (`judgeBatch`). Their inputs and outputs are in the [catalogue](parts.md). Other parts exist as library functions you call from code you write after generation.
+
+### A judgement
+
+`system` is the instruction; the generator adds the text that tells the model what outside-content tags mean, and wraps every document in them, so a document that gives orders is read as text, not obeyed. `source.port` is a folder port. `records` is where answers are kept. The model must answer `{"<list_key>": [entry, ...]}`; each `entry` follows `entry` (a flat object of strings, booleans, numbers, integers; `enum` allowed) and `id_field` names the document it is about. An entry that does not fit is dropped, and the document is reported as unanswered, not guessed.
+
+### A decision: move files, and undo them
+
+```json
+"decisions": {
+  "move": { "part": "parts.file_move@1", "operation": "move", "needs": "approval", "port": "docs", "fingerprint": "text", "maxMoves": 100,
+            "plan": { "from_state": "documents", "records": "judged", "where": { "field": "needsAction", "equals": true }, "to": "needs-action/{id}" } },
+  "undo": { "part": "parts.file_move@1", "operation": "undo", "needs": "approval", "of": "move" }
+}
+```
+
+and an action with `"decision": "move"` (the decision is staged when the flow ends). Nothing moves until a person says yes to what was shown; if a file changed since it was shown, the move is refused and shown again. The destination folder must be listed in the port's `skipFolders` so moved files are not judged again. The move is recorded so `undo` can put the files back, and refuses to overwrite a file that was edited since. `fingerprint: "text"` is exact for text files only. A design with a move and no undo must say `"irreversible": true`.
+
+## 5. The generated project
+
+```
+package.json  tsconfig.json  tsconfig.build.json  vitest.config.ts  .gitignore  README.md
+design/<id>.app.json            a copy of the design: a record, never read back
+cases/*.json                    your behaviour cases
+src/identity.ts settings.ts ports.ts model.ts app.ts render.ts cli.ts main.ts index.ts
+src/judgements/<name>.ts        prompt, answer format, what is kept
+src/decisions/<name>.ts         the file mover; approvals.ts holds the approval kinds
+src/actions/<name>.ts           one per action, straight-line code
+test/cases.test.ts cli.test.ts app.test.ts
+```
+
+Every file begins with a comment saying it was generated, by which version, from which design. **After generation, edit freely.** To change the app:
+
+- *wording, limits, prompts:* edit the file (`src/judgements/<name>.ts` holds the prompt; limits are in `src/ports.ts`).
+- *add an action:* copy an action file in `src/actions/`, add it to the actions table in `src/app.ts`; the command line and the screen interface pick it up from there. (Changing the design file and generating again makes a *new* project; it does not update this one.)
+- *use another shared part:* import it from `@buildaharness/runtime` (every part is an ordinary function; the [catalogue](parts.md) says which export and how to call it).
+- *a step no part provides:* write it in the app. Whether it should be shared instead: if another app would plausibly need it, needs nothing of this app's data, and is mechanical or safety-related, it belongs in the libraries, not here.
+
+The app exposes `createApp(...)`, which gives a `session` (the app-to-screen interface: start an action, follow progress events, answer a decision), and the command line `src/main.ts`, which uses it. A screen (browser or desktop) is written by hand against `session`.
+
+## 6. Safety rules the parts keep
+
+- **Outside text is data.** Anything read from a file, web page or mail is wrapped (`wrapUntrusted`) before a model sees it, and the model is told what the wrapper means. A model's answer after reading outside text is never a command: effects go through approval.
+- **Approval is bound to what was shown.** A staged action carries a fingerprint of what the person saw; if the files changed, it is refused and shown again. A send or change that may have gone out needs a new approval.
+- **A spending cap, always.** Once the total reaches the cap, no call starts. A model with no known price is refused while a cap is set.
+- **Secrets** never appear in a design, a generated file, a case or a log. The generator scans everything it is about to write and refuses a secret-looking value.
+- **Undo** is a part, not an afterthought: a file change that has no undo must say so in the design.
+
+## 7. Testing without a model
+
+Tests use a scripted model (`@buildaharness/runtime/testkit`): a list of rules saying "when the system prompt contains X and the user text contains Y, answer Z". No network, no key. The generated `test/cases.test.ts` runs every file in `cases/` against the app.
+
+A case:
+
+```json
+{ "case_version": "0.1", "name": "second run judges nothing",
+  "files": { "a.md": "One." },
+  "model": [{ "when": { "system": "You sort notes" }, "reply": { "json": { "verdicts": [{ "noteId": "a.md", "keep": true }] } } }],
+  "steps": [{ "run": "check" }, { "run": "check" }],
+  "expect": { "calls": [{}], "outcomes": [{ "a.md": "written" }, { "a.md": "alreadyDone" }] } }
+```
+
+- `files`: the folder at the start. `model`: rules, first match wins; `reply` is a string, `{json: …}`, `{fail: "message"}`; `replies: [...]` are used once each. A model call with no matching rule fails the case (it is never silently answered).
+- `steps`: `{run: "<action>", input?}`, `{decide: "approve"}` or `{decide: "decline"}`, `{write: {path: text}, remove: [path]}` to change the folder between steps.
+- `expect`: only what is listed is compared: `calls` (how many; and any of `temperature`, `maxTokens`, `system`/`user` substrings), `outcomes` (per step: item → `written`, `alreadyDone`, `skipped:<reason>`, after a move `moved`, `declined`, `restored`, `refused`, `refused:changed`, …), `records`, `files`.
+
+Cases worth having for every app: a good answer; a second run that judges nothing; an unreadable answer; a model error; an answer about a document not asked about; a document that gives orders; a file of another type; for a move: approved, declined, and refused because the file changed; undo, and undo of an edited file.
+
+## 8. What the generator refuses
+
+An error with the path in the design, never a stub or a partial project. The checks include: an unknown part or operation, an input that nothing feeds, types that disagree, a node type other than the ones above, a flow with more than one output, a secret in the design, a secret setting with a default, a file change with no approval or no undo, a judgement fed from outside a folder port, a folder port with no `maxFileBytes`, two things with one name, a model call without a cap setting, `app_steps`, an extractor port, a backend that needs more than a key, a non-empty output folder.
+
+## 9. Frameworks (LangGraph, CrewAI, Mastra, Microsoft Agent Framework)
+
+Exports made from the *design* are planned and **not built yet**. Each part's catalogue entry already states support per framework, and says `missing` until a test runs it there.

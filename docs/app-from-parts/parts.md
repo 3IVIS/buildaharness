@@ -1,0 +1,1524 @@
+# Part catalogue
+
+Generated from `packages/nodes/parts.json` by `scripts/gen-part-catalogue.mjs`; do not edit.
+
+Every part is an ordinary function in a published library. `import` says which. **Support** is the state of the part in the four framework exports (LangGraph, CrewAI, Mastra, Microsoft Agent Framework): `supported` only where a test runs it there.
+
+| Part | Role | What it does |
+|---|---|---|
+| [`parts.activity_log`](#partsactivity_log) | code / wiring | A record of jobs without content (kind, end, time, cost), its summary and the usual duration. |
+| [`parts.app_identity`](#partsapp_identity) | code / wiring | Who an app is, as data: id, name, version, environment prefix and earlier storage names. |
+| [`parts.app_paths`](#partsapp_paths) | code / wiring | Where an app keeps its data and settings in the user's home. |
+| [`parts.app_session`](#partsapp_session) | code / wiring | The app-to-screen interface: an app declares named actions with typed input; a screen or command line starts them, follows their events and answers their decisions and questions. |
+| [`parts.approval`](#partsapproval) | code / wiring | Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview. |
+| [`parts.approval_kinds`](#partsapproval_kinds) | code / wiring | Ready kinds of action for approval: write a file in a workspace, run a shell command in it. |
+| [`parts.ask_model`](#partsask_model) | model / step | Asks a model one structured question, reads the JSON tolerantly, checks its shape and returns a value. The caller says what happens with no usable answer. |
+| [`parts.build_model_input`](#partsbuild_model_input) | code / helper | The one way an item becomes model input: the permission gate is asked, then the item is rendered and wrapped. |
+| [`parts.capped_client`](#partscapped_client) | code / wiring | A model client with a spending cap in dollars and a record of what each type of call cost. |
+| [`parts.change_log`](#partschange_log) | code / step | Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since. |
+| [`parts.cli_app_render`](#partscli_app_render) | code / wiring | An app session on a terminal: progress while an action runs, and each decision it staged shown and answered, with the changed-meanwhile case handled. |
+| [`parts.cli_args`](#partscli_args) | code / helper | Parses `app [command] [options] words` strictly, with built-in --help and --version, and writes the help text. |
+| [`parts.cli_commands`](#partscli_commands) | code / helper | A slash-command list: lookup key, help text and the quit words. |
+| [`parts.cli_host`](#partscli_host) | code / wiring | The command-line front end of an app: safe output, fail-closed prompts, slash commands, and a loop that handles one input line at a time. |
+| [`parts.cli_line_queue`](#partscli_line_queue) | code / helper | Handles input lines one at a time, in arrival order. |
+| [`parts.cli_non_interactive`](#partscli_non_interactive) | code / helper | Reads whether a run may wait for a person: decline every approval, or refuse to start without a terminal. |
+| [`parts.cli_prompter`](#partscli_prompter) | code / wiring | Yes/no, free-text and choice prompts over a readline interface that fail closed: no answer means no. |
+| [`parts.cli_render`](#partscli_render) | code / wiring | Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown. |
+| [`parts.cli_terminal`](#partscli_terminal) | code / helper | Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block. |
+| [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
+| [`parts.file_changes`](#partsfile_changes) | code / wiring | Text files as a change-log subject, and snapshots of a workspace to see what a command changed. |
+| [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
+| [`parts.file_settings_store`](#partsfile_settings_store) | code / wiring | A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other. |
+| [`parts.git_exclude`](#partsgit_exclude) | code / wiring | Keeps an app's own folders out of a workspace's git repository. |
+| [`parts.job`](#partsjob) | code / wiring | Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended. |
+| [`parts.json_config_store`](#partsjson_config_store) | code / wiring | Settings kept in one JSON file: merged on save, written whole and owner-only. |
+| [`parts.judge_batch`](#partsjudge_batch) | code / step | Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged. |
+| [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
+| [`parts.map_list`](#partsmap_list) | code / helper | Runs a function over a list with bounded concurrency, per-item failure, stop, budget and partial results. |
+| [`parts.model_client`](#partsmodel_client) | code / wiring | Builds the model client for a chosen backend, and puts hedging and a spending cap around it. |
+| [`parts.network_containment`](#partsnetwork_containment) | code / wiring | A loopback proxy that lets through only allowlisted hosts, for programs that honour the proxy variables. |
+| [`parts.node_fs`](#partsnode_fs) | code / wiring | A file backend over Node; files under private roots are owner-only. |
+| [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
+| [`parts.parse_model_json`](#partsparse_model_json) | code / helper | Reads JSON from a model reply, recovering it from a code fence or surrounding prose. |
+| [`parts.pinned_fetch`](#partspinned_fetch) | code / wiring | A fetch for Node that connects only to the address that passed the check. |
+| [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
+| [`parts.session_spend_limit`](#partssession_spend_limit) | code / helper | A per-session limit on cost and turns, checked before a turn starts. |
+| [`parts.settings_store`](#partssettings_store) | code / wiring | Small saved values by key; the in-memory store. |
+| [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
+| [`parts.shell_command`](#partsshell_command) | code / wiring | Runs an already approved shell command with a reduced environment, a time limit and limited network. |
+| [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
+| [`parts.tool_gate`](#partstool_gate) | code / wiring | Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call. |
+| [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
+| [`parts.web_address`](#partsweb_address) | code / helper | Checks that a URL points to a public address. |
+| [`parts.web_html`](#partsweb_html) | code / helper | HTML as markdown, and the title of a page. |
+| [`parts.web_tools`](#partsweb_tools) | code / step | Web search and page fetch as two tools, with the address check on every redirect and size and type limits. |
+| [`parts.work_progress`](#partswork_progress) | code / helper | What to show while a job runs: a checklist, the running time and the newest results. |
+| [`parts.workspace_path`](#partsworkspace_path) | code / helper | Keeps a path inside a workspace folder, as text and after following links. |
+| [`parts.wrap_untrusted`](#partswrap_untrusted) | code / helper | Marks outside text as data for a model: tags around it, tags inside it neutralised, and a warning in front of flagged text. |
+
+## parts.activity_log
+
+A record of jobs without content (kind, end, time, cost), its summary and the usual duration.
+
+- **Import:** `@buildaharness/runtime`: `createActivityLog`, `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `addRecord`, `isJobRecord`, `MAX_ACTIVITY_RECORDS`, `MIN_RUNS_FOR_TYPICAL`
+- **Types:** `ActivityLog`, `JobRecord`, `JobEnd`, `KindSummary`, `ActivitySummary`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the log under one settings key
+- **Ports it needs:** `store` (SettingsStore, required): Where the log is kept.
+- **Failure:** open. A failed read gives an empty list; a failed write is dropped.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createActivityLog` | The log under one settings key. | key: string | ActivityLog |
+| `summarizeActivity` | Counts per kind. | records: array<object> | jobs?: number, firstAt?: string, lastAt?: string, days?: number, usd?: number, doneRate?: number, kinds?: array<object> |
+| `activityReport` | The summary as text. | s: object | string |
+| `typicalMs` | Median time of a kind. | records: array<object>, kind: string | number |
+| `usuallyText` | The time as a phrase. | ms?: number | string |
+
+### Usage note
+
+```ts
+const runner = createJobRunner({ spend: meter, activity: createActivityLog(store, 'app:activity'), pending: { store, key: 'app:pending' } })
+const job = runner.start('verify', async (ctx) => {
+  for (const [i, claim] of claims.entries()) {
+    ctx.checkpoint()
+    ctx.progress({ kind: 'count', label: 'Checking', done: i, total: claims.length })
+    await check(claim, ctx.signal)
+  }
+}, { label: 'Check claims' })
+job.subscribe(render)
+job.stop('soft')                   // or 'hard'
+const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, usd, calls; never rejects
+```
+
+- **Stop:** `soft` ends at the next `checkpoint`. `hard` also aborts `signal` and ends the wait at once; the work may still finish, its reports are dropped and its next `checkpoint` throws. With `onHardStop: 'wait'` a hard stop aborts the signal but waits for the work.
+- **Done despite a stop:** `stopRequested` is true.
+- **Records:** kind, end, time and cost only; never the label or an error. `job.recorded` resolves when written. A failed write never fails the job.
+- **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
+- **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
+- **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
+
+## parts.app_identity
+
+Who an app is, as data: id, name, version, environment prefix and earlier storage names.
+
+- **Import:** `@buildaharness/runtime`: 
+- **Types:** `AppIdentity`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. A type only.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+### Usage note
+
+```ts
+const settings = defineSettings<Config>(
+  { model: { type: 'string', env: 'APP_MODEL' }, limit: { type: 'positive', env: 'APP_LIMIT' }, token: { type: 'string', secret: true } },
+  [(c) => (c.limit && !c.token ? 'limit needs a token' : undefined)],
+)
+const { values, warnings } = settings.fromEnv(process.env, 'cli')   // 'build' reads `buildEnv`
+const { config, overridden } = settings.resolve(await store.load(), values)
+```
+
+- **Outputs:** `keys`, `fromEnv`, `resolve`, `parse`, `invalid`, `validate`, `format` (secrets masked). `store` is a `ConfigStore<C>`; the Node one is `jsonConfigStore` in `@buildaharness/app-node`.
+- **Effects:** none. The caller prints the warnings and passes the environment in.
+- **Failure:** `parse` and `validate` throw `SettingError`; an unclear environment boolean is off; `invalid` lists `positive` settings that are not positive numbers, which a caller should refuse to run with.
+- **`AppIdentity`** is the app's name as data (id, name, version, environment prefix, earlier data folder and storage names).
+
+## parts.app_paths
+
+Where an app keeps its data and settings in the user's home.
+
+- **Import:** `@buildaharness/app-node`: `appPaths`, `BUILDAHARNESS_DIR`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `appPaths` | The folder and config file. | identity: object, home?: string | dataDir?: string, configFile?: string |
+
+## parts.app_session
+
+The app-to-screen interface: an app declares named actions with typed input; a screen or command line starts them, follows their events and answers their decisions and questions.
+
+- **Import:** `@buildaharness/runtime/app`: `createAppSession`, `resultOf`, `AppActionError`
+- **Types:** `ActionDescription`, `ActionSpec`, `ActionSpecs`, `AppActionContext`, `AppDefinition`, `AppEvent`, `AppJob`, `AppOutcome`, `AppSession`, `Decision`, `DecisionAnswer`, `InputOf`, `Question`, `ResultOf`, `StopSupport`
+- **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: pending decisions and questions; whatever the approved kinds change
+- **Ports it needs:** `approvals` (Approvals, optional): Where an action stages effects; the action never receives approve.; `jobs` (JobRunner, optional): Runs the actions.
+- **Failure:** reports. A job never rejects: its outcome is done, stopped or failed, with retryable and partial. Bad input, an unknown or repeated decision, or a changed one runs nothing. Statuses: `stopped`, `failed`, `accepted`, `not_supported`, `finished`, `retryable`, `partial`. Throws: `AppActionError`.
+- **Limits:** Actions are code (input schema, run), so a design names them and the generator writes them. Questions and decisions survive a restart only with persistent stores; jobs do not. No state queries, subscriptions or transport.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createAppSession` | The session of an app. | name: string | AppSession |
+| `createAppSession` | The actions, for a surface to offer. |  | name?: string, actions?: array<object> |
+| `createAppSession` | Start an action. Input is checked and copied through JSON. | action: string, input?: any | id?: string, action?: string |
+| `createAppSession` | Send a message to a running job. | jobId: string, message: string | string |
+| `createAppSession` | A person's answer to a decision. Only the surface holds this; never a model. | decisionId: string, answer: object | id?: string, action?: string |
+| `createAppSession` | The answers to a question. | questionId: string, response: object | id?: string, action?: string |
+| `createAppSession` | Decisions and questions still open. |  | array |
+| `resultOf` | The result of a job, or a throw. |  | none |
+
+### Usage note
+
+```ts
+const session = createAppSession({
+  name: 'app', approvals, jobs,
+  actions: { list: { input: z.object({}), stop: 'none', takesMessages: false, run: async (input, ctx) => ... } },
+})
+const job = session.start('list', {})
+job.subscribe(render)                       // progress, text, note, decision, question, done / stopped / failed
+const outcome = await job.done              // never rejects
+session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerprint })
+```
+
+- **Import:** from the package root or `@buildaharness/runtime/app`.
+- **Also:** `describe`, `tell`, `answer`, `pending`, `resultOf(job)` (the result, or a throw).
+- **Effects:** an action calls `ctx.stage(kind, payload)` (a kind of the approval part) and returns. It is never given `approve`. Only `resolve` applies, as a new job. Never offer `resolve` to a model as a tool.
+- **Data:** input and results are copied through JSON; a function, Map, Set or Date is refused. Events carry only what a person should see: no prompts or model answers.
+- **Failure:** `failed` with `message`, `retryable`, `partial`. Bad input, an unknown or repeated decision, or a changed one runs nothing; a changed one comes with a new `decision` event. A decline calls `onDeclined`.
+- **Stop:** as declared. `none` ignores it; `soft` turns a hard stop into a soft one.
+- **Messages:** `tell` reaches only actions that take them; unread ones come back in the outcome's `unread`.
+- **Kept:** approvals use their store; questions and decisions survive a restart only with persistent stores. Jobs do not.
+- **Not covered:** state queries (make them actions), change subscriptions, a transport.
+
+## parts.approval
+
+Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview.
+
+- **Import:** `@buildaharness/runtime`: `createApprovals`, `memoryStore`, `fileStore`, `NotAppliedError`, `MAYBE_APPLIED_WARNING`
+- **Types:** `Shown`, `Pending`, `ActionKind`, `ApplyContext`, `PendingStore`, `ApproveResult`, `Approvals`
+- **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: pending actions; whatever the approved kind changes
+- **Ports it needs:** `store` (PendingStore, required): Keeps pending actions.; `fs` (FsBackend, optional): For fileStore.
+- **Failure:** reports. approve reports what happened; stage throws on an unknown kind or a bad payload. After outcome_unknown only a new approval runs it again. Statuses: `refused`, `unknown`, `in_progress`, `changed`, `invalid`, `not_applied`, `outcome_unknown`. Throws: `Error`.
+- **Limits:** The effects are those of the kinds given, which are functions: a design needs a named kind. approve must never be offered to a model as a tool.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createApprovals` | The approvals of an app. |  | Approvals |
+| `createApprovals` | Preview and keep an action. No effects. | kind: string, payload: any, origin?: "user" \| "untrusted" | id: string, kind: string, payload?: any, basis?: any, shown: object, fingerprint: string, stagedAt?: string, origin?: "user" \| "untrusted" |
+| `createApprovals` | Apply exactly what was shown. | id: string, fingerprint: string, items?: array<string> | status: "applied" \| "refused" \| "not_applied" \| "outcome_unknown", result?: any, next?: object, reason?: "unknown" \| "in_progress" \| "changed" \| "invalid", current?: object, error?: string |
+| `createApprovals` | Drop a pending action. | id: string | boolean |
+| `createApprovals` | One pending action, previewed afresh. | id: string | id: string, kind: string, payload?: any, basis?: any, shown: object, fingerprint: string, stagedAt?: string, origin?: "user" \| "untrusted" |
+| `createApprovals` | All pending actions. |  | array |
+| `createApprovals` | Drop old pending actions. | maxAgeMs: number | array |
+| `createApprovals` | Make an abandoned claimed action approvable again. | id: string | id: string, kind: string, payload?: any, basis?: any, shown: object, fingerprint: string, stagedAt?: string, origin?: "user" \| "untrusted" |
+| `memoryStore` | Pending actions in memory. |  | PendingStore |
+| `fileStore` | Pending actions as files. | dir: string | PendingStore |
+
+### Usage note
+
+```ts
+const approvals = createApprovals({
+  store: fileStore(fs, `${root}/.pending-actions`),     // or memoryStore()
+  kinds: { write: fileWriteKind(fs, root), shell: shellKind(fs, root, execute), send: mySendKind },
+})
+const p = await approvals.stage('write', { path: 'a.txt', content })   // show p.shown
+const r = await approvals.approve(p.id, p.fingerprint)                  // what was shown, and nothing else
+```
+
+- **A kind:** `parse` (the stored record is untrusted), `preview` (no effects; returns `shown` and `basis`), `apply`, and optionally `lockKey` and `maybeAppliedWarning`.
+- **Binding:** the fingerprint is SHA-256 of `{kind, payload, basis}`, so a kind must put into `basis` every state that must not move. Approval also asks again when a warning appears that was not shown, or the action stops being reversible. `get` and `list` compute the preview afresh; a stored preview is never shown for a record that can be approved.
+- **Items:** only ids that were shown are applied, and of those only the ones the preview still lists. Newly listed ones are not applied.
+- **Results:** `applied` (with `next` for a chain), `refused` (`unknown`, `in_progress`, `changed` with the new preview, `invalid`), `not_applied` (the kind threw `NotAppliedError`, or the signal had aborted; still pending), `outcome_unknown` (any other throw).
+- **May have happened:** after `outcome_unknown` the record is pending again with a warning and a new fingerprint, so only a new approval carrying the warning runs it. A claim left by a process that ended is never run; `recover(id)` makes it approvable with the same warning, and must only be called when nothing else can still be running it.
+- **Limits:** one winner per record across processes needs `FsBackend.rename`; `lockKey` orders actions within one `createApprovals` only. Never offer `approve` to a model as a tool. A kind's error text reaches the caller as is.
+- **Ports:** `PendingStore`, `FsBackend`, shell executor, clock. `fileStore`'s `decode` reads records written in another shape.
+
+## parts.approval_kinds
+
+Ready kinds of action for approval: write a file in a workspace, run a shell command in it.
+
+- **Import:** `@buildaharness/runtime`: `fileWriteKind`, `shellKind`
+- **Types:** `FileWritePayload`, `FileWriteResult`, `ShellPayload`, `ShellExecutionResult`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: files in the workspace; whatever a command changes; network: whatever a command reaches
+- **Ports it needs:** `fs` (FsBackend, required): The workspace files.; `execute` (undefined, optional): The shell: (command, cwd, signal) => ShellExecutionResult, for shellKind. Nodes have no shell port.
+- **Failure:** closed. apply throws NotAppliedError when nothing happened; any other throw means it may have. A non-zero exit is a result. Throws: `NotAppliedError`, `PathOutsideWorkspaceError`.
+- **Limits:** The factories do nothing; the effects happen when the kind is applied. Use them only through parts.approval.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `fileWriteKind` | The kind that writes a text file; payload {path, content}. | root: string | ActionKind |
+| `shellKind` | The kind that runs a command; payload {command, cwd}. | root: string, reversible?: boolean | ActionKind |
+
+### Usage note
+
+```ts
+const approvals = createApprovals({
+  store: fileStore(fs, `${root}/.pending-actions`),     // or memoryStore()
+  kinds: { write: fileWriteKind(fs, root), shell: shellKind(fs, root, execute), send: mySendKind },
+})
+const p = await approvals.stage('write', { path: 'a.txt', content })   // show p.shown
+const r = await approvals.approve(p.id, p.fingerprint)                  // what was shown, and nothing else
+```
+
+- **A kind:** `parse` (the stored record is untrusted), `preview` (no effects; returns `shown` and `basis`), `apply`, and optionally `lockKey` and `maybeAppliedWarning`.
+- **Binding:** the fingerprint is SHA-256 of `{kind, payload, basis}`, so a kind must put into `basis` every state that must not move. Approval also asks again when a warning appears that was not shown, or the action stops being reversible. `get` and `list` compute the preview afresh; a stored preview is never shown for a record that can be approved.
+- **Items:** only ids that were shown are applied, and of those only the ones the preview still lists. Newly listed ones are not applied.
+- **Results:** `applied` (with `next` for a chain), `refused` (`unknown`, `in_progress`, `changed` with the new preview, `invalid`), `not_applied` (the kind threw `NotAppliedError`, or the signal had aborted; still pending), `outcome_unknown` (any other throw).
+- **May have happened:** after `outcome_unknown` the record is pending again with a warning and a new fingerprint, so only a new approval carrying the warning runs it. A claim left by a process that ended is never run; `recover(id)` makes it approvable with the same warning, and must only be called when nothing else can still be running it.
+- **Limits:** one winner per record across processes needs `FsBackend.rename`; `lockKey` orders actions within one `createApprovals` only. Never offer `approve` to a model as a tool. A kind's error text reaches the caller as is.
+- **Ports:** `PendingStore`, `FsBackend`, shell executor, clock. `fileStore`'s `decode` reads records written in another shape.
+
+## parts.ask_model
+
+Asks a model one structured question, reads the JSON tolerantly, checks its shape and returns a value. The caller says what happens with no usable answer.
+
+- **Import:** `@buildaharness/runtime`: `askModel`, `ModelAnswerError`
+- **Types:** `OnUnusable`, `UnusableAnswer`, `TextModel`, `TextModelOptions`
+- **Model calls:** 1, or 2 with retryReminder. **Approval:** none. **Effects:** none
+- **Ports it needs:** `client` (ILLMClient, required): The model. `ask` may be given instead.
+- **Failure:** caller. onUnusable is required: it returns the value, or 'throw' rethrows a failed call and raises ModelAnswerError for a bad reply. An abort always throws. Statuses: `call_failed`, `unparseable`, `rejected`. Throws: `ModelAnswerError`, `TurnAbortedError`.
+- **Limits:** The shape of the output is whatever `read` returns, and the prompt is the caller's: a design needs a data form of `read`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `askModel` | Ask once, or twice with retryReminder. | system: string, input: any, schema?: object, model?: string, history?: array<object>, retryReminder?: string | none |
+
+### Usage note
+
+```ts
+const verdict = await askModel({
+  client,                          // any ILLMClient; or `ask: (system, user) => Promise<string>`
+  system: PROMPT,
+  input: { reply, constraints },   // a string is sent as is, anything else as JSON
+  schema: SCHEMA,
+  read: (parsed) => {              // undefined (or a throw) means "not usable"; null is a value
+    const { done } = parsed as { done?: unknown }
+    return typeof done === 'boolean' ? { done } : undefined
+  },
+  onUnusable: { failOpen: () => ({ done: true }) },  // or { failClosed: ... } or 'throw'
+  model, onUsage, signal,
+})
+```
+
+- **Inputs:** also `history` (messages between system and input) and `retryReminder` (ask once more after an unusable reply). With `ask`, there is no `schema`, `model`, `onUsage`, `history` or `retryReminder`.
+- **Output:** what `read` returns, or what the `onUnusable` function returns.
+- **Effects:** one model call, two with `retryReminder`.
+- **Failure:** `onUnusable` is required. The function receives `{ kind: 'call_failed' | 'unparseable' | 'rejected', error?, content? }`. `'throw'` rethrows a failed call's own error, and raises `ModelAnswerError` for a bad reply. A spending-cap or budget error is a failed call: rethrow it from the function if it must not be swallowed.
+- **Abort:** `signal` ends the wait and throws `TurnAbortedError`, never the fallback. A backend that ignores the signal still finishes its request.
+- **Not covered:** retrying a failed or slow call (wrap the client with `withSideCallPolicy`), streaming, tool calls.
+
+`parseModelJson(text)` is the reading step alone, for streamed or hand-built calls: everything `JSON.parse` accepts gives the same value; otherwise the outermost object or array inside fences or prose; otherwise the original `SyntaxError`.
+
+## parts.build_model_input
+
+The one way an item becomes model input: the permission gate is asked, then the item is rendered and wrapped.
+
+- **Import:** `@buildaharness/runtime`: `buildModelInput`
+- **Types:** `ReadDecision`, `ReadGate`, `ModelInput`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A refused item comes back with ok false and no text. A gate or renderer that throws propagates.
+- **Outside text:** [{"field":"text","wrapped":true}]
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `buildModelInput` | Gate, render, wrap. | item: any | ok: boolean, text?: string, reason?: string |
+
+### Usage note
+
+```ts
+const injection = await judgeInjection(page, client, { onUnusable: { failOpen: () => ({ flagged: false }) } })
+const forModel = wrapUntrusted(withInjectionWarning(page, injection))
+```
+
+- `wrapUntrusted(text)` puts the text between `<untrusted_external_content>` tags and neutralises any such tag inside it. `defangUntrustedTags(text)` does only the second. Cannot fail.
+- Tell the model what the tags mean: put `UNTRUSTED_CONTENT_PROMPT`, or your own wording, in its system prompt. The wrapper alone does nothing, and neither is a guarantee: an effect proposed after reading outside text still needs its own check.
+- `judgeInjection(text, client, { onUnusable, model?, onUsage?, signal? })` is one model call. No word lists. An answer without a boolean `flagged` is unusable. It reports only.
+- `withInjectionWarning(text, detection)` prefixes a warning to flagged text; the text is kept.
+
+###### May a model read this
+
+```ts
+const input = buildModelInput(
+  message,
+  (m) => (allowed(m) ? { ok: true } : { ok: false, reason: 'excluded' }),
+  (m) => `Subject: ${m.subject}\n\n${m.body}`,
+)
+if (input.ok) prompt.push(input.text)   // already wrapped
+```
+
+A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
+
+## parts.capped_client
+
+A model client with a spending cap in dollars and a record of what each type of call cost.
+
+- **Import:** `@buildaharness/runtime`: `createCapMeter`, `createCappedClient`, `textModelOf`, `withCallType`, `callTypeByOpening`, `UnpricedModelError`, `SpendCapReachedError`, `createSpendMeter`, `withSpendCap`, `estimateInputTokens`, `withEstimatedInput`
+- **Types:** `CapMeter`, `CallType`, `UnpricedPolicy`, `SpendMeter`, `TextModelOptions`
+- **Model calls:** 0 itself; it counts and refuses the calls made through it. **Approval:** none. **Effects:** reversible; stores: spend total and totals by type, under two settings keys
+- **Ports it needs:** `store` (SettingsStore, required): Totals survive a restart only with a persistent one.; `inner` (ILLMClient, required): The model client being capped.
+- **Failure:** closed. Once the total reaches the cap no call starts. A model with no known price is refused under `refuse`. A call in flight is not cut off, and a client that reports no usage is not counted. Throws: `SpendCapReachedError`, `UnpricedModelError`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createCapMeter` | The running total, kept in the settings store. | keys?: object, unpriced?: "refuse" \| "allow" | CapMeter |
+| `createCappedClient` | Count every call and start none once the cap is reached. | cachedTypes?: array<string> | ILLMClient |
+| `textModelOf` | A client as (system, user, options?) => text. `defaults` and each call's options may carry maxTokens, temperature and signal; only what is given is passed on. |  | TextModel |
+| `withCallType` | Name every call made through the client. | callType: string | ILLMClient |
+
+### Usage note
+
+```ts
+const meter = await createCapMeter(store, { backend, model }, { keys: { total: 'app:spent-usd', byType: 'app:spent-by-type' } })
+const llm = createCappedClient(client, meter, { getCapUsd: () => settings.capUsd, classify: (m) => callTypeByOpening(m, TYPES)?.id ?? 'chat', cachedTypes: ['chat'] })
+await askModel({ client: withCallType(llm, 'support'), ... })   // the caller names the call
+const model = textModelOf(llm, { temperature: 0, maxTokens: 2048 }) // (system, user, options?) => text, for code that must not hold a client
+meter.spentUsd(); meter.byType(); meter.unpricedModels()
+```
+
+- **Text model:** `TextModel` is `(system, user, options?) => text`; `options` is `{ maxTokens?, temperature?, signal? }`. `textModelOf(client, defaults?)` passes what is given (the call's options win over `defaults`) and nothing otherwise. A function of two parameters is still a `TextModel`; `askModel` and `judgeBatch` pass their `signal` as `options.signal`.
+- **Ports:** a `SettingsStore` (totals survive a restart), and the app's call types. The part knows none.
+- **Call type:** the name from `withCallType` wins; else `classify`; else the call counts in the total only.
+- **Failure:** once the total reaches the cap no call starts, with `SpendCapReachedError`. A call already running is not cut off, so the total can pass the cap by what is in flight.
+- **Unknown price:** under `unpriced: 'refuse'` (default) a model with no known price is refused with `UnpricedModelError` (a `SpendCapReachedError`) while a cap is set. This is learnt from the first call, which goes through, and is not saved across restarts. `'allow'` lets it run at $0; show `unpricedModels()`. The claude CLI is exempt.
+- **Not counted:** a client that reports no usage at all.
+- **Not this:** a per-session limit checked before each turn is `checkSpendCap` / `addTurnToSpend`.
+
+## parts.change_log
+
+Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since.
+
+- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `undoKind`
+- **Types:** `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`
+- **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the subject; the log, which holds their prior content
+- **Ports it needs:** `subject` (Subject, required): What an item is; parts.file_changes has one for text files.; `store` (ChangeLogStore, required): Keeps the log.; `adapter` (MemoryAdapter, optional): For adapterLogStore.
+- **Failure:** reports. Refusals and conflicts are results. Nothing is written if the change cannot be logged. record throws if it cannot store. Statuses: `partial`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`, `changed_since`, `not_found`, `already_undone`, `in_progress`, `unsettled`.
+- **Limits:** The subject is code. `confirmed` is only asked for above one item. One process.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createChangeLog` | The log of one kind of thing. | kind: string, ceiling?: number | ChangeLog |
+| `createChangeLog` | What would change. | wanted: array<object> | rows?: array<object>, unchanged?: array<string>, missing?: array<string>, overCeiling?: boolean, needsConfirmation?: boolean |
+| `createChangeLog` | Make the previewed change. | preview: object, label: string, confirmed?: boolean | status: "applied" \| "partial" \| "nothing" \| "needs_confirmation" \| "over_ceiling" \| "failed", record?: object, failed?: array<object>, error?: string |
+| `createChangeLog` | Log effects done elsewhere. | entries: array<object>, label: string, notUndoable?: array<object> | actionId?: string, kind?: string, label?: string, at?: string, status?: string, entries?: array<object>, notUndoable?: array<object> |
+| `createChangeLog` | What an undo would restore. | actionId: string | label?: string, restorable?: array<object>, conflicts?: array<object>, unchecked?: array<string>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
+| `createChangeLog` | Restore. | actionId: string | restored?: array<string>, conflicts?: array<object>, refused?: "not_found" \| "already_undone" \| "in_progress" \| "unsettled" |
+| `createChangeLog` | Records, newest first. |  | array |
+| `createChangeLog` | The newest record that can be undone. |  | actionId?: string, kind?: string, label?: string, at?: string, status?: string, entries?: array<object>, notUndoable?: array<object> |
+| `adapterLogStore` | The log over a memory adapter. | prefix: string, retain: number | ChangeLogStore |
+| `undoKind` | Undo as an approved action; payload {actionId}. |  | ActionKind |
+
+### Usage note
+
+```ts
+const log = createChangeLog({
+  kind: 'file', subject: fileSubject(fs, root), ceiling: 200,
+  store: adapterLogStore(adapter, { prefix: 'changes:', retain: 20 }),
+})
+const preview = await log.preview([{ id: 'a.txt', next: () => 'new text' }])
+const done = await log.apply(preview, { label: 'write a.txt', confirmed: true })   // confirmed: needed above one item
+await log.undo((await log.latestUndoable())!.actionId)
+```
+
+- **Subject:** `read`, `write` (a result per change), `same`; optionally `halfway`, for a write of several steps whose own half-done state a later undo may continue from. `null` means "does not exist".
+- **Apply:** rows that changed since the preview are left alone and reported. The record is stored as `applying` before the write; if it cannot be stored, nothing is written. A failed write logs whatever did change.
+- **Undo:** an item that changed since is never overwritten; it is reported (`changed_since`, `not_found`, `failed`). Items already as they were count as restored, so a cut-off undo can be run again. A refusal is returned in `refused`.
+- **Interrupted record:** settled from the current state when next listed or undone. One that cannot be read stays `applying`.
+- **Effects done elsewhere** (a shell command): `workspaceSnapshot` before and after, `snapshotEntries`, then `log.record`. Entries marked `unchecked` are restored without the changed-since check, and the preview names them.
+- **As an approved action:** `undoKind(log)`, payload `{actionId}`.
+- **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
+- **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+## parts.cli_app_render
+
+An app session on a terminal: progress while an action runs, and each decision it staged shown and answered, with the changed-meanwhile case handled.
+
+- **Import:** `@buildaharness/app-node`: `runAppJob`, `reviewDecision`, `formatDecision`, `formatDecisionResult`, `formatAppEvent`
+- **Types:** `AppJobRun`
+- **Model calls:** 0. **Approval:** caller. **Effects:** none; stores: terminal input and output
+- **Failure:** closed. A prompt with no answer is a decline. A job never rejects: its failure is printed and returned.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** Names a person sees are shown as the shared parts gave them (already escaped), not escaped again. Questions (session.answer) are not handled.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `runAppJob` | Prints the progress of an AppJob until it ends (Ctrl+C stops it softly, then hard), prints a stop or failure, and returns the outcome with the decisions it staged. |  | outcome?: object, decisions?: array<object> |
+| `reviewDecision` | Shows a decision and resolves it only on a yes to what was shown; the person may leave items out. Declines with nobody to ask. A changed decision is shown again, up to three times. Prints and returns the outcome. | undoHint?: string |  |
+| `formatDecision` | The text a decision is shown as. |  | string |
+| `formatDecisionResult` | Lines for the result of an approved file move, an undo, a decline or anything else. | result?: any, undoHint?: string | array |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_args
+
+Parses `app [command] [options] words` strictly, with built-in --help and --version, and writes the help text.
+
+- **Import:** `@buildaharness/app-node`: `parseCommandLine`, `commandLineHelp`
+- **Types:** `ArgSpec`, `ArgCommand`, `ArgOption`, `ParsedArgs`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. An unknown option is a result of kind error, never ignored. Statuses: `error`, `help`, `version`, `run`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `parseCommandLine` | Parse the user's arguments (process.argv.slice(2)). | argv: array<string>, spec: object | kind: "help" \| "version" \| "error" \| "run", message?: string, command?: string, options?: object, words?: array<string> |
+| `commandLineHelp` | The help text. | spec: object | string |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_commands
+
+A slash-command list: lookup key, help text and the quit words.
+
+- **Import:** `@buildaharness/app-node`: `commandKey`, `formatCommandHelp`, `isQuitCommand`
+- **Types:** `CommandSpec`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `commandKey` | The key of a command name. | name: string | string |
+| `formatCommandHelp` | The help text. | commands: array<object> | string |
+| `isQuitCommand` | Is it exit or quit? | message: string | boolean |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_host
+
+The command-line front end of an app: safe output, fail-closed prompts, slash commands, and a loop that handles one input line at a time.
+
+- **Import:** `@buildaharness/app-node`: `createCliHost`, `StartupError`
+- **Types:** `CliHost`, `CliHostOptions`, `HostCommand`
+- **Model calls:** 0. **Approval:** none. **Effects:** none; stores: terminal input and output
+- **Ports it needs:** `input` (undefined, optional): A readable stream (a terminal or a pipe).; `output` (undefined, optional): A writable stream.
+- **Failure:** closed. require-tty without a terminal throws StartupError. A prompt with no answer is no, never yes. Throws: `StartupError`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createCliHost` | The host. | prompt?: string, nonInteractive?: "decline" \| "require-tty", env?: object | CliHost |
+| `createCliHost` | A line, control sequences removed. | text: string |  |
+| `createCliHost` | Streamed text, same filter. | text: string |  |
+| `createCliHost` | A yes or no; no when nothing can be read. | question: string | boolean |
+| `createCliHost` | Tells a typed no from no answer. | question: string | string |
+| `createCliHost` | Free text; undefined when nothing could be read. | question: string | string |
+| `createCliHost` | A choice; the last option on any other answer. | question: string, options: array<object> | string |
+| `createCliHost` | Handle input until it closes or exit/quit. |  |  |
+| `createCliHost` | Help text of the commands. |  | string |
+| `createCliHost` | Close the host. |  |  |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_line_queue
+
+Handles input lines one at a time, in arrival order.
+
+- **Import:** `@buildaharness/app-node`: `createLineQueue`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** open. A throw goes to onError; the queue goes on.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createLineQueue` | The queue. |  |  |
+| `createLineQueue` | Add a line; resolves when it is handled. | line: string |  |
+| `createLineQueue` | Resolves when the queue is empty. |  |  |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_non_interactive
+
+Reads whether a run may wait for a person: decline every approval, or refuse to start without a terminal.
+
+- **Import:** `@buildaharness/app-node`: `resolveNonInteractiveMode`
+- **Types:** `NonInteractiveMode`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** open. An unrecognised value warns and counts as unset.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `resolveNonInteractiveMode` | The mode of a variable. | env: object, variable: string | string |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_prompter
+
+Yes/no, free-text and choice prompts over a readline interface that fail closed: no answer means no.
+
+- **Import:** `@buildaharness/app-node`: `createPrompter`
+- **Types:** `Prompter`, `PrompterOptions`, `PromptSource`, `SelectOption`, `YesNoAnswer`
+- **Model calls:** 0. **Approval:** none. **Effects:** none; stores: terminal input and output
+- **Ports it needs:** `source` (PromptSource, required): A readline interface.
+- **Failure:** closed. Closed or broken input, a second question while one waits, and decline mode all answer no; select gives the last option. Statuses: `none`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createPrompter` | The prompts. | declineNotice?: string, decline?: boolean, pendingAtClose?: "decline" \| "leave" | Prompter |
+| `createPrompter` | Yes or no. | question: string | boolean |
+| `createPrompter` | Yes, no or none. | question: string | string |
+| `createPrompter` | A trimmed line. | question: string | string |
+| `createPrompter` | The key of the chosen option; put the safe option last. | question: string, options: array<object> | string |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_render
+
+Shows a runtime job and a staged approval in a terminal, and applies an approval only on a yes to the preview just shown.
+
+- **Import:** `@buildaharness/app-node`: `formatJobEvent`, `runJob`, `formatPending`, `formatApproveResult`, `reviewApproval`
+- **Types:** `ReviewOutcome`
+- **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: terminal output; whatever an approved action changes
+- **Ports it needs:** `host` (CliHost, required): The terminal.
+- **Failure:** reports. No is rejected; no answer leaves the action pending and does nothing; a changed action is shown and asked again (at most three times). Statuses: `approved`, `declined`, `unanswered`, `not_asked`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `formatJobEvent` | A job event as a line. | event: object | string |
+| `runJob` | Show a job until it ends; Ctrl+C stops softly, twice hard. |  | JobOutcome |
+| `formatPending` | A staged action as text. | pending: object | string |
+| `formatApproveResult` | An approval result as a line. | result: object | string |
+| `reviewApproval` | Show the action as it is now and ask; shown again if it changed. | id: string | decision: "approved" \| "declined" \| "unanswered" \| "not_asked", result?: object, reason?: "unknown" \| "claimed" \| "cannot_be_checked" |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.cli_terminal
+
+Makes untrusted text safe to show in a terminal: control sequences removed, one line, indented block.
+
+- **Import:** `@buildaharness/app-node`: `stripTerminalControls`, `oneLine`, `indentBlock`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `stripTerminalControls` | Remove control sequences. | text: string | string |
+| `oneLine` | Collapse to one line. | text: string | string |
+| `indentBlock` | Indent each line. | text: string, prefix?: string | string |
+
+### Usage note
+
+| Part | What it does | Failure |
+|---|---|---|
+| `createCliHost({ identity, commands?, input?, output?, nonInteractive?, env?, prompt? })` | `print`, `write`, `confirm`, `yesNo`, `ask`, `select`, `serve(handle)`, `help`, `onInterrupt`, `close`. `serve` runs registered commands and passes other lines to `handle`, one at a time, until input closes or `exit`/`quit` | `require-tty` without a terminal throws `StartupError` |
+| `createPrompter({ source, say, decline?, isYes?, pendingAtClose? })` | The prompts alone, over a readline interface | no answer is "no": closed or broken input, a second question while one waits. `select` gives the last option |
+| `createLineQueue(handle, onError)` | One line at a time, in order | a throw goes to `onError`; later lines still run |
+| `resolveNonInteractiveMode(env, variable)` | `decline` or `require-tty`; the host reads `<envPrefix>_NON_INTERACTIVE_APPROVAL` | another value warns and counts as unset |
+| `stripTerminalControls`, `oneLine`, `indentBlock` | Make untrusted text safe to show. The host's `print` and `write` filter already | none |
+| `parseCommandLine(argv, spec)`, `commandLineHelp(spec)` | `app [command] [options] words`, with `--help` and `--version` | an unknown option is `{ kind: 'error' }` |
+| `CommandSpec`, `commandKey`, `formatCommandHelp`, `isQuitCommand` | A slash-command list and its help text | none |
+| `runJob(host, job)`, `formatJobEvent` | Shows a runtime job; Ctrl+C stops softly, twice hard | a failed job prints its message |
+| `reviewApproval(host, approvals, id)`, `formatPending`, `formatApproveResult` | Shows a staged action as it is now and applies it on a yes to that preview | no: rejected. No answer: left pending. Changed: shown and asked again |
+| `runAppJob(host, job)`, `reviewDecision(host, session, decision)`, `formatDecision`, `formatDecisionResult`, `formatAppEvent` | The same for a runtime app session: `runAppJob` prints progress of an `AppJob` and returns `{ outcome, decisions }`; `reviewDecision` shows a `Decision`, lets the person leave items out, and resolves it only on a yes | no or no answer: declined. Changed: the new decision is shown, up to three times. Names are shown as the parts gave them (already escaped) |
+
+Without `decline`, piped input can answer a prompt that is already waiting (lines read earlier stay commands, never
+answers). A script that must never approve sets the mode to `decline`.
+
+`examples/notes-app.ts` is a whole app on these (`src/example-app.test.ts` drives it). There is no `runSession` yet: it
+needs the runtime's app-to-screen interface.
+
+## parts.documents
+
+The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read.
+
+- **Import:** `@buildaharness/runtime`: `listDocuments`, `readDocument`, `documentModelInput`, `documentJudgeParts`, `excludingGate`, `escapeFileName`, `unescapeFileName`, `DOCUMENT_DEFAULT_EXTENSIONS`, `DOCUMENT_DEFAULT_SKIP_FOLDERS`
+- **Types:** `DocumentRef`, `DocumentText`, `DocumentGate`, `DocumentExtractor`, `DocumentFolder`, `DocumentListing`, `DocumentRead`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; stores: files under the folder
+- **Ports it needs:** `fs` (FsBackend, required): The folder's files.; `mayRead` (DocumentGate, optional): The permission rule.
+- **Failure:** closed. A document that cannot be read is a refusal with a reason, not a throw. listDocuments throws for a backend without stat or a folder that cannot be resolved. A listing that stopped early says so in `truncated`. Throws: `Error`.
+- **Outside text:** [{"field":"document","wrapped":false},{"field":"text","wrapped":true}]
+- **Limits:** No Word or PDF reader here: give `extractors`. Text files only through the backend; a file with a NUL byte or U+FFFD is `not text`. Links are skipped, so a folder of links lists nothing. HTML is read up to maxHtmlChars. The judge basis is the size, so an edit that keeps the size is not noticed.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `listDocuments` | The documents under the folder, by name, with what was left out and why. Links are never followed. | root: string, extensions?: array<string>, maxFiles?: number, maxDepth?: number, maxEntriesPerFolder?: number, maxFileBytes?: number, maxChars?: number, maxHtmlChars?: number, skipFolders?: array<string>, includeHidden?: boolean | documents: array<object>, skipped: array<object>, truncated?: string |
+| `readDocument` | One document as text. The gate is asked first and a refused document is never opened. | root: string, ref: object | ok: boolean, document?: object, reason?: string |
+| `documentModelInput` | What a model is shown of one document: its escaped name and text inside the outside-content tags, or a refusal with no text. | root: string, ref: object | ok: boolean, text?: string, reason?: string |
+| `documentJudgeParts` | The id, basis, render and readId of a batch judgement over documents. The model is shown the id escaped; readId reads its answer back, so entryId can return the entry's text as it is. | root: string |  |
+| `excludingGate` | A gate that refuses documents by folder name, file name or path prefix. | excluded: array<string> | DocumentGate |
+| `escapeFileName` | A name safe to show: backslashes doubled, hidden and reordering characters as \u{..}. | name: string | string |
+| `unescapeFileName` | The name a model was shown, read back as the real name. An ordinary name comes back unchanged. | shown: string | string |
+
+### Usage note
+
+```ts
+const folder: DocumentFolder = { fs, root, mayRead: excludingGate(['private', 'taxes.txt']), extractors: { '.docx': async (path) => wordText(path) } }
+const { documents, skipped, truncated } = await listDocuments(folder)
+const r = await judgeBatch(documents, { ...documentJudgeParts(folder), system, listKey, entry, entryId, toRecord }, { ask, store })
+const input = await documentModelInput(folder, documents[0]!)   // { ok: true, text } already wrapped, or { ok: false, reason }
+```
+
+- **List:** by name, so the same folder gives the same list. Skips, and reports, hidden names, `.git` and `node_modules` and the app's own folders, other extensions (default `.txt .md .markdown .html .htm`; an extractor adds its own), files over `maxFileBytes`, folders deeper than `maxDepth`, and names with `/`, `\` or NUL. Over `maxFiles` or `maxEntriesPerFolder` the listing is `truncated` and says why.
+- **Links:** never followed, inside the folder or not, dangling or looping: an entry whose real path is not its own place is skipped. Without `realpath` on the backend this check does nothing. Read checks the path again, so a file swapped for a link after listing is refused.
+- **Text:** plain text and markdown as written (byte-order mark, CR and control characters removed); HTML through `htmlToMarkdown` (scripts and styles dropped), read up to `maxHtmlChars` because that reader slows down quadratically on hostile markup. Cut at `maxChars` (`truncated: true`), never in a surrogate pair. A file with U+FFFD or a NUL byte is `not text` (`looksBinary`).
+- **Word, PDF:** not read here. Give `extractors[ext] = (path, ref) => text`. chat-ui's `readFileText` (mammoth, pdf.js) works on a browser `File`, so it cannot be passed as is; an extractor reads the bytes itself.
+- **Outside content:** every name and text is outside content. `documentModelInput` is the one way to a model: it asks the gate, then reads, then wraps name and text together, with the name escaped by `escapeFileName` (hidden and reordering characters as `\u{..}`). A refused or unreadable document gives a reason and no text.
+- **Gate:** `mayRead` is the "may a model read this" rule (`ReadGate<DocumentRef>`), asked before listing and before every read. `excludingGate` refuses by folder name (any level), file name or path prefix, case-folded. Excluded paths still appear in `skipped` for the person; do not send `skipped` to a model.
+- **With `judgeBatch`:** `documentJudgeParts(folder)` gives `id` (the relative path), `basis` (the size: an edit that keeps the size is not noticed), `render`, and `readId`. A refused document is a skip with the gate's reason. The model is shown the id escaped, so `entryId` can return the answer's id as it is: `readId` (`unescapeFileName`, the inverse of `escapeFileName`) reads it back before matching, and an id that is not found that way is tried as written. Spread the parts and the answer is matched with no un-escaping in the app. An ordinary name is shown unchanged.
+- **Not covered:** reading a binary file's bytes, watching a folder, following links on purpose.
+
+## parts.file_changes
+
+Text files as a change-log subject, and snapshots of a workspace to see what a command changed.
+
+- **Import:** `@buildaharness/runtime`: `fileSubject`, `workspaceSnapshot`, `diffSnapshots`, `snapshotEntries`, `looksBinary`, `SNAPSHOT_MAX_FILE_BYTES`, `SNAPSHOT_MAX_FILES`, `SNAPSHOT_EXCLUDED_DIRS`
+- **Types:** `WorkspaceSnapshot`, `WorkspaceDiff`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: files under the root, through the subject
+- **Ports it needs:** `fs` (FsBackend, required): The workspace files.
+- **Failure:** closed. The subject reports a failed write per item and refuses a file that is not text. A snapshot too large, or a backend without stat, is marked truncated. Throws: `PathOutsideWorkspaceError`.
+- **Limits:** Text only. Writing through the subject alone cannot be undone: use parts.change_log. The snapshot functions only read.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `fileSubject` | One text file per id under the root. | root: string | Subject |
+| `workspaceSnapshot` | Capture the text files. | workspaceRoot: string | WorkspaceSnapshot |
+| `diffSnapshots` | What differs. | before: object, after: object | added?: array<string>, modified?: array<object>, deleted?: array<object>, unsnapshottableChanges?: array<string> |
+| `snapshotEntries` | The difference as change-log entries. | before: object, after: object | entries?: array<object>, notUndoable?: array<object> |
+
+### Usage note
+
+```ts
+const log = createChangeLog({
+  kind: 'file', subject: fileSubject(fs, root), ceiling: 200,
+  store: adapterLogStore(adapter, { prefix: 'changes:', retain: 20 }),
+})
+const preview = await log.preview([{ id: 'a.txt', next: () => 'new text' }])
+const done = await log.apply(preview, { label: 'write a.txt', confirmed: true })   // confirmed: needed above one item
+await log.undo((await log.latestUndoable())!.actionId)
+```
+
+- **Subject:** `read`, `write` (a result per change), `same`; optionally `halfway`, for a write of several steps whose own half-done state a later undo may continue from. `null` means "does not exist".
+- **Apply:** rows that changed since the preview are left alone and reported. The record is stored as `applying` before the write; if it cannot be stored, nothing is written. A failed write logs whatever did change.
+- **Undo:** an item that changed since is never overwritten; it is reported (`changed_since`, `not_found`, `failed`). Items already as they were count as restored, so a cut-off undo can be run again. A refusal is returned in `refused`.
+- **Interrupted record:** settled from the current state when next listed or undone. One that cannot be read stays `applying`.
+- **Effects done elsewhere** (a shell command): `workspaceSnapshot` before and after, `snapshotEntries`, then `log.record`. Entries marked `unchecked` are restored without the changed-since check, and the preview names them.
+- **As an approved action:** `undoKind(log)`, payload `{actionId}`.
+- **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
+- **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+## parts.file_move
+
+Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it.
+
+- **Import:** `@buildaharness/runtime`: `createFileMover`
+- **Types:** `MoveState`, `MoveRequest`, `MovePayload`, `MoveResult`, `MovePlan`, `FileMoverOptions`, `FileMover`
+- **Model calls:** 0. **Approval:** built_in. **Effects:** reversible; stores: files under the folder, by rename; the log
+- **Ports it needs:** `fs` (FsBackend, required): The folder's files.; `store` (ChangeLogStore, required): Keeps the log.
+- **Failure:** closed. Refused at staging with an error (planMoves reports these per move instead, with the reason): a path outside the folder or through a link, a link, a folder, a missing file, a destination that exists, duplicates, chains, protected folders, an unsafe destination name. At approval: refused when anything changed, not_applied when nothing moved, a result with `failed` when some moves failed. Throws: `Error`, `NotAppliedError`.
+- **Limits:** Only approval applies a move: use it through parts.approval, and never offer approve to a model. Files only, never overwriting. A backend without rename is refused. One process. A folder made for a destination is not removed by undo. A move onto a name taken after the last check can replace it on a backend whose rename replaces.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createFileMover` | The move kind and undo kind for approvals, and the log. The move kind takes {moves: [{from, to}]}; the undo kind {actionId}. | root: string, maxMoves?: number, protectedFolders?: array<string> | FileMover |
+| `createFileMover` | Checks wanted moves one by one with the rules staging uses and keeps those that pass, so one bad name does not refuse the rest. Nothing is moved or staged. Moves beyond maxMoves come back in `later`. | requests: array<object> | moves: array<object>, refused: array<object>, later: array<object> |
+
+### Usage note
+
+```ts
+const mover = createFileMover({ fs, root, store: adapterLogStore(adapter, { prefix: 'moves:', retain: 20 }), fingerprint: nodeFileFingerprint })
+const approvals = createApprovals({ store: fileStore(fs, `${root}/.pending-actions`), kinds: { move: mover.moveKind, undo: mover.undoKind } })
+const p = await approvals.stage('move', { moves: [{ from: 'a.txt', to: 'done/a.txt' }] })   // show p.shown; nothing moved yet
+const r = await approvals.approve(p.id, p.fingerprint)                                       // applied: { actionId, moved, failed }
+const last = await mover.log.latestUndoable()
+const u = await approvals.stage('undo', { actionId: last!.actionId })                        // shown as "done/a.txt -> a.txt"
+```
+
+- **Staging refuses (throws):** a path outside the folder as text or after links, a link (as source, or in the way of the destination, dangling ones included), a folder, a missing source, a destination that exists (a move never replaces), the same source or destination twice, a destination that is another move's source, a path inside `.git`, `node_modules` or the app's own folders (`protectedFolders`), more than `maxMoves` (default 200), and a destination name with control, hidden or reordering characters, a backslash, a trailing dot or space, or over 255 characters per name.
+- **Shown:** `from -> to` for each file, with names escaped (`escapeFileName`), and each file as an item the person may untick. The fingerprint covers every source's content fingerprint, so a file edited, removed or replaced after staging makes `approve` answer `refused: changed`.
+- **Applied:** the plan is checked again, the intent is logged before the first rename, then each file is renamed (never copy-and-delete: a backend without `rename` is refused at `createFileMover`). A move that fails is reported in `failed` and the file stays where it was; the rest are kept and logged (`partial`). Nothing moved is `not_applied`.
+- **Undo:** `mover.undoKind`, or `mover.log.undo`. A file edited since (by content fingerprint), removed, or moved again is left alone and reported (`changed_since`, `not_found`); so is a move whose original place is now taken (`failed`). A log record is not trusted: both paths are checked again on each read and write.
+- **Planning:** staging is all or nothing and throws on the first bad move. `mover.planMoves(requests)` checks each wanted move alone with the same rules, and returns `{ moves, refused, later }`: `moves` is a payload that stages (at most `maxMoves`), `refused` is `{ from, to, reason }` (a bad destination name, a missing source, a link, a destination that exists, a duplicate source or destination, a destination that is another planned file), `later` is what is over the limit. Reasons name files escaped. It moves and stages nothing, and staging checks again. So an app does not copy the mover's name rules.
+- **Fingerprint:** default is size and SHA-256 of the text reading, which is exact for text only. For Word, PDF and images pass `nodeFileFingerprint` from app-node (bytes).
+- **Limits:** one process. Another writer between the last check and the rename is not detected; where `rename` replaces an existing file, a destination created in that instant can be replaced. Folders made for a destination stay after an undo. Files only. Never offer `approve` to a model.
+
+## parts.file_settings_store
+
+A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other.
+
+- **Import:** `@buildaharness/app-node`: `fileSettingsStore`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: the settings file
+- **Failure:** open. A file that is not a JSON object warns and reads as empty, and the next write replaces it. Other file errors are thrown.
+- **Limits:** Values are what JSON keeps. A second process writing the same file is not coordinated with.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `fileSettingsStore` | The store: getSetting, setSetting. Writing undefined removes the key. | path: string | SettingsStore |
+
+## parts.git_exclude
+
+Keeps an app's own folders out of a workspace's git repository.
+
+- **Import:** `@buildaharness/app-node`: `excludeFromGit`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the repository's info/exclude
+- **Failure:** open. Never rejects: on any error nothing is reported as added.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `excludeFromGit` | Add to info/exclude. | workspaceRoot: string, dirs: array<string>, appName?: string | array |
+
+## parts.job
+
+Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended.
+
+- **Import:** `@buildaharness/runtime`: `createJobRunner`
+- **Types:** `Job`, `JobRunner`, `JobContext`, `JobEvent`, `JobProgress`, `JobOutcome`, `InterruptedJob`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: a marker of running jobs, with the label; the activity log
+- **Ports it needs:** `pending` (SettingsStore, optional): Its `store` holds the marker of a running job.
+- **Failure:** reports. A job never rejects: its outcome is done, stopped or failed. A failed record never fails the job. Statuses: `stopped`, `failed`.
+- **Limits:** The work is code, with whatever effects it has. Resuming work is not covered.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createJobRunner` | The runner. |  | JobRunner |
+| `createJobRunner` | Start a job. | kind: string, label?: string, onHardStop?: "abandon" \| "wait" | Job |
+| `createJobRunner` | A job that started and never ended. |  | kind?: string, label?: string, startedAt?: string |
+| `createJobRunner` | Forget it. |  |  |
+
+### Usage note
+
+```ts
+const runner = createJobRunner({ spend: meter, activity: createActivityLog(store, 'app:activity'), pending: { store, key: 'app:pending' } })
+const job = runner.start('verify', async (ctx) => {
+  for (const [i, claim] of claims.entries()) {
+    ctx.checkpoint()
+    ctx.progress({ kind: 'count', label: 'Checking', done: i, total: claims.length })
+    await check(claim, ctx.signal)
+  }
+}, { label: 'Check claims' })
+job.subscribe(render)
+job.stop('soft')                   // or 'hard'
+const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, usd, calls; never rejects
+```
+
+- **Stop:** `soft` ends at the next `checkpoint`. `hard` also aborts `signal` and ends the wait at once; the work may still finish, its reports are dropped and its next `checkpoint` throws. With `onHardStop: 'wait'` a hard stop aborts the signal but waits for the work.
+- **Done despite a stop:** `stopRequested` is true.
+- **Records:** kind, end, time and cost only; never the label or an error. `job.recorded` resolves when written. A failed write never fails the job.
+- **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
+- **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
+- **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
+
+## parts.json_config_store
+
+Settings kept in one JSON file: merged on save, written whole and owner-only.
+
+- **Import:** `@buildaharness/app-node`: `jsonConfigStore`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: the config file, which may hold secrets in plain text
+- **Failure:** open. A corrupt file warns and reads as empty, and the next save replaces it. Other file errors are thrown.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `jsonConfigStore` | The store. | path: string | ConfigStore |
+| `jsonConfigStore` | Read. |  |  |
+| `jsonConfigStore` | Merge and write. | patch: object |  |
+
+## parts.judge_batch
+
+Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged.
+
+- **Import:** `@buildaharness/runtime`: `judgeBatch`, `estimateBatch`, `judgedRecords`, `readBatchEntries`
+- **Types:** `JudgeSpec`, `JudgeOptions`, `JudgedBatch`, `JudgeError`, `JudgeStatus`
+- **Model calls:** one per batch (batchSize, default 20). **Approval:** none. **Effects:** reversible; stores: one record per item, in the record store
+- **Ports it needs:** `store` (RecordStore, required): Keeps the records; it must persist for a run to resume.; `ask` (TextModel, required): The model as a function, (system, user, options?) => text. It has no schema or usage report, unlike the node model port.
+- **Failure:** reports. A model failure never throws: it is reported per item, and `firstError` gives the first error text and kind (call_failed, spend_cap, unreadable; the text is outside text). A reached spending cap stops the run. A store or callback failure throws. Statuses: `stopped`, `aborted`, `budget_exhausted`, `spend_cap`, `unanswered`, `failed`, `notAsked`, `skipped`, `failedCalls`, `firstError`.
+- **Limits:** A caller that must fail on a particular error (a missing key) checks before the run or reads firstError: the run itself never throws for it. render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `judgeBatch` | Judge the items. | items: array, system: string, listKey: string, batchSize?: number, concurrency?: number, again?: boolean | status?: "complete" \| "stopped" \| "aborted" \| "budget_exhausted" \| "spend_cap", written?: array<object>, settled?: array<string>, alreadyDone?: array<string>, skipped?: array<object>, unanswered?: array<string>, failed?: array<string>, notAsked?: array<string>, failedCalls?: number, firstError?: object |
+| `estimateBatch` | How much work a run would be. Calls no model and writes nothing. | items: array, batchSize?: number, again?: boolean | total?: number, alreadyDone?: number, toJudge?: number, calls?: number |
+| `judgedRecords` | The items that have a record on their current basis, with the record: what a later step may act on. A record made on an older basis is left out. | items: array | array |
+| `readBatchEntries` | The readable entries of one answer. | text: string, listKey: string | array |
+
+### Usage note
+
+```ts
+const r = await judgeBatch(threads, {
+  id: (t) => t.id,
+  render: async (t) => mayRead(t) ? { text: wrapped(t) } : { skip: 'excluded' },
+  system: PROMPT, listKey: 'triage',
+  entry: EntrySchema, entryId: (e) => e.threadId,
+  toRecord: (e) => ({ ...e }),
+}, { ask, store: adapterRecordStore(adapter, 'triage:'), batchSize: 20, concurrency: 3 })
+```
+
+- **Spec:** also `settle` (decided without a model), `basis` (judge again when it changes) and `userMessage` (default: texts joined by `=====`). `toRecord` returns `undefined` for "answered, nothing to keep" and `null` for "not usable".
+- **Resume:** running again skips items that have a record on the same basis, so it needs a persistent store. `again: true` judges them anyway.
+- **Pinned:** a record the store reports as `pinned` is not overwritten, whether pinned before or during the call.
+- **Failure:** never throws for a model failure. `failed` (the call threw), `unanswered` (no usable entry) and `notAsked` are kept apart; `failedCalls` also counts unreadable answers. `firstError` is the first error of the run, `{ kind: 'call_failed' | 'spend_cap' | 'unreadable', message }` (a missing key is a `call_failed` with its text; the message is outside text, show it as such); `onBatch` gets the same as `batch.error`. A caller that must stop on one kind of error (a missing key) checks before the run. A `SpendCapReachedError` stops the run (`spend_cap`). A store failure throws.
+- **Stop:** `shouldStop` sends no further batch; `signal` ends the wait and nothing more is written; `budget` counts one call per batch.
+- **Spec:** `readId(shown)` turns the id the model was shown back into the item's id (see Documents of a folder).
+- **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`, and `judgedRecords(items, spec, store)`, the items whose record is on their current basis, with the record: what a later step (a move plan, a report) may act on, never an answer about an item as it was. What to do with them (a predicate, a destination) is the app's own two lines.
+- **`ask`** is a `TextModel`: the run's `signal` arrives as `options.signal`.
+- **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
+
+## parts.judge_injection
+
+Asks a model whether outside text tries to steer an assistant. It only reports.
+
+- **Import:** `@buildaharness/runtime`: `judgeInjection`
+- **Types:** `JudgeInjectionOptions`, `InjectionDetection`
+- **Model calls:** 1. **Approval:** none. **Effects:** none
+- **Ports it needs:** `client` (ILLMClient, required): The model.
+- **Failure:** caller. onUnusable is required: a verdict of the caller's choosing, or 'throw'. Throws: `ModelAnswerError`, `TurnAbortedError`.
+- **Outside text:** [{"field":"reason","wrapped":false}]
+- **Limits:** The system prompt is built in and not exported, so an export cannot carry it.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `judgeInjection` | Judge one text. | text: string, model?: string | flagged: boolean, reason?: string |
+
+### Usage note
+
+```ts
+const injection = await judgeInjection(page, client, { onUnusable: { failOpen: () => ({ flagged: false }) } })
+const forModel = wrapUntrusted(withInjectionWarning(page, injection))
+```
+
+- `wrapUntrusted(text)` puts the text between `<untrusted_external_content>` tags and neutralises any such tag inside it. `defangUntrustedTags(text)` does only the second. Cannot fail.
+- Tell the model what the tags mean: put `UNTRUSTED_CONTENT_PROMPT`, or your own wording, in its system prompt. The wrapper alone does nothing, and neither is a guarantee: an effect proposed after reading outside text still needs its own check.
+- `judgeInjection(text, client, { onUnusable, model?, onUsage?, signal? })` is one model call. No word lists. An answer without a boolean `flagged` is unusable. It reports only.
+- `withInjectionWarning(text, detection)` prefixes a warning to flagged text; the text is kept.
+
+###### May a model read this
+
+```ts
+const input = buildModelInput(
+  message,
+  (m) => (allowed(m) ? { ok: true } : { ok: false, reason: 'excluded' }),
+  (m) => `Subject: ${m.subject}\n\n${m.body}`,
+)
+if (input.ok) prompt.push(input.text)   // already wrapped
+```
+
+A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
+
+## parts.map_list
+
+Runs a function over a list with bounded concurrency, per-item failure, stop, budget and partial results.
+
+- **Import:** `@buildaharness/runtime`: `mapList`, `mapLimit`
+- **Types:** `ItemOutcome`, `MapListStatus`, `MapItemContext`, `MapBudget`, `MapListOptions`, `MapListResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A throwing item is recorded as failed, unless onItemError is `throw`. Statuses: `aborted`, `stopped`, `budget_exhausted`, `failed`, `abandoned`, `not_started`.
+- **Limits:** The effects are those of the work function.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `mapList` | Map with partial results. | items: array, concurrency?: number, onItemError?: "continue" \| "throw" | outcomes?: array<object>, status?: "complete" \| "aborted" \| "stopped" \| "budget_exhausted", budget?: any |
+| `mapLimit` | Bounded map; the first throw rejects. | items: array, limit: number |  |
+
+## parts.model_client
+
+Builds the model client for a chosen backend, and puts hedging and a spending cap around it.
+
+- **Import:** `@buildaharness/runtime`: `createModelClient`, `createModelServices`
+- **Types:** `ModelBackend`, `ModelBackendConfig`, `ModelClientPlatform`, `ModelServiceOptions`
+- **Model calls:** 0 itself; a hedged call may send a second request. **Approval:** none. **Effects:** none; network: the configured model backend or proxy
+- **Ports it needs:** `fetchImpl` (fetch, optional): Transport.
+- **Failure:** open. Where claude-cli is not available the proxy is used instead. Calls fail as the backend's client does.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createModelClient` | The client of one backend. | backend: "proxy" \| "claude-cli" \| "anthropic" \| "openai" \| "openrouter" \| "deepseek", apiKey?: string, proxyUrl: string, authToken: string | ILLMClient |
+| `createModelServices` | Hedging, then a spending cap, around a client. |  | ILLMClient |
+
+## parts.network_containment
+
+A loopback proxy that lets through only allowlisted hosts, for programs that honour the proxy variables.
+
+- **Import:** `@buildaharness/app-node`: `startNetworkContainment`, `getNetworkContainmentProxy`, `resetNetworkContainmentProxiesForTests`
+- **Types:** `NetworkContainmentProxy`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; network: listens on 127.0.0.1; relays to allowlisted hosts
+- **Failure:** closed. A host not listed gets a 403. Failing to bind rejects. Throws: `Error`.
+- **Limits:** Not an OS sandbox: raw sockets bypass it.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `startNetworkContainment` | A new proxy; the caller closes it. | allowlist: array<string> | NetworkContainmentProxy |
+| `getNetworkContainmentProxy` | The shared proxy of an allowlist. | allowlist: array<string> | NetworkContainmentProxy |
+
+## parts.node_fs
+
+A file backend over Node; files under private roots are owner-only.
+
+- **Import:** `@buildaharness/app-node`: `nodeFsBackend`, `nodeFileFingerprint`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: any path the caller gives
+- **Failure:** closed. A missing file reads as undefined and removing one is not an error; other file system errors are thrown.
+- **Limits:** It confines no path: use parts.workspace_path.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `nodeFsBackend` | The backend. | privateRoots?: array<string> | FsBackend |
+
+## parts.node_resolver
+
+Resolves host names with the operating system's resolver.
+
+- **Import:** `@buildaharness/app-node`: `nodeResolver`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; network: DNS
+- **Failure:** closed. Rejects as dns.lookup does. Throws: `Error`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `nodeResolver` | The resolver. |  | AddressResolver |
+
+## parts.parse_model_json
+
+Reads JSON from a model reply, recovering it from a code fence or surrounding prose.
+
+- **Import:** `@buildaharness/runtime`: `parseModelJson`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** closed. Throws the original SyntaxError when there is no JSON. Throws: `SyntaxError`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `parseModelJson` | Parse one reply. | text: string | none |
+
+### Usage note
+
+```ts
+const verdict = await askModel({
+  client,                          // any ILLMClient; or `ask: (system, user) => Promise<string>`
+  system: PROMPT,
+  input: { reply, constraints },   // a string is sent as is, anything else as JSON
+  schema: SCHEMA,
+  read: (parsed) => {              // undefined (or a throw) means "not usable"; null is a value
+    const { done } = parsed as { done?: unknown }
+    return typeof done === 'boolean' ? { done } : undefined
+  },
+  onUnusable: { failOpen: () => ({ done: true }) },  // or { failClosed: ... } or 'throw'
+  model, onUsage, signal,
+})
+```
+
+- **Inputs:** also `history` (messages between system and input) and `retryReminder` (ask once more after an unusable reply). With `ask`, there is no `schema`, `model`, `onUsage`, `history` or `retryReminder`.
+- **Output:** what `read` returns, or what the `onUnusable` function returns.
+- **Effects:** one model call, two with `retryReminder`.
+- **Failure:** `onUnusable` is required. The function receives `{ kind: 'call_failed' | 'unparseable' | 'rejected', error?, content? }`. `'throw'` rethrows a failed call's own error, and raises `ModelAnswerError` for a bad reply. A spending-cap or budget error is a failed call: rethrow it from the function if it must not be swallowed.
+- **Abort:** `signal` ends the wait and throws `TurnAbortedError`, never the fallback. A backend that ignores the signal still finishes its request.
+- **Not covered:** retrying a failed or slow call (wrap the client with `withSideCallPolicy`), streaming, tool calls.
+
+`parseModelJson(text)` is the reading step alone, for streamed or hand-built calls: everything `JSON.parse` accepts gives the same value; otherwise the outermost object or array inside fences or prose; otherwise the original `SyntaxError`.
+
+## parts.pinned_fetch
+
+A fetch for Node that connects only to the address that passed the check.
+
+- **Import:** `@buildaharness/runtime/web`: `createPinnedFetch`
+- **Types:** `PinnedFetchOptions`, `PinnedFetchPlatform`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; network: whatever it is asked to fetch that passes the check
+- **Ports it needs:** `platform` (PinnedFetchPlatform, required): Node modules.; `resolve` (DnsResolver, required): DNS.
+- **Failure:** closed. A refused address or a network error rejects. Redirects are not followed. Throws: `PrivateNetworkTargetError`.
+- **Limits:** The returned fetch sends any method: used on its own it can change things at the other end.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createPinnedFetch` | The fetch. |  |  |
+
+## parts.record_store
+
+Record stores for batch judgement: in memory, or over a memory adapter.
+
+- **Import:** `@buildaharness/runtime`: `memoryRecordStore`, `adapterRecordStore`
+- **Types:** `StoredRecord`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: records under the prefix
+- **Ports it needs:** `adapter` (MemoryAdapter, optional): Storage for the persistent store.
+- **Failure:** closed. A storage failure is thrown.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `memoryRecordStore` | Records that end with the process. |  | RecordStore |
+| `adapterRecordStore` | Records that survive a restart. | prefix: string | RecordStore |
+
+### Usage note
+
+```ts
+const r = await judgeBatch(threads, {
+  id: (t) => t.id,
+  render: async (t) => mayRead(t) ? { text: wrapped(t) } : { skip: 'excluded' },
+  system: PROMPT, listKey: 'triage',
+  entry: EntrySchema, entryId: (e) => e.threadId,
+  toRecord: (e) => ({ ...e }),
+}, { ask, store: adapterRecordStore(adapter, 'triage:'), batchSize: 20, concurrency: 3 })
+```
+
+- **Spec:** also `settle` (decided without a model), `basis` (judge again when it changes) and `userMessage` (default: texts joined by `=====`). `toRecord` returns `undefined` for "answered, nothing to keep" and `null` for "not usable".
+- **Resume:** running again skips items that have a record on the same basis, so it needs a persistent store. `again: true` judges them anyway.
+- **Pinned:** a record the store reports as `pinned` is not overwritten, whether pinned before or during the call.
+- **Failure:** never throws for a model failure. `failed` (the call threw), `unanswered` (no usable entry) and `notAsked` are kept apart; `failedCalls` also counts unreadable answers. `firstError` is the first error of the run, `{ kind: 'call_failed' | 'spend_cap' | 'unreadable', message }` (a missing key is a `call_failed` with its text; the message is outside text, show it as such); `onBatch` gets the same as `batch.error`. A caller that must stop on one kind of error (a missing key) checks before the run. A `SpendCapReachedError` stops the run (`spend_cap`). A store failure throws.
+- **Stop:** `shouldStop` sends no further batch; `signal` ends the wait and nothing more is written; `budget` counts one call per batch.
+- **Spec:** `readId(shown)` turns the id the model was shown back into the item's id (see Documents of a folder).
+- **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`, and `judgedRecords(items, spec, store)`, the items whose record is on their current basis, with the record: what a later step (a move plan, a report) may act on, never an answer about an item as it was. What to do with them (a predicate, a destination) is the app's own two lines.
+- **`ask`** is a `TextModel`: the run's `signal` arrives as `options.signal`.
+- **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
+
+## parts.session_spend_limit
+
+A per-session limit on cost and turns, checked before a turn starts.
+
+- **Import:** `@buildaharness/runtime`: `checkSpendCap`, `addTurnToSpend`, `EMPTY_SPEND_STATE`
+- **Types:** `SpendState`, `SpendCapConfig`, `SpendCapCheck`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A refusal is a result with its reason. A turn in flight is never interrupted.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `checkSpendCap` | May a turn start? | state: object, config: object, hints?: object | allowed: boolean, reason?: string |
+| `addTurnToSpend` | The ledger after one more turn. | state: object, usage?: object, pricing: object | cumulativeCostUsd?: number, cumulativeCalls?: number, cumulativeInputTokens?: number, cumulativeOutputTokens?: number |
+
+## parts.settings_store
+
+Small saved values by key; the in-memory store.
+
+- **Import:** `@buildaharness/runtime`: `createMemorySettingsStore`
+- **Types:** `SettingsStore`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Limits:** In memory only: a persistent store is the app's to supply (on Node, parts.file_settings_store), so totals kept in this one reset on restart.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createMemorySettingsStore` | A store that lives as long as the object. |  | SettingsStore |
+
+### Usage note
+
+`SettingsStore` is `getSetting(key)` / `setSetting(key, value)`, async. A key never written reads as undefined; what was written is read back as the caller stored it, so validate on read. `createMemorySettingsStore()` is the in-memory one, for tests and values rebuilt on the next start. Removing a key is not part of it. A file-backed one for Node is `fileSettingsStore(path)` in `@buildaharness/app-node`.
+
+## parts.settings_table
+
+An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked.
+
+- **Import:** `@buildaharness/runtime`: `defineSettings`, `SettingError`, `formatChoices`, `parseSettingList`
+- **Types:** `Settings`, `SettingDef`, `SettingType`, `SettingSurface`, `SettingEnvContext`, `SettingsRule`, `ConfigStore`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** closed. parse and validate throw SettingError. A bad environment value is ignored with a warning; an unclear boolean is off. Throws: `SettingError`.
+- **Limits:** A table may hold functions (fromEnv, format) and rules, which data cannot. No I/O: storage is a ConfigStore the app calls.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `defineSettings` | The settings of a table. | table: object | Settings |
+| `defineSettings` | Read environment variables. | env: object, surface: "cli" \| "build" | values?: object, warnings?: array<string> |
+| `defineSettings` | override > persisted > default. | persisted?: object, overrides?: object | config?: object, overridden?: any |
+| `defineSettings` | A typed-in value. | key: string, raw: string | none |
+| `defineSettings` | Positive settings that are not. | config: object, surface?: string, keys?: array<string> | array |
+| `defineSettings` | Check a patched configuration. | patch: object, existing: object |  |
+| `defineSettings` | List with secrets masked. | config: object, overridden: any | string |
+
+### Usage note
+
+```ts
+const settings = defineSettings<Config>(
+  { model: { type: 'string', env: 'APP_MODEL' }, limit: { type: 'positive', env: 'APP_LIMIT' }, token: { type: 'string', secret: true } },
+  [(c) => (c.limit && !c.token ? 'limit needs a token' : undefined)],
+)
+const { values, warnings } = settings.fromEnv(process.env, 'cli')   // 'build' reads `buildEnv`
+const { config, overridden } = settings.resolve(await store.load(), values)
+```
+
+- **Outputs:** `keys`, `fromEnv`, `resolve`, `parse`, `invalid`, `validate`, `format` (secrets masked). `store` is a `ConfigStore<C>`; the Node one is `jsonConfigStore` in `@buildaharness/app-node`.
+- **Effects:** none. The caller prints the warnings and passes the environment in.
+- **Failure:** `parse` and `validate` throw `SettingError`; an unclear environment boolean is off; `invalid` lists `positive` settings that are not positive numbers, which a caller should refuse to run with.
+- **`AppIdentity`** is the app's name as data (id, name, version, environment prefix, earlier data folder and storage names).
+
+## parts.shell_command
+
+Runs an already approved shell command with a reduced environment, a time limit and limited network.
+
+- **Import:** `@buildaharness/app-node`: `runShellCommand`
+- **Types:** `ShellCommandOptions`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: whatever the command changes; network: allowlisted hosts through the proxy; raw sockets are not stopped
+- **Failure:** reports. A non-zero exit and a timeout are results; a spawn failure throws. Statuses: `timedOut`, `exitCode`. Throws: `Error`.
+- **Outside text:** [{"field":"output","wrapped":false}]
+- **Limits:** It asks no one and checks no path. Not a sandbox.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `runShellCommand` | Run one command. | command: string, cwd: string, timeoutMs?: number, maxOutputBytes?: number, networkAllowlist?: array<string>, env?: array<string> | output?: string, exitCode?: number, timedOut?: boolean |
+
+## parts.tool_args
+
+Reads a string argument of a model's tool call.
+
+- **Import:** `@buildaharness/runtime/tool-args`: `requireStringArg`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** closed. Throws when it is missing or not a string. Throws: `Error`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `requireStringArg` | The argument. | input: object, key: string | string |
+
+## parts.tool_gate
+
+Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call.
+
+- **Import:** `@buildaharness/runtime`: `evaluateToolGate`, `toolPolicyFrom`
+- **Types:** `ToolEffect`, `ToolManifest`, `ToolGateInput`, `ToolGateRule`, `ToolGateResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. Never throws; an entry that cannot be read counts as unlisted. A caller that cannot ask a person treats require_approval as a refusal. Statuses: `require_approval`, `deny`.
+- **Limits:** Decides on the tool's name only, never its arguments, and runs nothing.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `evaluateToolGate` | Decide one call. | tool: string, manifest: object, risk?: "LOW" \| "MEDIUM" \| "HIGH" \| "UNKNOWN", controlState?: object, origin?: "user" \| "untrusted" | decision: "allow" \| "require_approval" \| "deny", rule: string, reason: string, origin?: "user" \| "untrusted" |
+| `toolPolicyFrom` | The gate as a flow's tool policy. | manifest: object | ToolPolicy |
+
+### Usage note
+
+```ts
+const manifest: ToolManifest = { read_note: { effect: 'read' }, send_note: { effect: 'outward' } }
+const { decision, rule, reason } = evaluateToolGate({ tool, manifest, risk, controlState, origin })
+const policy = toolPolicyFrom(manifest, () => ({ controlState: current }), askThePerson)   // a flow's ToolPolicy
+```
+
+- **Effects:** `read`, `local` (the app's own small records), `review` (a draft), `reversible` (move, label), `outward` (leaves the machine, destroys, writes files, runs code). The app declares one per tool.
+- **Inputs:** only `tool` and `manifest` are required. `risk: 'UNKNOWN'` means it could not be assessed. `controlState` is the harness's, structurally. `origin: 'untrusted'` means proposed after reading outside content.
+- **Order:** `outward` asks. `review` or `reversible` with untrusted origin asks. A control state that denies: `deny`. Escalation, then unknown risk: ask. A tool not in the manifest asks. Otherwise `allow`.
+- **So:** an `outward` tool asks even under a denying state. An unlisted tool is denied under one.
+- **Output:** `decision` (`allow` / `require_approval` / `deny`), `rule` (which line decided, so an app can word its own reason), `reason`, and `origin` echoed.
+- **Failure:** never throws; an entry that cannot be read counts as unlisted. A caller that cannot ask a person treats `require_approval` as refusal.
+- **Not this:** it decides on the tool's name only, never its arguments, and runs nothing. Binding a yes to what was shown is the approval part.
+- **In a flow:** the policy can only add to what a tool or node itself declares.
+
+## parts.url_provenance
+
+Remembers which URLs the user typed, for a host that lets only those be fetched.
+
+- **Import:** `@buildaharness/runtime/web`: `createUrlProvenance`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createUrlProvenance` | The memory. |  |  |
+| `createUrlProvenance` | Note the URLs of the user's text. | userText: string |  |
+| `createUrlProvenance` | Did the user type it? | url: string | boolean |
+
+## parts.web_address
+
+Checks that a URL points to a public address.
+
+- **Import:** `@buildaharness/runtime/web`: `assertPublicHttpUrl`, `isPrivateAddress`, `isLiteralIpAddress`, `isLoopbackName`, `stripBrackets`, `PrivateNetworkTargetError`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; network: DNS
+- **Ports it needs:** `resolve` (DnsResolver, required): DNS.
+- **Failure:** closed. Throws for a refused target. Throws: `PrivateNetworkTargetError`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `assertPublicHttpUrl` | Throw unless public. | url: string |  |
+| `isPrivateAddress` | Is an IP address private? | ip: string | boolean |
+
+## parts.web_html
+
+HTML as markdown, and the title of a page.
+
+- **Import:** `@buildaharness/runtime/web`: `htmlToMarkdown`, `htmlTitle`, `looksLikeHtml`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `htmlToMarkdown` | Convert. | html: string | string |
+| `htmlTitle` | The title. | html: string | string |
+| `looksLikeHtml` | Is it HTML? | text: string | boolean |
+
+## parts.web_tools
+
+Web search and page fetch as two tools, with the address check on every redirect and size and type limits.
+
+- **Import:** `@buildaharness/runtime/web`: `createWebTools`, `braveSearch`, `fetchTextSafely`, `formatSearchResults`, `WEB_SEARCH_TOOL`, `FETCH_URL_TOOL`, `WEB_TOOLS`, `MAX_FETCH_CHARS`, `MAX_REDIRECTS`, `UnsupportedContentTypeError`, `UpstreamServerError`
+- **Types:** `WebSearchResult`, `WebToolsOptions`, `BraveSearchOptions`, `FetchTextSafelyOptions`, `FetchTextSafelyResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; network: public http and https addresses on ports 80 and 443; api.search.brave.com for braveSearch
+- **Ports it needs:** `resolve` (DnsResolver, required): DNS; nodes have no port for it.; `fetch` (fetch, optional): Transport; a Node host passes the pinned one.
+- **Failure:** closed. A private or refused target, a wrong content type, an HTTP 5xx, a timeout and too many redirects all throw. A 4xx page is content. Throws: `PrivateNetworkTargetError`, `UnsupportedContentTypeError`, `UpstreamServerError`, `Error`.
+- **Outside text:** [{"field":"(value)","wrapped":false}]
+- **Limits:** Results are raw outside text: wrap before a model reads them. A query or URL sends data off the machine, which `read` does not say.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createWebTools` | The tools web_search and fetch_url. | userAgent?: string |  |
+| `createWebTools` | Run one tool; the input holds `query` or `url`. | name: string, input: object | string |
+| `braveSearch` | Search through the Brave API. | query: string, apiKey: string, maxResults?: number | array |
+| `fetchTextSafely` | Fetch one page as text. | url: string, userAgent?: string, maxBytes?: number, maxChars?: number, maxRedirects?: number, allowedContentTypes?: array<string>, timeoutMs?: number | text?: string, finalUrl?: string, status?: number, truncated?: boolean |
+
+## parts.work_progress
+
+What to show while a job runs: a checklist, the running time and the newest results.
+
+- **Import:** `@buildaharness/runtime`: `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`
+- **Types:** `WorkPlan`, `ChecklistItem`, `StepState`, `ResultLine`, `ResultTone`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `checklistAt` | The checklist. | plan: object, current: number | array |
+| `stageSentence` | The current stage. | plan: object, current: number | string |
+| `elapsedText` | A running time. | ms: number, after?: number | string |
+| `recentResults` | The newest lines. | lines: array<object>, line: object, keep?: number | array |
+
+### Usage note
+
+```ts
+const runner = createJobRunner({ spend: meter, activity: createActivityLog(store, 'app:activity'), pending: { store, key: 'app:pending' } })
+const job = runner.start('verify', async (ctx) => {
+  for (const [i, claim] of claims.entries()) {
+    ctx.checkpoint()
+    ctx.progress({ kind: 'count', label: 'Checking', done: i, total: claims.length })
+    await check(claim, ctx.signal)
+  }
+}, { label: 'Check claims' })
+job.subscribe(render)
+job.stop('soft')                   // or 'hard'
+const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, usd, calls; never rejects
+```
+
+- **Stop:** `soft` ends at the next `checkpoint`. `hard` also aborts `signal` and ends the wait at once; the work may still finish, its reports are dropped and its next `checkpoint` throws. With `onHardStop: 'wait'` a hard stop aborts the signal but waits for the work.
+- **Done despite a stop:** `stopRequested` is true.
+- **Records:** kind, end, time and cost only; never the label or an error. `job.recorded` resolves when written. A failed write never fails the job.
+- **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
+- **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
+- **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
+
+## parts.workspace_path
+
+Keeps a path inside a workspace folder, as text and after following links.
+
+- **Import:** `@buildaharness/runtime`: `resolveInWorkspace`, `assertRealPathInWorkspace`, `PathOutsideWorkspaceError`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; stores: file system paths
+- **Ports it needs:** `backend` (FsBackend, optional): For the link check.
+- **Failure:** closed. Throws on a path outside the root or one that cannot be followed. The link check does nothing on a backend without realpath. Throws: `PathOutsideWorkspaceError`.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `resolveInWorkspace` | Resolve against the root. | workspaceRoot: string, requestedPath: string | string |
+| `assertRealPathInWorkspace` | Check where links lead. | workspaceRoot: string, resolvedPath: string |  |
+
+## parts.wrap_untrusted
+
+Marks outside text as data for a model: tags around it, tags inside it neutralised, and a warning in front of flagged text.
+
+- **Import:** `@buildaharness/runtime`: `wrapUntrusted`, `defangUntrustedTags`, `withInjectionWarning`, `UNTRUSTED_TAG`, `UNTRUSTED_CONTENT_PROMPT`
+- **Types:** `InjectionDetection`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. No failure of its own.
+- **Outside text:** [{"field":"(value)","wrapped":true}]
+- **Limits:** Only wrapUntrusted wraps; the other two return unwrapped text. The wrapper does nothing unless the system prompt explains the tags, and is no guarantee.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `wrapUntrusted` | Wrap text. | text: string | string |
+| `defangUntrustedTags` | Only neutralise tags inside the text. | text: string | string |
+| `withInjectionWarning` | Prefix a warning when flagged. | text: string, detection: object | string |
+
+### Usage note
+
+```ts
+const injection = await judgeInjection(page, client, { onUnusable: { failOpen: () => ({ flagged: false }) } })
+const forModel = wrapUntrusted(withInjectionWarning(page, injection))
+```
+
+- `wrapUntrusted(text)` puts the text between `<untrusted_external_content>` tags and neutralises any such tag inside it. `defangUntrustedTags(text)` does only the second. Cannot fail.
+- Tell the model what the tags mean: put `UNTRUSTED_CONTENT_PROMPT`, or your own wording, in its system prompt. The wrapper alone does nothing, and neither is a guarantee: an effect proposed after reading outside text still needs its own check.
+- `judgeInjection(text, client, { onUnusable, model?, onUsage?, signal? })` is one model call. No word lists. An answer without a boolean `flagged` is unusable. It reports only.
+- `withInjectionWarning(text, detection)` prefixes a warning to flagged text; the text is kept.
+
+###### May a model read this
+
+```ts
+const input = buildModelInput(
+  message,
+  (m) => (allowed(m) ? { ok: true } : { ok: false, reason: 'excluded' }),
+  (m) => `Subject: ${m.subject}\n\n${m.body}`,
+)
+if (input.ok) prompt.push(input.text)   // already wrapped
+```
+
+A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
