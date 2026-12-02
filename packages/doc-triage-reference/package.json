@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@buildaharness/app-node": "^0.1.0",
-    "@buildaharness/runtime": "^0.3.4",
+    "@buildaharness/runtime": "^0.3.5",
     "zod": "^3.23.8"
   },
   "devDependencies": {
