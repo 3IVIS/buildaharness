@@ -3,6 +3,7 @@
 import type { DesignAction } from '@buildaharness/flow-spec/design'
 import type { Model } from './model.js'
 import { mailActionImports, mailboxDep, readsMail } from './emit-mail-judgement.js'
+import { compileMailDecisionAction, mailDecisionOf } from './emit-mail-decisions.js'
 import { Lines, importsUsed, camel, member, oneLine, pascal, prop, sentence, str, type ImportCandidate } from './text.js'
 
 interface LooseNode {
@@ -82,7 +83,7 @@ export interface ActionCode {
   deps: Dep[]
   returns: ReturnedKey[]
   /** The decision the action stages, if any. */
-  decision?: { operation: 'move' | 'undo'; name: string }
+  decision?: { operation: string; name: string }
   /** The whole module. */
   text: string
 }
@@ -96,6 +97,7 @@ const STATE_REF = /^\$\.state\.(.+)$/
 const isOptionalType = (ts: string): boolean => ts.endsWith('| undefined')
 
 export function compileAction(m: Model, name: string, action: DesignAction, header: string): ActionCode {
+  if (mailDecisionOf(m, action)) return compileMailDecisionAction(m, name, action, header)
   const flow = action.flow
   const nodes = flow.nodes as unknown as LooseNode[]
   const byId = new Map(nodes.map((n) => [n.id, n]))

@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { askJson } from './ask-json.js'
-import { wrapUntrusted } from '@buildaharness/runtime'
+import { checkSupport } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Source, SourceStatus } from './article-model.js'
 
 /**
@@ -67,30 +67,14 @@ export async function checkClaimSupport(
   const sources = sourcesForClaim(meta, claim.id).filter((s) => s.passage !== undefined && s.passage.trim() !== '')
   if (sources.length === 0) return { status: 'no_sources', meta }
 
-  let parsed: { verdict?: unknown; reason?: unknown }
-  try {
-    const answer = await askJson(llmClient, 'support', { system: SYSTEM_PROMPT, input: {
-      claim: claim.quote,
-      context: paragraphAround(input.markdown, claim.position),
-      sources: sources.map((s) => ({ id: s.id, kind: s.kind, address: s.address, lines: s.lines, passage: wrapUntrusted(s.passage as string) })),
-    }, schema: SCHEMA, model, onUsage })
-    parsed = answer as { verdict?: unknown; reason?: unknown }
-  } catch {
-    return { status: 'not_checked', meta, reason: 'The check could not run.' }
-  }
-  const verdicts: SupportVerdict[] = ['supported', 'partly_supported', 'not_supported', 'contradicted']
-  if (!verdicts.includes(parsed.verdict as SupportVerdict)) return { status: 'not_checked', meta, reason: 'The check returned no usable verdict.' }
-  let verdict = parsed.verdict as SupportVerdict
-  let reason = typeof parsed.reason === 'string' && parsed.reason.trim() ? parsed.reason.trim() : 'No reason given.'
+  const result = await checkSupport(
+    { claim: claim.quote, context: paragraphAround(input.markdown, claim.position), sources },
+    (question) => askJson(llmClient, 'support', { system: SYSTEM_PROMPT, input: question, schema: SCHEMA, model, onUsage }),
+  )
+  if (result.status === 'not_checked') return { status: 'not_checked', meta, reason: result.reason }
+  if (result.status === 'no_sources') return { status: 'no_sources', meta }
+  const { verdict, reason, fingerprints } = result
 
-  // A claim that rests only on the writer's own say-so is never shown as fully supported (D2).
-  if (verdict === 'supported' && sources.every((s) => s.kind === 'say_so')) {
-    verdict = 'partly_supported'
-    reason = `Only the writer's say-so backs this. ${reason}`
-  }
-
-  const fingerprints: Record<string, string> = {}
-  for (const s of sources) if (s.fingerprint) fingerprints[s.id] = s.fingerprint
   const updated: Claim = { ...claim, sourceStatus: verdict, needsRecheck: undefined, check: { ranAt: input.now, model: input.modelName, reason, claimText: claim.quote, sourceFingerprints: fingerprints } }
   return { status: 'checked', verdict, reason, meta: { ...meta, claims: meta.claims.map((c) => (c.id === claim.id ? updated : c)) } }
 }

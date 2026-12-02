@@ -15,7 +15,8 @@ import { addIdea, editIdea, removeIdea, setIdeaState, suggestIdeas, type IdeaSug
 import { attachSourceToText, proposeSourceLinks, textUnitAt, type SourceLinkProposal, type TextRange } from './article-source-links.js'
 import { addDrawnLink, proposeDependencies, type DependencyKind, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { addSnapshot, AUTOSAVE_LABEL, compareVersions, isLargeChange, summarizeChange, type ChangeSummary, type VersionComparison } from './article-history.js'
+import { serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
+import { addSnapshot, writeRetention, AUTOSAVE_LABEL, compareVersions, isLargeChange, summarizeChange, type ChangeSummary, type VersionComparison } from './article-history.js'
 import { checkIntegrity, computeReadiness, confirmLink, createSnapshot, removeLink, restoreSnapshot, setSectionReview, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
 import { editOutline } from './article-edit-outline.js'
@@ -34,7 +35,7 @@ import { editProposal, findNearest, wrapUntrusted, type SettingsStore } from '@b
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
-import { loadPermissions } from './write-permissions.js'
+import { createWriteExtraFeatures, loadPermissions } from './write-permissions.js'
 import type { WriterChatPort } from './writer-chat-turn.js'
 import { createEmptyWriterChatState, mergeChatRecords, type ChatRecords, type ArticleRef, type CaptureOp, type WriterChatState } from './writer-chat-state.js'
 
@@ -102,6 +103,10 @@ export interface ArticleServiceOptions {
   onUsage?: (usage: TokenUsage) => void
   now?: () => string
   newId?: () => string
+  /** Read at each restore: true makes restoring an earlier version need an approval (`stageRestore`, then `restore` with its fingerprint). Absent or false: it applies at once, as it always did. */
+  restoreNeedsApproval?: () => Promise<boolean>
+  /** Read at each draft and edit suggestion: true shows the article text to the model as outside content. Absent: the `wrapArticleText` feature of the store (off unless the writer turned it on). */
+  wrapArticleText?: () => Promise<boolean>
 }
 
 export interface UpdateOutcome {
@@ -770,7 +775,7 @@ export class ArticleService {
     const b = await this.get(id)
     const { onUsage } = this.opts
     const model = modelOverride ?? this.writer()
-    const r = await suggestEdits({ meta: b.meta, markdown: b.markdown, instruction, now: this.now(), modelName: model, ...refs }, stoppableLlmClient(this.opts.llm, signal), model, onUsage)
+    const r = await suggestEdits({ meta: b.meta, markdown: b.markdown, instruction, now: this.now(), modelName: model, wrapText: await this.wrapText(), ...refs }, stoppableLlmClient(this.opts.llm, signal), model, onUsage)
     // Stopped while the call ran: it is dropped whatever it said (the call reports a stop as a failure), and nothing is saved.
     if (signal?.aborted) throw new TurnAbortedError()
     if (r.status === 'suggested' && r.added.length > 0) await this.store.save(id, { ...b, meta: r.meta })
@@ -823,7 +828,7 @@ export class ArticleService {
     onStage?.('asking')
     const b = await this.get(id)
     const { onUsage } = this.opts
-    const r = await draftArticle({ meta: b.meta, instruction, ...(rewrite ? { current: b.markdown } : {}), history }, stoppableLlmClient(this.opts.llm, signal), modelOverride ?? this.writer(), onUsage, onText)
+    const r = await draftArticle({ meta: b.meta, instruction, ...(rewrite ? { current: b.markdown } : {}), history, wrapText: await this.wrapText() }, stoppableLlmClient(this.opts.llm, signal), modelOverride ?? this.writer(), onUsage, onText)
     if (signal?.aborted) throw new TurnAbortedError()
     if (r.status === 'failed') return { status: 'failed', savedAs, reason: r.reason }
     onStage?.('applying')
@@ -940,16 +945,37 @@ export class ArticleService {
    * Restoring makes a new working version from an old one and rewrites no history. The present article is saved as a checkpoint first,
    * so nothing is lost. Reviewer comments and the writer's corrections are the record of the conversation, not of the text, so they stay as they are.
    */
-  async restore(id: string, index: number): Promise<ArticleBundle> {
+  async restore(id: string, index: number, approvedFingerprint?: string): Promise<ArticleBundle> {
     const b = await this.get(id)
-    const snap = b.snapshots[index]
-    if (!snap) throw new Error(`No version ${index}.`)
-    const snapshots = addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before restoring an earlier version'))
-    const restored = restoreSnapshot(snap)
-    const meta: ArticleMeta = { ...restored.meta, status: 'drafting', comments: b.meta.comments, corrections: b.meta.corrections }
-    const next: ArticleBundle = { markdown: restored.markdown, meta, snapshots }
+    if (!b.snapshots[index]) throw new Error(`No version ${index}.`)
+    // Behind the `restoreNeedsApproval` feature (default off): without it the restore applies at once, as it always did.
+    if ((await this.restoreNeedsApproval()) === true && !(await restoreApproved(b.snapshots, index, b.markdown, approvedFingerprint))) {
+      throw new Error('Restoring an earlier version needs your approval first.')
+    }
+    const r = restoreVersion<Snapshot, ArticleBundle>(b.snapshots, index, {
+      present: createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before restoring an earlier version'),
+      rules: writeRetention(),
+      restore: (snap, _present) => {
+        const restored = restoreSnapshot(snap)
+        const meta: ArticleMeta = { ...restored.meta, status: 'drafting', comments: b.meta.comments, corrections: b.meta.corrections }
+        return { markdown: restored.markdown, meta, snapshots: [] }
+      },
+    })
+    if (!r.ok) throw new Error(r.reason)
+    const next: ArticleBundle = { ...r.working, snapshots: r.list }
     await this.store.save(id, next)
     return next
+  }
+
+  private restoreNeedsApproval = (): Promise<boolean> => (this.opts.restoreNeedsApproval ?? (() => createWriteExtraFeatures(this.store).on('restoreNeedsApproval')))()
+  private wrapText = (): Promise<boolean> => (this.opts.wrapArticleText ?? (() => createWriteExtraFeatures(this.store).on('wrapArticleText')))()
+
+  /** What an approval of restoring a version shows and signs (the version, and a fingerprint bound to it and to the present text). */
+  async stageRestore(id: string, index: number): Promise<StagedRestore> {
+    const b = await this.get(id)
+    const r = await stageRestoreOf(b.snapshots, index, b.markdown)
+    if (!r.ok) throw new Error(r.reason)
+    return r.staged
   }
 
   /** The assistant reads the whole article and proposes dependencies between sections. Proposals wait for the writer to confirm them. */
@@ -1203,8 +1229,9 @@ export class ArticleService {
     const snap = b.snapshots[index]
     if (!snap) return { ok: false, reason: `No version ${index}.` }
     if (snap.kind === 'published') return { ok: false, reason: 'A published version is frozen.' }
-    const snapshots = b.snapshots.map((x, i) => (i === index ? { ...x, label: label.trim() || undefined } : x))
-    await this.store.save(id, { ...b, snapshots })
+    const relabelled = relabelSnapshot(b.snapshots, index, label)
+    if (!relabelled.ok) return { ok: false, reason: relabelled.reason }
+    await this.store.save(id, { ...b, snapshots: relabelled.list })
     return { ok: true }
   }
 
@@ -1389,6 +1416,7 @@ export function createArticleChatPort(store: ArticleStore, queued?: Pick<Article
       const notes = (meta?.scratchpad ?? '').split(/\n{2,}/).map((t) => t.trim()).filter(Boolean)
       return [...notes, ...open.map((i) => i.text)]
     },
+    wrapArticleText: () => createWriteExtraFeatures(store).on('wrapArticleText'),
     async captureEnabled() {
       return (await loadPermissions(store)).captureChat
     },
@@ -1437,27 +1465,13 @@ export function createArticleChatPort(store: ArticleStore, queued?: Pick<Article
 const READ_ONLY = new Set(['get', 'list', 'readiness', 'history', 'getVersion', 'compareWithCurrent', 'changeSinceLastVersion', 'profiles', 'exportArticle', 'attachRepo', 'detachRepo', 'attachedRepos'])
 
 /**
- * The service with each article's calls run one after another. A step reads the article, waits for the model and saves, so two steps on the same
+ * The service with each article's calls run one after another (the shared `serializeByKey`, keyed by the article id, the first argument). A step reads the article, waits for the model and saves, so two steps on the same
  * article at once would each save from the text they first read and the later save would erase the earlier one (found in pilot P1: three
  * source-link proposals started together left only one set of links). Calls on different articles still run together, and reads never wait.
  * The calls the service makes on itself are not queued again, so a step that calls another cannot wait on itself.
  */
 export function serializeByArticle<T extends object>(service: T): T {
-  const tails = new Map<string, Promise<unknown>>()
-  return new Proxy(service, {
-    get(target, prop) {
-      const member = Reflect.get(target, prop, target) as unknown
-      if (typeof member !== 'function' || typeof prop !== 'string' || READ_ONLY.has(prop)) return member
-      return (...args: unknown[]): Promise<unknown> => {
-        const key = typeof args[0] === 'string' ? args[0] : ''
-        const run = (): unknown => (member as (...a: unknown[]) => unknown).apply(target, args)
-        if (!key) return Promise.resolve(run())
-        const result = (tails.get(key) ?? Promise.resolve()).then(run, run)
-        tails.set(key, result.catch(() => undefined))
-        return result as Promise<unknown>
-      }
-    },
-  })
+  return serializeByKey(service, { readOnly: READ_ONLY })
 }
 
 /** What a chat edit of the text did: the version saved before it, and each change made. */

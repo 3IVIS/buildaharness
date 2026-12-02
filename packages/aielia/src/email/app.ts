@@ -1,14 +1,13 @@
 import { z } from 'zod'
-import { createAppSession, createApprovals, memoryStore, NotAppliedError, type ActionKind, type ActionSpec, type AppActionContext, type AppSession, type Decision, type StopSupport } from '../shared-parts.js'
+import { createAppSession, createApprovals, memoryStore, type ActionKind, type ActionSpec, type AppActionContext, type AppSession, type Decision, type StopSupport } from '../shared-parts.js'
 import { InMemoryEmailCache } from './cache.js'
 import type { MovePlan } from './filing-review.js'
 import { searchMail } from './mail-search.js'
 import type { Message } from './model.js'
-import { describeChange } from './action-log.js'
+import { filedMoveKind, junkMoveApprovalKind, organiseApprovalKind, sendKind as sendApprovalKind, type PendingChangePort } from '../mail-contract.js'
 import { MAIL_ORGANISE_TOOL_NAMES, confirmPending, runEmailUndo, runMailOrganiseTool, type OrganiseDeps, type PendingChange } from './organise-tools.js'
 import type { EmailProvider } from './provider.js'
 import { REVIEW_WINDOW_DAYS, TASK_DAYS } from './review-window.js'
-import { EmailSendError, MAYBE_SENT_WARNING, type SendCoordinator } from './send.js'
 import type { EmailWorkbench, FilingMoveReport } from './workbench.js'
 
 /**
@@ -67,18 +66,9 @@ function action<K extends EmailActionName, R>(
 
 const MOVE_KIND = 'email_move_filed'
 
-/** A confirmed filing move. What is approved is the inbox messages the ticked threads hold when it is shown. */
+/** A confirmed filing move (the shared kind). What is approved is the inbox messages the ticked threads hold when it is shown. */
 function moveKind(wb: EmailWorkbench): ActionKind<MovePlan, FilingMoveReport> {
-  return {
-    parse: (raw) => EMAIL_ACTION_INPUTS.moveFiled.parse(raw),
-    lockKey: () => 'mail-move',
-    preview: async (plan) => {
-      const basis = plan.moves.map((m) => ({ folderId: m.folderId, ids: wb.inboxIdsOf(m.threadIds) }))
-      const n = basis.reduce((sum, b) => sum + b.ids.length, 0)
-      return { basis, shown: { summary: `Move ${n} message(s)`, details: plan.moves.map((m) => `${m.threadIds.length} thread(s) to ${m.folder}`).join('\n'), reversible: true } }
-    },
-    apply: (plan) => wb.moveFiled(plan),
-  }
+  return filedMoveKind<MovePlan, FilingMoveReport>({ parse: (raw) => EMAIL_ACTION_INPUTS.moveFiled.parse(raw), inboxIdsOf: (ids) => wb.inboxIdsOf(ids), apply: (plan) => wb.moveFiled(plan) })
 }
 
 /** Passes the counts and steps of the workbench to the job while one action runs. Actions running together see each other's. */
@@ -134,32 +124,19 @@ export function createMailboxEmailApp(o: { provider: EmailProvider; workbench?: 
 export const JUNK_MOVE_KIND = 'email_move_to_junk'
 export const SEND_KIND = 'email_send'
 
-/** A change already proposed in the organise session: approving confirms exactly that pending change. */
-function pendingChangeKind(deps: OrganiseDeps, summary: (p: PendingChange) => string): ActionKind<{ pendingId: string }, { status: string; text: string; actionId?: string }> {
-  return {
-    parse: (raw) => z.object({ pendingId: z.string() }).parse(raw),
-    preview: async ({ pendingId }) => {
-      const p = deps.session.get(pendingId)
-      if (!p) throw new Error(`No pending change ${pendingId}.`)
-      return { basis: { change: p.change, messageIds: p.messageIds }, shown: { summary: summary(p), details: p.preview.rows.map((r) => r.subject).join('\n'), reversible: true } }
-    },
-    apply: async ({ pendingId }) => {
-      const r = await confirmPending(deps, pendingId)
-      return { status: r.status, text: r.text, ...(r.actionId ? { actionId: r.actionId } : {}) }
-    },
-  }
-}
+/** The organise session's pending changes, as the shared approval kinds read them. */
+const pendingPort = (deps: OrganiseDeps): PendingChangePort => ({ get: (id) => deps.session.get(id), confirm: (id) => confirmPending(deps, id) })
 
 /** A spam move already proposed in the organise session: approving confirms exactly that pending change. */
 export function junkMoveKind(deps: OrganiseDeps): ActionKind<{ pendingId: string }, { status: string; text: string; actionId?: string }> {
-  return pendingChangeKind(deps, (p) => `Move ${p.messageIds.length} message(s) to Junk`)
+  return junkMoveApprovalKind(pendingPort(deps))
 }
 
 export const ORGANISE_KIND = 'email_organise'
 
 /** Any organising change waiting for a person (a bulk change, or one proposed after mail was read). */
 export function organiseKind(deps: OrganiseDeps): ActionKind<{ pendingId: string }, { status: string; text: string; actionId?: string }> {
-  return pendingChangeKind(deps, (p) => `${describeChange(p.change)} ${p.messageIds.length} message(s)`)
+  return organiseApprovalKind(pendingPort(deps))
 }
 
 /** What the screen shows of an organise request that was not applied yet: the rows (with subjects, for a person only) and the decision. */
@@ -179,26 +156,5 @@ export function organiseActions(deps: OrganiseDeps) {
   }
 }
 
-/** A message staged in a `SendCoordinator`, which stays the only thing that sends. */
-export function sendKind(sender: SendCoordinator): ActionKind<{ stagedId: string }, { status: 'sent' | 'held'; messageId: string; releaseAt?: number }> {
-  return {
-    maybeAppliedWarning: MAYBE_SENT_WARNING,
-    parse: (raw) => z.object({ stagedId: z.string() }).parse(raw),
-    preview: async ({ stagedId }) => {
-      const s = sender.staged(stagedId)
-      if (!s) throw new Error(`${stagedId} is not waiting for approval`)
-      return {
-        basis: s.fingerprint,
-        shown: { summary: `Send "${s.message.subject}"`, details: s.approvalText, warnings: s.warnings.filter((w) => w !== MAYBE_SENT_WARNING), reversible: false },
-      }
-    },
-    apply: async ({ stagedId }, { basis }) => {
-      try {
-        return await sender.approve(stagedId, basis as string)
-      } catch (e) {
-        if (e instanceof EmailSendError && e.code === 'maybe_sent') throw e
-        throw new NotAppliedError(e instanceof Error ? e.message : String(e))
-      }
-    },
-  }
-}
+/** A message staged in a `SendCoordinator`, which stays the only thing that sends (the shared part `mail_send`). */
+export const sendKind = sendApprovalKind

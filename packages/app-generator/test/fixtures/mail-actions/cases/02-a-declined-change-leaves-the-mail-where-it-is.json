@@ -1,0 +1,52 @@
+{
+  "case_version": "0.1",
+  "name": "a declined change moves nothing",
+  "mailbox": {
+    "folders": [
+      "Inbox",
+      "Archive",
+      "Junk"
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "from": "ann@example.test",
+        "subject": "Lunch friday?",
+        "body": "Are you free?",
+        "date": "2026-01-02T09:00:00Z"
+      },
+      {
+        "id": "m2",
+        "from": "news@letters.example",
+        "subject": "Weekly digest",
+        "body": "Links.",
+        "date": "2026-01-02T08:00:00Z"
+      }
+    ]
+  },
+  "model": [],
+  "steps": [
+    {
+      "run": "organise-mail",
+      "input": {
+        "message_ids": "m1",
+        "change": "star"
+      }
+    },
+    {
+      "decide": "decline"
+    },
+    {
+      "run": "restore-mail"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {},
+      {
+        "organise": "declined"
+      },
+      {}
+    ]
+  }
+}

@@ -1,7 +1,8 @@
 import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
 import { matchGoalIdentity } from './goal-identity-matcher.js'
 import { loadGoalGraphRecord, saveGoalGraphRecord, createEmptyGoalGraphRecord, type GoalGraphFsPersistence } from './goal-graph-store.js'
-import { focusThread, startThread } from './goal-thread-scheduler.js'
+import { chooseGoalForMessage } from '@buildaharness/runtime'
+import { newGoalThread } from './goal-graph-store.js'
 
 /**
  * Cross-turn goal identity, wired into the turn (plans/hierarchical_goal_tree_and_steering_plan.html
@@ -36,20 +37,9 @@ export async function resolveTurnGoalThread(params: {
   const { userMessage, sessionId, memory, llmClient, model, onUsage, fsPersistence } = params
   try {
     const record = (await loadGoalGraphRecord(memory, sessionId, fsPersistence)) ?? createEmptyGoalGraphRecord()
-    const open = record.threads.filter((t) => t.status !== 'DONE' && t.status !== 'ABANDONED')
-
-    if (open.length > 0) {
-      const match = await matchGoalIdentity(userMessage, open.map((t) => ({ id: t.id, description: t.successCriteria })), llmClient, model, onUsage)
-      if (match.matchedGoalId) {
-        const focused = focusThread(record, match.matchedGoalId)
-        if (focused.switched) await saveGoalGraphRecord(memory, sessionId, focused.record, fsPersistence)
-        return match.matchedGoalId
-      }
-    }
-
-    const started = startThread(record, userMessage)
-    await saveGoalGraphRecord(memory, sessionId, started.record, fsPersistence)
-    return started.activeThreadId ?? undefined
+    const chosen = await chooseGoalForMessage(record, userMessage, (message, candidates) => matchGoalIdentity(message, candidates, llmClient, model, onUsage), newGoalThread)
+    if (chosen.record) await saveGoalGraphRecord(memory, sessionId, chosen.record, fsPersistence)
+    return chosen.threadId
   } catch {
     return undefined
   }

@@ -85,6 +85,10 @@ export function planSteps(d: AppDesign): StepsPlan {
       decisions[name] = { operation: 'undo', of: dec.of }
       continue
     }
+    if (dec.operation !== 'move') {
+      bad(`decisions.${name}`, `the ${dec.operation} decision belongs to a mailbox app; exports do not carry it`)
+      continue
+    }
     const judgement = Object.entries(judgements).find(([, j]) => j.records === dec.plan.records)?.[0]
     if (!judgement) {
       bad(`decisions.${name}.plan.records`, `no judgement keeps "${dec.plan.records}", so there is nothing to plan the move from`)

@@ -17,6 +17,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.build_model_input`](#partsbuild_model_input) | code / helper | The one way an item becomes model input: the permission gate is asked, then the item is rendered and wrapped. |
 | [`parts.capped_client`](#partscapped_client) | code / wiring | A model client with a spending cap in dollars and a record of what each type of call cost. |
 | [`parts.change_log`](#partschange_log) | code / step | Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since. |
+| [`parts.claim_check`](#partsclaim_check) | code / wiring | Checking a claim against the passages stored for it: one bounded model question, a verdict (supported, partly supported, not supported, contradicted) with a reason, and what the verdict ran on (the claim text and each passage's fingerprint) so a later reader can refuse a verdict that no longer applies. A check that could not run is never a pass, and a claim backed only by the person's own say-so is never fully supported. Passages are shown to the model wrapped as untrusted. |
 | [`parts.cli_app_render`](#partscli_app_render) | code / wiring | An app session on a terminal: progress while an action runs, and each decision it staged shown and answered, with the changed-meanwhile case handled. |
 | [`parts.cli_args`](#partscli_args) | code / helper | Parses `app [command] [options] words` strictly, with built-in --help and --version, and writes the help text. |
 | [`parts.cli_commands`](#partscli_commands) | code / helper | A slash-command list: lookup key, help text and the quit words. |
@@ -33,11 +34,17 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
 | [`parts.file_settings_store`](#partsfile_settings_store) | code / wiring | A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other. |
 | [`parts.git_exclude`](#partsgit_exclude) | code / wiring | Keeps an app's own folders out of a workspace's git repository. |
+| [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; the app supplies the judgement of a message's scope and urgency. |
+| [`parts.harness_turn`](#partsharness_turn) | code / step | Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result. |
+| [`parts.intent_classifier`](#partsintent_classifier) | code / step | Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. |
 | [`parts.job`](#partsjob) | code / wiring | Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended. |
 | [`parts.json_config_store`](#partsjson_config_store) | code / wiring | Settings kept in one JSON file: merged on save, written whole and owner-only. |
 | [`parts.judge_batch`](#partsjudge_batch) | code / step | Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged. |
 | [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
+| [`parts.keyed_queue`](#partskeyed_queue) | code / wiring | Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked. |
 | [`parts.keyed_record`](#partskeyed_record) | code / wiring | Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is. |
+| [`parts.mail_change`](#partsmail_change) | code / step | Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. |
+| [`parts.mail_send`](#partsmail_send) | code / step | Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's. |
 | [`parts.mail_source`](#partsmail_source) | code / wiring | The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail. |
 | [`parts.mail_writer`](#partsmail_writer) | code / wiring | The write side of a mail provider behind the account's switches: moving, labelling, starring, marking read and saving a draft are allowed by default; sending and permanent deletion are off until the owner turns them on. A refused action never reaches the server, and the switches are read on every call. |
 | [`parts.map_list`](#partsmap_list) | code / helper | Runs a function over a list with bounded concurrency, per-item failure, stop, budget and partial results. |
@@ -47,19 +54,24 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
 | [`parts.parse_model_json`](#partsparse_model_json) | code / helper | Reads JSON from a model reply, recovering it from a code fence or surrounding prose. |
 | [`parts.pinned_fetch`](#partspinned_fetch) | code / wiring | A fetch for Node that connects only to the address that passed the check. |
+| [`parts.plans`](#partsplans) | code / wiring | Durable plans of a session, over a record type the app passes in (it must carry templateName, successCriteria, tasks, mode, executingOnPlan, planApprovalId and updatedAt; any other field is kept). The store keeps the record in memory with an optional mirror of JSON files and a text view, the mirror winning on load. The state machine is drafting, awaiting approval (a fresh approval id), active, done (every task complete) and abandoned; a run folds task statuses and notes into the record; one task can be cancelled (complete and flagged, so dependents run) or reworded; progress is a percent that ignores cancelled tasks, a position and the next pending task. |
 | [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
+| [`parts.reply_audit`](#partsreply_audit) | code / step | Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it. |
 | [`parts.report_file`](#partsreport_file) | code / step | One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename. |
 | [`parts.session_spend_limit`](#partssession_spend_limit) | code / helper | A per-session limit on cost and turns, checked before a turn starts. |
 | [`parts.settings_store`](#partssettings_store) | code / wiring | Small saved values by key; the in-memory store. |
 | [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
 | [`parts.shell_command`](#partsshell_command) | code / wiring | Runs an already approved shell command with a reduced environment, a time limit and limited network. |
+| [`parts.source_passages`](#partssource_passages) | code / wiring | Stored source passages: a passage as read with its address, date and a change fingerprint (white space does not count), the lines of a file a source keeps, a repository file link, reading a source again (current, changed, unreachable) without moving a stored passage until accepted, and the sources as text for a model with every outside passage wrapped as untrusted. |
 | [`parts.text_anchor`](#partstext_anchor) | code / wiring | Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor. |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
 | [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_gate`](#partstool_gate) | code / wiring | Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call. |
 | [`parts.tool_loop`](#partstool_loop) | code / step | The generic half of a tool-using turn: ask the model, gate each proposed call, run it, record the outcome, feed it back, and stop with a final answer, a pause for approval or an escalation. Nudges once on an empty reply, never shows leaked tool-call syntax, streams the final answer, and makes one tool-less summary call when the steps run out. |
+| [`parts.turn_sequencer`](#partsturn_sequencer) | code / wiring | The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn. |
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
 | [`parts.versioned_format`](#partsversioned_format) | code / wiring | A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again. |
+| [`parts.versions`](#partsversions) | code / wiring | Saved versions of a text (snapshots): add one under retention rules (a kind of snapshot and how many of the newest to keep; published ones are kept for ever), restore an older one after saving the present state first, rename, and the line, word and display diffs between texts. Restoring may wait for an approval (a feature, off by default) that shows the version and is bound to the text it will replace. |
 | [`parts.web_address`](#partsweb_address) | code / helper | Checks that a URL points to a public address. |
 | [`parts.web_html`](#partsweb_html) | code / helper | HTML as markdown, and the title of a page. |
 | [`parts.web_tools`](#partsweb_tools) | code / step | Web search and page fetch as two tools, with the address check on every redirect and size and type limits. |
@@ -463,6 +475,27 @@ await log.undo((await log.latestUndoable())!.actionId)
 - **As an approved action:** `undoKind(log)`, payload `{actionId}`.
 - **Data kept:** records hold prior content. Delete-all must call the store's `clear()` or clear the adapter. Retention counts every kind sharing a prefix.
 - **Limits:** one process. Another writer between the last check and the write is not detected. `fileSubject` refuses a file that is not text: write it another way and `record` it as not undoable.
+
+## parts.claim_check
+
+Checking a claim against the passages stored for it: one bounded model question, a verdict (supported, partly supported, not supported, contradicted) with a reason, and what the verdict ran on (the claim text and each passage's fingerprint) so a later reader can refuse a verdict that no longer applies. A check that could not run is never a pass, and a claim backed only by the person's own say-so is never fully supported. Passages are shown to the model wrapped as untrusted.
+
+- **Import:** `@buildaharness/runtime`: `checkSupport`, `claimCheckInput`, `checkCurrency`, `SUPPORT_VERDICTS`
+- **Types:** `SupportVerdict`, `CheckSource`, `ClaimCheckResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A model that fails or gives no usable verdict is a not_checked result with a reason; nothing throws. Statuses: `not_checked`, `no_sources`.
+- **Limits:** The prompt, the model and the call type are the app's (passed in as `ask`). Finding the claims in a text stays in the app: it is bound to the app's own claim type.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `checkSupport` | Ask the model whether the passages back the claim, and read its answer without trusting it: an unusable one is not checked. | claim: string, context: string | status: "checked" \| "not_checked" \| "no_sources", verdict?: "supported" \| "partly_supported" \| "not_supported" \| "contradicted", reason?: string, fingerprints?: any |
+| `claimCheckInput` | What the model is shown: the claim, its context and each source with the passage wrapped as untrusted. | claim: string, context: string | none |
+| `checkCurrency` | Whether a stored check still applies: current, not checked (no record or the claim changed) or stale (a source changed or went). | claim: object | string |
+
+### Usage note
+
+`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
 
 ## parts.cli_app_render
 
@@ -1030,6 +1063,128 @@ Keeps an app's own folders out of a workspace's git repository.
 |---|---|---|---|
 | `excludeFromGit` | Add to info/exclude. | workspaceRoot: string, dirs: array<string>, appName?: string | array |
 
+## parts.goal_tree
+
+Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; the app supplies the judgement of a message's scope and urgency.
+
+- **Import:** `@buildaharness/runtime`: `getActiveThread`, `tasksForGoal`, `readyThreads`, `mintConcurrentReadyThread`, `abandonThread`, `addThreadSuggestions`, `selectActiveThread`, `forceActivateThread`, `focusThread`, `startThread`, `syncThreadFromTaskGraph`, `classifyThreadVisibility`, `summarizeGoalTasks`, `goalThreadView`, `goalGraphView`, `createGoalTreeStore`, `matchGoalIdentity`, `chooseGoalForMessage`, `reconcileSteering`, `GOAL_MATCH_PROMPT`
+- **Types:** `GoalStatus`, `GoalSiblingRelation`, `GoalMode`, `GoalTaskStatus`, `GoalTask`, `GoalSuggestion`, `GoalThreadBase`, `GoalGraphBase`, `NewGoalThreadInit`, `SchedulerSelection`, `TaskGraphTask`, `GoalThreadVisibility`, `GoalTaskSummary`, `GoalThreadView`, `GoalGraphView`, `GoalTreeStoreOptions`, `GoalTreeStore`, `GoalCandidate`, `GoalIdentityMatchResult`, `SteeringScope`, `SteeringUrgency`, `SteeringDecision`
+- **Model calls:** 0, or 1 for each goal match. **Approval:** none. **Effects:** reversible; stores: one goal record per session in memory and, optionally, a file
+- **Ports it needs:** `memory` (MemoryAdapter, required): Where each session's record is kept.; `llmClient` (ILLMClient, required): The model that matches a message to a goal.
+- **Failure:** reports. The scheduler, view and reconcile functions return a new record and do not throw on a well-formed one. A failed goal match, an unknown id and an ambiguous answer all mean no match. A failed file write is logged and the memory record is still written. Statuses: `no match`. Throws: `Error`.
+- **Limits:** Judging a message's scope and urgency, next-step proposals and the plan record are the app's. Time and ids come from Date and crypto.randomUUID, so a test fixes them. One writer at a time per session: no lock.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `getActiveThread` | The thread that has focus: found by the pointer, and only when its own status is still ACTIVE. | record: object |  |
+| `tasksForGoal` | The tasks of one goal. | record: object, goalId: string | array |
+| `readyThreads` | The threads the scheduler could give focus: READY and not being drafted or waiting for approval. | record: object | array |
+| `selectActiveThread` | A thread that has focus keeps it; with none, the READY thread that has waited longest gets it; with none eligible nothing changes. | record: object | record: object, activeThreadId: string,null, switched: boolean |
+| `forceActivateThread` | Focus on a thread now when it is eligible; otherwise the ordinary selection. | record: object, threadId: string | record: object, activeThreadId: string,null, switched: boolean |
+| `focusThread` | The user's switch to a goal: a READY, PAUSED or drafting thread gets focus (a drafting one becomes active) and the one that had it is paused. A BLOCKED, DONE, ABANDONED or focused thread is left as it is. | record: object, threadId: string | record: object, activeThreadId: string,null, switched: boolean |
+| `startThread` | A new goal that takes focus at once; the one that had it is paused and linked as a concurrent sibling. The text is cut to one short line. | record: object, description: string | record: object, activeThreadId: string,null, switched: boolean |
+| `mintConcurrentReadyThread` | A separate new goal, READY in drafting mode, never given focus; the thread to pause, when ACTIVE, is paused and linked to it. | record: object, description: string, pauseThreadId?: string | threads: array<object>, activeThreadId: string,null, createdAt: string, updatedAt: string |
+| `abandonThread` | Marks a thread ABANDONED; it stays in the list as a trail. | record: object, threadId: string | threads: array<object>, activeThreadId: string,null, createdAt: string, updatedAt: string |
+| `addThreadSuggestions` | Appends next-step suggestions to a thread, skipping ones it already has (trimmed, any case) and session-only ones. | record: object, threadId: string, suggestions: array<object> | threads: array<object>, activeThreadId: string,null, createdAt: string, updatedAt: string |
+| `syncThreadFromTaskGraph` | Copies the task statuses of a run onto a thread by id; the thread is DONE when every task not cancelled is COMPLETE (an empty list is not done). | record: object, threadId: string, taskGraphTasks: array<object> | threads: array<object>, activeThreadId: string,null, createdAt: string, updatedAt: string |
+| `goalGraphView` | A read-only view of the record: each thread with its visibility bucket (suggested, done, fresh, carried over), task counts and suggestions; the empty view for none. | record?: object | GoalGraphView |
+| `reconcileSteering` | What a message that arrives mid-task does to the goals, given its scope and urgency: note it in the running turn, run it later, make a new goal (with focus at once when urgent and eligible), or cancel the current one. | record: object, message: string, scope: "SAME_TASK" \| "SAME_GOAL_NEW_TASK" \| "NEW_GOAL" \| "CANCEL_CURRENT", urgency: "IMMEDIATE" \| "DEFERRED" | to: "note" \| "later", record?: object, cancelCurrent?: boolean |
+| `matchGoalIdentity` | Whether a message continues one of the candidate goals. One model call, only when there is a candidate. | message: string, candidates: array<object>, model?: string, system?: string | matchedGoalId: string,null, ambiguous: boolean |
+| `chooseGoalForMessage` | Which goal a message belongs to: a match gives that thread focus, no match or an ambiguous one starts a new thread, no open thread means no model call. Returns the thread and the record to save (none when nothing changed). | record: object, message: string | threadId?: string, record?: object |
+| `createGoalTreeStore` | The record of each session kept in memory and, optionally, as a file (the file wins on load; a corrupt file is logged and ignored); an older kind of state is migrated once. | logPrefix?: string, noun?: string | GoalTreeStore |
+| `createGoalTreeStore` | A session's record, or null. | sessionId: string | none |
+| `createGoalTreeStore` | Write the record to the file (a failure is logged) and to memory. | sessionId: string, record: object |  |
+| `createGoalTreeStore` | Delete the record from memory and the file; never throws on the file. | sessionId: string |  |
+
+### Usage note
+
+```ts
+const store = createGoalTreeStore<MyRecord>({ memory, memoryKey: (s) => `goals:${s}`, files, parse })   // files: a keyed record store, optional
+let record = (await store.load(sessionId)) ?? emptyRecord
+const chosen = await chooseGoalForMessage(record, message, (m, c) => matchGoalIdentity(m, c, client), makeThread)
+const decision = reconcileSteering(record, 'never mind', 'CANCEL_CURRENT', 'IMMEDIATE', makeThread)   // note | later, a record to save, cancelCurrent
+const view = goalGraphView(record)                    // read-only: visibility bucket, task counts, suggestions
+```
+
+- **What it holds:** a record with `threads` (each: id, status READY / ACTIVE / BLOCKED / PAUSED / DONE / ABANDONED, mode, tasks, sibling links, `successCriteria`, optional next-step suggestions) and a focus pointer `activeThreadId`. The app's own record type is the type parameter: the functions need only `GoalThreadBase` and `GoalGraphBase`, and `makeThread(init)` builds the app's thread (`NewGoalThread`; the key order it uses is the stored file's).
+- **Scheduler:** `selectActiveThread` (a thread that has focus keeps it, else the READY thread that has waited longest), `forceActivateThread`, `focusThread` (the user's switch: READY, PAUSED or drafting threads only), `startThread` (a new goal takes focus; the old one is paused as a concurrent sibling), `syncThreadFromTaskGraph` (task statuses back onto a thread by id; DONE when every counted task is COMPLETE). These are the only writers of the pointer. At most one thread is ACTIVE.
+- **Other writes:** `mintConcurrentReadyThread` (a drafting READY thread, never given focus), `abandonThread`, `addThreadSuggestions`.
+- **Steering:** `reconcileSteering(record, message, scope, urgency, makeThread)` says what a mid-task message does. Classifying the message (scope and urgency) is the app's judgement.
+- **Matching:** `matchGoalIdentity` (one model call; no match on a failure, an unknown id or an ambiguous answer) and `chooseGoalForMessage` (match focuses, no match starts a thread, no open thread means no call). `GOAL_MATCH_PROMPT` is the default question.
+- **Store:** `createGoalTreeStore` keeps the record in memory and optionally as a file (the file wins on load; a corrupt file is logged and ignored); `migrateLegacy` builds a record from older state once.
+- **Effects:** the store writes memory and the file; everything else returns a new record and writes nothing. Time and ids come from `Date` and `crypto.randomUUID`.
+- **Not covered:** the scope and urgency judgement, next-step proposals, the plan record, and any screen.
+
+## parts.harness_turn
+
+Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result.
+
+- **Import:** `@buildaharness/runtime`: `runHarnessTurn`, `discardPausedHarnessRun`, `harnessTurnRunId`, `resumeAttemptsKey`, `RESUME_ATTEMPT_CAP`
+- **Types:** `HarnessTurnParams`, `HarnessTurnOutcome`, `HarnessTurnStores`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the harness checkpoint; the resume-attempt counter; the experience store, when learning is on
+- **Ports it needs:** `params` (HarnessTurnParams, required): The turn's parameters, with three stores among them: `checkpointStore` (where the run's checkpoint is kept, under `harness-checkpoint:turn:<sessionId>`), `memory` (the resume-attempt counter, under `resume-attempts:<sessionId>`) and `experienceStore` (what the recovery layer learns from and teaches; optional).; `stores` (HarnessTurnStores, optional): `{ checkpointStore, memory }`, to drop a paused run.
+- **Failure:** reports. A harness run that throws is rethrown after the cleanup; a pause is a result, not an error. Statuses: `paused`, `completed`. Throws: `Error`.
+- **Limits:** It adds no model call of its own: the layers' calls come from the hooks in the options, which the app builds (each behind its own switch). It does not choose what a plan pause is, which facts seed the beliefs or how a classification maps to risk: those are the app's. The 11 layers are a Node library; a Python framework would need the service, so support stays missing in all four frameworks.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `runHarnessTurn` | Run the turn, or resume the stored run of the session. An intentional pause (the options' shouldPause) keeps the checkpoint; any other end, or a throw, removes it and the counter unless keepCheckpointOnError says to keep it. Errors (an escalation halt among them) are rethrown unchanged. |  | status: "paused" \| "completed", lastVerification?: object, layerActivity: array<object> |
+| `discardPausedHarnessRun` | Drop the paused run of a session: its checkpoint and its attempt counter. | sessionId: string |  |
+
+### Usage note
+
+```ts
+const outcome = await runHarnessTurn({
+  sessionId, objective: message, successCriteria: ['Respond helpfully.'],
+  checkpointStore, memory, experienceStore,
+  options: () => buildRunOptions(),          // your hooks and flags; built inside the guarded section
+  proposer: (toolCtx) => stepOneIteration(toolCtx),   // or () => draftReply
+  onCheckpoint: (cp) => showProgress(cp),
+  keepCheckpointOnError: (err) => err instanceof EscalationHalt && hasQuestions(err),
+})
+if (outcome.status === 'paused') keep(outcome.checkpoint)   // the next call resumes it
+```
+
+- One run per session: run id `turn:<sessionId>`, checkpoint `harness-checkpoint:turn:<sessionId>`, counter `resume-attempts:<sessionId>` (all three formats are what Aielia already stores).
+- Before a resume the counter goes up; a resume that returns clears it. A checkpoint found with the counter at the cap (`RESUME_ATTEMPT_CAP`, 2) is discarded (`onCheckpointDiscarded`) and the turn starts fresh.
+- A paused result keeps the checkpoint. Completion, or a throw, deletes checkpoint and counter, unless `keepCheckpointOnError` says to keep it. The error is rethrown unchanged, an `EscalationHalt` included.
+- `options` stays the app's: the part adds `runId`, `experienceStore`, the proposer, and `onCheckpoint`/`onLayerActivity`/`onVerification`, which keep what they are given and then call the same hooks of `options`. It makes no model call itself.
+- `discardPausedHarnessRun({ checkpointStore, memory }, sessionId)` drops a paused run.
+
+## parts.intent_classifier
+
+Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph.
+
+- **Import:** `@buildaharness/runtime`: `classifyIntent`, `failSafeRisk`, `buildIntentPrompt`, `toTaskRiskLevel`, `readIndexList`, `readTrimmedStrings`, `readOneOf`, `hasDependencyCycle`, `sanitizeTaskDependencies`
+- **Types:** `IntentRequest`, `IntentRiskLevel`, `TaskRiskLevel`
+- **Model calls:** 1. **Approval:** none. **Effects:** none
+- **Ports it needs:** `client` (ILLMClient, required): The model; its callChatStructured gets the schema.
+- **Failure:** reports. Never throws for a model or reading failure: the app's safe answer is returned. A stop (an aborted signal) throws TurnAbortedError. Throws: `TurnAbortedError`.
+- **Limits:** The prompt, the fields, what a failed classification looks like beyond its risk, and what each field means to the app are the app's. A stalled call is retried by the client's own policy, not here. Exports to a framework do not carry it yet (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `classifyIntent` | One model call: the classification, or the safe answer. | message: string, model?: string |  |
+| `failSafeRisk` | The risk fields of a failed classification: unknown, approval required. | reason: string | riskLevel?: "UNKNOWN", riskReason?: string, requiresApproval?: boolean |
+| `buildIntentPrompt` | The system prompt followed by the notes that depend on this message. | system: string, context: string | string |
+| `toTaskRiskLevel` | The risk level a task graph knows: unknown becomes high. | riskLevel: "LOW" \| "MEDIUM" \| "HIGH" \| "UNKNOWN" | string |
+| `readIndexList` | Each whole number from 1 to max once; anything else dropped. | value: object, max: number | array |
+| `readTrimmedStrings` | Non-blank strings, trimmed, at most limit. | value: object, limit: number | array |
+| `readOneOf` | The value when it is one of the allowed ones, else the fallback. | value: string, fallback: string | string |
+| `hasDependencyCycle` | Whether following dependencies from some task comes back to it. | tasks: array<object> | boolean |
+| `sanitizeTaskDependencies` | A model task list made safe for a task graph: first of a repeated id, no dangling or self dependency, listed order on a cycle. | tasks: array<object> | array |
+
+### Usage note
+
+`classifyIntent({ client, message, system, schema, read, failSafe, model?, onUsage?, signal? })` is one structured model call for a message whose answer has many fields. `system` and `schema` may be functions (run inside the guarded call). `read` returns the classification or `null`; any failure of the call, the JSON or `read` gives `failSafe(cause)`, never an answer that looks safe. A stop throws `TurnAbortedError`.
+
+- `failSafeRisk(reason, cause?, explain?)` gives `{ riskLevel: 'UNKNOWN', riskReason, requiresApproval: true }` for the failed classification; `toTaskRiskLevel` maps `UNKNOWN` to `HIGH` for a task graph. `buildIntentPrompt(system, context, ...notes)` joins the prompt and the notes.
+- Readers: `readIndexList(value, max)`, `readTrimmedStrings(value, limit)`, `readOneOf(value, allowed, fallback)`; `sanitizeTaskDependencies(tasks)` (first of a repeated id, no dangling or self dependency, listed order on a cycle) and `hasDependencyCycle`.
+- Retrying a stalled call is the client policy's job. Support in the four frameworks: missing.
+
 ## parts.job
 
 Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended.
@@ -1171,6 +1326,26 @@ if (input.ok) prompt.push(input.text)   // already wrapped
 
 A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
 
+## parts.keyed_queue
+
+Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked.
+
+- **Import:** `@buildaharness/runtime`: `createKeyedQueue`, `serializeByKey`
+- **Types:** `KeyedQueue`, `SerializeOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. A task that fails rejects its own promise; the next task of the key still runs.
+- **Limits:** In memory, one process: the queue lives as long as the object. It does not queue across tabs or processes.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createKeyedQueue` | A queue: run(key, task), pending(key?) and idle(key?). |  | none |
+| `serializeByKey` | The object with every method call queued by key; a method returns a promise either way, a call with no key runs at once, and the object's own calls on itself are not queued again. |  | none |
+
+### Usage note
+
+`createKeyedQueue()` runs `run(key, task)` after every earlier task of the same key has settled (a failure does not stop the next); different keys run together. `pending(key?)` counts waiting and running tasks, `idle(key?)` resolves when they have settled. `serializeByKey(object, { keyOf, readOnly, queue })` wraps every method: the key is `keyOf(method, args)` (default the first argument when a string; none means the call runs at once), `readOnly` (a set, a list or a test) names methods that never wait, there is no built-in list. The object's calls on itself are not queued again, so a step that calls another cannot wait on itself. In memory, one process; a finished key leaves nothing behind.
+
 ## parts.keyed_record
 
 Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is.
@@ -1197,6 +1372,71 @@ Records of one kind kept as JSON files in a folder, by key: each written through
 ### Usage note
 
 `createKeyedRecordStore({ backend, dir, suffix, validate?, upgrade?, versionField? })` keeps one JSON file per key, `<dir>/<safeFileStem(key)><suffix>`. `put` makes the folder and writes through a temporary file and a rename (`atomicWriteText`; a plain write when the backend cannot rename), indented two spaces with no trailing newline. `get` returns `ok`, `missing` or `corrupt` (`invalid`: parsed but `validate` said no; `unreadable`: could not be read, is not JSON, or `upgrade`/`validate` threw); a corrupt file is never rewritten or deleted, so a hand edit can be mended. `upgrade(value, version)` runs before `validate`, with the value of `versionField` when one is set; reading does not rewrite the file. `list()` reads every file with the suffix. `safeFileStem` keeps a safe id and gives one that needed rewriting a hash of the original, so two ids never share a file. One writer per key: there is no lock.
+
+## parts.mail_change
+
+Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session.
+
+- **Import:** `@buildaharness/runtime/mail`: `previewChange`, `applyChange`, `undoAction`, `createMailDecisions`, `EmailActionLog`, `describeChange`, `pendingChangeKind`, `organiseApprovalKind`, `junkMoveApprovalKind`, `undoChangeKind`, `BULK_CEILING_PER_TURN`
+- **Types:** `EmailChange`, `MessageState`, `MailAction`, `PreviewRow`, `BulkPreview`, `UndoResult`, `ActionContext`, `MailCachePort`, `MailDecisions`
+- **Model calls:** 0. **Approval:** built_in. **Effects:** reversible; stores: the mailbox: folders, read and star marks; network: the mail server the provider talks to
+- **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host.
+- **Failure:** reports. Refused with an EmailActionError: ceiling, needs_confirmation, not_found, already_undone; partial carries the changes that did happen so they can be undone. A provider failure is an EmailProviderError. Throws: `EmailActionError`, `EmailProviderError`.
+- **Limits:** Only an approval applies a change: use it through parts.approval and never offer approve to a model. The log lives in the session (no stored log yet), so a restore reaches changes made since the app opened. Mail text in a subject is outside text.
+- **Generated by the app generator as:** `decision.mail_organise` (decision, `applyChange`), `decision.mail_junk_move` (decision, `applyChange`), `decision.mail_restore` (decision, `undoAction`). A part with no template cannot be used in a design.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `previewChange` | What a change would touch, row by row. Changes nothing. | change: object, messageIds: array<string> | BulkPreview |
+| `applyChange` | Applies a change and logs it with the state before. Several messages need confirmed: true; more than the ceiling is refused. | change: object, messageIds: array<string>, confirmed?: boolean | MailAction |
+| `undoAction` | Puts each message back as it was, unless it changed since the action or is gone: those are reported. | actionId: string | UndoResult |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_send
+
+Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's.
+
+- **Import:** `@buildaharness/runtime/mail`: `createSendCoordinator`, `SendCoordinator`, `sendKind`, `fingerprintMessage`, `parseAddressList`, `offThreadRecipients`, `checkOutgoingText`, `findGaps`, `createProviderSender`, `EmailSendError`, `formatSendApproval`, `MAYBE_SENT_WARNING`
+- **Types:** `StagedMessage`, `StagedSend`, `SendOptions`, `SendStatus`, `OutgoingTextProblem`
+- **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: the Sent folder and the recipients' mail; a draft while it is held; network: the mail server the provider talks to
+- **Ports it needs:** `provider` (EmailProvider, required): The mail backend, written by the host.
+- **Failure:** reports. Refused with an EmailSendError: unknown_staged, needs_reapproval, not_pending, no_recipient, bad_address, unfilled_gap, unverified_text, maybe_sent (the message may have been sent). A send the account's switch refuses is not_permitted before the server is reached. Throws: `EmailSendError`, `EmailProviderError`.
+- **Limits:** Only an approval sends: use it through parts.approval and never offer approve to a model. A sent message cannot be recalled; undo works only while it is held. Subjects and bodies are outside text.
+- **Generated by the app generator as:** `decision.mail_send` (decision, `createSendCoordinator`). A part with no template cannot be used in a design.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createSendCoordinator` | The coordinator that stages, restages, approves, releases and undoes sends over a provider. | delaySeconds?: number | SendCoordinator |
+| `createSendCoordinator` | Stages a message and shows it: the fingerprint to approve, the warnings and the approval text. Refuses no recipient and text with a gap or an unverified mark. | to: array<object>, cc?: array<object>, bcc?: array<object>, subject: string, textBody: string, threadId?: string | id: string, fingerprint: string, warnings: array<string>, approvalText: string |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
 ## parts.mail_source
 
@@ -1401,6 +1641,53 @@ A fetch for Node that connects only to the address that passed the check.
 |---|---|---|---|
 | `createPinnedFetch` | The fetch. |  |  |
 
+## parts.plans
+
+Durable plans of a session, over a record type the app passes in (it must carry templateName, successCriteria, tasks, mode, executingOnPlan, planApprovalId and updatedAt; any other field is kept). The store keeps the record in memory with an optional mirror of JSON files and a text view, the mirror winning on load. The state machine is drafting, awaiting approval (a fresh approval id), active, done (every task complete) and abandoned; a run folds task statuses and notes into the record; one task can be cancelled (complete and flagged, so dependents run) or reworded; progress is a percent that ignores cancelled tasks, a position and the next pending task.
+
+- **Import:** `@buildaharness/runtime`: `createPlanStore`, `updatePlanFromRun`, `planCompletionPct`, `computePlanPosition`, `nextPendingTask`, `formatPlanProgress`, `stagedPlan`, `activatedPlan`, `abandonedPlan`, `cancelledTaskPlan`, `editedTaskPlan`, `hasPlanTasks`
+- **Types:** `PlanTaskStatus`, `PlanMode`, `PlanTaskBase`, `PlanRecordBase`, `PlanPositionOf`, `PlanFileMirror`, `PlanStoreOptions`, `PlanStore`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: one plan record per session in memory; optionally one JSON file and one text view per session
+- **Ports it needs:** `memory` (MemoryAdapter, required): Where the plan record is kept.
+- **Failure:** reports. A mirror that cannot be written or read is logged and the memory record is used; a wrong-shaped file is ignored. Memory failures throw. Throws: `Error`.
+- **Limits:** It keeps and moves the record; drafting a plan, showing it for approval, running its tasks and matching a message to a task stay with the app. Approval is the app's: stage only mints the id that ties an answer to the snapshot. Support in the frameworks is missing.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createPlanStore` | The plan store of an app over its memory, with an optional mirror of files. | keyPrefix?: string, label?: string | PlanStore |
+| `createPlanStore` | The stored plan whatever its mode; a valid mirror file wins and memory catches up. Null when none. | sessionId: string | none |
+| `createPlanStore` | The stored plan only while it is active. | sessionId: string | none |
+| `createPlanStore` | Write the mirror first (a failure is logged, not thrown), then memory. | sessionId: string, plan: any |  |
+| `createPlanStore` | Move to awaiting approval with a fresh approval id, and save. | sessionId: string, plan: any | none |
+| `createPlanStore` | Move to active and executing, clear the approval id, and save. | sessionId: string, plan: any | none |
+| `createPlanStore` | Move to abandoned and not executing, and save. | sessionId: string, plan: any |  |
+| `createPlanStore` | Cancel one task (complete and flagged so dependents run), and save. | sessionId: string, plan: any, taskId: string | none |
+| `createPlanStore` | Reword one task without completing it, and save. | sessionId: string, plan: any, taskId: string, description: string | none |
+| `createPlanStore` | Fold a run's task statuses and notes into the plan and save; every task complete makes it done. | sessionId: string, plan: any, taskStatuses: array<object>, taskNotes?: object | none |
+| `createPlanStore` | Remove the mirrored files of a session; never throws. | sessionId: string |  |
+| `updatePlanFromRun` | The plan with a run's statuses folded in (RUNNING rests as PENDING; a note lives while the task stays FAILED), without saving. | plan: any, taskStatuses: array<object>, taskNotes?: object | none |
+| `planCompletionPct` | Percent complete, cancelled tasks counted on neither side. | plan: any | number |
+| `computePlanPosition` | Which step a possibly mid-run status list stands at. | plan: any, taskStatuses: array<object> | templateName?: string, stepIndex: number, stepCount: number, currentTaskDescription: string, completionPct: number |
+| `nextPendingTask` | The next task that is not complete, or null. | plan: any | none |
+| `formatPlanProgress` | The plan's progress as text. | plan: any | string |
+| `hasPlanTasks` | Whether a value has the shape every plan record needs (the check on a file edited by hand). | value: any | boolean |
+
+### Usage note
+
+```ts
+const plans = createPlanStore<MyPlan>({ memory, mirror: { backend, dir: `${root}/.plans`, view: { suffix: '.plan.md', render } },
+  validate, upgrade })          // MyPlan extends PlanRecordBase<MyTask>: your own extra fields are kept
+const staged = await plans.stage(sessionId, draft)            // awaiting_approval, fresh planApprovalId
+const active = await plans.activate(sessionId, staged)        // the app decides when; this only moves the record
+const after = await plans.recordRun(sessionId, active, [{ id: 't1', status: 'COMPLETE' }], { t2: 'why it failed' })
+```
+
+- **What it does:** the stored record of a session's plan (memory, with an optional JSON file mirror that wins on load and a text view that is never read back), the state machine `drafting`, `awaiting_approval`, `active`, `done`, `abandoned`, a run folded into the tasks (`RUNNING` rests as `PENDING`, a note lives while the task stays `FAILED`, all complete is `done` and stops executing), `cancelTask` (complete and flagged, so dependents run), `editTask`, and progress: `planCompletionPct` (cancelled tasks on neither side), `computePlanPosition`, `nextPendingTask`, `formatPlanProgress`. The pure transitions (`stagedPlan`, `activatedPlan`, `abandonedPlan`, `cancelledTaskPlan`, `editedTaskPlan`, `updatePlanFromRun`) are exported on their own.
+- **Record type:** the app's. The part needs `templateName`, `successCriteria`, `tasks` (`id`, `description`, `depends_on`, `status`, optional `cancelled`, `statusNote`), `mode`, `executingOnPlan`, `planApprovalId`, `updatedAt`; every other field passes through unchanged. The file layout and the memory key (`plan:<session>`) are the app's choice (`keyPrefix`, `dir`, suffixes), so an existing store keeps reading.
+- **Failure:** a mirror that cannot be written or read is logged and memory is used; a wrong-shaped file is ignored. Memory errors throw.
+- **Not this:** drafting (the model call and prompt), the approval screen, matching a message to a task, and running the tasks stay the app's. Held by `packages/aielia/src/plan-flow-snapshot.test.ts` and `plan-store-format.test.ts`; support is `missing` in all four frameworks.
+
 ## parts.record_store
 
 Record stores for batch judgement: in memory, or over a memory adapter.
@@ -1438,6 +1725,32 @@ const r = await judgeBatch(threads, {
 - **Also:** `estimateBatch`, `readBatchEntries`, `memoryRecordStore`, and `judgedRecords(items, spec, store)`, the items whose record is on their current basis, with the record: what a later step (a move plan, a report) may act on, never an answer about an item as it was. What to do with them (a predicate, a destination) is the app's own two lines.
 - **`ask`** is a `TextModel`: the run's `signal` arrives as `options.signal`.
 - **Not covered:** retries, tool loops. Wrapping outside text is `render`'s job.
+
+## parts.reply_audit
+
+Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it.
+
+- **Import:** `@buildaharness/runtime`: `auditReply`, `replyAuditNotice`, `auditRetryNudge`, `createActionRecordFormat`, `ReplyAuditError`, `CLEAN_AUDIT`, `NON_ANSWER_CHECK_MAX_CHARS`, `AUDIT_NUDGE_PREFIX`
+- **Types:** `ReplyAudit`, `ReplyAuditInput`, `ReplyAuditPrompts`, `ActionRecordFormat`
+- **Model calls:** 2-3. **Approval:** none. **Effects:** none
+- **Ports it needs:** `llmClient` (ILLMClient, required): The model.; `prompts` (ReplyAuditPrompts, required): The two prompts, the app's wording of what a good reply is.
+- **Failure:** reports. A model or reading failure counts as no vote; fewer than two usable audit answers give a clean audit. Without the `actions` list it throws. Throws: `ReplyAuditError`.
+- **Limits:** It reports; showing the notice and running the retry turn are the app's. The prompts, the marker and the wording of the notice are fixed by the app's stored format and tests. Exports to a framework do not carry it yet (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `auditReply` | The audit of one reply. | input: object | claimsUnrecordedWork?: boolean, promisesWorkNotDone?: boolean, unverifiedOutsideFacts?: boolean, contradictsCommandOutput?: boolean, contradictsRecordedWork?: boolean, leaksSelfCorrection?: boolean, nonAnswer?: boolean |
+| `replyAuditNotice` | The user-facing lines for what the audit found; nothing when it found nothing. | audit: object, actions: array<string> | string |
+| `auditRetryNudge` | The message for the one automatic retry, or nothing when the reply needs none. | audit: object, recorded: array<string>, userMessage?: string | string |
+| `createActionRecordFormat` | The write, find and strip functions for the app's action-record marker. | marker: string | ActionRecordFormat |
+
+### Usage note
+
+`auditReply(input, client, prompts, { model?, onUsage?, checkNonAnswer? })` checks a reply against the record: two calls at once, a third on a disagreement, a category stands on two votes, a failed check never flags. `input.actions` (the applied-action record, an empty list for none) is required: without it the call throws `ReplyAuditError`. `prompts` are the app's two prompts (`audit` answers the six boolean keys of `ReplyAudit`, `responds` answers `{"respondsToMessage"}`).
+
+- `replyAuditNotice(audit, actions)` and `auditRetryNudge(audit, recorded, userMessage?)` give the notice and the one automatic retry message; `AUDIT_NUDGE_PREFIX` starts every retry message.
+- `createActionRecordFormat(marker)` gives `suffix`, `contains` and `strip` for the block the system appends to a stored reply; the marker is the app's stored format. Support in the four frameworks: missing.
 
 ## parts.report_file
 
@@ -1561,6 +1874,32 @@ Runs an already approved shell command with a reduced environment, a time limit 
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `runShellCommand` | Run one command. | command: string, cwd: string, timeoutMs?: number, maxOutputBytes?: number, networkAllowlist?: array<string>, env?: array<string> | output?: string, exitCode?: number, timedOut?: boolean |
+
+## parts.source_passages
+
+Stored source passages: a passage as read with its address, date and a change fingerprint (white space does not count), the lines of a file a source keeps, a repository file link, reading a source again (current, changed, unreachable) without moving a stored passage until accepted, and the sources as text for a model with every outside passage wrapped as untrusted.
+
+- **Import:** `@buildaharness/runtime`: `fingerprintPassage`, `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink`, `withPassage`, `recheckPassage`, `acceptNewPassage`, `renderSources`, `documentFormatForFile`, `sourceKindForFile`, `DEFAULT_SOURCES_BUDGET_CHARS`
+- **Types:** `LineRange`, `PassageSource`, `Freshness`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a range or link that does not read is a result of nothing.
+- **Limits:** The app fetches pages and files and stores the sources; this part only holds the rules. The fingerprint algorithm is part of the stored data and does not change.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `fingerprintPassage` | A short stable hash of a passage that detects change; runs of white space are equal. | passage: string | string |
+| `parseLineRange` | A line range from typed text like "40-60", "L40-L60" or "lines 40 to 60"; the numbers only. | text: string | from: number, to: number |
+| `sliceLines` | Only the given lines (1-based, inclusive) of a text. | text: string, range: object | string |
+| `parseRepoFileLink` | A GitHub file link as the raw address, the path and the line range of an #L fragment, or nothing. | address: string | rawUrl: string, path: string, lines?: object |
+| `withPassage` | The source with a newly read text stored (cut to the lines it keeps), fingerprinted and current. | text: string, now: string | none |
+| `recheckPassage` | The result of reading again: same fingerprint is current, different is changed (the stored passage stays), unreadable is unreachable. | now: string | none |
+| `acceptNewPassage` | The person accepts the newly read text: it replaces the stored passage and the fingerprint. | passage: string, now: string | none |
+| `renderSources` | The sources as text for a model, each cut to its share of a budget, every passage wrapped as untrusted except the kinds that are the person's own words; empty when none has text. | budget?: number | string |
+
+### Usage note
+
+`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
 
 ## parts.text_anchor
 
@@ -1699,6 +2038,34 @@ const saved = await persistPausedLoop(out.result, { store, key: (id) => `loop-pe
 - **Ports:** `llm`, `tools`, `gate(call)` (allow, deny, require_approval; usually the tool gate over the control plane), `execute(call)`, `stage` (calls that pause for approval, and calls a backend already staged), `hooks` (reporting, trace, outcome recording), `callOptions` (model and backend gate hooks, passed straight to the client). Pause storage is `persistPausedLoop` over any `{ set }` store.
 - **Not this:** what a tool is (names, running, staging kinds, source quoting) and the pending-state format stay the app's. Held by the differential snapshots in `packages/aielia/src/agent-loop.differential.test.ts`; support is `missing` in all four frameworks.
 
+## parts.turn_sequencer
+
+The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn.
+
+- **Import:** `@buildaharness/runtime`: `runTurnStages`, `checkTurn`, `turnPauses`, `proceedTurn`, `finishTurn`, `addUsage`, `createUsageAccumulator`, `TurnSequencerError`
+- **Types:** `TurnDesign`, `TurnStageSpec`, `TurnStageOutcome`, `TurnStageHandlers`, `TurnRun`, `UsageAccumulator`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A design that does not match its functions, or a turn no stage finishes, throws TurnSequencerError before or after the stages; an error of a stage is rethrown unchanged. Throws: `TurnSequencerError`.
+- **Limits:** The stages and their working state are the app's; the part runs them in order and does nothing else (no tracing, no abort check between stages, no retry). Clean-up that must run on an error belongs inside the stage. Exports to a framework do not carry it (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `runTurnStages` | Run the stages in order until one finishes the turn. | design: object | result?: object, stage?: string, ran?: array<string> |
+| `checkTurn` | What is wrong with a design and its functions. | design: object | array |
+| `turnPauses` | The statuses at which a turn may stop to wait. | design: object | array |
+| `proceedTurn` | A stage's answer: go on to the next stage. |  |  |
+| `finishTurn` | A stage's answer: finish the turn with this result. |  |  |
+| `addUsage` | A usage total plus one call's usage. | usage: object | inputTokens: number, outputTokens: number, costUsd?: number, cachedInputTokens?: number |
+| `createUsageAccumulator` | A running usage total for one turn. |  | UsageAccumulator |
+
+### Usage note
+
+`runTurnStages(design, handlers, state)` runs `design.stages` (`{ id, pauses? }`) in order. Each handler is `async (state) => proceedTurn() | finishTurn(result)`; it may change `state` for later stages. An error is rethrown unchanged; a turn no stage finishes throws `TurnSequencerError`. `checkTurn` lists the mismatches between design and handlers (run first), `turnPauses` the statuses where a turn may wait.
+
+- `createUsageAccumulator()` and `addUsage(base, usage)` add the usage of a turn's model calls (cost and cached tokens appear once reported).
+- No tracing, abort check or retry between stages: clean-up that must run on an error belongs inside the stage. Support in the four frameworks: missing.
+
 ## parts.url_provenance
 
 Remembers which URLs the user typed, for a host that lets only those be fetched.
@@ -1744,6 +2111,32 @@ const json = articleFormat.write(value)             // plain JSON stamped with t
 - **Unknown fields** are kept unless `keepUnknown: false` (an app whose stored form has always dropped them keeps that).
 - `olderWithoutStep: 'accept'` reads an older version that has no step as it is, keeping its stored version; the default refuses it.
 - `messages` replaces the wording of any refusal, so an app keeps the sentences its tests pin.
+
+## parts.versions
+
+Saved versions of a text (snapshots): add one under retention rules (a kind of snapshot and how many of the newest to keep; published ones are kept for ever), restore an older one after saving the present state first, rename, and the line, word and display diffs between texts. Restoring may wait for an approval (a feature, off by default) that shows the version and is bound to the text it will replace.
+
+- **Import:** `@buildaharness/runtime`: `addSnapshot`, `restoreVersion`, `relabelSnapshot`, `freezeDeep`, `frozenCopy`, `stageRestore`, `restoreApproved`, `RESTORE_NEEDS_APPROVAL`, `diffLines`, `isLargeChange`, `inlineDiff`, `diffForDisplay`
+- **Types:** `RetentionRule`, `RestoreResult`, `StagedRestore`, `DiffLine`, `InlinePart`, `DisplayLine`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A version that does not exist is a result with a reason; nothing throws.
+- **Limits:** Pure: lists go in and come out; the app stores them and decides what a snapshot holds and what carries over on a restore. The approval of a restore is the app's, bound to the staged fingerprint; the feature RESTORE_NEEDS_APPROVAL is off unless the person turns it on.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `addSnapshot` | Add a snapshot, then drop for each rule the oldest matching ones beyond its maximum; a snapshot no rule matches is kept. |  | array |
+| `restoreVersion` | Make an older snapshot the working state; the present state is added first as a snapshot the app made, under the same retention. | index: number | ok: boolean, working?: any, list?: array, from?: any, reason?: string |
+| `relabelSnapshot` | Change a snapshot's label; empty removes it. | index: number, label: string | ok: boolean, list?: array, reason?: string |
+| `stageRestore` | What an approval of a restore shows and signs: the version and a fingerprint bound to it and to the present text. | index: number, presentText: string | ok: boolean, staged?: object, reason?: string |
+| `restoreApproved` | True only when the fingerprint is the one staged for this version and this present text. | index: number, presentText: string, fingerprint?: string | boolean |
+| `diffLines` | Line diff of two texts by longest common subsequence. | before: string, after: string | array |
+| `isLargeChange` | True when at least 5 lines changed and 40% of the longer text. | before: string, after: string | boolean |
+| `inlineDiff` | The words of a line changed into the words of another, or nothing when they have too little in common. | before: string, after: string | array |
+
+### Usage note
+
+Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drops, for each `RetentionRule { match, max }`, the oldest matching ones beyond `max`; a snapshot no rule matches (a published one) is kept for ever. `restoreVersion(list, index, { present, rules, restore })` makes an older snapshot the working state: the app builds `present` (the state now, labelled by the app) and says in `restore` what carries over; `present` is added first under the same retention, nothing is rewritten, and an unknown index is `{ ok: false, reason: 'No version N.' }`. `relabelSnapshot`, `freezeDeep` and `frozenCopy` (a snapshot cannot change afterwards). `diffLines`, `isLargeChange` (5 changed lines and 40% of the longer text), `inlineDiff` and `diffForDisplay` are the text diffs. Restore approval: the feature `RESTORE_NEEDS_APPROVAL` (`restoreNeedsApproval`, default off); when the app turns it on, `stageRestore(list, index, presentText)` gives what to show and a fingerprint bound to the version and the text it will replace, and `restoreApproved(...)` is true only for that fingerprint. What a snapshot holds is the app's type. Stored form is the app's; Write keeps its `versions/NNNN.json`.
 
 ## parts.web_address
 

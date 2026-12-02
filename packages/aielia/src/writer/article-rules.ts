@@ -1,3 +1,4 @@
+import { checkCurrency, freezeDeep } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Link, Section, Source, SourceStatus } from './article-model.js'
 
 /**
@@ -17,14 +18,8 @@ export type Refusal = { ok: false; reason: string }
 export function effectiveSourceStatus(claim: Claim, sources: readonly Source[]): SourceStatus {
   const checked: SourceStatus[] = ['supported', 'partly_supported', 'not_supported', 'contradicted']
   if (!checked.includes(claim.sourceStatus)) return claim.sourceStatus
-  const check = claim.check
-  if (!check || check.claimText !== claim.quote) return 'not_checked'
-  for (const [id, fingerprint] of Object.entries(check.sourceFingerprints)) {
-    const src = sources.find((s) => s.id === id)
-    if (!src || src.fingerprint !== fingerprint) return 'stale'
-    if (src.freshness === 'changed' || src.freshness === 'unreachable') return 'stale'
-  }
-  return claim.sourceStatus
+  const current = checkCurrency(claim, claim.check, sources)
+  return current === 'current' ? claim.sourceStatus : current
 }
 
 /** Changing a claim's text resets its check result. */
@@ -130,14 +125,6 @@ export interface Snapshot {
   readonly markdown: string
   readonly meta: ArticleMeta
   readonly readiness: Readiness
-}
-
-function freezeDeep<T>(value: T): T {
-  if (value && typeof value === 'object') {
-    for (const v of Object.values(value as object)) freezeDeep(v)
-    Object.freeze(value)
-  }
-  return value
 }
 
 /** A snapshot is a frozen deep copy: later edits to the working article cannot change it. */

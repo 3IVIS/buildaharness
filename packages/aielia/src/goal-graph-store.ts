@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { createKeyedRecordStore, type KeyedRecordStore, type MemoryAdapter } from '@buildaharness/runtime'
+import {
+  createKeyedRecordStore, createGoalTreeStore, getActiveThread as sharedGetActiveThread, tasksForGoal as sharedTasksForGoal, readyThreads as sharedReadyThreads,
+  mintConcurrentReadyThread as sharedMint, abandonThread as sharedAbandon, addThreadSuggestions as sharedAddSuggestions,
+  type GoalTreeStore, type KeyedRecordStore, type MemoryAdapter, type NewGoalThreadInit,
+} from '@buildaharness/runtime'
 import { loadPlanRecord, type PlanFsPersistence, type PlanRecord } from './plan-store.js'
 
 // Storage-taxonomy note (Phase 1 of plans/hierarchical_goal_tree_and_steering_plan.html): this is
@@ -122,22 +126,6 @@ function goalGraphFileStore(fsPersistence: GoalGraphFsPersistence): KeyedRecordS
   })
 }
 
-async function writeGoalGraphFile(fsPersistence: GoalGraphFsPersistence, sessionId: string, record: GoalGraphRecord): Promise<void> {
-  try {
-    await goalGraphFileStore(fsPersistence).put(sessionId, record)
-  } catch (err) {
-    console.error(`goal-graph-store: writing goal graph file for session ${sessionId} failed:`, err)
-  }
-}
-
-async function readGoalGraphFile(fsPersistence: GoalGraphFsPersistence | undefined, sessionId: string): Promise<GoalGraphRecord | undefined> {
-  if (!fsPersistence) return undefined
-  const read = await goalGraphFileStore(fsPersistence).get(sessionId)
-  if (read.status === 'ok') return read.value
-  if (read.status === 'corrupt') console.error(`goal-graph-store: reading goal graph file for session ${sessionId} failed:`, read.error)
-  return undefined
-}
-
 /**
  * Maps a `PlanRecord`'s `mode` to the new scheduler-facing `status` for the single thread it
  * migrates into. `active` keeps live continuity (`ACTIVE`, unchanged focus); `drafting`/
@@ -198,150 +186,99 @@ export function createGoalGraphRecordFromPlanRecord(plan: PlanRecord): GoalGraph
 }
 
 /**
- * R2's O(1) locatability primitive, live as of Phase 4: the currently-focused thread, found by a
- * direct field lookup (`activeThreadId`), never a graph traversal. Defensive about a transient
- * inconsistency Phase 4 can produce (see goal-graph-reconcile.ts): a NEW_GOAL/CANCEL_CURRENT
- * steering message can pause/abandon the thread `activeThreadId` still points at, ahead of Phase
- * 5's Scheduler ever reassigning that pointer (INV-39 — only the Scheduler writes it) — so this
- * only returns a thread whose own `status` is still genuinely `ACTIVE`, not just pointed-at.
+ * Makes this app's thread record from what the shared goal tree part knows of a new one. Key order is the stored file's.
+ */
+export function newGoalThread(init: NewGoalThreadInit): GoalThread {
+  return {
+    id: init.id,
+    status: init.status,
+    relationToSiblings: init.relationToSiblings,
+    siblingIds: init.siblingIds,
+    templateName: null,
+    successCriteria: init.description,
+    rationale: init.description,
+    tasks: [],
+    mode: init.mode,
+    executingOnPlan: false,
+    createdAt: init.now,
+    updatedAt: init.now,
+  }
+}
+
+/**
+ * R2's O(1) locatability primitive: the currently-focused thread, found by a direct field lookup (`activeThreadId`), and only
+ * when its own `status` is still `ACTIVE` (shared part `goal_tree`).
  */
 export function getActiveThread(record: GoalGraphRecord): GoalThread | null {
-  if (!record.activeThreadId) return null
-  const thread = record.threads.find((t) => t.id === record.activeThreadId)
-  return thread && thread.status === 'ACTIVE' ? thread : null
+  return sharedGetActiveThread(record)
 }
 
-/** R2's task→goal parent-link query — every task belonging to `goalId`, a direct field filter, never a traversal. */
+/** R2's task→goal parent-link query — every task belonging to `goalId`. */
 export function tasksForGoal(record: GoalGraphRecord, goalId: string): GoalTaskRecord[] {
-  const thread = record.threads.find((t) => t.id === goalId)
-  return thread ? thread.tasks : []
+  return sharedTasksForGoal(record, goalId)
 }
 
-/**
- * Every thread the Scheduler could hand focus to right now (Phase 5): READY, and not mid-Tier-2
- * drafting or awaiting approval (INV-40). A drafting thread's `status` is READY (see
- * createGoalThreadFromPlanRecord / mintConcurrentReadyThread), so the exclusion has to look at
- * `mode`, not just `status` — until 2026-09-23 this filtered on status alone, which quietly made
- * INV-40 false: a thread minted by a NEW_GOAL steering message (mode 'drafting') was eligible for
- * focus. The identity matcher (goal-thread-identity.ts) is what adopts such a thread, by matching
- * a real turn to it and promoting its mode to 'active'.
- */
+/** Every thread the Scheduler could hand focus to right now: READY, and not mid-drafting or awaiting approval (INV-40). */
 export function readyThreads(record: GoalGraphRecord): GoalThread[] {
-  return record.threads.filter((t) => t.status === 'READY' && t.mode !== 'drafting' && t.mode !== 'awaiting_approval')
+  return sharedReadyThreads(record)
 }
 
 /**
- * R4's NEW_GOAL branch (both IMMEDIATE and DEFERRED collapse to this in Phase 4 — see
- * check-caller-updates.ts's cancel_current sibling doc comment and the plan's resolved
- * "ACTIVE-pointer write authority" decision: Tier-1 never writes `activeThreadId` itself, it only
- * pauses the old thread and mints the new one READY; Phase 5's Scheduler decides what becomes
- * ACTIVE next). `pauseThreadId`, when given and currently ACTIVE, transitions to PAUSED and is
- * linked to the new thread as a `concurrent` sibling (R3) — never `alternative`, since a NEW_GOAL
- * is a genuinely separate objective, not a competing guess at the same one.
+ * R4's NEW_GOAL branch: pauses `pauseThreadId` (when ACTIVE), links it as a `concurrent` sibling, mints the new thread READY in
+ * drafting mode. Never writes `activeThreadId` (INV-39). The logic is the shared part's.
  */
 export function mintConcurrentReadyThread(record: GoalGraphRecord, description: string, pauseThreadId?: string | null): GoalGraphRecord {
-  const now = new Date().toISOString()
-  const newId = crypto.randomUUID()
-  const newThread: GoalThread = {
-    id: newId,
-    status: 'READY',
-    relationToSiblings: pauseThreadId ? 'concurrent' : undefined,
-    siblingIds: pauseThreadId ? [pauseThreadId] : undefined,
-    templateName: null,
-    successCriteria: description,
-    rationale: description,
-    tasks: [],
-    mode: 'drafting',
-    executingOnPlan: false,
-    createdAt: now,
-    updatedAt: now,
-  }
-  const threads = record.threads.map((t) => {
-    if (t.id !== pauseThreadId) return t
-    const siblingIds = [...(t.siblingIds ?? []), newId]
-    return { ...t, status: t.status === 'ACTIVE' ? ('PAUSED' as const) : t.status, relationToSiblings: 'concurrent' as const, siblingIds, updatedAt: now }
-  })
-  return { ...record, threads: [...threads, newThread], updatedAt: now }
+  return sharedMint(record, description, pauseThreadId, newGoalThread)
 }
 
 /** R4's CANCEL_CURRENT branch — marks a thread ABANDONED. Kept for audit trail, never removed from `threads`. */
 export function abandonThread(record: GoalGraphRecord, threadId: string): GoalGraphRecord {
-  const now = new Date().toISOString()
-  const threads = record.threads.map((t) => (t.id === threadId ? { ...t, status: 'ABANDONED' as const, updatedAt: now } : t))
-  return { ...record, threads, updatedAt: now }
+  return sharedAbandon(record, threadId)
+}
+
+function goalGraphStore(memory: MemoryAdapter, fsPersistence?: GoalGraphFsPersistence): GoalTreeStore<GoalGraphRecord> {
+  return createGoalTreeStore<GoalGraphRecord>({
+    memory,
+    memoryKey: goalGraphKey,
+    files: fsPersistence ? goalGraphFileStore(fsPersistence) : undefined,
+    parse: (value) => GoalGraphRecordSchema.parse(value),
+    // A session that predates the goal graph has a plan record: it becomes the one thread of a graph, once.
+    migrateLegacy: async (sessionId) => {
+      const legacyPlan = await loadPlanRecord(memory, sessionId, fsPersistence)
+      return legacyPlan ? createGoalGraphRecordFromPlanRecord(legacyPlan) : null
+    },
+    logPrefix: 'goal-graph-store',
+    noun: 'goal graph',
+  })
 }
 
 export async function saveGoalGraphRecord(memory: MemoryAdapter, sessionId: string, record: GoalGraphRecord, fsPersistence?: GoalGraphFsPersistence): Promise<void> {
-  if (fsPersistence) await writeGoalGraphFile(fsPersistence, sessionId, record)
-  await memory.set(goalGraphKey(sessionId), record)
+  await goalGraphStore(memory, fsPersistence).save(sessionId, record)
 }
 
 /**
  * Removes `sessionId`'s goal graph from memory and, when configured, its JSON file (the file wins over the memory record on load, so
  * deleting only the record would bring the old goals straight back). Used when a conversation ends: a fresh conversation must not keep
- * the old one's goals or the next steps saved on them. Never throws.
+ * the old one's goals or the next steps saved on them. Never throws on the file.
  */
 export async function deleteGoalGraphRecord(memory: MemoryAdapter, sessionId: string, fsPersistence?: GoalGraphFsPersistence): Promise<void> {
-  await memory.delete(goalGraphKey(sessionId))
-  if (!fsPersistence) return
-  try {
-    await goalGraphFileStore(fsPersistence).remove(sessionId)
-  } catch (err) {
-    console.error(`goal-graph-store: removing goal graph file for session ${sessionId} failed:`, err)
-  }
+  await goalGraphStore(memory, fsPersistence).remove(sessionId)
 }
 
 /**
- * Loads `sessionId`'s goal graph, migrating a pre-existing `PlanRecord` in place the first time
- * this is called for a session that predates this mechanism (P5-equivalent non-destructive
- * discipline — same as `migrateFact`/`migratePlanRecord`: the old record's data is never silently
- * dropped, just re-shaped and persisted once under the new key). Every call after that first one
- * finds the migrated `GoalGraphRecord` directly and never re-touches the legacy `PlanRecord`.
- *
- * When `fsPersistence` is configured and its goal-graph JSON file exists, that file wins over the
- * Dexie/State-tier record, mirroring `loadPlanRecord`'s own fs-file-wins-then-reconcile behavior
- * (INV-33's discipline, applied here too: the result is written back into `memory` so the two
- * never stay silently split).
+ * Loads `sessionId`'s goal graph, migrating a pre-existing `PlanRecord` in place the first time this is called for a session that
+ * predates this mechanism (the old record's data is never dropped, just re-shaped and persisted once). When `fsPersistence` is
+ * configured and its JSON file exists, that file wins over the memory record and is written back into `memory` so the two never
+ * stay split (INV-33's discipline).
  */
 export async function loadGoalGraphRecord(memory: MemoryAdapter, sessionId: string, fsPersistence?: GoalGraphFsPersistence): Promise<GoalGraphRecord | null> {
-  const fromFile = await readGoalGraphFile(fsPersistence, sessionId)
-  if (fromFile !== undefined) {
-    await memory.set(goalGraphKey(sessionId), fromFile)
-    return fromFile
-  }
-
-  const stored = (await memory.get(goalGraphKey(sessionId))) as GoalGraphRecord | undefined
-  if (stored) return GoalGraphRecordSchema.parse(stored)
-
-  const legacyPlan = await loadPlanRecord(memory, sessionId, fsPersistence)
-  if (!legacyPlan) return null
-
-  const migrated = createGoalGraphRecordFromPlanRecord(legacyPlan)
-  await saveGoalGraphRecord(memory, sessionId, migrated, fsPersistence)
-  return migrated
+  return goalGraphStore(memory, fsPersistence).load(sessionId)
 }
 
 /**
- * Appends advisory `suggestions` to `threadId`, skipping any whose description (case-insensitive,
- * trimmed) the thread already carries — proposing again for the same DONE thread must not stack
- * duplicates. `session_only` suggestions are dropped here (low confidence is advisory for the turn
- * that produced it, never persisted). A `threadId` not present in `record.threads` is a no-op.
+ * Appends advisory `suggestions` to `threadId`, skipping any whose description (case-insensitive, trimmed) the thread already
+ * carries. `session_only` suggestions are dropped. A `threadId` not present is a no-op.
  */
 export function addThreadSuggestions(record: GoalGraphRecord, threadId: string, suggestions: ThreadSuggestion[]): GoalGraphRecord {
-  const persistable = suggestions.filter((sg) => sg.promotion !== 'session_only')
-  if (persistable.length === 0) return record
-  const stamp = new Date().toISOString()
-  const threads = record.threads.map((t) => {
-    if (t.id !== threadId) return t
-    const existing = t.suggestions ?? []
-    const seen = new Set(existing.map((sg) => sg.description.trim().toLowerCase()))
-    const fresh = persistable.filter((sg) => {
-      const key = sg.description.trim().toLowerCase()
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    return fresh.length === 0 ? t : { ...t, suggestions: [...existing, ...fresh], updatedAt: stamp }
-  })
-  return { ...record, threads, updatedAt: stamp }
+  return sharedAddSuggestions(record, threadId, suggestions)
 }

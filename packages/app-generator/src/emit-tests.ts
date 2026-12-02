@@ -56,7 +56,7 @@ export function casesTestFile(m: Model, actions: ActionCode[], header: string): 
   code.push('/** The app as a case drives it: actions by name, the pending decision answered by choice, the kept records read back from the data folder. */')
   code.block('function target(env: CaseEnv): CaseTarget {', () => {
     code.push(m.usesMailbox ? `const { config } = settings.resolve({ ...${rootsOf(m, 'env.root')}, ...env.config } as never)` : `const { config } = settings.resolve(${rootsOf(m, 'env.root')})`)
-    code.push(`const app = createApp(config, { fs: env.fs, dataDir: DATA, settings: createMemorySettingsStore(), client: env.model${m.usesMailbox ? ', mailbox: { provider: () => { if (!env.mailbox) throw new Error("the case has no mailbox"); return env.mailbox } }' : ''} })`)
+    code.push(`const app = createApp(config, { fs: env.fs, dataDir: DATA, settings: createMemorySettingsStore()${m.hasModel ? ', client: env.model' : ''}${m.usesMailbox ? ', mailbox: { provider: () => { if (!env.mailbox) throw new Error("the case has no mailbox"); return env.mailbox } }' : ''} })`)
     if (m.hasDecisions) code.push('let pending: Decision | undefined', 'let decided = ' + "''" + ' // the design\'s name of the decision that is pending')
     code.blank()
     code.block('async function finish(job: ReturnType<typeof app.session.start>): Promise<Awaited<typeof job.done>> {', () => {
@@ -77,10 +77,10 @@ export function casesTestFile(m: Model, actions: ActionCode[], header: string): 
           code.push("if (!pending) throw new Error('nothing is waiting for a decision')", 'const d = pending', 'pending = undefined')
           code.push("const outcome = await finish(app.session.resolve(d.id, { choice: choice as 'approve' | 'decline', fingerprint: d.fingerprint }))")
           code.push("if (outcome.status === 'failed') return { [decided]: outcome.retryable ? 'refused:changed' : 'refused' }", "if (outcome.status !== 'done') return { [decided]: 'stopped' }")
-          code.push('const r = outcome.result as { declined?: boolean; moved?: string[]; failed?: { id: string; reason: string }[]; restored?: string[]; conflicts?: { id: string; reason: string }[] }')
+          code.push('const r = outcome.result as { declined?: boolean; moved?: string[]; failed?: { id: string; reason: string }[]; restored?: string[]; sent?: string[]; changed?: string[]; conflicts?: { id: string; reason: string }[] }')
           code.push("if (r.declined) return { [decided]: 'declined' }")
           code.block('return {', () => {
-            code.push("...Object.fromEntries((r.moved ?? []).map((id) => [id, 'moved'])),", "...Object.fromEntries((r.restored ?? []).map((id) => [id, 'restored'])),", '...Object.fromEntries([...(r.failed ?? []), ...(r.conflicts ?? [])].map((f) => [f.id, f.reason])),')
+            code.push("...Object.fromEntries((r.moved ?? []).map((id) => [id, 'moved'])),", "...Object.fromEntries((r.restored ?? []).map((id) => [id, 'restored'])),", "...Object.fromEntries((r.sent ?? []).map((id) => [id, 'sent'])),", "...Object.fromEntries((r.changed ?? []).map((id) => [id, 'changed'])),", '...Object.fromEntries([...(r.failed ?? []), ...(r.conflicts ?? [])].map((f) => [f.id, f.reason])),')
           })
         }, '},')
       }

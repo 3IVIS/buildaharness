@@ -1,0 +1,70 @@
+// One turn of a chat app: reading what the message asks for, the order of the stages, and checking the finished reply.
+import { bool, code, effects, list, num, obj, oneOf, optional, part, port, reports, RUNTIME, str, note } from './schema'
+
+const usage = obj({ inputTokens: num, outputTokens: num, costUsd: num, cachedInputTokens: num }, ['inputTokens', 'outputTokens'])
+
+export const turnParts = [
+  part({
+    id: 'parts.intent_classifier',
+    description: 'Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['classifyIntent', 'failSafeRisk', 'buildIntentPrompt', 'toTaskRiskLevel', 'readIndexList', 'readTrimmedStrings', 'readOneOf', 'hasDependencyCycle', 'sanitizeTaskDependencies'], types: ['IntentRequest', 'IntentRiskLevel', 'TaskRiskLevel'] },
+    operations: [
+      { export: 'classifyIntent', description: 'One model call: the classification, or the safe answer.', input: obj({ message: str, model: str }, ['message']), code: [code('client', 'The model.', 'ILLMClient'), code('system', 'The prompt, or a function that builds it.'), code('schema', 'The JSON schema of the answer.'), code('read', 'Turns the parsed answer into the classification; null means not usable.'), code('failSafe', 'The classification to use when nothing usable came back.'), optional('onUsage', 'Receives the model usage.'), optional('signal', 'Aborting throws instead of answering.')] },
+      { export: 'failSafeRisk', description: 'The risk fields of a failed classification: unknown, approval required.', input: obj({ reason: str }, ['reason']), code: [optional('cause', 'The error, added to the reason.'), optional('explain', 'Words for the error.')], output: obj({ riskLevel: oneOf('UNKNOWN'), riskReason: str, requiresApproval: bool }) },
+      { export: 'buildIntentPrompt', description: 'The system prompt followed by the notes that depend on this message.', input: obj({ system: str, context: str }, ['system', 'context']), code: [], output: str },
+      { export: 'toTaskRiskLevel', description: 'The risk level a task graph knows: unknown becomes high.', input: obj({ riskLevel: oneOf('LOW', 'MEDIUM', 'HIGH', 'UNKNOWN') }, ['riskLevel']), code: [], output: oneOf('LOW', 'MEDIUM', 'HIGH') },
+      { export: 'readIndexList', description: 'Each whole number from 1 to max once; anything else dropped.', input: obj({ value: obj(), max: num }, ['value', 'max']), code: [], output: list(num) },
+      { export: 'readTrimmedStrings', description: 'Non-blank strings, trimmed, at most limit.', input: obj({ value: obj(), limit: num }, ['value', 'limit']), code: [], output: list(str) },
+      { export: 'readOneOf', description: 'The value when it is one of the allowed ones, else the fallback.', input: obj({ value: str, fallback: str }, ['value', 'fallback']), code: [code('allowed', 'The allowed values.')], output: str },
+      { export: 'hasDependencyCycle', description: 'Whether following dependencies from some task comes back to it.', input: obj({ tasks: list(obj({ id: str, depends_on: list(str) })) }, ['tasks']), code: [], output: bool },
+      { export: 'sanitizeTaskDependencies', description: 'A model task list made safe for a task graph: first of a repeated id, no dangling or self dependency, listed order on a cycle.', input: obj({ tasks: list(obj({ id: str, depends_on: list(str) })) }, ['tasks']), code: [], output: list(obj({ id: str, depends_on: list(str) })) },
+    ],
+    ports: [port('client', 'ILLMClient', 'The model; its callChatStructured gets the schema.')],
+    modelCalls: '1',
+    effects: effects('none'),
+    failure: reports('Never throws for a model or reading failure: the app\'s safe answer is returned. A stop (an aborted signal) throws TurnAbortedError.', [], ['TurnAbortedError']),
+    limits: 'The prompt, the fields, what a failed classification looks like beyond its risk, and what each field means to the app are the app\'s. A stalled call is retried by the client\'s own policy, not here. Exports to a framework do not carry it yet (support is missing).',
+    docs: note('Intent classifier'),
+  }),
+  part({
+    id: 'parts.reply_audit',
+    description: 'Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['auditReply', 'replyAuditNotice', 'auditRetryNudge', 'createActionRecordFormat', 'ReplyAuditError', 'CLEAN_AUDIT', 'NON_ANSWER_CHECK_MAX_CHARS', 'AUDIT_NUDGE_PREFIX'], types: ['ReplyAudit', 'ReplyAuditInput', 'ReplyAuditPrompts', 'ActionRecordFormat'] },
+    operations: [
+      { export: 'auditReply', description: 'The audit of one reply.', input: obj({ input: obj({ userMessage: str, reply: str, actions: list(str), sourcesRead: list(str), lookupUnavailable: bool }, ['userMessage', 'reply', 'actions', 'sourcesRead', 'lookupUnavailable']) }, ['input']), code: [code('llmClient', 'The model.', 'ILLMClient'), code('prompts', 'The app\'s two prompts: audit and responds.', 'ReplyAuditPrompts'), optional('options', 'model, onUsage, checkNonAnswer.')], returns: 'ReplyAudit', output: obj({ claimsUnrecordedWork: bool, promisesWorkNotDone: bool, unverifiedOutsideFacts: bool, contradictsCommandOutput: bool, contradictsRecordedWork: bool, leaksSelfCorrection: bool, nonAnswer: bool }) },
+      { export: 'replyAuditNotice', description: 'The user-facing lines for what the audit found; nothing when it found nothing.', input: obj({ audit: obj(), actions: list(str) }, ['audit', 'actions']), code: [], output: str },
+      { export: 'auditRetryNudge', description: 'The message for the one automatic retry, or nothing when the reply needs none.', input: obj({ audit: obj(), recorded: list(str), userMessage: str }, ['audit', 'recorded']), code: [], output: str },
+      { export: 'createActionRecordFormat', description: 'The write, find and strip functions for the app\'s action-record marker.', input: obj({ marker: str }, ['marker']), code: [], returns: 'ActionRecordFormat' },
+    ],
+    ports: [port('llmClient', 'ILLMClient', 'The model.'), port('prompts', 'ReplyAuditPrompts', 'The two prompts, the app\'s wording of what a good reply is.')],
+    modelCalls: '2-3',
+    effects: effects('none'),
+    failure: reports('A model or reading failure counts as no vote; fewer than two usable audit answers give a clean audit. Without the `actions` list it throws.', [], ['ReplyAuditError']),
+    limits: 'It reports; showing the notice and running the retry turn are the app\'s. The prompts, the marker and the wording of the notice are fixed by the app\'s stored format and tests. Exports to a framework do not carry it yet (support is missing).',
+    docs: note('Reply audit'),
+  }),
+  part({
+    id: 'parts.turn_sequencer',
+    description: 'The order of one turn as data: a list of stages that run in order, each a function of the turn\'s working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['runTurnStages', 'checkTurn', 'turnPauses', 'proceedTurn', 'finishTurn', 'addUsage', 'createUsageAccumulator', 'TurnSequencerError'], types: ['TurnDesign', 'TurnStageSpec', 'TurnStageOutcome', 'TurnStageHandlers', 'TurnRun', 'UsageAccumulator'] },
+    operations: [
+      { export: 'runTurnStages', description: 'Run the stages in order until one finishes the turn.', input: obj({ design: obj({ stages: list(obj({ id: str, pauses: list(str) }, ['id'])) }, ['stages']) }, ['design']), code: [code('handlers', 'The stage functions by stage id.', 'TurnStageHandlers'), code('state', 'The working state handed from stage to stage.')], output: obj({ result: obj(), stage: str, ran: list(str) }), returns: 'TurnRun' },
+      { export: 'checkTurn', description: 'What is wrong with a design and its functions.', input: obj({ design: obj() }, ['design']), code: [code('handlers', 'The stage functions.')], output: list(str) },
+      { export: 'turnPauses', description: 'The statuses at which a turn may stop to wait.', input: obj({ design: obj() }, ['design']), code: [], output: list(str) },
+      { export: 'proceedTurn', description: 'A stage\'s answer: go on to the next stage.', input: obj(), code: [] },
+      { export: 'finishTurn', description: 'A stage\'s answer: finish the turn with this result.', input: obj(), code: [code('result', 'The turn\'s result.')] },
+      { export: 'addUsage', description: 'A usage total plus one call\'s usage.', input: obj({ usage }, ['usage']), code: [optional('base', 'The total so far.')], output: usage },
+      { export: 'createUsageAccumulator', description: 'A running usage total for one turn.', input: obj(), code: [optional('initial', 'The starting total.')], returns: 'UsageAccumulator' },
+    ],
+    effects: effects('none'),
+    failure: reports('A design that does not match its functions, or a turn no stage finishes, throws TurnSequencerError before or after the stages; an error of a stage is rethrown unchanged.', [], ['TurnSequencerError']),
+    limits: 'The stages and their working state are the app\'s; the part runs them in order and does nothing else (no tracing, no abort check between stages, no retry). Clean-up that must run on an error belongs inside the stage. Exports to a framework do not carry it (support is missing).',
+    docs: note('Turn sequencer'),
+  }),
+]

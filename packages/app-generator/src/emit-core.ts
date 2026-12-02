@@ -4,6 +4,7 @@ import type { DesignJudgement, DesignSetting } from '@buildaharness/flow-spec/de
 import type { ActionCode } from './flow.js'
 import { neededFeatures } from './emit-features.js'
 import type { JudgementInfo, Model, MoveInfo } from './model.js'
+import { MAIL_DECISIONS_IMPORT, MAIL_DECISIONS_LINE, mailApprovalsImport, mailApprovalsKinds, mailApprovalsParam } from './emit-mail-decisions.js'
 import { MAIL_JUDGEMENT_PARTS, mailJudgementImports, mailJudgementSignature, readsMail } from './emit-mail-judgement.js'
 import { Lines, camel, importsUsed, longString, member, pascal, prop, str, type ImportCandidate } from './text.js'
 
@@ -305,7 +306,7 @@ export function approvalsFile(m: Model, header: string): string {
   const moves = [...m.moves.values()]
   const code = new Lines()
   code.push('/** Only `approve` of these applies a move or an undo, and only the screen or command line holds it. */')
-  code.block(`export function createAppApprovals(fs: FsBackend, pendingDir: string, movers: { ${moves.map((mv) => `${mv.mover}: FileMover`).join('; ')} }): Approvals {`, () => {
+  code.block(`export function createAppApprovals(fs: FsBackend, pendingDir: string, ${moves.length ? 'movers' : '_movers'}: { ${moves.map((mv) => `${mv.mover}: FileMover`).join('; ')} }${mailApprovalsParam(m)}): Approvals {`, () => {
     code.block('return createApprovals({', () => {
       code.push('store: fileStore(fs, pendingDir),')
       code.block('kinds: {', () => {
@@ -313,10 +314,11 @@ export function approvalsFile(m: Model, header: string): string {
           code.push(`${prop(mv.name)}: movers.${mv.mover}.moveKind,`)
           if (mv.undoName) code.push(`${prop(mv.undoName)}: movers.${mv.mover}.undoKind,`)
         }
+        code.push(...mailApprovalsKinds(m))
       }, '},')
     }, '})')
   })
-  return finish(header, code.toString(), [rt('createApprovals'), rt('fileStore'), rt('Approvals', true), rt('FileMover', true), rt('FsBackend', true)])
+  return finish(header, code.toString(), [rt('createApprovals'), rt('fileStore'), rt('Approvals', true), rt('FileMover', true), rt('FsBackend', true), mailApprovalsImport])
 }
 
 // -- the app --------------------------------------------------------------------------------------------------------------------
@@ -344,7 +346,8 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     if (records.length || movers.length) code.push('const adapter = dataAdapter(platform)')
     for (const r of records) code.push(`const ${camel(r)}Store = adapterRecordStore<${recordType(r)}>(adapter, ${str(`${r}:`)})`)
     for (const mv of movers) code.push(`const ${mv.mover} = ${mv.create}(fs, ${m.ports.get(mv.def.port)!.rootFn}(config), adapter${mv.def.fingerprint === 'bytes' ? ', platform.fingerprint' : ''})`)
-    if (m.hasDecisions) code.push(`const approvals = createAppApprovals(fs, ${'`${platform.dataDir}/pending`'}, { ${movers.map((mv) => mv.mover).join(', ')} })`)
+    if (m.mails.size) code.push(MAIL_DECISIONS_LINE)
+    if (m.hasDecisions) code.push(`const approvals = createAppApprovals(fs, ${'`${platform.dataDir}/pending`'}, { ${movers.map((mv) => mv.mover).join(', ')} }${m.mails.size ? ', mail' : ''})`)
     if (m.hasModel) {
       const key = d.model!.key_setting
       code.blank()
@@ -411,6 +414,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     { module: './ports.js', name: 'Platform', type: true },
     { module: './settings.js', name: 'Config', type: true },
     { module: './decisions/approvals.js', name: 'createAppApprovals' },
+    MAIL_DECISIONS_IMPORT,
     { module: './features.js', name: 'createAppFeatures' },
     { module: './features.js', name: 'needing' },
     { module: './mailboxes.js', name: 'connectMailbox' },

@@ -893,6 +893,154 @@
                   "of"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "port": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The mailbox port the mail is in."
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "send"
+                  },
+                  "send_setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The boolean setting that lets the app send from this mailbox. It must default to off: the account's send switch is the owner's, and a yes to one message does not turn it on."
+                  },
+                  "delay_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3600,
+                    "description": "Seconds an approved message is held as a draft before it goes. Zero (the default) sends at once."
+                  }
+                },
+                "required": [
+                  "part",
+                  "needs",
+                  "port",
+                  "operation",
+                  "send_setting"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "port": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The mailbox port the mail is in."
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "organise"
+                  },
+                  "ceiling": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "description": "The most messages one request may change (at most 200)."
+                  },
+                  "irreversible": {
+                    "type": "boolean",
+                    "description": "Say so when no restore decision follows this one."
+                  }
+                },
+                "required": [
+                  "part",
+                  "needs",
+                  "port",
+                  "operation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "port": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The mailbox port the mail is in."
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "junk_move"
+                  },
+                  "ceiling": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "description": "The most messages one request may move (at most 200)."
+                  },
+                  "irreversible": {
+                    "type": "boolean",
+                    "description": "Say so when no restore decision follows this one."
+                  }
+                },
+                "required": [
+                  "part",
+                  "needs",
+                  "port",
+                  "operation"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "restore"
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "of": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The organise or junk_move decision this puts back. It restores the newest change of this session not yet undone, or the one asked for."
+                  }
+                },
+                "required": [
+                  "part",
+                  "operation",
+                  "needs",
+                  "of"
+                ],
+                "additionalProperties": false
               }
             ]
           },

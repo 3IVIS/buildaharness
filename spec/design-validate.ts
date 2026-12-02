@@ -7,7 +7,7 @@
  * steps that are shared parts. Anything else is refused, never approximated.
  */
 import { AppDesign } from './design-schema.js'
-import type { AppDesign as AppDesignType, DesignDecision, DesignFolderPort, DesignMailboxPort, DesignJudgement, DesignMoveDecision } from './design-schema.js'
+import type { AppDesign as AppDesignType, DesignDecision, DesignFolderPort, DesignMailboxPort, DesignJudgement, DesignMailDecision, DesignMoveDecision } from './design-schema.js'
 
 export interface DesignIssue {
   /** Where in the design: `actions.review.flow.nodes[2].config.judgement`. */
@@ -67,7 +67,13 @@ const stepTemplates = (part: CataloguePart): Record<string, CodegenEntry> =>
   Object.fromEntries((part.codegen ?? []).filter((c) => c.use === 'step').map((c) => [c.operation, c]))
 
 /** The decision template of a part, if it has one. */
-const decisionTemplate = (part: CataloguePart): CodegenEntry | undefined => (part.codegen ?? []).find((c) => c.use === 'decision')
+const MAIL_OPERATIONS = ['send', 'organise', 'junk_move', 'restore'] as const
+const isMailOperation = (operation: string): boolean => (MAIL_OPERATIONS as readonly string[]).includes(operation)
+/** The template for a decision's operation: a mail operation has its own (`decision.mail_<operation>`), every other uses the part's first. */
+const decisionTemplate = (part: CataloguePart, operation = 'move'): CodegenEntry | undefined => {
+  const all = (part.codegen ?? []).filter((c) => c.use === 'decision')
+  return isMailOperation(operation) ? all.find((c) => c.template === `decision.mail_${operation}`) : all.find((c) => !c.template.startsWith('decision.mail_'))
+}
 
 const CONFIG_WHAT: Record<string, string> = {
   folder_port: 'the name of a folder port',
@@ -548,12 +554,16 @@ class Checker {
     for (const [name, dec] of Object.entries(decisions)) {
       const at = `decisions.${name}`
       const part = this.partRef(dec.part, `${at}.part`)
-      const template = part && decisionTemplate(part)
+      const template = part && decisionTemplate(part, dec.operation)
       if (part && !template) this.bad(`${at}.part`, `"${part.id}" has no code template as a decision (available: ${this.templateParts('decision').join(', ')})`)
       if (part && template) {
         if (part.approval !== 'built_in') this.bad(`${at}.part`, `"${part.id}" is not an approval step, so a person would not see what it does first`)
         if (!part.operations.some((o) => o.export === template.operation)) this.bad(`${at}.part`, `"${part.id}" has no operation ${template.operation}`)
         this.requiredPorts(part, template.provides, `${at}.part`)
+      }
+      if (isMailOperation(dec.operation)) {
+        this.mailDecision(name, dec as DesignMailDecision, decisions)
+        continue
       }
       if (dec.operation === 'undo') {
         const of = decisions[dec.of]
@@ -561,10 +571,61 @@ class Checker {
         else if (of.operation !== 'move') this.bad(`${at}.of`, `"${dec.of}" is not a move: only a move has an undo`)
         continue
       }
-      this.moveDecision(name, dec)
+      const move = dec as DesignMoveDecision
+      this.moveDecision(name, move)
       const undone = Object.values(decisions).some((o) => o.operation === 'undo' && o.of === name)
-      if (!undone && !dec.irreversible) this.bad(at, 'this changes files and nothing undoes it. Add an undo decision with `of`, or say `irreversible: true`.')
+      if (!undone && !move.irreversible) this.bad(at, 'this changes files and nothing undoes it. Add an undo decision with `of`, or say `irreversible: true`.')
     }
+  }
+
+  /** What an action that puts up a mail decision takes: the properties by operation (all text), and whether each is required. */
+  private static readonly MAIL_INPUTS: Record<string, Record<string, boolean>> = {
+    send: { to: true, subject: true, body: true, cc: false, bcc: false, thread_id: false },
+    organise: { message_ids: true, change: true, folder: false },
+    junk_move: { message_ids: true },
+    restore: { action_id: false },
+  }
+  static readonly ORGANISE_CHANGES = ['move', 'label', 'unlabel', 'archive', 'read', 'unread', 'star', 'unstar']
+
+  private mailDecision(name: string, dec: DesignMailDecision, decisions: Record<string, DesignDecision>): void {
+    const at = `decisions.${name}`
+    if (dec.operation === 'restore') {
+      const of = decisions[dec.of]
+      if (!of) this.bad(`${at}.of`, `"${dec.of}" is not a decision`)
+      else if (of.operation !== 'organise' && of.operation !== 'junk_move') this.bad(`${at}.of`, `"${dec.of}" is not an organise or junk_move decision: only those have a restore`)
+    } else {
+      if (!this.mailboxOf(dec.port)) this.bad(`${at}.port`, `"${dec.port}" is not a mailbox port`)
+      if (dec.operation === 'send') {
+        const setting = this.d.settings[dec.send_setting]
+        if (!setting) this.bad(`${at}.send_setting`, `"${dec.send_setting}" is not a setting`)
+        else if (setting.type !== 'boolean') this.bad(`${at}.send_setting`, `"${dec.send_setting}" must be a boolean setting`)
+        else if (setting.default === true) this.bad(`${at}.send_setting`, `"${dec.send_setting}" must not default to on: nothing is sent from a mailbox until its owner says so`)
+      } else {
+        const restored = Object.values(decisions).some((o) => o.operation === 'restore' && o.of === name)
+        if (!restored && !dec.irreversible) this.bad(at, 'this changes mail and nothing puts it back. Add a restore decision with `of`, or say `irreversible: true`.')
+      }
+    }
+    const users = Object.entries(this.d.actions).filter(([, a]) => a.decision === name)
+    if (users.length !== 1) { this.bad(at, `a mail decision is put up by exactly one action (${users.length === 0 ? 'none uses it' : users.map(([n]) => n).join(', ')})`); return }
+    const [actionName, action] = users[0]!
+    const where = `actions.${actionName}.flow`
+    const nodes = action.flow.nodes as unknown as LooseNode[]
+    for (const n of nodes) if (n.type !== 'input' && n.type !== 'output') this.bad(`${where}.nodes`, `"${n.id}": the action of a mail decision only takes its input and puts the decision up; it has no steps of its own`)
+    const input = nodes.find((n) => n.type === 'input')
+    const props = asObject(input?.output_schema?.properties)
+    const required = new Set((input?.output_schema?.required as string[] | undefined) ?? [])
+    const allowed = Checker.MAIL_INPUTS[dec.operation]!
+    for (const [key, must] of Object.entries(allowed)) {
+      const p = props[key] === undefined ? undefined : asObject(props[key])
+      if (!p) { if (must) this.bad(`${where}.nodes`, `the input of "${actionName}" needs "${key}" (text), which "${name}" is shown from`); continue }
+      if (p.type !== 'string') this.bad(`${where}.nodes`, `"${key}" must be text`)
+      if (must && !required.has(key)) this.bad(`${where}.nodes`, `"${key}" must be required`)
+      if (key === 'change') {
+        const values = (p.enum as unknown[] | undefined) ?? []
+        if (values.length === 0 || values.some((v) => !Checker.ORGANISE_CHANGES.includes(String(v)))) this.bad(`${where}.nodes`, `"change" must list its values, from ${Checker.ORGANISE_CHANGES.join(', ')}`)
+      }
+    }
+    for (const key of Object.keys(props)) if (!(key in allowed)) this.bad(`${where}.nodes`, `"${key}" is not an input of a ${dec.operation} decision (it takes ${Object.keys(allowed).join(', ')})`)
   }
 
   private moveDecision(name: string, dec: DesignMoveDecision): void {

@@ -261,7 +261,50 @@ const UndoDecision = z
   })
   .strict()
 
-const Decision = z.discriminatedUnion('operation', [MoveDecision, UndoDecision])
+/** Mail decisions: what changes a mailbox is put up as a decision, shown exactly, and applied only on a person's yes. */
+const MailDecisionBase = {
+  part: z.string().min(1),
+  needs: z.literal('approval'),
+  port: Ident.describe('The mailbox port the mail is in.'),
+}
+
+const SendDecision = z
+  .object({
+    ...MailDecisionBase,
+    operation: z.literal('send'),
+    send_setting: Ident.describe('The boolean setting that lets the app send from this mailbox. It must default to off: the account\'s send switch is the owner\'s, and a yes to one message does not turn it on.'),
+    delay_seconds: z.number().int().min(0).max(3600).optional().describe('Seconds an approved message is held as a draft before it goes. Zero (the default) sends at once.'),
+  })
+  .strict()
+
+const OrganiseDecision = z
+  .object({
+    ...MailDecisionBase,
+    operation: z.literal('organise'),
+    ceiling: z.number().int().min(1).max(200).optional().describe('The most messages one request may change (at most 200).'),
+    irreversible: z.boolean().optional().describe('Say so when no restore decision follows this one.'),
+  })
+  .strict()
+
+const JunkMoveDecision = z
+  .object({
+    ...MailDecisionBase,
+    operation: z.literal('junk_move'),
+    ceiling: z.number().int().min(1).max(200).optional().describe('The most messages one request may move (at most 200).'),
+    irreversible: z.boolean().optional().describe('Say so when no restore decision follows this one.'),
+  })
+  .strict()
+
+const RestoreDecision = z
+  .object({
+    part: z.string().min(1),
+    operation: z.literal('restore'),
+    needs: z.literal('approval'),
+    of: Ident.describe('The organise or junk_move decision this puts back. It restores the newest change of this session not yet undone, or the one asked for.'),
+  })
+  .strict()
+
+const Decision = z.discriminatedUnion('operation', [MoveDecision, UndoDecision, SendDecision, OrganiseDecision, JunkMoveDecision, RestoreDecision])
 
 /** One thing a person can ask for. What the screen may ask is the action's name and the input node's schema. */
 const Action = z
@@ -350,6 +393,11 @@ export type DesignDecision = z.infer<typeof Decision>
 export type DesignTool = z.infer<typeof Tool>
 export type DesignMoveDecision = z.infer<typeof MoveDecision>
 export type DesignUndoDecision = z.infer<typeof UndoDecision>
+export type DesignSendDecision = z.infer<typeof SendDecision>
+export type DesignOrganiseDecision = z.infer<typeof OrganiseDecision>
+export type DesignJunkMoveDecision = z.infer<typeof JunkMoveDecision>
+export type DesignRestoreDecision = z.infer<typeof RestoreDecision>
+export type DesignMailDecision = DesignSendDecision | DesignOrganiseDecision | DesignJunkMoveDecision | DesignRestoreDecision
 export type DesignAction = z.infer<typeof Action>
 export type DesignAppStep = z.infer<typeof AppStep>
 export type DesignCustomAction = z.infer<typeof CustomAction>

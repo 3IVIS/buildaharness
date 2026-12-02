@@ -1,9 +1,6 @@
 import {
-  HarnessRuntime,
-  saveHarnessCheckpoint,
-  loadHarnessCheckpoint,
-  deleteHarnessCheckpoint,
   EscalationHalt,
+  type HarnessRunOptions,
   type ExperienceStore,
   type Task,
   type CheckpointStore,
@@ -30,6 +27,7 @@ import {
   buildFeedbackRow,
 } from '@buildaharness/harness'
 import { decideSupervisorDirective } from './supervisor-decider.js'
+import { runHarnessTurn, discardPausedHarnessRun } from '@buildaharness/runtime'
 import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
 import { DEFAULT_ONE_LOOP_MODE, type OneLoopMode } from './one-loop-flag.js'
 import { tierForFact, isKnowledgeTier, factReliability, type UserFact } from './fact-extraction.js'
@@ -306,8 +304,7 @@ export class HarnessBridge {
    * is handed to the ordinary turn pipeline rather than fed back into the paused run.
    */
   async discardPausedRun(sessionId: string): Promise<void> {
-    await deleteHarnessCheckpoint(this.checkpointStore, `turn:${sessionId}`).catch(() => {})
-    await this.memory.delete(resumeAttemptsKey(sessionId)).catch(() => {})
+    await discardPausedHarnessRun({ checkpointStore: this.checkpointStore, memory: this.memory }, sessionId, { resumeAttemptsKey })
   }
 
   async run(params: HarnessRunParams): Promise<HarnessOutcome> {
@@ -320,7 +317,6 @@ export class HarnessBridge {
       e.calls++
       e.tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
     }
-    const runtime = new HarnessRuntime()
     // One harness run per (session, turn) — a run_id a resumed run can be found under if this
     // turn's process died mid-run before reaching the `finally` cleanup below.
     const runId = `turn:${sessionId}`
@@ -392,24 +388,8 @@ export class HarnessBridge {
     // this binding is reassigned rather than mutated in place.
     let autoAdvanceBudget = new Budget({ maxCalls: PLAN_AUTO_ADVANCE_TASK_CEILING })
 
-    // Every layer's fired/skipped report this turn, structured so AssistantTrace.layerActivity
-    // is populated the same "absent caller, still works" way nodeExecutionOrder/
-    // verificationHealth already are.
-    const layerActivityThisTurn: LayerActivityEvent[] = []
-    // The last real VerificationResult this turn produced (a multi-task turn can call verify()
-    // more than once; the last one reflects the final task's outcome) — feeds buildAnswerClaim
-    // (ResponseService). null if verify() never ran at all this turn.
-    let lastVerification: VerificationResult | null = null
     // Task id → why the completion check judged it not done, so the plan can remember it across turns.
     const taskNotes: Record<string, string> = {}
-
-    let pausedThisTurn = false
-    // Q2 — set (in the catch below) when a thrown EscalationHalt carries a populated
-    // `blocker.questions` while askModeEnabled: the checkpoint just saved by the iteration
-    // before the escalation must survive into `needs_clarification`'s resume instead of being
-    // discarded as a terminal escalation, same as `pausedThisTurn` already protects a
-    // plan-pacing pause's checkpoint.
-    let preserveForClarification = false
 
     // The harness's WorldModel is scratch state, rebuilt empty every turn — without this, a
     // fact stated in an earlier turn is gone by the time a later turn's message might
@@ -465,27 +445,14 @@ export class HarnessBridge {
 
     // lexicalMode → HARNESS_LEXICAL_OFF, so the harness's own lexical floors follow the same switch.
     syncHarnessLexicalEnv()
-    try {
+    const buildRunOptions = (): HarnessRunOptions => {
       const runOptions = {
         initialTasks,
-        // Every task in a decomposed graph executes against the same single draftReply —
-        // PersonalAssistant still makes only one real content-generating LLM call per turn
-        // (plus decomposeObjective's own call, when it ran). Decomposition changes the harness's
-        // task-graph *shape* (visible in stepsUsed/nodeExecutionOrder), not the number of
-        // distinct replies produced.
-        //
-        // R2 of the internal plan: flag-OFF (the default) and flag-ON
-        // with no caller-supplied proposer are byte-identical to the line above — `() =>
-        // draftReply` — satisfying INV-19. Flag-ON with a real oneLoopProposer swaps it in as the
-        // 'default' toolExecutor instead, read once per turn right here.
-        toolExecutors: { default: this.oneLoopMode === 'enabled' && oneLoopProposer ? oneLoopProposer : () => draftReply },
-        experienceStore: this.experienceStore,
         // One harness main-loop iteration attempts at most one task, so a flat maxSteps could
         // never let a decomposed/plan-driven task graph even be *attempted* in full once tasks
         // genuinely reach COMPLETE — this only ever raises the budget for a turn with more
         // tasks than the configured default, never lowers it.
         max_steps: Math.max(this.maxSteps, initialTasks.length),
-        runId,
         // Reuses the same extraction pass recordFacts() already runs post-turn — this feeds the
         // harness's world model with real INFERENCE beliefs in addition to (not instead of) the
         // separate `facts:${sessionId}` store recordFacts() writes to. Also seeds beliefs from
@@ -520,11 +487,7 @@ export class HarnessBridge {
         // kind a "Why?" panel can key off of — and also collect it into
         // AssistantTrace.layerActivity for a caller that never wires onTrace.
         onLayerActivity: (event: LayerActivityEvent) => {
-          layerActivityThisTurn.push(event)
           this.onTrace?.({ kind: 'layer_activity', layer: event.layer, fired: event.fired, reason: event.reason })
-        },
-        onVerification: (result: VerificationResult) => {
-          lastVerification = result
         },
         // AUDIT_VERIFICATION (feature-value audit, Phase C5, eval-only) → skip verify() entirely.
         // Default ON — unchanged shipped behaviour; skipVerification stays undefined.
@@ -712,7 +675,39 @@ export class HarnessBridge {
         onUpdateChannelError: (error: unknown) => {
           this.onTrace?.({ kind: 'error', message: `mid-turn update check failed: ${error instanceof Error ? error.message : String(error)}` })
         },
-        onCheckpoint: (checkpoint: Parameters<typeof saveHarnessCheckpoint>[1]) => {
+      }
+      return runOptions
+    }
+
+    return runHarnessTurn({
+      sessionId,
+      checkpointStore: this.checkpointStore,
+      memory: this.memory,
+      objective: userMessage,
+      // The plan's own criterion when a durable plan is driving this run — without it the
+      // reviewer's implementer lens only ever saw the non-checkable default (which
+      // checkSemanticCriterionCoverage skips on sight), so the criterion-coverage hook was
+      // unreachable for real traffic. Ad hoc turns keep the default, byte-identical.
+      successCriteria: activePlan?.successCriteria.trim() ? [activePlan.successCriteria.trim()] : [NON_CHECKABLE_DEFAULT_CRITERION],
+      options: buildRunOptions,
+      experienceStore: this.experienceStore,
+      runId,
+      resumeAttemptCap: RESUME_ATTEMPT_CAP,
+      resumeAttemptsKey,
+      // Every task in a decomposed graph executes against the same single draftReply —
+      // PersonalAssistant still makes only one real content-generating LLM call per turn
+      // (plus decomposeObjective's own call, when it ran). Decomposition changes the harness's
+      // task-graph *shape* (visible in stepsUsed/nodeExecutionOrder), not the number of
+      // distinct replies produced.
+      //
+      // R2 of the internal plan: flag-OFF (the default) and flag-ON with no caller-supplied
+      // proposer are byte-identical to `() => draftReply`, satisfying INV-19. Flag-ON with a real
+      // oneLoopProposer swaps it in as the 'default' toolExecutor instead, read once per turn right here.
+      proposer: this.oneLoopMode === 'enabled' && oneLoopProposer ? oneLoopProposer : () => draftReply,
+      onCheckpointDiscarded: (failedAttempts) => {
+        this.onTrace?.({ kind: 'checkpoint_discarded', sessionId, failedAttempts })
+      },
+      onCheckpoint: (checkpoint) => {
           // Live, mid-run plan position — computed from the same live task-graph snapshot
           // updatePlanFromRun uses post-turn, just run once per checkpoint instead of once at
           // the very end, so a caller sees "step 3/7" while the run is still going.
@@ -726,82 +721,19 @@ export class HarnessBridge {
           })
           const node = checkpoint.progress.nodeExecutionOrder.at(-1)
           if (node) this.onTrace?.({ kind: 'harness_node', node, stepsUsed: checkpoint.progress.stepsUsed })
-          return saveHarnessCheckpoint(this.checkpointStore, checkpoint)
-        },
-      }
-
-      let priorCheckpoint = await loadHarnessCheckpoint(this.checkpointStore, runId)
-      if (priorCheckpoint) {
-        const priorAttempts = ((await this.memory.get(resumeAttemptsKey(sessionId))) as number | undefined) ?? 0
-        if (priorAttempts >= RESUME_ATTEMPT_CAP) {
-          // See RESUME_ATTEMPT_CAP's doc comment: this checkpoint has already failed to resume
-          // (via a process crash that never reached this method's own finally cleanup below — an
-          // ordinary in-process failure is cleaned up there on its first attempt already) enough
-          // times in a row that retrying again would just wedge the session permanently. Discard
-          // it and start this turn fresh instead, the same recovery clearCheckpoint() offers
-          // manually.
-          await deleteHarnessCheckpoint(this.checkpointStore, runId)
-          await this.memory.delete(resumeAttemptsKey(sessionId))
-          this.onTrace?.({ kind: 'checkpoint_discarded', sessionId, failedAttempts: priorAttempts })
-          priorCheckpoint = undefined
-        } else {
-          // Persisted BEFORE the resume() call, not after — see RESUME_ATTEMPT_CAP's doc comment
-          // for why this specific ordering is what makes the cap reachable at all.
-          await this.memory.set(resumeAttemptsKey(sessionId), priorAttempts + 1)
-        }
-      }
-      const outcome = priorCheckpoint
-        ? await runtime.resume(priorCheckpoint, runOptions)
-        : await runtime.run(
-            userMessage,
-            // The plan's own criterion when a durable plan is driving this run — without it the
-            // reviewer's implementer lens only ever saw the non-checkable default (which
-            // checkSemanticCriterionCoverage skips on sight), so the criterion-coverage hook was
-            // unreachable for real traffic. Ad hoc turns keep the default, byte-identical.
-            activePlan?.successCriteria.trim() ? [activePlan.successCriteria.trim()] : [NON_CHECKABLE_DEFAULT_CRITERION],
-            runOptions,
-          )
-      // resume() (if that's the path taken above) returned normally — paused or completed,
-      // either way not a failure — so this checkpoint isn't the problem; don't let a stale count
-      // from a since-resolved issue prematurely trip the cap on some future unrelated failure.
-      if (priorCheckpoint) await this.memory.delete(resumeAttemptsKey(sessionId))
-
-      if (outcome.status === 'paused') {
-        // An intentional plan-pacing stop — not a bug. Keep the checkpoint (resume() picks it up
-        // via the priorCheckpoint branch above on the next turn() call).
-        pausedThisTurn = true
-        this.recordTurnTelemetry(runId, escalationPlan, layerActivityThisTurn, lastVerification, false, { layerUse, shadowFailureDecision })
-        return { status: 'paused', checkpoint: outcome.checkpoint, lastVerification, layerActivity: layerActivityThisTurn, taskNotes }
-      }
-
-      this.recordTurnTelemetry(runId, escalationPlan, layerActivityThisTurn, lastVerification, true, { layerUse, shadowFailureDecision })
-      return { status: 'completed', result: outcome.result, lastVerification, layerActivity: layerActivityThisTurn, taskNotes }
-    } catch (err) {
-      // Q2 — inspected only to decide checkpoint retention below, never transformed or
-      // swallowed: EscalationHalt still propagates out of run() unexamined otherwise, exactly as
-      // the class doc comment promises, so the sequencer's single try/catch
-      // (assistant.ts/ResponseService/AskClarificationService) still does the actual handling.
-      if (err instanceof EscalationHalt && askModeEnabled && err.blocker.questions && err.blocker.questions.length > 0) {
-        preserveForClarification = true
-      }
-      throw err
-    } finally {
-      // A completed or genuinely-escalated (terminal halt) turn has nothing left to resume, so
-      // drop the checkpoint — but an intentional plan-pacing pause, or a structured-question
-      // escalation about to become `needs_clarification`, must keep it, so a later turn() call's
-      // priorCheckpoint branch (here, via AskClarificationService.resolvePendingClarification)
-      // resumes this same run instead of starting a fresh one. Any other EscalationHalt thrown
-      // out of runtime.run()/resume() above propagates straight through this finally
-      // (pausedThisTurn/preserveForClarification both stay false, so its checkpoint is still
-      // cleaned up here) to the sequencer's own try/catch.
-      if (!pausedThisTurn && !preserveForClarification) {
-        await deleteHarnessCheckpoint(this.checkpointStore, runId).catch(() => {})
-        // Keeps the two in sync — an in-process failure (unlike the process-crash case
-        // RESUME_ATTEMPT_CAP exists for) is cleaned up right here on its first attempt, so a
-        // stale count must not linger to prematurely trip the cap on some later, unrelated
-        // checkpoint for this same session.
-        await this.memory.delete(resumeAttemptsKey(sessionId)).catch(() => {})
-      }
-    }
+      },
+      onFinished: (outcome) => {
+        this.recordTurnTelemetry(runId, escalationPlan, outcome.layerActivity, outcome.lastVerification, outcome.status === 'completed', { layerUse, shadowFailureDecision })
+      },
+      // Q2 — inspected only to decide checkpoint retention, never transformed or swallowed: EscalationHalt still
+      // propagates out of run() unexamined, so the sequencer's single try/catch (assistant.ts/ResponseService/
+      // AskClarificationService) still does the actual handling. A structured-question escalation about to become
+      // `needs_clarification` keeps its checkpoint so a later turn resumes this same run.
+      keepCheckpointOnError: (err) => err instanceof EscalationHalt && askModeEnabled && !!err.blocker.questions && err.blocker.questions.length > 0,
+    }).then((outcome): HarnessOutcome =>
+      outcome.status === 'paused'
+        ? { status: 'paused', checkpoint: outcome.checkpoint, lastVerification: outcome.lastVerification, layerActivity: outcome.layerActivity, taskNotes }
+        : { status: 'completed', result: outcome.result, lastVerification: outcome.lastVerification, layerActivity: outcome.layerActivity, taskNotes },
+    )
   }
 }

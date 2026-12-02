@@ -362,3 +362,96 @@ const saved = await persistPausedLoop(out.result, { store, key: (id) => `loop-pe
 - **What it does:** the generic half of a tool-using turn. One iteration asks the model, nudges once on an empty reply, never shows leaked tool-call syntax, runs each proposed call through the gate, records the outcome, folds the result back, and streams the final answer with markup held back. The loop ends with `final`, `needs_approval` (from the app's `stage` port) or `escalated`; when the steps run out one tool-less summary call is made.
 - **Ports:** `llm`, `tools`, `gate(call)` (allow, deny, require_approval; usually the tool gate over the control plane), `execute(call)`, `stage` (calls that pause for approval, and calls a backend already staged), `hooks` (reporting, trace, outcome recording), `callOptions` (model and backend gate hooks, passed straight to the client). Pause storage is `persistPausedLoop` over any `{ set }` store.
 - **Not this:** what a tool is (names, running, staging kinds, source quoting) and the pending-state format stay the app's. Held by the differential snapshots in `packages/aielia/src/agent-loop.differential.test.ts`; support is `missing` in all four frameworks.
+
+## Durable plans
+
+```ts
+const plans = createPlanStore<MyPlan>({ memory, mirror: { backend, dir: `${root}/.plans`, view: { suffix: '.plan.md', render } },
+  validate, upgrade })          // MyPlan extends PlanRecordBase<MyTask>: your own extra fields are kept
+const staged = await plans.stage(sessionId, draft)            // awaiting_approval, fresh planApprovalId
+const active = await plans.activate(sessionId, staged)        // the app decides when; this only moves the record
+const after = await plans.recordRun(sessionId, active, [{ id: 't1', status: 'COMPLETE' }], { t2: 'why it failed' })
+```
+
+- **What it does:** the stored record of a session's plan (memory, with an optional JSON file mirror that wins on load and a text view that is never read back), the state machine `drafting`, `awaiting_approval`, `active`, `done`, `abandoned`, a run folded into the tasks (`RUNNING` rests as `PENDING`, a note lives while the task stays `FAILED`, all complete is `done` and stops executing), `cancelTask` (complete and flagged, so dependents run), `editTask`, and progress: `planCompletionPct` (cancelled tasks on neither side), `computePlanPosition`, `nextPendingTask`, `formatPlanProgress`. The pure transitions (`stagedPlan`, `activatedPlan`, `abandonedPlan`, `cancelledTaskPlan`, `editedTaskPlan`, `updatePlanFromRun`) are exported on their own.
+- **Record type:** the app's. The part needs `templateName`, `successCriteria`, `tasks` (`id`, `description`, `depends_on`, `status`, optional `cancelled`, `statusNote`), `mode`, `executingOnPlan`, `planApprovalId`, `updatedAt`; every other field passes through unchanged. The file layout and the memory key (`plan:<session>`) are the app's choice (`keyPrefix`, `dir`, suffixes), so an existing store keeps reading.
+- **Failure:** a mirror that cannot be written or read is logged and memory is used; a wrong-shaped file is ignored. Memory errors throw.
+- **Not this:** drafting (the model call and prompt), the approval screen, matching a message to a task, and running the tasks stay the app's. Held by `packages/aielia/src/plan-flow-snapshot.test.ts` and `plan-store-format.test.ts`; support is `missing` in all four frameworks.
+
+## Goal tree
+
+```ts
+const store = createGoalTreeStore<MyRecord>({ memory, memoryKey: (s) => `goals:${s}`, files, parse })   // files: a keyed record store, optional
+let record = (await store.load(sessionId)) ?? emptyRecord
+const chosen = await chooseGoalForMessage(record, message, (m, c) => matchGoalIdentity(m, c, client), makeThread)
+const decision = reconcileSteering(record, 'never mind', 'CANCEL_CURRENT', 'IMMEDIATE', makeThread)   // note | later, a record to save, cancelCurrent
+const view = goalGraphView(record)                    // read-only: visibility bucket, task counts, suggestions
+```
+
+- **What it holds:** a record with `threads` (each: id, status READY / ACTIVE / BLOCKED / PAUSED / DONE / ABANDONED, mode, tasks, sibling links, `successCriteria`, optional next-step suggestions) and a focus pointer `activeThreadId`. The app's own record type is the type parameter: the functions need only `GoalThreadBase` and `GoalGraphBase`, and `makeThread(init)` builds the app's thread (`NewGoalThread`; the key order it uses is the stored file's).
+- **Scheduler:** `selectActiveThread` (a thread that has focus keeps it, else the READY thread that has waited longest), `forceActivateThread`, `focusThread` (the user's switch: READY, PAUSED or drafting threads only), `startThread` (a new goal takes focus; the old one is paused as a concurrent sibling), `syncThreadFromTaskGraph` (task statuses back onto a thread by id; DONE when every counted task is COMPLETE). These are the only writers of the pointer. At most one thread is ACTIVE.
+- **Other writes:** `mintConcurrentReadyThread` (a drafting READY thread, never given focus), `abandonThread`, `addThreadSuggestions`.
+- **Steering:** `reconcileSteering(record, message, scope, urgency, makeThread)` says what a mid-task message does. Classifying the message (scope and urgency) is the app's judgement.
+- **Matching:** `matchGoalIdentity` (one model call; no match on a failure, an unknown id or an ambiguous answer) and `chooseGoalForMessage` (match focuses, no match starts a thread, no open thread means no call). `GOAL_MATCH_PROMPT` is the default question.
+- **Store:** `createGoalTreeStore` keeps the record in memory and optionally as a file (the file wins on load; a corrupt file is logged and ignored); `migrateLegacy` builds a record from older state once.
+- **Effects:** the store writes memory and the file; everything else returns a new record and writes nothing. Time and ids come from `Date` and `crypto.randomUUID`.
+- **Not covered:** the scope and urgency judgement, next-step proposals, the plan record, and any screen.
+
+## Harness turn
+
+```ts
+const outcome = await runHarnessTurn({
+  sessionId, objective: message, successCriteria: ['Respond helpfully.'],
+  checkpointStore, memory, experienceStore,
+  options: () => buildRunOptions(),          // your hooks and flags; built inside the guarded section
+  proposer: (toolCtx) => stepOneIteration(toolCtx),   // or () => draftReply
+  onCheckpoint: (cp) => showProgress(cp),
+  keepCheckpointOnError: (err) => err instanceof EscalationHalt && hasQuestions(err),
+})
+if (outcome.status === 'paused') keep(outcome.checkpoint)   // the next call resumes it
+```
+
+- One run per session: run id `turn:<sessionId>`, checkpoint `harness-checkpoint:turn:<sessionId>`, counter `resume-attempts:<sessionId>` (all three formats are what Aielia already stores).
+- Before a resume the counter goes up; a resume that returns clears it. A checkpoint found with the counter at the cap (`RESUME_ATTEMPT_CAP`, 2) is discarded (`onCheckpointDiscarded`) and the turn starts fresh.
+- A paused result keeps the checkpoint. Completion, or a throw, deletes checkpoint and counter, unless `keepCheckpointOnError` says to keep it. The error is rethrown unchanged, an `EscalationHalt` included.
+- `options` stays the app's: the part adds `runId`, `experienceStore`, the proposer, and `onCheckpoint`/`onLayerActivity`/`onVerification`, which keep what they are given and then call the same hooks of `options`. It makes no model call itself.
+- `discardPausedHarnessRun({ checkpointStore, memory }, sessionId)` drops a paused run.
+
+## Versions
+
+Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drops, for each `RetentionRule { match, max }`, the oldest matching ones beyond `max`; a snapshot no rule matches (a published one) is kept for ever. `restoreVersion(list, index, { present, rules, restore })` makes an older snapshot the working state: the app builds `present` (the state now, labelled by the app) and says in `restore` what carries over; `present` is added first under the same retention, nothing is rewritten, and an unknown index is `{ ok: false, reason: 'No version N.' }`. `relabelSnapshot`, `freezeDeep` and `frozenCopy` (a snapshot cannot change afterwards). `diffLines`, `isLargeChange` (5 changed lines and 40% of the longer text), `inlineDiff` and `diffForDisplay` are the text diffs. Restore approval: the feature `RESTORE_NEEDS_APPROVAL` (`restoreNeedsApproval`, default off); when the app turns it on, `stageRestore(list, index, presentText)` gives what to show and a fingerprint bound to the version and the text it will replace, and `restoreApproved(...)` is true only for that fingerprint. What a snapshot holds is the app's type. Stored form is the app's; Write keeps its `versions/NNNN.json`.
+
+## Keyed queue
+
+`createKeyedQueue()` runs `run(key, task)` after every earlier task of the same key has settled (a failure does not stop the next); different keys run together. `pending(key?)` counts waiting and running tasks, `idle(key?)` resolves when they have settled. `serializeByKey(object, { keyOf, readOnly, queue })` wraps every method: the key is `keyOf(method, args)` (default the first argument when a string; none means the call runs at once), `readOnly` (a set, a list or a test) names methods that never wait, there is no built-in list. The object's calls on itself are not queued again, so a step that calls another cannot wait on itself. In memory, one process; a finished key leaves nothing behind.
+
+## Source passages
+
+`fingerprintPassage` (white space does not count; the algorithm is part of stored data and must not change), `parseLineRange`, `sliceLines`, `excerptFor`, `parseRepoFileLink` (github.com blob links and raw.githubusercontent.com, with an `#L10-L20` fragment), `documentFormatForFile`, `sourceKindForFile`. `withPassage(source, text, now)` stores a newly read text (cut to the lines the source keeps) as current; `recheckPassage(source, result, now)` marks it current, changed (the stored passage stays) or unreachable; `acceptNewPassage` replaces the stored passage. `renderSources(sources, budget, ownKinds)` is the text for a model: each source cut to its share of the budget, every passage wrapped as untrusted except the `ownKinds` (default `say_so`), an address defanged. The app fetches and stores.
+
+## Claim check
+
+`checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
+
+
+## Intent classifier
+
+`classifyIntent({ client, message, system, schema, read, failSafe, model?, onUsage?, signal? })` is one structured model call for a message whose answer has many fields. `system` and `schema` may be functions (run inside the guarded call). `read` returns the classification or `null`; any failure of the call, the JSON or `read` gives `failSafe(cause)`, never an answer that looks safe. A stop throws `TurnAbortedError`.
+
+- `failSafeRisk(reason, cause?, explain?)` gives `{ riskLevel: 'UNKNOWN', riskReason, requiresApproval: true }` for the failed classification; `toTaskRiskLevel` maps `UNKNOWN` to `HIGH` for a task graph. `buildIntentPrompt(system, context, ...notes)` joins the prompt and the notes.
+- Readers: `readIndexList(value, max)`, `readTrimmedStrings(value, limit)`, `readOneOf(value, allowed, fallback)`; `sanitizeTaskDependencies(tasks)` (first of a repeated id, no dangling or self dependency, listed order on a cycle) and `hasDependencyCycle`.
+- Retrying a stalled call is the client policy's job. Support in the four frameworks: missing.
+
+## Reply audit
+
+`auditReply(input, client, prompts, { model?, onUsage?, checkNonAnswer? })` checks a reply against the record: two calls at once, a third on a disagreement, a category stands on two votes, a failed check never flags. `input.actions` (the applied-action record, an empty list for none) is required: without it the call throws `ReplyAuditError`. `prompts` are the app's two prompts (`audit` answers the six boolean keys of `ReplyAudit`, `responds` answers `{"respondsToMessage"}`).
+
+- `replyAuditNotice(audit, actions)` and `auditRetryNudge(audit, recorded, userMessage?)` give the notice and the one automatic retry message; `AUDIT_NUDGE_PREFIX` starts every retry message.
+- `createActionRecordFormat(marker)` gives `suffix`, `contains` and `strip` for the block the system appends to a stored reply; the marker is the app's stored format. Support in the four frameworks: missing.
+
+## Turn sequencer
+
+`runTurnStages(design, handlers, state)` runs `design.stages` (`{ id, pauses? }`) in order. Each handler is `async (state) => proceedTurn() | finishTurn(result)`; it may change `state` for later stages. An error is rethrown unchanged; a turn no stage finishes throws `TurnSequencerError`. `checkTurn` lists the mismatches between design and handlers (run first), `turnPauses` the statuses where a turn may wait.
+
+- `createUsageAccumulator()` and `addUsage(base, usage)` add the usage of a turn's model calls (cost and cached tokens appear once reported).
+- No tracing, abort check or retry between stages: clean-up that must run on an error belongs inside the stage. Support in the four frameworks: missing.

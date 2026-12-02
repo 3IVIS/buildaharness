@@ -1,0 +1,283 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "mail-actions",
+    "name": "Mail actions",
+    "version": "0.1.0",
+    "envPrefix": "MAILACT"
+  },
+  "settings": {
+    "mayReadMail": {
+      "type": "boolean",
+      "default": false,
+      "env": "MAILACT_MAY_READ",
+      "help": "Let a model read the mail. Off until you say so."
+    },
+    "sendMail": {
+      "type": "boolean",
+      "default": false,
+      "env": "MAILACT_SEND",
+      "help": "Let the app send mail from this mailbox once you approve a message. Off until you say so."
+    }
+  },
+  "ports": {
+    "inbox": {
+      "kind": "mailbox",
+      "route": "imap",
+      "read_setting": "mayReadMail"
+    }
+  },
+  "decisions": {
+    "send": {
+      "part": "parts.mail_send",
+      "operation": "send",
+      "needs": "approval",
+      "port": "inbox",
+      "send_setting": "sendMail"
+    },
+    "organise": {
+      "part": "parts.mail_change",
+      "operation": "organise",
+      "needs": "approval",
+      "port": "inbox",
+      "ceiling": 50
+    },
+    "junk": {
+      "part": "parts.mail_change",
+      "operation": "junk_move",
+      "needs": "approval",
+      "port": "inbox",
+      "irreversible": true
+    },
+    "restore": {
+      "part": "parts.mail_change",
+      "operation": "restore",
+      "needs": "approval",
+      "of": "organise"
+    }
+  },
+  "actions": {
+    "send-mail": {
+      "description": "Write a message and put it up for sending. Nothing is sent until you approve it.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "send-mail",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            },
+            "cc": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "cc": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to",
+                "subject",
+                "body"
+              ]
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "done"
+          }
+        ]
+      },
+      "decision": "send"
+    },
+    "organise-mail": {
+      "description": "Move, label, archive, mark or star messages (ids separated by commas) and put the change up for approval.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "organise-mail",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "message_ids": {
+              "type": "string"
+            },
+            "change": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "message_ids": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "move",
+                    "label",
+                    "unlabel",
+                    "archive",
+                    "read",
+                    "unread",
+                    "star",
+                    "unstar"
+                  ]
+                },
+                "folder": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message_ids",
+                "change"
+              ]
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "done"
+          }
+        ]
+      },
+      "decision": "organise"
+    },
+    "junk-mail": {
+      "description": "Move messages to the junk folder, after you approve.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "junk-mail",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "message_ids": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "message_ids": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message_ids"
+              ]
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "done"
+          }
+        ]
+      },
+      "decision": "junk"
+    },
+    "restore-mail": {
+      "description": "Put back the newest change not yet put back, after you approve.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "restore-mail",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "action_id": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "action_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "done"
+          }
+        ]
+      },
+      "decision": "restore"
+    }
+  },
+  "cases": "cases/"
+}

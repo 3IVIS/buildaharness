@@ -2,7 +2,7 @@ import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { listTemplateNames } from './plan-templates/index.js'
 import type { DecomposedTaskSpec } from './decomposition-classifier.js'
 import { classifyError } from './error-classifier.js'
-import { askModel } from '@buildaharness/runtime'
+import { classifyIntent, failSafeRisk, buildIntentPrompt, readIndexList, readOneOf, readTrimmedStrings, sanitizeTaskDependencies, type IntentRiskLevel } from '@buildaharness/runtime'
 import { memoryBudgetedRenderEnabled } from './memory-service.js'
 
 /**
@@ -11,7 +11,7 @@ import { memoryBudgetedRenderEnabled } from './memory-service.js'
  * fail-safe value, so callers can route a classifier failure to their most conservative branch
  * instead of silently treating it as LOW risk. See failSafeClassification's doc comment.
  */
-export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'UNKNOWN'
+export type RiskLevel = IntentRiskLevel
 
 /** Only meaningful for `source: 'model_inferred'` facts — see fact-extraction.ts's `UserFact`. */
 export type FactConfidence = 'high' | 'medium' | 'low'
@@ -195,9 +195,7 @@ const FAIL_SAFE_REASON = 'Risk could not be determined — classification failed
  */
 function failSafeClassification(cause?: unknown): TurnIntentClassification {
   return {
-    riskLevel: 'UNKNOWN',
-    riskReason: cause === undefined ? FAIL_SAFE_REASON : `${FAIL_SAFE_REASON} (${classifyError(cause).message})`,
-    requiresApproval: true,
+    ...failSafeRisk(FAIL_SAFE_REASON, cause, (c) => classifyError(c).message),
     isTrivial: false,
     decomposedTasks: null,
     isReminderRequest: false,
@@ -511,33 +509,7 @@ function isDecomposedTaskSpec(value: unknown): value is DecomposedTaskSpec {
  * single draftReply (see assistant.ts's toolExecutors comment) — depends_on only shapes the
  * harness's tracked task graph, not which content actually gets produced.
  */
-function sanitizeDependsOn(tasks: DecomposedTaskSpec[]): DecomposedTaskSpec[] {
-  // A repeated id would make the graph ambiguous: keep the first, drop the rest.
-  const seen = new Set<string>()
-  const unique = tasks.filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)))
-  // Dangling references and self-references both crash the harness's graph check.
-  const cleaned = unique.map((t) => {
-    const deps = [...new Set(t.depends_on.filter((d) => seen.has(d) && d !== t.id))]
-    return deps.length === t.depends_on.length ? t : { ...t, depends_on: deps }
-  })
-  // A dependency cycle (a model slip) would throw GraphCycleError deep inside the run. Fall back to the listed
-  // order, which the prompt defines as the intended sequence.
-  return hasDependencyCycle(cleaned) ? cleaned.map((t, i) => ({ ...t, depends_on: i === 0 ? [] : [cleaned[i - 1].id] })) : cleaned
-}
-
-function hasDependencyCycle(tasks: DecomposedTaskSpec[]): boolean {
-  const byId = new Map(tasks.map((t) => [t.id, t]))
-  const state = new Map<string, 1 | 2>()
-  const visit = (id: string): boolean => {
-    if (state.get(id) === 2) return false
-    if (state.get(id) === 1) return true
-    state.set(id, 1)
-    for (const d of byId.get(id)?.depends_on ?? []) if (visit(d)) return true
-    state.set(id, 2)
-    return false
-  }
-  return tasks.some((t) => visit(t.id))
-}
+const sanitizeDependsOn = (tasks: DecomposedTaskSpec[]): DecomposedTaskSpec[] => sanitizeTaskDependencies(tasks)
 
 function readTurnIntent(value: unknown, context: TurnIntentContext): TurnIntentClassification | null {
   const parsed = value as RawTurnIntent
@@ -573,23 +545,14 @@ function readTurnIntent(value: unknown, context: TurnIntentContext): TurnIntentC
   // AL5a: a missing or malformed signal degrades to its fail-safe value rather than discarding an
   // otherwise valid classification — these fields are additive and nothing gates on them yet.
   const needsGrounding = typeof parsed.needsGrounding === 'boolean' ? parsed.needsGrounding : true
-  const ambiguity = (AMBIGUITY_VALUES as readonly unknown[]).includes(parsed.ambiguity) ? (parsed.ambiguity as TurnAmbiguityLevel) : 'unknown'
-  const userPosture = (POSTURE_VALUES as readonly unknown[]).includes(parsed.userPosture) ? (parsed.userPosture as TurnPosture) : 'unknown'
+  const ambiguity: TurnAmbiguityLevel = readOneOf(parsed.ambiguity, AMBIGUITY_VALUES, 'unknown')
+  const userPosture: TurnPosture = readOneOf(parsed.userPosture, POSTURE_VALUES, 'unknown')
   const pushbackOnPriorTurn = parsed.pushbackOnPriorTurn === true
   const statesConstraint = parsed.statesConstraint === true
-  const statedConstraints = statesConstraint && Array.isArray(parsed.statedConstraints)
-    ? (parsed.statedConstraints as unknown[])
-        .filter((c): c is string => typeof c === 'string' && c.trim() !== '')
-        .map((c) => c.trim())
-        .slice(0, MAX_STATED_CONSTRAINTS)
-    : []
-  const lastingConstraints = statesConstraint && Array.isArray(parsed.lastingConstraints)
-    ? [...new Set((parsed.lastingConstraints as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= statedConstraints.length))]
-    : undefined
+  const statedConstraints = statesConstraint ? readTrimmedStrings(parsed.statedConstraints, MAX_STATED_CONSTRAINTS) : []
+  const lastingConstraints = statesConstraint && Array.isArray(parsed.lastingConstraints) ? readIndexList(parsed.lastingConstraints, statedConstraints.length) : undefined
   const shown = context.standingConstraints?.length ?? 0
-  const liftedConstraints = Array.isArray(parsed.liftedConstraints)
-    ? [...new Set((parsed.liftedConstraints as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= shown))]
-    : []
+  const liftedConstraints = readIndexList(parsed.liftedConstraints, shown)
 
   return {
     riskLevel: parsed.riskLevel,
@@ -665,7 +628,8 @@ export async function classifyTurnIntent(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<TurnIntentClassification> {
-  try {
+  // The prompt notes depend on this message's session state; they are built inside the guarded call so a throw here is a failed classification too.
+  const system = (): string => {
     const contextNote = context.hasActivePlan
       ? 'An active multi-step plan is currently running for this user.'
       : 'No plan is currently active for this user.'
@@ -683,19 +647,18 @@ export async function classifyTurnIntent(
         '\nWhen a fact in statesDurableFacts gives a new value for the SAME attribute as one of these (even if worded differently, ' +
         'e.g. a new city for a stored home city), reuse that exact key. Use a new key only for an attribute not listed here.'
       : ''
-    // A stalled call is asked once more by the assistant's side-call policy (side-call-policy.ts), not here: a second retry in this
-    // function would multiply the waits. A failure that gets this far falls back to the UNKNOWN gate.
-    return await askModel<TurnIntentClassification>({
-      client: llmClient,
-      system: `${turnIntentSystemPrompt()}\n\n${contextNote}${standingNote}${knownKeysNote}`,
-      input: message,
-      schema: turnIntentSchema(),
-      model,
-      onUsage,
-      read: (parsed) => readTurnIntent(parsed, context) ?? undefined,
-      onUnusable: { failClosed: (failure) => failSafeClassification(failure.error) },
-    })
-  } catch (err) {
-    return failSafeClassification(err)
+    return buildIntentPrompt(turnIntentSystemPrompt(), contextNote, standingNote, knownKeysNote)
   }
+  // A stalled call is asked once more by the assistant's side-call policy (side-call-policy.ts), not here: a second retry in this
+  // function would multiply the waits. A failure that gets this far falls back to the UNKNOWN gate (the shared part's fail-closed path).
+  return classifyIntent<TurnIntentClassification>({
+    client: llmClient,
+    message,
+    system,
+    schema: turnIntentSchema,
+    read: (parsed) => readTurnIntent(parsed, context),
+    failSafe: failSafeClassification,
+    model,
+    onUsage,
+  })
 }

@@ -9,6 +9,7 @@ import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFil
 import { compileCustom } from './emit-custom.js'
 import { featuresFile } from './emit-features.js'
 import { mailboxesFile, mailboxPorts } from './emit-mailbox.js'
+import { mailDecisionsFile } from './emit-mail-decisions.js'
 import { toolsFile } from './emit-tools.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
 import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vitestConfig } from './emit-project.js'
@@ -134,6 +135,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (Object.keys(d.tools ?? {}).length) add('src/tools.ts', toolsFile(d, header))
   for (const j of m.judgements.values()) add(`src/judgements/${j.file}.ts`, judgementFile(j, header))
   for (const mv of m.moves.values()) add(`src/decisions/${mv.file}.ts`, moveFile(mv, header))
+  if (m.mails.size) add('src/decisions/mail.ts', mailDecisionsFile(m, header))
   if (m.hasDecisions) add('src/decisions/approvals.ts', approvalsFile(m, header))
   for (const a of actions) {
     add(`src/${a.file}`, a.text)

@@ -4,7 +4,7 @@ import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import type { AppDesign } from '@buildaharness/flow-spec/design'
 import type { Issue } from './model.js'
 
-export const GENERATOR_TEMPLATES: readonly string[] = ['step.list_documents', 'step.judge_batch', 'step.write_report', 'decision.file_move', 'wiring.features']
+export const GENERATOR_TEMPLATES: readonly string[] = ['step.list_documents', 'step.judge_batch', 'step.write_report', 'decision.file_move', 'decision.mail_send', 'decision.mail_organise', 'decision.mail_junk_move', 'decision.mail_restore', 'wiring.features']
 
 /** Every use in the design of a part whose template this generator does not have (the validator has checked the descriptions). */
 export function missingTemplates(design: AppDesign, catalogue: PartCatalogue): Issue[] {

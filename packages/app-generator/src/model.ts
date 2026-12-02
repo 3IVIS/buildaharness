@@ -1,6 +1,6 @@
 // What the generator reads out of a validated design, and the refusals that are the generator's own: things the design format
 // allows (or a later version will) but this version has no reviewed code for. Every refusal names the design path.
-import type { AppDesign, DesignFeature, DesignFolderPort, DesignJudgement, DesignMoveDecision, DesignUndoDecision } from '@buildaharness/flow-spec/design'
+import type { AppDesign, DesignFeature, DesignFolderPort, DesignJudgement, DesignMailDecision, DesignMoveDecision, DesignUndoDecision } from '@buildaharness/flow-spec/design'
 import { camel, kebab, pascal, RESERVED, upperSnake } from './text.js'
 
 export interface Issue {
@@ -66,6 +66,8 @@ export interface Model {
   moves: Map<string, MoveInfo>
   /** undo decision name -> the move it undoes */
   undos: Map<string, DesignUndoDecision>
+  /** The mail decisions (send, organise, junk_move, restore): made from the shared mail parts, see emit-mail-decisions.ts. */
+  mails: Map<string, DesignMailDecision>
   hasModel: boolean
   /** Some judgement reads a mailbox: the platform brings a mailbox host. */
   usesMailbox: boolean
@@ -98,7 +100,12 @@ export function buildModel(d: AppDesign): Model {
   }
   const moves = new Map<string, MoveInfo>()
   const undos = new Map<string, DesignUndoDecision>()
+  const mails = new Map<string, DesignMailDecision>()
   for (const [name, dec] of Object.entries(d.decisions ?? {})) {
+    if (dec.operation !== 'move' && dec.operation !== 'undo') {
+      mails.set(name, dec)
+      continue
+    }
     if (dec.operation === 'undo') {
       undos.set(name, dec)
       continue
@@ -126,9 +133,10 @@ export function buildModel(d: AppDesign): Model {
     judgements,
     moves,
     undos,
+    mails,
     hasModel: judgements.size > 0,
-    usesMailbox: [...judgements.values()].some((j) => j.mailbox !== undefined),
-    hasDecisions: moves.size + undos.size > 0,
+    usesMailbox: [...judgements.values()].some((j) => j.mailbox !== undefined) || mails.size > 0,
+    hasDecisions: moves.size + undos.size + mails.size > 0,
     usesBytes: [...moves.values()].some((m) => m.def.fingerprint === 'bytes'),
     features: d.features ?? [],
     hasFeatures: (d.features ?? []).length > 0,

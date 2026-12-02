@@ -1,4 +1,4 @@
-import { createInboxReconciler, type Delivery, type ILLMClient, type MemoryAdapter, type TokenUsage } from '@buildaharness/runtime'
+import { createInboxReconciler, reconcileSteering, type Delivery, type ILLMClient, type MemoryAdapter, type TokenUsage } from '@buildaharness/runtime'
 import { AsyncFnUpdateChannel, type CallerUpdate, type UpdateChannel } from '@buildaharness/harness'
 import { LiveSteeringChannel, type SteeringEvent } from './live-steering-channel.js'
 import { classifyScopeUrgency } from './scope-urgency-classifier.js'
@@ -7,11 +7,9 @@ import {
   saveGoalGraphRecord,
   createEmptyGoalGraphRecord,
   getActiveThread,
-  mintConcurrentReadyThread,
-  abandonThread,
+  newGoalThread,
   type GoalGraphFsPersistence,
 } from './goal-graph-store.js'
-import { forceActivateThread } from './goal-thread-scheduler.js'
 
 /**
  * Phase 4 of plans/hierarchical_goal_tree_and_steering_plan.html — the Tier-1 reconcile pass that
@@ -79,41 +77,11 @@ export function createSteeringReconcileChannel(params: {
       onUsage,
     )
 
-    switch (classification.scopeRelation) {
-      case 'SAME_TASK':
-        // Corrects/refines what's in flight (always IMMEDIATE — see scope-urgency-classifier.ts):
-        // the proposer applies it to this turn's own answer.
-        return { to: 'note' }
-
-      case 'SAME_GOAL_NEW_TASK':
-        // IMMEDIATE: fold into the answer being produced now. DEFERRED (also the INV-41 fail-safe
-        // default): wait for the current task to finish, then run as its own turn.
-        return { to: classification.urgency === 'IMMEDIATE' ? 'note' : 'later' }
-
-      case 'NEW_GOAL': {
-        // Tier-1 never writes the ACTIVE pointer itself (INV-39): both urgencies pause the current
-        // thread and mint a new READY one; the Scheduler decides what runs next. IMMEDIATE calls
-        // its selection pass synchronously so the new thread can become ACTIVE this iteration if
-        // eligible; DEFERRED leaves it queued. Either way the ask itself is also deferred to a
-        // follow-up turn — the minted thread is bookkeeping, and a `drafting` thread is never
-        // Scheduler-selectable (INV-40), so nothing else would ever run it.
-        const minted = mintConcurrentReadyThread(goalGraph, next.message, activeThread?.id ?? null)
-        const newThreadId = minted.threads.find((t) => !goalGraph.threads.some((old) => old.id === t.id))?.id
-        const updated = classification.urgency === 'IMMEDIATE' && newThreadId ? forceActivateThread(minted, newThreadId).record : minted
-        await saveGoalGraphRecord(memory, sessionId, updated, fsPersistence)
-        return { to: 'later' }
-      }
-
-      case 'CANCEL_CURRENT': {
-        if (activeThread) {
-          const updated = abandonThread(goalGraph, activeThread.id)
-          await saveGoalGraphRecord(memory, sessionId, updated, fsPersistence)
-        }
-        // The message usually also carries what the user wants instead ("never mind — just tell me
-        // the title"), so it runs as the next turn once the cancelled one stops.
-        return { to: 'later', update: { pending_update: { cancel_current: true }, constraints_changed: true } }
-      }
-    }
+    // What each classification does to the goals is the shared part's `reconcileSteering` (note, later, new goal, cancel).
+    const decision = reconcileSteering(goalGraph, next.message, classification.scopeRelation, classification.urgency, newGoalThread)
+    if (decision.record) await saveGoalGraphRecord(memory, sessionId, decision.record, fsPersistence)
+    // A cancel usually also carries what the user wants instead ("never mind — just tell me the title"), so it runs as the next turn.
+    return decision.cancelCurrent ? { to: decision.to, update: { pending_update: { cancel_current: true }, constraints_changed: true } } : { to: decision.to }
   }
 
   // One message per poll, nothing dropped (the runtime's inbox.ts); what each message is for is decided above.

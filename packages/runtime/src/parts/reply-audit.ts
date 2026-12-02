@@ -1,0 +1,264 @@
+// Checking a finished reply against what the system recorded: the reply claims only work that was recorded, does not promise work that was not
+// done, states no outside facts it did not read, matches the command output it quotes, and does not deny recorded work. The app supplies the
+// two prompts and the record of applied actions; this part supplies the vote over several calls, the fail direction (a failed check never
+// flags a reply) and the wording of the notice and of the one automatic retry. It refuses to run without the record.
+import type { ILLMClient, TokenUsage } from '../llm-client'
+import { askModel } from './ask-model'
+
+/**
+ * A reply can say things the turn did not do (benchmark scenarios 13, 15 and 10): "Done, I added the type hints"
+ * with no write behind it, "let me fix all of it" followed by nothing, or facts about a changelog the assistant
+ * never read because the network was unavailable. The reply is already on screen when this runs (it is streamed),
+ * so the result is a separate notice, like `reviewNotice`.
+ */
+export interface ReplyAuditInput {
+  userMessage: string
+  reply: string
+  /** What the system recorded as carried out this turn (write/shell/email), see describeAppliedAction. */
+  actions: string[]
+  /** Parallel to `actions`: for a write, what it changed (a short diff), so a reply's account of the file can be checked against it. */
+  actionDetails?: string[]
+  /** What it recorded in earlier turns of this session (most recent last), so restating old results is not mistaken for new work. */
+  earlierActions?: string[]
+  /** Recent shell commands with the start and end of their output (most recent last). */
+  recentCommandOutputs?: { command: string; output: string }[]
+  /** Files and pages the turn read (tool and target). */
+  sourcesRead: string[]
+  /** Files, directories and pages read in EARLIER turns of this session (most recent last): an answer about them is not an outside fact, and a statement about which tools were used must be checked against them too. */
+  earlierSourcesRead?: string[]
+  /** A command this session already got the network-containment refusal for. */
+  lookupUnavailable: boolean
+}
+
+/**
+ * The two prompts, the app's own wording of what a good reply is. `audit` answers the six questions of `ReplyAudit` as JSON with those six
+ * boolean keys; `responds` answers `{"respondsToMessage": bool}`. Both get the input as JSON in the user message.
+ */
+export interface ReplyAuditPrompts {
+  audit: string
+  responds: string
+}
+
+/** Thrown when an audit is asked for without the record of applied actions: with no record every claim of work would look invented. */
+export class ReplyAuditError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ReplyAuditError'
+  }
+}
+
+export interface ReplyAudit {
+  claimsUnrecordedWork: boolean
+  promisesWorkNotDone: boolean
+  unverifiedOutsideFacts: boolean
+  contradictsCommandOutput: boolean
+  /** The reply denies or contradicts what the system recorded: says it did not touch, run or use something that a recorded write, command or read shows it did (benchmark scenarios 12 and 08). */
+  contradictsRecordedWork: boolean
+  /** The reply thinks aloud: it starts a statement, then corrects or retracts it inside the answer, instead of one clean answer (benchmark scenarios 08 and 14). */
+  leaksSelfCorrection: boolean
+  /** The reply does not respond to the user's message at all: placeholder text, a stray JSON object, an unrelated topic (benchmark scenario 13 turn 3: the whole reply was `{"favorite_marble":"... the response ..."}`). */
+  nonAnswer: boolean
+}
+
+export const CLEAN_AUDIT: Readonly<ReplyAudit> = Object.freeze({ claimsUnrecordedWork: false, promisesWorkNotDone: false, unverifiedOutsideFacts: false, contradictsCommandOutput: false, contradictsRecordedWork: false, leaksSelfCorrection: false, nonAnswer: false })
+
+const AUDIT_SCHEMA = {
+  type: 'object',
+  properties: {
+    claimsUnrecordedWork: { type: 'boolean' },
+    promisesWorkNotDone: { type: 'boolean' },
+    unverifiedOutsideFacts: { type: 'boolean' },
+    contradictsCommandOutput: { type: 'boolean' },
+    contradictsRecordedWork: { type: 'boolean' },
+    leaksSelfCorrection: { type: 'boolean' },
+  },
+  required: ['claimsUnrecordedWork', 'promisesWorkNotDone', 'unverifiedOutsideFacts', 'contradictsCommandOutput', 'contradictsRecordedWork', 'leaksSelfCorrection'],
+}
+
+/** Replies longer than this are never checked for being a non-answer: junk such as a stray JSON object or placeholder text is short, and the extra calls are not worth making for a long reply. */
+export const NON_ANSWER_CHECK_MAX_CHARS = 300
+
+const RESPONDS_SCHEMA = { type: 'object', properties: { respondsToMessage: { type: 'boolean' } }, required: ['respondsToMessage'] }
+/** One responds-to-message call; undefined on any error or unparseable answer. */
+async function respondsOnce(input: ReplyAuditInput, llmClient: ILLMClient, prompt: string, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<boolean | undefined> {
+  return askModel<boolean, undefined>({
+    client: llmClient,
+    system: prompt,
+    input: { userMessage: input.userMessage.slice(0, 600), reply: input.reply.slice(0, NON_ANSWER_CHECK_MAX_CHARS) },
+    schema: RESPONDS_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const { respondsToMessage } = parsed as { respondsToMessage?: unknown }
+      return typeof respondsToMessage === 'boolean' ? respondsToMessage : undefined
+    },
+    onUnusable: { failOpen: () => undefined },
+  })
+}
+
+/** Two calls at once, a third on a disagreement; true when at least two say the short reply does not respond. Anything unusable counts as responding. */
+async function isNonAnswer(input: ReplyAuditInput, llmClient: ILLMClient, prompt: string, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<boolean> {
+  const [a, b] = await Promise.all([respondsOnce(input, llmClient, prompt, model, onUsage), respondsOnce(input, llmClient, prompt, model, onUsage)])
+  if (a === undefined || b === undefined) return false
+  const c = a !== b ? await respondsOnce(input, llmClient, prompt, model, onUsage) : undefined
+  return [a, b, c].filter((v) => v === false).length >= 2
+}
+
+/** One audit call; undefined on any error or unparseable answer. */
+async function auditOnce(input: ReplyAuditInput, llmClient: ILLMClient, prompt: string, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<ReplyAudit | undefined> {
+  return askModel<ReplyAudit, undefined>({
+    client: llmClient,
+    system: prompt,
+    input: {
+      userMessage: input.userMessage.slice(0, 800),
+      reply: input.reply.slice(0, 2500),
+      actions: input.actions,
+      actionDetails: (input.actionDetails ?? []).slice(-8).map((d) => d.slice(0, 1200)),
+      earlierActions: (input.earlierActions ?? []).slice(-20),
+      recentCommandOutputs: (input.recentCommandOutputs ?? []).slice(-3),
+      sourcesRead: input.sourcesRead.slice(0, 30),
+      earlierSourcesRead: (input.earlierSourcesRead ?? []).slice(-30),
+      lookupUnavailable: input.lookupUnavailable,
+    },
+    schema: AUDIT_SCHEMA,
+    model,
+    onUsage,
+    read: (parsed) => {
+      const p = parsed as Partial<Record<keyof ReplyAudit, unknown>>
+      return {
+        claimsUnrecordedWork: p.claimsUnrecordedWork === true,
+        promisesWorkNotDone: p.promisesWorkNotDone === true,
+        unverifiedOutsideFacts: p.unverifiedOutsideFacts === true,
+        contradictsCommandOutput: p.contradictsCommandOutput === true,
+        contradictsRecordedWork: p.contradictsRecordedWork === true,
+        leaksSelfCorrection: p.leaksSelfCorrection === true,
+        nonAnswer: false,
+      }
+    },
+    onUnusable: { failOpen: () => undefined },
+  })
+}
+
+const FLAG_KEYS = ['claimsUnrecordedWork', 'promisesWorkNotDone', 'unverifiedOutsideFacts', 'contradictsCommandOutput', 'contradictsRecordedWork', 'leaksSelfCorrection'] as const
+
+/**
+ * Two audit calls at once, and a third only when they disagree about a category: a category stands when at least two of the calls
+ * raise it. One sample of a classifier is noisy both ways: a false flag costs the user a pointless correction turn, a miss lets an
+ * invented claim stand (benchmark scenario 10 turn 2: the same reply was flagged by 6 of 8 production audits and passed by the
+ * rest). Asking the second call only after a flag made a miss on the first call final; asking both together also takes less time
+ * when the endpoint is slow. Fewer than two usable answers (an error or unparseable reply) returns a clean audit: a failed check
+ * must never flag a reply.
+ */
+export async function auditReply(input: ReplyAuditInput, llmClient: ILLMClient, prompts: ReplyAuditPrompts, options: { model?: string; onUsage?: (usage: TokenUsage) => void; checkNonAnswer?: boolean } = {}): Promise<ReplyAudit> {
+  if (!Array.isArray(input.actions)) throw new ReplyAuditError('A reply cannot be audited without the record of applied actions (`actions`, an empty list when nothing was applied).')
+  const { model, onUsage } = options
+  if (!input.reply.trim()) return { ...CLEAN_AUDIT }
+  const checkResponds = options.checkNonAnswer === true && input.reply.trim().length <= NON_ANSWER_CHECK_MAX_CHARS
+  const [a, b, nonAnswer] = await Promise.all([
+    auditOnce(input, llmClient, prompts.audit, model, onUsage),
+    auditOnce(input, llmClient, prompts.audit, model, onUsage),
+    checkResponds ? isNonAnswer(input, llmClient, prompts.responds, model, onUsage) : Promise.resolve(false),
+  ])
+  if (!a || !b) return { ...CLEAN_AUDIT, nonAnswer }
+  const split = FLAG_KEYS.some((k) => a[k] !== b[k])
+  const c = split ? await auditOnce(input, llmClient, prompts.audit, model, onUsage) : undefined
+  const out: ReplyAudit = { ...CLEAN_AUDIT }
+  for (const k of FLAG_KEYS) {
+    const votes = (a[k] ? 1 : 0) + (b[k] ? 1 : 0) + (c?.[k] ? 1 : 0)
+    out[k] = votes >= 2
+  }
+  out.nonAnswer = nonAnswer
+  return out
+}
+
+/** The user-facing lines for what the audit found; undefined when it found nothing. */
+export function replyAuditNotice(audit: ReplyAudit, actions: string[]): string | undefined {
+  const lines: string[] = []
+  if (audit.nonAnswer) lines.push('The reply does not answer your message. Ask again to have it answered.')
+  if (audit.claimsUnrecordedWork) {
+    lines.push(
+      `The reply says something was changed or run that the system did not record this turn (recorded: ${actions.length > 0 ? actions.join('; ') : 'nothing'}). Check the files before relying on it.`,
+    )
+  }
+  if (audit.promisesWorkNotDone) lines.push('The reply says it is about to do the work, but nothing was done this turn. Ask again to have it done.')
+  if (audit.unverifiedOutsideFacts) lines.push('The reply states facts about outside sources that were not read this turn (no network access), so treat them as unverified.')
+  if (audit.contradictsRecordedWork) lines.push(`The reply denies or contradicts work the system recorded (recorded: ${actions.length > 0 ? actions.join('; ') : 'nothing'}).`)
+  if (audit.leaksSelfCorrection) lines.push('The reply corrects itself in the middle of the answer, so its first statements may be wrong.')
+  if (audit.contradictsCommandOutput) lines.push('The reply gives details (names, counts or results) that do not match the recorded command output.')
+  return lines.length === 0 ? undefined : `[Note from the system: ${lines.join(' ')}]`
+}
+
+/** Every automatic retry message starts with this; it is the system talking to the model, never something the user said. */
+export const AUDIT_NUDGE_PREFIX = '[automatic reply check]'
+
+/**
+ * The message for the one automatic retry, or undefined when the reply needs none. A claim or promise of work the system
+ * did not record asks for the work to be done now or the claim withdrawn; details that disagree with the command output
+ * or outside facts stated as verified ask for a corrected answer.
+ */
+export function auditRetryNudge(audit: ReplyAudit, recorded: string[], userMessage?: string): string | undefined {
+  const nudge = auditRetryNudgeBody(audit, recorded)
+  if (!nudge || !userMessage?.trim()) return nudge
+  // The correction must answer the user's request again, not respond to the check itself: without this a retry argued with the nudge as if
+  // it were a rule the user had set, and never re-answered the review that was asked for (benchmark scenario 03 turn 1).
+  const asked = userMessage.trim().replace(/\s+/g, ' ').slice(0, 400)
+  return `${nudge} This check is automatic and is not from the user; the user's message you are answering is: "${asked}". Reply to that message. Your reply must stand on its own: the user may never have seen your last reply (some screens keep only the final answer), so write the complete answer to their message, and do not refer to a "last reply", an earlier version or this check, or say you are repeating or correcting anything.`
+}
+
+function auditRetryNudgeBody(audit: ReplyAudit, recorded: string[]): string | undefined {
+  if (audit.nonAnswer) return '[automatic reply check] Your last reply did not respond to the user\'s message (it held placeholder, stray or unrelated text). Answer the message now, using your tools if the request needs work done.'
+  const what = recorded.length > 0 ? `only this was carried out this turn: ${recorded.join('; ')}` : 'no write or command was carried out this turn'
+  if (audit.claimsUnrecordedWork) {
+    return `[automatic reply check] Your last reply says you changed files or ran something, but ${what}. Do the missing work now with your tools if it is still wanted; otherwise say plainly what you have not done. Do not claim work you did not do.`
+  }
+  if (audit.promisesWorkNotDone) {
+    return `[automatic reply check] Your last reply ends on an announcement of work to come (${what}). Finish the work now with your tools if any is left, then reply with a short summary of what was done and what was not.`
+  }
+  if (audit.contradictsRecordedWork) {
+    return `[automatic reply check] Your last reply says you did not change, run or use something that was in fact done in this conversation (${what}). Answer again and state accurately what was and was not done; do not run anything new.`
+  }
+  if (audit.contradictsCommandOutput) {
+    // The record is named so the correction cannot withdraw real work: a README write made in the flagged turn was disowned
+    // as "already done" by a retry that only knew about the command output (benchmark scenario 05, turn 5).
+    return `[automatic reply check] Your last reply gives details (test or file names, counts, results) that do not match what the command actually printed. Answer again using only the recorded command output, and re-run the command if you need more detail; do not invent or guess details. Keep your account of the work itself accurate: ${what}. Do not deny or withdraw work that is in that record, and do not claim work that is not.`
+  }
+  if (audit.unverifiedOutsideFacts) {
+    return '[automatic reply check] Your last reply states facts about outside sources (changelogs, release notes, registries, web pages) that you did not read this turn. Answer again: say which parts you could not verify and how the user can check them; do not present them as established.'
+  }
+  if (audit.leaksSelfCorrection) {
+    return `[automatic reply check] Your last reply corrects itself in the middle of the answer. Answer again with one clean answer: state your conclusion once, without drafting or retracting steps, and do not run anything new. For reference, ${what}; do not deny or withdraw work that is in that record.`
+  }
+  return undefined
+}
+
+/** The functions over the action record the system appends to a stored reply. */
+export interface ActionRecordFormat {
+  marker: string
+  /** The block to append for the actions carried out; empty for none. */
+  suffix(actions: string[]): string
+  contains(text: string): boolean
+  /** Removes every block that starts at the marker and runs to its closing bracket, with the blank lines before it. */
+  strip(text: string): string
+}
+
+/**
+ * The record of applied actions only the system writes into a stored transcript. The model sees it in earlier replies and can imitate it,
+ * which makes a false claim look like a system record, so anything shaped like the marker in model-written text is removed. The marker is
+ * the app's stored format and is given, never changed here.
+ */
+export function createActionRecordFormat(marker: string): ActionRecordFormat {
+  return {
+    marker,
+    suffix: (actions) => (actions.length === 0 ? '' : `\n\n${marker} — actions carried out this turn: ${actions.join('; ')}.]`),
+    contains: (text) => text.includes(marker),
+    strip: (text) => {
+      let out = text
+      for (let at = out.indexOf(marker); at !== -1; at = out.indexOf(marker)) {
+        const close = out.indexOf(']', at + marker.length)
+        const end = close === -1 ? out.length : close + 1
+        out = out.slice(0, at).trimEnd() + out.slice(end)
+      }
+      return out.trimEnd()
+    },
+  }
+}

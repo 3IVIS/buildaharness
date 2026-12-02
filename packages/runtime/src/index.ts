@@ -102,6 +102,8 @@ export { createFileMover } from './parts/move-files'
 export type { MoveState, MoveRequest, MovePayload, MoveResult, MovePlan, FileMoverOptions, FileMover } from './parts/move-files'
 export { createKeyedRecordStore, atomicWriteText, safeFileStem } from './parts/keyed-record'
 export type { KeyedRecordStore, KeyedRecordStoreOptions, KeyedRecordRead } from './parts/keyed-record'
+export { createPlanStore, updatePlanFromRun, planCompletionPct, computePlanPosition, nextPendingTask, formatPlanProgress, stagedPlan, activatedPlan, abandonedPlan, cancelledTaskPlan, editedTaskPlan, hasPlanTasks } from './parts/plans'
+export type { PlanTaskStatus, PlanMode, PlanTaskBase, PlanRecordBase, PlanPositionOf, PlanFileMirror, PlanStoreOptions, PlanStore } from './parts/plans'
 export { defineFormat } from './parts/versioned-format'
 export type { Format, FormatDefinition, FormatRead, FormatSchema, FormatMessages } from './parts/versioned-format'
 export { createJobRunner } from './parts/job'
@@ -130,3 +132,30 @@ export { proposeReplacement, refreshProposals, acceptProposal, rejectProposal, e
 export type { Proposal, ProposalState, ProposalStatus, ProposalMessages, ProposeResult, AcceptResult, ProposalChangeResult } from './parts/anchored-proposals'
 export { admitCandidate, excludeInjectedBlock, resolveWriteRoute, resolveMemoryWriteMode, MEMORY_WRITE_MODES, DEFAULT_MEMORY_WRITE_MODE, renderFactsBlock, factLine, isUnconfirmed, mergeFacts, mergeTurnFacts, isNearDuplicateText, withoutBlankKey, sameFact, factId, sameKeyAs, planSupersession, appendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten, commitDurable } from './parts/fact-memory-core'
 export type { FactJudgement, MemoryFactShape, FactStorePort, AdmitDecision, MemoryWriteMode, WriteRoute, RenderedFacts, RenderOptions, SupersessionOp, SupersessionDraft, SupersessionInput, FactStoreName, AuditDraftOf, AuditEntryOf } from './parts/fact-memory-core'
+export { addSnapshot, restoreVersion, relabelSnapshot, frozenCopy, freezeDeep, stageRestore, restoreApproved, RESTORE_NEEDS_APPROVAL, diffLines, isLargeChange, inlineDiff, diffForDisplay } from './parts/versions'
+export type { RetentionRule, RestoreResult, StagedRestore, DiffLine, InlinePart, DisplayLine } from './parts/versions'
+export { createKeyedQueue, serializeByKey } from './parts/keyed-queue'
+export type { KeyedQueue, SerializeOptions } from './parts/keyed-queue'
+export {
+  getActiveThread, tasksForGoal, readyThreads, mintConcurrentReadyThread, abandonThread, addThreadSuggestions, selectActiveThread, forceActivateThread, focusThread, startThread,
+  syncThreadFromTaskGraph, classifyThreadVisibility, summarizeGoalTasks, goalThreadView, goalGraphView, createGoalTreeStore, matchGoalIdentity, chooseGoalForMessage, reconcileSteering, GOAL_MATCH_PROMPT,
+} from './parts/goal-tree'
+export type {
+  GoalStatus, GoalSiblingRelation, GoalMode, GoalTaskStatus, GoalTask, GoalSuggestion, GoalThreadBase, GoalGraphBase, NewGoalThreadInit, NewGoalThread, SchedulerSelection, TaskGraphTask,
+  GoalThreadVisibility, GoalTaskSummary, GoalThreadView, GoalGraphView, GoalTreeStoreOptions, GoalTreeStore, GoalCandidate, GoalIdentityMatchResult, SteeringScope, SteeringUrgency, SteeringDecision,
+} from './parts/goal-tree'
+// Intent classifier and reply audit
+export { classifyIntent, failSafeRisk, buildIntentPrompt, toTaskRiskLevel, readIndexList, readTrimmedStrings, readOneOf, hasDependencyCycle, sanitizeTaskDependencies } from './parts/intent-classifier'
+export type { IntentRequest, IntentRiskLevel, TaskRiskLevel } from './parts/intent-classifier'
+export { auditReply, replyAuditNotice, auditRetryNudge, createActionRecordFormat, ReplyAuditError, CLEAN_AUDIT, NON_ANSWER_CHECK_MAX_CHARS, AUDIT_NUDGE_PREFIX } from './parts/reply-audit'
+export type { ReplyAudit, ReplyAuditInput, ReplyAuditPrompts, ActionRecordFormat } from './parts/reply-audit'
+export { fingerprintPassage, parseLineRange, sliceLines, excerptFor, parseRepoFileLink, withPassage, recheckPassage, acceptNewPassage, renderSources, documentFormatForFile, sourceKindForFile, DEFAULT_SOURCES_BUDGET_CHARS } from './parts/source-passages'
+export type { LineRange, PassageSource, Freshness } from './parts/source-passages'
+export { checkSupport, claimCheckInput, checkCurrency, SUPPORT_VERDICTS } from './parts/claim-check'
+export type { SupportVerdict, CheckSource, ClaimCheckResult } from './parts/claim-check'
+// One harness turn: run or resume with a checkpoint and a resume-attempt cap
+export { runHarnessTurn, discardPausedHarnessRun, harnessTurnRunId, RESUME_ATTEMPT_CAP, resumeAttemptsKey } from './parts/harness-turn'
+export type { HarnessTurnOutcome, HarnessTurnParams, HarnessTurnStores } from './parts/harness-turn'
+// Turn sequencer
+export { runTurnStages, checkTurn, turnPauses, proceedTurn, finishTurn, addUsage, createUsageAccumulator, TurnSequencerError } from './parts/turn-sequencer'
+export type { TurnDesign, TurnStageSpec, TurnStageOutcome, TurnStageHandlers, TurnRun, UsageAccumulator } from './parts/turn-sequencer'
