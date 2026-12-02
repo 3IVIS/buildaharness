@@ -12,9 +12,16 @@
  */
 import { validateDesign, formatPath } from '@buildaharness/flow-spec/design'
 import type { CataloguePart, DesignIssue, PartCatalogue } from '@buildaharness/flow-spec/design'
+import { conditionExpr, contains, defaultCondition, listAt, locate, parseFlowTree, writeFlowTree } from './flow-tree'
+import type { ConditionValue, FlowTree, Place, TreeItem } from './flow-tree'
 
+export { parseCondition, parseFlowTree } from './flow-tree'
+export type { FlowTree, Place, Side, TreeItem } from './flow-tree'
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Draft = { [key: string]: Json }
+
+/** The model backends a design can list, in the schema's order. */
+export const BACKENDS = ['anthropic', 'openai', 'openrouter', 'deepseek', 'proxy', 'claude-cli'] as const
 
 /** The frameworks exports can target, in the order the catalogue lists support. */
 export const FRAMEWORKS = ['langgraph', 'crewai', 'mastra', 'microsoft_agent_framework'] as const
@@ -102,10 +109,78 @@ function emptyFlow(id: string): Json {
   }
 }
 
-/** Rewrite the edges of a flow as one chain over its nodes, in order. */
-function rechain(flow: { [key: string]: Json }): void {
-  const nodes = (flow.nodes as Json[]).map((n) => (isObject(n) ? String(n.id) : ''))
-  flow.edges = nodes.slice(0, -1).map((from, i) => ({ type: 'direct', from, to: nodes[i + 1] ?? '' }))
+/** Run an edit over the action's flow as a tree and write the tree back; false (nothing changed) when it is not a tree or the edit declines. */
+function withTree(draft: Draft, actionName: string, edit: (tree: FlowTree, flow: { [key: string]: Json }) => boolean): boolean {
+  const act = section(draft, 'actions')[actionName]
+  if (!isObject(act) || !isObject(act.flow)) return false
+  const tree = parseFlowTree(act.flow)
+  if (!tree || !edit(tree, act.flow)) return false
+  writeFlowTree(act.flow, tree)
+  return true
+}
+
+const flowIds = (tree: FlowTree): string[] => {
+  const ids = [String(tree.input.id), String(tree.output.id)]
+  const add = (items: TreeItem[]) => items.forEach((i) => { ids.push(String(i.node.id)); if (i.kind === 'condition') { add(i.yes); add(i.no) } })
+  add(tree.main)
+  return ids
+}
+
+const stateProps = (flow: { [key: string]: Json }): { [key: string]: Json } =>
+  isObject(flow.state_schema) && isObject(flow.state_schema.properties) ? flow.state_schema.properties : {}
+
+/** The first input field that is also a state key: what a new condition tests until the author picks another. */
+function firstInputKey(flow: { [key: string]: Json }): string | undefined {
+  const input = Array.isArray(flow.nodes) ? flow.nodes.find((n) => isObject(n) && n.type === 'input') : undefined
+  const props = isObject(input) && isObject(input.output_schema) && isObject(input.output_schema.properties) ? input.output_schema.properties : {}
+  return Object.keys(props).find((k) => k in stateProps(flow))
+}
+
+/** The state keys a condition can test (the flow's state schema), with their types. */
+export function stateKeys(action: Json | undefined): { key: string; type: string }[] {
+  if (!isObject(action) || !isObject(action.flow)) return []
+  return Object.entries(stateProps(action.flow)).map(([key, v]) => ({ key, type: isObject(v) ? String(v.type ?? '') : '' }))
+}
+
+export type ValueKind = 'string' | 'number' | 'boolean'
+
+export const valueKind = (v: Json | undefined): ValueKind => (typeof v === 'boolean' ? 'boolean' : typeof v === 'number' ? 'number' : 'string')
+
+/** Carry a scalar over to another kind, keeping what can be kept ("5" to 5, 1 to true); what cannot becomes the kind's empty value. */
+export function convertValue(v: Json | undefined, kind: ValueKind): string | number | boolean {
+  if (kind === 'boolean') return v === true || v === 'true' || v === 1
+  if (kind === 'number') {
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : typeof v === 'boolean' ? Number(v) : 0
+    return Number.isFinite(n) ? n : 0
+  }
+  return v === undefined || v === null ? '' : String(v)
+}
+
+function whereOf(draft: Draft, decision: string): { [key: string]: Json } | undefined {
+  const dec = isObject(draft.decisions) ? draft.decisions[decision] : undefined
+  const plan = isObject(dec) ? dec.plan : undefined
+  const where = isObject(plan) ? plan.where : undefined
+  return isObject(where) ? where : undefined
+}
+
+/**
+ * The kind the validator expects for `plan.where.equals`: the type of the compared field in the judgement that keeps the
+ * decision's records (integer counts as number). Undefined when no judgement or field says.
+ */
+export function expectedEqualsKind(draft: Draft, decision: string): ValueKind | undefined {
+  const dec = isObject(draft.decisions) ? draft.decisions[decision] : undefined
+  const plan = isObject(dec) && isObject(dec.plan) ? dec.plan : undefined
+  const where = plan && isObject(plan.where) ? plan.where : undefined
+  if (!plan || !where || !isObject(draft.judgements)) return undefined
+  for (const j of Object.values(draft.judgements)) {
+    if (!isObject(j) || j.records !== plan.records || !isObject(j.entry) || !isObject(j.entry.properties)) continue
+    const prop = j.entry.properties[String(where.field)]
+    const type = isObject(prop) ? prop.type : undefined
+    if (type === 'boolean') return 'boolean'
+    if (type === 'number' || type === 'integer') return 'number'
+    if (type === 'string') return 'string'
+  }
+  return undefined
 }
 
 const KEBAB = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
@@ -176,10 +251,24 @@ export type DesignAction =
   | { type: 'toggleExport'; framework: string }
   | { type: 'removeAction'; name: string }
   | { type: 'selectAction'; name: string | null }
-  | { type: 'addStep'; action: string; part: CataloguePart; operation: string }
+  | { type: 'addStep'; action: string; part: CataloguePart; operation: string; into?: Place }
   | { type: 'removeStep'; action: string; nodeId: string }
   | { type: 'moveStep'; action: string; nodeId: string; by: -1 | 1 }
   | { type: 'setStepConfig'; action: string; nodeId: string; key: string; value: Json }
+  /** Add a condition (if/else) at the end of the main line or of one side of another condition. `key` is the state key it tests. */
+  | { type: 'addCondition'; action: string; into?: Place; key?: string }
+  /** Change what a condition tests. The expression is built, never typed, so it always matches what the validator reads. */
+  | { type: 'setCondition'; action: string; nodeId: string; key: string; op: '==' | '!='; value: ConditionValue }
+  /** Move a step or condition (with what is inside it) to the end of the main line or of one side of a condition. */
+  | { type: 'moveStepInto'; action: string; nodeId: string; into?: Place }
+  /** Give an action an input field (it is also a key of the flow's state, so a condition can test it). */
+  | { type: 'addActionInput'; action: string; name: string; valueType: 'string' | 'boolean' | 'number' | 'integer' }
+  /** Turn one of the model's backends on or off; the backend setting's choices follow. */
+  | { type: 'toggleBackend'; backend: string }
+  /** Turn one extractor port on or off for a folder port. */
+  | { type: 'toggleExtractor'; port: string; extractor: string }
+  /** Change the type of the value a move plan compares with (`plan.where.equals`), converting what is there. */
+  | { type: 'setEqualsKind'; decision: string; kind: ValueKind }
 
 /** Set or remove the value at a path inside the draft. Intermediate objects are created; arrays are not grown. */
 function setAt(draft: Draft, path: (string | number)[], value: Json | undefined): boolean {
@@ -334,47 +423,117 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
       delete section(draft, 'actions')[action.name]
       return true
     case 'addStep': {
-      const nodes = flowNodes(section(draft, 'actions')[action.action])
-      if (!nodes) return false
-      const taken = new Set(nodes.map((n) => (isObject(n) ? String(n.id) : '')))
-      const id = uniqueId(taken, (action.part.id.split('.').pop() ?? 'step').replace(/_(\w)/g, (_m, c: string) => c.toUpperCase()))
-      const step: Json = {
-        id,
-        type: 'registered_node',
-        node_id: action.part.id,
-        node_version: action.part.version,
-        config: { operation: action.operation },
+      return withTree(draft, action.action, (tree) => {
+        const list = listAt(tree, action.into)
+        if (!list) return false
+        const taken = new Set(flowIds(tree))
+        const id = uniqueId(taken, (action.part.id.split('.').pop() ?? 'step').replace(/_(\w)/g, (_m, c: string) => c.toUpperCase()))
+        list.push({
+          kind: 'step',
+          node: { id, type: 'registered_node', node_id: action.part.id, node_version: action.part.version, config: { operation: action.operation } },
+        })
+        return true
+      })
+    }
+    case 'addCondition':
+      return withTree(draft, action.action, (tree, flow) => {
+        const list = listAt(tree, action.into)
+        const key = action.key ?? firstInputKey(flow)
+        if (!list || !key) return false
+        const prop = stateProps(flow)[key]
+        const cond = defaultCondition(key, isObject(prop) ? prop.type : undefined)
+        const id = uniqueId(new Set(flowIds(tree)), 'check')
+        list.push({
+          kind: 'condition',
+          node: { id, type: 'condition', branches: [{ condition: { type: 'expr', expr: conditionExpr(cond) ?? '' }, target: '' }], default_target: '' },
+          yes: [],
+          no: [],
+        })
+        return true
+      })
+    case 'setCondition':
+      return withTree(draft, action.action, (tree) => {
+        const at = locate(tree, action.nodeId)
+        const item = at?.list[at.index]
+        const expr = conditionExpr(action)
+        if (!item || item.kind !== 'condition' || expr === null) return false
+        const branches = item.node.branches as { [k: string]: Json }[]
+        branches[0] = { ...branches[0]!, condition: { type: 'expr', expr } }
+        return true
+      })
+    case 'moveStepInto':
+      return withTree(draft, action.action, (tree) => {
+        const at = locate(tree, action.nodeId)
+        const target = listAt(tree, action.into)
+        if (!at || !target) return false
+        const [item] = at.list.splice(at.index, 1)
+        if (!item) return false
+        target.push(item)
+        return true
+      })
+    case 'addActionInput':
+      return withTree(draft, action.action, (tree, flow) => {
+        const props = (isObject(tree.input.output_schema) ? tree.input.output_schema : (tree.input.output_schema = { type: 'object', properties: {} })) as { [k: string]: Json }
+        const inputProps = isObject(props.properties) ? props.properties : (props.properties = {})
+        const schema = isObject(flow.state_schema) ? flow.state_schema : (flow.state_schema = { type: 'object', properties: {} })
+        const state = isObject(schema.properties) ? schema.properties : (schema.properties = {})
+        inputProps[action.name] = { type: action.valueType }
+        state[action.name] = { type: action.valueType }
+        return true
+      })
+    case 'toggleBackend': {
+      const model = draft.model
+      if (!isObject(model)) return false
+      const current = Array.isArray(model.backends) ? model.backends.filter((x): x is string => typeof x === 'string') : []
+      const next = BACKENDS.filter((b) => (b === action.backend ? !current.includes(b) : current.includes(b)))
+      model.backends = next
+      const setting = typeof model.backend_setting === 'string' && isObject(draft.settings) ? draft.settings[model.backend_setting] : undefined
+      if (isObject(setting) && setting.type === 'enum') {
+        setting.choices = [...next]
+        if (typeof setting.default === 'string' && !next.includes(setting.default as never)) setting.default = next[0] ?? ''
       }
-      nodes.splice(Math.max(nodes.length - 1, 1), 0, step)
-      rechain((section(draft, 'actions')[action.action] as { flow: { [key: string]: Json } }).flow)
+      return true
+    }
+    case 'toggleExtractor': {
+      const port = isObject(draft.ports) ? draft.ports[action.port] : undefined
+      if (!isObject(port)) return false
+      const current = Array.isArray(port.extractors) ? port.extractors.filter((x): x is string => typeof x === 'string') : []
+      const next = current.includes(action.extractor) ? current.filter((x) => x !== action.extractor) : [...current, action.extractor]
+      if (next.length === 0) delete port.extractors
+      else port.extractors = next
+      return true
+    }
+    case 'setEqualsKind': {
+      const where = whereOf(draft, action.decision)
+      if (!where) return false
+      where.equals = convertValue(where.equals, action.kind)
       return true
     }
     case 'removeStep':
     case 'moveStep':
-    case 'setStepConfig': {
-      const act = section(draft, 'actions')[action.action]
-      const nodes = flowNodes(act)
-      if (!nodes || !isObject(act)) return false
-      const at = nodes.findIndex((n) => isObject(n) && n.id === action.nodeId && n.type === 'registered_node')
-      if (at < 0) return false
-      const node = nodes[at] as { [key: string]: Json }
-      if (action.type === 'setStepConfig') {
-        const config = isObject(node.config) ? node.config : (node.config = {})
-        if (action.value === '') delete config[action.key]
-        else config[action.key] = action.value
+    case 'setStepConfig':
+      return withTree(draft, action.action, (tree) => {
+        const at = locate(tree, action.nodeId)
+        const item = at?.list[at.index]
+        if (!at || !item) return false
+        if (action.type === 'setStepConfig') {
+          if (item.kind !== 'step' || item.node.type !== 'registered_node') return false
+          const config = isObject(item.node.config) ? item.node.config : (item.node.config = {})
+          if (action.value === '') delete config[action.key]
+          else config[action.key] = action.value
+          return true
+        }
+        if (action.type === 'removeStep') {
+          at.list.splice(at.index, 1)
+          return true
+        }
+        const to = at.index + action.by
+        if (to < 0 || to >= at.list.length) return false
+        const other = at.list[to] as TreeItem
+        at.list[to] = item
+        at.list[at.index] = other
         return true
-      }
-      if (action.type === 'removeStep') nodes.splice(at, 1)
-      else {
-        const to = at + action.by
-        if (to < 1 || to > nodes.length - 2) return false
-        const other = nodes[to] as Json
-        nodes[to] = node
-        nodes[at] = other
-      }
-      rechain(act.flow as { [key: string]: Json })
-      return true
-    }
+      })
     default:
       void state
       return false
@@ -416,11 +575,58 @@ export function explainRefusal(state: DesignState, action: DesignAction): string
     case 'addStep':
     case 'removeStep':
     case 'moveStep':
-    case 'setStepConfig': {
+    case 'setStepConfig':
+    case 'addCondition':
+    case 'setCondition':
+    case 'moveStepInto':
+    case 'addActionInput': {
       const act = isObject(state.draft.actions) ? state.draft.actions[action.action] : undefined
       if (act === undefined) return `There is no action "${action.action}".`
-      return isLinearFlow(act) ? null : `The flow of "${action.action}" has branches or other nodes; edit it in the design file.`
+      const flow = isObject(act) ? act.flow : undefined
+      const tree = parseFlowTree(flow)
+      if (!tree || !isObject(flow)) return `The flow of "${action.action}" has branches that do not join again, a loop or nodes the tree cannot show; edit it in the design file.`
+      const place = 'into' in action ? action.into : undefined
+      if ('into' in action && !listAt(tree, place)) return `There is no condition "${place?.condition ?? ''}" in "${action.action}".`
+      if (action.type === 'addActionInput') {
+        if (!IDENT.test(action.name)) return 'An input name starts with a lower-case letter and uses letters, digits and _.'
+        return action.name in stateProps(flow) ? `"${action.name}" is already a field of the flow's state.` : null
+      }
+      if (action.type === 'addCondition') {
+        const key = action.key ?? firstInputKey(flow)
+        if (!key) return 'Give the action an input field first, so the condition has something to test.'
+        return key in stateProps(flow) ? null : `"${key}" is not a key of the flow's state.`
+      }
+      if (action.type === 'setCondition') {
+        const at = locate(tree, action.nodeId)
+        if (!at || at.list[at.index]?.kind !== 'condition') return `"${action.nodeId}" is not a condition.`
+        if (!(action.key in stateProps(flow))) return `"${action.key}" is not a key of the flow's state.`
+        return conditionExpr(action) === null ? 'That value cannot be written in a condition.' : null
+      }
+      if (action.type === 'moveStepInto') {
+        const at = locate(tree, action.nodeId)
+        const item = at?.list[at.index]
+        if (!item) return `There is no step "${action.nodeId}" in "${action.action}".`
+        if (place && contains(item, place.condition)) return 'A condition cannot be moved into itself.'
+        return null
+      }
+      return null
     }
+    case 'toggleBackend': {
+      const model = state.draft.model
+      if (!isObject(model)) return 'The design has no model.'
+      if (!(BACKENDS as readonly string[]).includes(action.backend)) return `"${action.backend}" is not a backend.`
+      const current = Array.isArray(model.backends) ? model.backends : []
+      return current.length === 1 && current[0] === action.backend ? 'A model needs at least one backend.' : null
+    }
+    case 'toggleExtractor': {
+      const ports = isObject(state.draft.ports) ? state.draft.ports : {}
+      const target = ports[action.port]
+      const extractor = ports[action.extractor]
+      if (!isObject(target) || target.kind !== 'folder') return `"${action.port}" is not a folder port.`
+      return isObject(extractor) && extractor.kind === 'extractor' ? null : `"${action.extractor}" is not an extractor port.`
+    }
+    case 'setEqualsKind':
+      return whereOf(state.draft, action.decision) ? null : `"${action.decision}" has no plan to compare in.`
     default:
       return null
   }
@@ -467,6 +673,20 @@ export function fieldChoices(draft: Draft, catalogue: PartCatalogue, path: reado
   if (/^actions\.[^.]+\.decision$/.test(p)) return names('decisions')
   if (/^settings\.[^.]+\.type$/.test(p)) return ['string', 'number', 'positive', 'boolean', 'enum', 'list']
   if (/properties\.[^.]+\.type$/.test(p)) return SCALAR_TYPES
+  return undefined
+}
+
+/**
+ * For a list of names chosen from the design or a fixed set: the names that may be in it, or undefined when the field is
+ * not such a list. `ports.<p>.extractors` takes extractor ports; `model.backends` takes the schema's backends.
+ */
+export function listChoices(draft: Draft, path: readonly (string | number)[]): string[] | undefined {
+  const p = path.join('.')
+  if (p === 'model.backends') return [...BACKENDS]
+  if (/^ports\.[^.]+\.extractors$/.test(p)) {
+    const ports = isObject(draft.ports) ? draft.ports : {}
+    return Object.entries(ports).filter(([, x]) => isObject(x) && x.kind === 'extractor').map(([k]) => k)
+  }
   return undefined
 }
 

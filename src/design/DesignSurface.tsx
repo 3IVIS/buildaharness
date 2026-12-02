@@ -8,10 +8,10 @@ import { createContext, useContext, useMemo, useReducer, useRef, useState } from
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import partsFile from '@buildaharness/nodes/parts.json'
 import {
-  designFileName, designReducer, describeParts, exportChecks, explainRefusal, fieldChoices, FRAMEWORKS, initialState, isLinearFlow,
-  issuesUnder, parseDesignFile, partApproval, serialiseDesign, stepConfigKeys, validateDraft,
+  convertValue, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
+  issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
-import type { DesignAction, DesignState, Json, PartSummary } from './design-state'
+import type { DesignAction, DesignState, Json, PartSummary, Place, TreeItem } from './design-state'
 
 const catalogue = partsFile as unknown as PartCatalogue
 
@@ -95,6 +95,8 @@ function Fields({ value, path }: { value: { [k: string]: Json }; path: (string |
         const label = at.join('.')
         if (key === 'properties' && isObj(v)) return <div key={key}><div className="ds-key">{key}</div><SchemaProperties value={v} path={at} /></div>
         if (isObj(v)) return <div key={key}><div className="ds-key">{key}</div><div className="ds-nest"><Fields value={v} path={at} /></div></div>
+        if (listChoices(ctx.state.draft, at)) return <ListPicker key={key} path={at} value={v} />
+        if (/^decisions\.[^.]+\.plan\.where\.equals$/.test(label)) return <TypedEquals key={key} decision={at[1] as string} value={v} path={at} />
         if (Array.isArray(v) && !v.every(isScalar)) {
           return (
             <div key={key}>
@@ -130,6 +132,214 @@ function Fields({ value, path }: { value: { [k: string]: Json }; path: (string |
           </div>
         )
       })}
+      {path.length === 2 && path[0] === 'ports' && value.kind === 'folder' && !('extractors' in value) && <ListPicker path={[...path, 'extractors']} value={[]} />}
+    </div>
+  )
+}
+
+/** A list of names chosen from the design or a fixed set, as checkboxes. Nothing is typed, so a name cannot be misspelt. */
+function ListPicker({ path, value }: { path: (string | number)[]; value: Json }) {
+  const ctx = useContext(FieldsContext)!
+  const options = listChoices(ctx.state.draft, path) ?? []
+  const chosen = Array.isArray(value) ? value.map(String) : []
+  const label = path.join('.')
+  if (options.length === 0 && chosen.length === 0) return null
+  const toggle = (o: string): DesignAction =>
+    path[0] === 'model' ? { type: 'toggleBackend', backend: o } : { type: 'toggleExtractor', port: String(path[1]), extractor: o }
+  return (
+    <div className="ds-row" role="group" aria-label={label}>
+      <span className="ds-key">{String(path[path.length - 1])}</span>
+      {[...new Set([...options, ...chosen])].map((o) => (
+        <label key={o}><input type="checkbox" aria-label={`${label}: ${o}`} checked={chosen.includes(o)} onChange={() => ctx.send(toggle(o))} /> {o}</label>
+      ))}
+    </div>
+  )
+}
+
+/** The value a move plan compares with: its type is chosen, so "true" the word and true the flag are never confused. */
+function TypedEquals({ decision, value, path }: { decision: string; value: Json; path: (string | number)[] }) {
+  const ctx = useContext(FieldsContext)!
+  const label = path.join('.')
+  const kind = valueKind(value)
+  const expected = expectedEqualsKind(ctx.state.draft, decision)
+  const set = (v: Json) => ctx.send({ type: 'set', path, value: v })
+  return (
+    <div className="ds-row">
+      <span className="ds-key">equals</span>
+      <select aria-label={`${label} type`} value={kind} onChange={(e) => ctx.send({ type: 'setEqualsKind', decision, kind: e.target.value as 'string' | 'number' | 'boolean' })}>
+        <option>string</option><option>number</option><option>boolean</option>
+      </select>
+      {kind === 'boolean' ? (
+        <input type="checkbox" aria-label={label} checked={value === true} onChange={(e) => set(e.target.checked)} />
+      ) : kind === 'number' ? (
+        <input type="number" className="ds-input" aria-label={label} value={String(value)} onChange={(e) => { if (e.target.value !== '' && Number.isFinite(Number(e.target.value))) set(Number(e.target.value)) }} />
+      ) : (
+        <Editable label={label} value={String(value ?? '')} onCommit={(next) => set(convertValue(next, 'string'))} />
+      )}
+      {expected && expected !== kind && <span className="ds-refusal" role="alert">The compared field is a {expected}.</span>}
+    </div>
+  )
+}
+
+const placeOf = (key: string): Place | undefined => {
+  const at = key.lastIndexOf(':')
+  return at < 0 ? undefined : { condition: key.slice(0, at), side: key.slice(at + 1) === 'no' ? 'no' : 'yes' }
+}
+
+/** The items of one side of a condition anywhere in a tree, or undefined. */
+function listIn(items: TreeItem[], place: Place): TreeItem[] | undefined {
+  for (const item of items) {
+    if (item.kind !== 'condition') continue
+    if (String(item.node.id) === place.condition) return item[place.side]
+    const found = listIn(item.yes, place) ?? listIn(item.no, place)
+    if (found) return found
+  }
+  return undefined
+}
+
+/** Every place an item can be added or moved to, with a name a person can read. */
+function placesOf(items: TreeItem[], out: { key: string; label: string }[] = [], prefix = ''): { key: string; label: string }[] {
+  for (const item of items) {
+    if (item.kind !== 'condition') continue
+    const id = String(item.node.id)
+    out.push({ key: `${id}:yes`, label: `${prefix}${id}: if true` }, { key: `${id}:no`, label: `${prefix}${id}: otherwise` })
+    placesOf(item.yes, out, `${prefix}${id} > `)
+    placesOf(item.no, out, `${prefix}${id} > `)
+  }
+  return out
+}
+
+const idsInside = (item: TreeItem): string[] => (item.kind === 'condition' ? [String(item.node.id), ...[...item.yes, ...item.no].flatMap(idsInside)] : [])
+
+type Flow = { action: string; actionValue: Json | undefined; cat: PartCatalogue; draft: { [k: string]: Json }; send: Dispatch; addTo: string; setAddTo: (k: string) => void }
+
+/** The ordered tree of a flow: steps in a list, a condition as a block with its two sides. */
+function FlowEditor({ items, place, ...flow }: { items: TreeItem[]; place: Place | undefined } & Flow) {
+  const { action, cat, draft, send, addTo, setAddTo } = flow
+  const tree = isObj(flow.actionValue) ? parseFlowTree(flow.actionValue.flow) : null
+  const places = tree ? placesOf(tree.main) : []
+  const where = place ? `${place.condition} ${place.side === 'yes' ? 'if true' : 'otherwise'}` : 'main line'
+  return (
+    <>
+      <ol className="ds-steps" aria-label={`Steps, ${where}`}>
+        {items.map((item) => {
+          const id = String(item.node.id)
+          const blocked = idsInside(item)
+          const moves = [{ key: 'main', label: 'main line' }, ...places.filter((p) => !blocked.includes(p.key.slice(0, p.key.lastIndexOf(':'))))]
+          const controls = (
+            <>
+              <button className="btn btn--icon" aria-label={`Move ${id} up`} onClick={() => send({ type: 'moveStep', action, nodeId: id, by: -1 })}>↑</button>
+              <button className="btn btn--icon" aria-label={`Move ${id} down`} onClick={() => send({ type: 'moveStep', action, nodeId: id, by: 1 })}>↓</button>
+              <select aria-label={`Move ${id} to`} value="" onChange={(e) => { if (e.target.value) send({ type: 'moveStepInto', action, nodeId: id, into: placeOf(e.target.value) }) }}>
+                <option value="">move to</option>
+                {moves.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+              </select>
+              <button className="btn btn--icon" aria-label={`Remove ${id}`} title={item.kind === 'condition' ? 'Removes the condition and everything inside it' : 'Remove'} onClick={() => send({ type: 'removeStep', action, nodeId: id })}>×</button>
+            </>
+          )
+          if (item.kind === 'condition') {
+            return (
+              <li key={id} className="ds-cond">
+                <strong>{id}</strong> <span className="ds-muted">if</span> <ConditionEditor action={action} node={item.node} flow={flow.actionValue} send={send} />
+                {controls}
+                {(['yes', 'no'] as const).map((side) => (
+                  <div key={side} className="ds-nest" role="group" aria-label={`${id} ${side === 'yes' ? 'if true' : 'otherwise'}`}>
+                    <div className="ds-key">
+                      {side === 'yes' ? 'if true' : 'otherwise'}
+                      <button className="btn btn--icon" aria-label={`Add condition to ${id} ${side}`} onClick={() => send({ type: 'addCondition', action, into: { condition: id, side } })}>+ if</button>
+                      <button className="btn btn--icon" aria-label={`Add steps to ${id} ${side}`} aria-pressed={addTo === `${id}:${side}`} onClick={() => setAddTo(`${id}:${side}`)}>+ part</button>
+                    </div>
+                    <FlowEditor {...flow} items={item[side]} place={{ condition: id, side }} />
+                  </div>
+                ))}
+              </li>
+            )
+          }
+          const part = (cat.parts as readonly (typeof cat.parts)[number][]).find((p) => p.id === item.node.node_id)
+          const op = isObj(item.node.config) ? String(item.node.config.operation ?? '') : ''
+          const keys = part ? stepConfigKeys(part, op) : {}
+          const config = isObj(item.node.config) ? item.node.config : {}
+          return (
+            <li key={id}>
+              <strong>{id}</strong> <span className="ds-muted">{String(item.node.node_id ?? item.node.type)}{op ? ` / ${op}` : ''}</span>
+              {controls}
+              {Object.entries(keys).map(([key, kind]) => {
+                const options = Object.keys(((kind === 'folder_port' ? draft.ports : draft.judgements) as { [k: string]: Json } | undefined) ?? {})
+                return (
+                  <div key={key} className="ds-row"><span className="ds-key">{key}</span>
+                    <select aria-label={`${id} ${key === 'port' ? 'port' : key}`} value={String(config[key] ?? '')}
+                      onChange={(e) => send({ type: 'setStepConfig', action, nodeId: id, key, value: e.target.value })}>
+                      <option value="">choose a {kind === 'folder_port' ? 'port' : 'judgement'}</option>
+                      {options.map((o) => <option key={o}>{o}</option>)}
+                    </select></div>
+                )
+              })}
+            </li>
+          )
+        })}
+      </ol>
+      {items.length === 0 && <p className="ds-muted">{place ? 'Empty: this side does nothing.' : 'No steps yet. Open a part on the left and add it here.'}</p>}
+      {!place && (
+        <div className="ds-row">
+          <button className="btn" aria-label="Add condition to main line" onClick={() => send({ type: 'addCondition', action })}>Add condition</button>
+          <select aria-label="Add steps to" value={addTo} onChange={(e) => setAddTo(e.target.value)}>
+            <option value="main">Add parts to: main line</option>
+            {places.map((p) => <option key={p.key} value={p.key}>Add parts to: {p.label}</option>)}
+          </select>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** What a condition tests: a state key, `is` or `is not`, and a value of the key's type. The expression text is built, not typed. */
+function ConditionEditor({ action, node, flow, send }: { action: string; node: { [k: string]: Json }; flow: Json | undefined; send: Dispatch }) {
+  const branch = Array.isArray(node.branches) ? node.branches[0] : undefined
+  const parsed = isObj(branch) && isObj(branch.condition) ? parseCondition(branch.condition.expr) : null
+  const keys = stateKeys(flow)
+  const id = String(node.id)
+  if (!parsed) return <span className="ds-refusal">{isObj(branch) && isObj(branch.condition) ? String(branch.condition.expr ?? '') : 'no condition'}</span>
+  const type = keys.find((k) => k.key === parsed.key)?.type
+  const set = (next: Partial<typeof parsed>) => send({ type: 'setCondition', action, nodeId: id, ...parsed, ...next })
+  const retype = (key: string) => {
+    const t = keys.find((k) => k.key === key)?.type
+    set({ key, value: t === 'boolean' ? true : t === 'number' || t === 'integer' ? 0 : '' })
+  }
+  return (
+    <>
+      <select aria-label={`${id} key`} value={parsed.key} onChange={(e) => retype(e.target.value)}>
+        {!keys.some((k) => k.key === parsed.key) && <option>{parsed.key}</option>}
+        {keys.map((k) => <option key={k.key}>{k.key}</option>)}
+      </select>
+      <select aria-label={`${id} operator`} value={parsed.op} onChange={(e) => set({ op: e.target.value as '==' | '!=' })}>
+        <option value="==">is</option><option value="!=">is not</option>
+      </select>
+      {type === 'boolean' ? (
+        <select aria-label={`${id} value`} value={String(parsed.value)} onChange={(e) => set({ value: e.target.value === 'true' })}>
+          <option>true</option><option>false</option>
+        </select>
+      ) : type === 'number' || type === 'integer' ? (
+        <input className="ds-input" type="number" aria-label={`${id} value`} defaultValue={String(parsed.value)} key={String(parsed.value)}
+          onBlur={(e) => { if (e.target.value !== '' && Number.isFinite(Number(e.target.value))) set({ value: Number(e.target.value) }) }} />
+      ) : (
+        <input className="ds-input" aria-label={`${id} value`} defaultValue={String(parsed.value)} key={String(parsed.value)} onBlur={(e) => set({ value: e.target.value })} />
+      )}
+    </>
+  )
+}
+
+/** The action's input fields: each is also a key of the flow's state, which a condition can test. */
+function InputFields({ action, actionValue, send, state }: { action: string; actionValue: Json | undefined; send: Dispatch; state: DesignState }) {
+  const [type, setType] = useState<'string' | 'boolean' | 'number' | 'integer'>('string')
+  const keys = stateKeys(actionValue)
+  return (
+    <div className="ds-row" aria-label="Input fields">
+      <span className="ds-key">inputs</span>
+      {keys.map((k) => <span key={k.key} className="ds-tag">{k.key}: {k.type}</span>)}
+      <select aria-label="New input type" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
+        <option>string</option><option>boolean</option><option>number</option><option>integer</option>
+      </select>
+      <AddByName placeholder="New input field" state={state} onAdd={send} make={(name) => ({ type: 'addActionInput', action, name, valueType: type })} />
     </div>
   )
 }
@@ -193,9 +403,11 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
   const actions = isObj(draft.actions) ? draft.actions : {}
   const selected = state.selectedAction && actions[state.selectedAction] ? state.selectedAction : null
   const selectedAction = selected ? actions[selected] : undefined
-  const linear = isLinearFlow(selectedAction)
-  const nodes = isObj(selectedAction) && isObj(selectedAction.flow) && Array.isArray(selectedAction.flow.nodes) ? selectedAction.flow.nodes : []
-  const steps = nodes.filter((n): n is { [k: string]: Json } => isObj(n) && n.type === 'registered_node')
+  const tree = useMemo(() => (isObj(selectedAction) ? parseFlowTree(selectedAction.flow) : null), [selectedAction])
+  /** Where the next part from the catalogue goes: `main`, or `<condition>:yes` / `<condition>:no`. */
+  const [addTo, setAddTo] = useState('main')
+  const addPlace = placeOf(addTo)
+  const canAddHere = !!tree && (addPlace === undefined || !!listIn(tree.main, addPlace))
 
   const send: Dispatch = (a) => {
     const why = explainRefusal(state, a)
@@ -260,9 +472,9 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
       </header>
       {message && <div className="ds-refusal" role="alert">{message}</div>}
       <div className="ds-body">
-        <Catalogue parts={parts} canAdd={!!selected && linear} onAdd={(p, op) => {
+        <Catalogue parts={parts} canAdd={!!selected && canAddHere} onAdd={(p, op) => {
           const part = (cat.parts as readonly { id: string }[]).find((x) => x.id === p.id)
-          if (part && selected) send({ type: 'addStep', action: selected, part: part as never, operation: op })
+          if (part && selected) send({ type: 'addStep', action: selected, part: part as never, operation: op, into: addPlace })
         }} />
         <main className="ds-col" aria-label="Design">
           <section className="ds-block" aria-label="Identity">
@@ -324,35 +536,12 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
                 )}
                 <div className="ds-row"><span className="ds-key">returns</span>
                   <Editable label="returns" value={selectedAction.returns ?? []} onCommit={(v) => send(v === undefined ? { type: 'remove', path: ['actions', selected, 'returns'] } : { type: 'set', path: ['actions', selected, 'returns'], value: v })} /></div>
-                {!linear && <p className="ds-refusal">This flow has branches or other nodes. Its steps are not editable here; use the design file.</p>}
-                <ol className="ds-steps">
-                  {steps.map((s) => {
-                    const part = (cat.parts as readonly (typeof cat.parts)[number][]).find((p) => p.id === s.node_id)
-                    const op = isObj(s.config) ? String(s.config.operation ?? '') : ''
-                    const keys = part ? stepConfigKeys(part, op) : {}
-                    const config = isObj(s.config) ? s.config : {}
-                    return (
-                      <li key={String(s.id)}>
-                        <strong>{String(s.id)}</strong> <span className="ds-muted">{String(s.node_id)} / {op}</span>
-                        <button className="btn btn--icon" aria-label={`Move ${String(s.id)} up`} onClick={() => send({ type: 'moveStep', action: selected, nodeId: String(s.id), by: -1 })}>↑</button>
-                        <button className="btn btn--icon" aria-label={`Move ${String(s.id)} down`} onClick={() => send({ type: 'moveStep', action: selected, nodeId: String(s.id), by: 1 })}>↓</button>
-                        <button className="btn btn--icon" aria-label={`Remove ${String(s.id)}`} onClick={() => send({ type: 'removeStep', action: selected, nodeId: String(s.id) })}>×</button>
-                        {Object.entries(keys).map(([key, kind]) => {
-                          const options = Object.keys(((kind === 'folder_port' ? draft.ports : draft.judgements) as { [k: string]: Json } | undefined) ?? {})
-                          return (
-                            <div key={key} className="ds-row"><span className="ds-key">{key}</span>
-                              <select aria-label={`${String(s.id)} ${key === 'port' ? 'port' : key}`} value={String(config[key] ?? '')}
-                                onChange={(e) => send({ type: 'setStepConfig', action: selected, nodeId: String(s.id), key, value: e.target.value })}>
-                                <option value="">choose a {kind === 'folder_port' ? 'port' : 'judgement'}</option>
-                                {options.map((o) => <option key={o}>{o}</option>)}
-                              </select></div>
-                          )
-                        })}
-                      </li>
-                    )
-                  })}
-                </ol>
-                {steps.length === 0 && <p className="ds-muted">No steps yet. Open a part on the left and add it here.</p>}
+                {tree ? (
+                  <FlowEditor action={selected} actionValue={selectedAction} items={tree.main} place={undefined} cat={cat} draft={draft} send={send} addTo={addTo} setAddTo={setAddTo} />
+                ) : (
+                  <p className="ds-refusal">This flow has branches that do not join again, a loop or nodes the tree cannot show. It is not editable here; use the design file.</p>
+                )}
+                {tree && <InputFields action={selected} actionValue={selectedAction} send={send} state={state} />}
                 <button className="btn btn--icon" aria-label={`Remove action ${selected}`} onClick={() => dispatch({ type: 'removeAction', name: selected })}>Remove action</button>
               </div>
             )}
@@ -397,5 +586,5 @@ const CSS = `
 .ds-input{background:var(--bg-overlay,#222);color:inherit;border:1px solid var(--border-subtle,#444);border-radius:4px;padding:2px 6px}
 .ds-refusal{color:#f87171;margin:4px 0}.ds-tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
 .ds-tab{background:none;border:1px solid var(--border-subtle,#444);color:inherit;border-radius:4px;padding:2px 8px;cursor:pointer}.ds-tab--on{background:var(--bg-overlay,#222)}
-.ds-steps{padding-left:18px}
+.ds-steps{padding-left:18px}.ds-cond{border-left:2px solid var(--border-subtle,#444);padding-left:8px;margin:6px 0}
 `
