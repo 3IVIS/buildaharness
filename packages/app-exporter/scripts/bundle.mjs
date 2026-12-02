@@ -4,7 +4,7 @@
 // reads it with a run-time file lookup that cannot work after install, so this build swaps that one module for a JSON import.
 // Declarations come from tsc (`tsconfig.build.json`, declarations only); this script writes the JavaScript.
 import { build } from 'esbuild'
-import { chmodSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -41,6 +41,16 @@ const result = await build({
   logLevel: 'info',
 })
 chmodSync(join(root, 'dist', 'cli.js'), 0o755)
+
+// The steps source adds `app` to the ports of `@buildaharness/nodes` (a `declare module` that tsc copies into dist/lib/steps-lib.d.ts). A
+// consumer has no such package and the declaration is for typing the steps' own source, so it is cut from the published declaration.
+{
+  const file = join(root, 'dist', 'lib', 'steps-lib.d.ts')
+  const text = readFileSync(file, 'utf8')
+  const cut = text.replace(/declare module '@buildaharness\/nodes' \{[\s\S]*?\n\}\n/, '')
+  if (cut === text) throw new Error("dist/lib/steps-lib.d.ts has no `declare module '@buildaharness/nodes'` block to remove: update scripts/bundle.mjs")
+  writeFileSync(file, cut)
+}
 
 // What the built files import at run time must be declared dependencies; a private package here means the inlining failed.
 const declared = new Set(Object.keys(pkg.dependencies ?? {}))

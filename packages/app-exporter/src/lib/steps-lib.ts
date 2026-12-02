@@ -7,7 +7,7 @@
 // batches, the same reading of an answer, the same record, the same plan and the same approval. Only the order differs: an app runs
 // `judgeBatch` in one call; an export runs it as select, a model call per batch, record and report.
 import { z } from 'zod'
-import { defineNode, type NodeFunction } from '@buildaharness/nodes'
+import { defineNode } from '@buildaharness/nodes'
 import {
   FileSystemAdapter,
   UNTRUSTED_CONTENT_PROMPT,
@@ -249,10 +249,20 @@ const isDone = (existing: { basis?: string } | undefined, basis: string | undefi
 export const NO_USABLE_ENTRY = 'the answer held no usable entry'
 
 /** Every step of the design, as registered nodes. */
-export function createSteps(design: StepsDesign): NodeFunction<any, any, any>[] {
+/**
+ * A step as the registry takes it: a function of input and environment that carries its declaration and `id@version`. Written out
+ * here (it is structurally `NodeFunction` of `@buildaharness/nodes`) so the published declarations name no private package.
+ */
+export interface StepNode {
+  (input: any, env?: any): Promise<any>
+  readonly spec: any
+  readonly ref: string
+}
+
+export function createSteps(design: StepsDesign): StepNode[] {
   const app = design.appId
   const c = common(design)
-  const nodes: NodeFunction<any, any, any>[] = []
+  const nodes: StepNode[] = []
 
   for (const port of Object.keys(design.ports)) {
     nodes.push(

@@ -125,7 +125,7 @@ export const modelParts = [
         provides: ['RecordStore', 'TextModel'],
       },
     ],
-    limits: 'A caller that must fail on a particular error (a missing key) checks before the run or reads firstError: the run itself never throws for it. render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them.',
+    limits: 'A caller that must fail on a particular error (a missing key) checks before the run or reads firstError: the run itself never throws for it. render, entry, entryId, toRecord and basis are functions: a design needs a fixed, data-configured form of them. The designed temperature does not reach every model in every export: in LangGraph, langchain-openai omits it for gpt-5 models (they accept only their default, and sending another value is rejected), so those calls run at the model\'s default temperature.',
     docs: note('Batch judgement'),
   }),
   part({
