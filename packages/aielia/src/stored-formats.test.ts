@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { FsBackend } from '@buildaharness/runtime'
 import { stagePendingAction, loadPendingAction, discardPendingAction, sweepAbandonedPendingActions } from './file-tools.js'
 import { recordUndoLogEntry, loadUndoLogEntry, listUndoLogEntries, buildRevertPlan, type UndoLogEntry } from './action-snapshot.js'
+// @ts-expect-error -- plain .mjs server script without type declarations
 import { stagePendingAction as mcpStage } from './file-tools-mcp-server.mjs'
 
 function memBackend(): FsBackend & { files: Map<string, string> } {
