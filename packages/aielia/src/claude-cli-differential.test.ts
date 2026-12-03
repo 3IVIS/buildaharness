@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createConnection } from 'node:net'
 
 const spawnMock = vi.fn()
@@ -20,11 +20,14 @@ type FakeProc = EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; kil
 type Script = (proc: FakeProc, ctx: { gatePort?: number; args: string[] }) => void | Promise<void>
 
 const TMP = tmpdir()
+/** The repository root, wherever it is checked out (the MCP server path in the spawn config points into it). */
+const REPO = resolve(__dirname, '../../..')
 const calls: Array<{ command: string; args: unknown; options: unknown }> = []
 
 /** Spawn calls with the run-specific parts (gate port, temp dir, workspace) replaced, so the snapshot is stable. */
 function normalise(value: unknown, workspaceRoot?: string): unknown {
   let text = JSON.stringify(value)
+  text = text.split(JSON.stringify(REPO).slice(1, -1)).join('<repo>')
   if (workspaceRoot) text = text.split(JSON.stringify(workspaceRoot).slice(1, -1)).join('<workspace>')
   text = text.split(JSON.stringify(TMP).slice(1, -1)).join('<tmp>').replace(/TOOL_GATE_PORT\\?":\\?"\d+/g, 'TOOL_GATE_PORT\\":\\"<port>')
   return JSON.parse(text)

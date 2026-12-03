@@ -35,7 +35,7 @@ function backend(): FsBackend & { files: Map<string, string> } {
 
 describe('plan transitions', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => { vi.restoreAllMocks() })
   const now = () => 'NOW'
 
   it('stage, activate and abandon change mode and keep every other field', () => {
@@ -85,7 +85,7 @@ describe('plan transitions', () => {
 
 describe('plan store', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => { vi.restoreAllMocks() })
 
   it('memory alone: save, load, loadActive only for active', async () => {
     const store = createPlanStore<MyPlan>({ memory: new InMemoryAdapter() })
