@@ -30,7 +30,7 @@ export function toolsFile(d: Pick<AppDesign, 'tools'>, header: string): string {
     code.block(`export const ${constant}: Readonly<Partial<Record<ToolName, string>>> = {`, () => rows.forEach(([n, v]) => code.push(`${prop(n)}: ${str(v)},`)), '}')
     code.blank()
   }
-  record('/** The decision that holds a tool\'s call until a person approves it. */', 'TOOL_STAGES', entries((t) => t.stage?.decision))
+  record('/** The decision that holds a tool\'s call until a person approves it. */', 'TOOL_STAGES', entries((t) => t.stage?.decision ?? t.stage?.app))
   record('/** The feature a tool needs; it does not exist while that feature is off. */', 'TOOL_ENABLED_BY', entries((t) => t.enabled_by))
   code.push('/** Tools whose answer is outside content: wrapped, and never taken as instructions. */')
   code.push(`export const UNTRUSTED_OUTPUT_TOOLS: readonly ToolName[] = [${entries((t) => (t.output === 'untrusted' ? 'x' : undefined)).map(([n]) => str(n)).join(', ')}]`)

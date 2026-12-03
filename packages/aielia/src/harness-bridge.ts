@@ -27,7 +27,7 @@ import {
   buildFeedbackRow,
 } from '@buildaharness/harness'
 import { decideSupervisorDirective } from './supervisor-decider.js'
-import { runHarnessTurn, discardPausedHarnessRun } from '@buildaharness/runtime'
+import { runHarnessTurn, discardPausedHarnessRun, harnessOptionsBuilder, forwardLayerActivity, layerLine } from '@buildaharness/runtime'
 import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
 import { DEFAULT_ONE_LOOP_MODE, type OneLoopMode } from './one-loop-flag.js'
 import { tierForFact, isKnowledgeTier, factReliability, type UserFact } from './fact-extraction.js'
@@ -135,6 +135,9 @@ export function reviewerPassEnabled(env?: Record<string, string | undefined>): b
  * check it sits alongside; the risk check is what's removed for an executing plan, this isn't.
  */
 const PLAN_AUTO_ADVANCE_TASK_CEILING = 10
+
+/** The trace event the harness's layer reports are forwarded as. */
+type LayerTraceEvent = Extract<TraceEvent, { kind: 'layer_activity' }>
 
 export type HarnessOutcome =
   | { status: 'paused'; checkpoint: HarnessCheckpoint; lastVerification: VerificationResult | null; layerActivity: LayerActivityEvent[]; taskNotes: Record<string, string> }
@@ -445,25 +448,26 @@ export class HarnessBridge {
 
     // lexicalMode → HARNESS_LEXICAL_OFF, so the harness's own lexical floors follow the same switch.
     syncHarnessLexicalEnv()
+    const o = harnessOptionsBuilder<HarnessRunOptions>()
     const buildRunOptions = (): HarnessRunOptions => {
-      const runOptions = {
-        initialTasks,
+      return o.assemble([
+        o.set('initialTasks', initialTasks),
         // One harness main-loop iteration attempts at most one task, so a flat maxSteps could
         // never let a decomposed/plan-driven task graph even be *attempted* in full once tasks
         // genuinely reach COMPLETE — this only ever raises the budget for a turn with more
         // tasks than the configured default, never lowers it.
-        max_steps: Math.max(this.maxSteps, initialTasks.length),
+        o.set('max_steps', Math.max(this.maxSteps, initialTasks.length)),
         // Reuses the same extraction pass recordFacts() already runs post-turn — this feeds the
         // harness's world model with real INFERENCE beliefs in addition to (not instead of) the
         // separate `facts:${sessionId}` store recordFacts() writes to. Also seeds beliefs from
         // every already-known fact, once per turn — see factExtractor above.
-        factExtractor,
-        complexitySignal,
+        o.set('factExtractor', factExtractor),
+        o.set('complexitySignal', complexitySignal),
         // AL8b: the ad hoc harness gates read the executed policy (adaptive only — static/shadow
         // pass nothing, so today's outcomes are untouched) and re-resolve it each iteration with
         // fresh run state so an escalate-on-evidence rule can fire within the turn.
-        layerPolicy: harnessGatePolicy(escalationPlan),
-        reevaluateLayerPolicy: this.layerPolicyMode === 'adaptive'
+        o.set('layerPolicy', harnessGatePolicy(escalationPlan)),
+        o.set('reevaluateLayerPolicy', this.layerPolicyMode === 'adaptive'
           ? ({ failures }: { failures: number }) => {
               // Keep the plan the host hooks (hookEnabled below) read in step with the one the harness gates read.
               livePlan = resolveEscalationPlan(
@@ -475,57 +479,53 @@ export class HarnessBridge {
               )
               return harnessGatePolicy(livePlan)
             }
-          : undefined,
+          : undefined),
         // The semantic escalation hooks are wired below whenever the operator has not switched them off, and gated per call:
         // the plan can change mid-turn (reevaluateLayerPolicy above), so a layer a calm opening switched off can come back on
         // once evidence arrives. The failure matcher is only ever asked about a task that has failed, so it is judged by the
         // plan as it stands after a failure. Static and shadow: the plan never changes, so this is today's behaviour.
-        hookEnabled: (layer: 'semantic_contradiction' | 'change_review' | 'failure_match' | 'criterion_coverage') =>
-          escalationEnabled(layer, layer === 'failure_match' ? failurePlan : livePlan),
+        o.set('hookEnabled', (layer: 'semantic_contradiction' | 'change_review' | 'failure_match' | 'criterion_coverage') =>
+          escalationEnabled(layer, layer === 'failure_match' ? failurePlan : livePlan)),
         // Forward every layer's fired/skipped report onto the same onTrace channel
         // harness_node/tool_call events already use — no new transport, just a new TraceEvent
         // kind a "Why?" panel can key off of — and also collect it into
         // AssistantTrace.layerActivity for a caller that never wires onTrace.
-        onLayerActivity: (event: LayerActivityEvent) => {
-          this.onTrace?.({ kind: 'layer_activity', layer: event.layer, fired: event.fired, reason: event.reason })
-        },
+        o.set('onLayerActivity', forwardLayerActivity<LayerTraceEvent>((e) => this.onTrace?.(e))),
         // AUDIT_VERIFICATION (feature-value audit, Phase C5, eval-only) → skip verify() entirely.
         // Default ON — unchanged shipped behaviour; skipVerification stays undefined.
-        skipVerification: verificationEnabled() ? undefined : true,
+        o.flag('skipVerification', !verificationEnabled()),
         // AUDIT_REVIEWER_PASS (feature-value audit, Phase C6, eval-only) → skip reviewerPass()
         // (and any reviewer_pass_2 re-run) entirely, including its C1/C2 sub-mechanisms. Default
         // ON — unchanged shipped behaviour; skipReviewerPass stays undefined.
-        skipReviewerPass: reviewerPassEnabled() ? undefined : true,
+        o.flag('skipReviewerPass', !reviewerPassEnabled()),
         // AUDIT_CONTROL_STATE_GATE (feature-value audit, control_state, eval-only) → the harness's
         // own ControlState stays ALLOW/NORMAL (no gate BLOCK/ESCALATE). Default ON — unchanged.
-        skipControlState: controlStateGateEnabled() ? undefined : true,
+        o.flag('skipControlState', !controlStateGateEnabled()),
         // AUDIT_EXPERIENCE_LEARNING (default off): journal every executed task and teach the experience store when the run ends.
-        experienceLearning: optInLayerEnabled('experience_learning', experienceLearningEnabled(), optInPlan) ? true : undefined,
-        retryFailedTask: retryFailedTaskEnabled() ? true : undefined,
-        retryFailedSystemErrors: retrySystemErrorsEnabled() ? true : undefined,
+        o.flag('experienceLearning', optInLayerEnabled('experience_learning', experienceLearningEnabled(), optInPlan)),
+        o.flag('retryFailedTask', retryFailedTaskEnabled()),
+        o.flag('retryFailedSystemErrors', retrySystemErrorsEnabled()),
         // Trajectory Supervisor GATHER_EVIDENCE host (S5). Inert unless a supervisorDecider is
         // also wired and returns a GATHER_EVIDENCE directive at a stall edge; absent → the
         // harness degrades GATHER_EVIDENCE to CONTINUE.
-        runInvestigation,
+        o.set('runInvestigation', runInvestigation),
         // Trajectory Supervisor decider (S5) — the single stall-edge LLM call. Flag-gated on
         // HARNESS_TRAJECTORY_SUPERVISOR (aielia default ON since 2026-09-23 — supervisor-flag.ts); when off, the harness never consults it
         // and the whole supervisor path stays inert (INV-22). The harness itself only calls this
         // inside its own cannotMakeProgress() branch. Twin of the planner driver's _run_planner gate.
-        supervisorDecider: resolveSupervisorEnabled()
-          ? (digest: TrajectoryDigestData) => decideSupervisorDirective(digest, this.llmClient, this.model(), onUsage)
-          : undefined,
-        onSupervisorDirective: (directive: SupervisorDirective) => {
-          this.onTrace?.({ kind: 'layer_activity', layer: 'supervisor', fired: directive.action !== 'CONTINUE', reason: `${directive.action}: ${directive.rationale}`.slice(0, 200) })
-        },
+        o.gated('supervisorDecider', resolveSupervisorEnabled(), () =>
+          (digest: TrajectoryDigestData) => decideSupervisorDirective(digest, this.llmClient, this.model(), onUsage)),
+        o.set('onSupervisorDirective', (directive: SupervisorDirective) => {
+          this.onTrace?.(layerLine<LayerTraceEvent>('supervisor', directive.action !== 'CONTINUE', `${directive.action}: ${directive.rationale}`))
+        }),
         // Trajectory Supervisor ASK_USER host (S3) — its presence is what lets an ASK_USER
         // directive surface as a structured supervisor_question escalation instead of degrading
         // to a plain one. The escalation itself is carried out of run() as an EscalationHalt and
         // surfaced to the user by the sequencer; this hook is observability only.
-        askUser: resolveSupervisorEnabled()
-          ? (q: UserQuestionData) => {
-              this.onTrace?.({ kind: 'layer_activity', layer: 'supervisor', fired: true, reason: `ASK_USER: ${q.question}`.slice(0, 200) })
-            }
-          : undefined,
+        o.gated('askUser', resolveSupervisorEnabled(), () =>
+          (q: UserQuestionData) => {
+            this.onTrace?.(layerLine<LayerTraceEvent>('supervisor', true, `ASK_USER: ${q.question}`))
+          }),
         // Layered on top of the harness's own always-on lexical/negation-pair check — one call
         // per belief-set growth (never per-pair, never a full re-scan), and skipped entirely
         // when every newly-added belief looks like a structured/technical claim the lexical
@@ -535,8 +535,8 @@ export class HarnessBridge {
         // AUDIT_SEMANTIC_CONTRADICTION (feature-value audit, Phase A4) gates the whole hook: OFF
         // → no host contradictionChecker is wired at all, so the harness runs its always-on
         // lexical / negation-pair check only. Default ON — unchanged shipped behaviour.
-        contradictionChecker: escalationHookWired('semantic_contradiction')
-          ? async (newBeliefs: BeliefCandidate[], existingBeliefs: BeliefCandidate[]) => {
+        o.gated('contradictionChecker', escalationHookWired('semantic_contradiction'), () =>
+          async (newBeliefs: BeliefCandidate[], existingBeliefs: BeliefCandidate[]) => {
               const { contradictions } = await checkForContradictions(newBeliefs, existingBeliefs, this.llmClient, this.model(), usageFor('semantic_contradiction'))
               const statementById = new Map([...newBeliefs, ...existingBeliefs].map((b) => [b.id, b.statement]))
               const seen = await this.assistantSession.getNotifiedContradictions(sessionId)
@@ -548,8 +548,7 @@ export class HarnessBridge {
                 filtered.push(c)
               }
               return filtered
-            }
-          : undefined,
+            }),
         // Layered on top of review-proposed-change.ts's lexical isNegation check — same "skip
         // when it reads like a coding fact" gate contradictionChecker uses, since that's the
         // domain the fixed-phrase check already covers reasonably well.
@@ -557,10 +556,10 @@ export class HarnessBridge {
         // no host semanticChangeReviewer is wired at all, so the harness's mechanical
         // reviewProposedChange (lexical isNegation) is the only conflict check. Default ON —
         // unchanged shipped behaviour.
-        changeReviewFacts: () => changeReviewFactList,
-        onReviewConflict,
-        onFailureModeSwitch,
-        onLearnedStrategySwitch,
+        o.set('changeReviewFacts', () => changeReviewFactList),
+        o.set('onReviewConflict', onReviewConflict),
+        o.set('onFailureModeSwitch', onFailureModeSwitch),
+        o.set('onLearnedStrategySwitch', onLearnedStrategySwitch),
         // AUDIT_SEMANTIC_HYPOTHESES (default off): ask once for competing explanations, but only for a request the
         // classifier judged underdetermined — every other turn keeps the template seeds and pays for no call.
         // The judge is wired alongside, and the harness only consults it once semantic hypotheses exist.
@@ -569,14 +568,11 @@ export class HarnessBridge {
         // the same text.
         // The generic default criterion is never checkable, so the implementer lens always flagged it "not covered" (243 of 243
         // reviewer findings across the eval transcripts) — skipped in the default flow too, not only with the flag on.
-        isCheckableCriterion,
+        o.set('isCheckableCriterion', isCheckableCriterion),
         // AUDIT_HARNESS_TOKEN_BUDGET (default off): the memory layer's token budget, fed from this turn's real usage.
-        ...(harnessTokenBudgetTotal() !== undefined && tokensUsed ? { tokenBudget: { total: harnessTokenBudgetTotal()!, used: tokensUsed } } : {}),
-        ...(optInLayerEnabled('reviewer_revision', reviewerRevisionEnabled(), optInPlan) && oneLoopProposer
-          ? { reviewerRevision: reviewerRevisionNote, onReviewerRevision }
-          : {}),
-        ...(optInLayerEnabled('semantic_hypotheses', semanticHypothesesEnabled(), optInPlan) && classification.isUnderdetermined === true
-          ? {
+        o.group(harnessTokenBudgetTotal() !== undefined && tokensUsed, () => ({ tokenBudget: { total: harnessTokenBudgetTotal()!, used: tokensUsed! } })),
+        o.group(optInLayerEnabled('reviewer_revision', reviewerRevisionEnabled(), optInPlan) && oneLoopProposer, () => ({ reviewerRevision: reviewerRevisionNote, onReviewerRevision })),
+        o.group(optInLayerEnabled('semantic_hypotheses', semanticHypothesesEnabled(), optInPlan) && classification.isUnderdetermined === true, () => ({
               semanticHypotheses: (input: { objective: string; observations: string[]; beliefs: string[] }) =>
                 precomputedHypotheses !== undefined
                   ? Promise.resolve(precomputedHypotheses)
@@ -584,51 +580,44 @@ export class HarnessBridge {
               semanticHypothesisJudge: (input: { hypotheses: Array<{ id: string; explanation: string; predicted_observations: string[] }>; observations: string[] }) =>
                 judgeHypothesesAgainstEvidence(input, this.llmClient, this.model(), onUsage),
               onSemanticHypothesis,
-            }
-          : {}),
-        semanticChangeReviewer: escalationHookWired('change_review')
-          ? (input: { changeDescription: string; highConfidenceBeliefs: BeliefCandidate[]; hypothesisPredictions: string[] }) =>
-              checkSemanticReviewConflict(input.changeDescription, input.highConfidenceBeliefs, input.hypothesisPredictions, this.llmClient, this.model(), usageFor('change_review'))
-          : undefined,
+            })),
+        o.gated('semanticChangeReviewer', escalationHookWired('change_review'), () =>
+          (input: { changeDescription: string; highConfidenceBeliefs: BeliefCandidate[]; hypothesisPredictions: string[] }) =>
+              checkSemanticReviewConflict(input.changeDescription, input.highConfidenceBeliefs, input.hypothesisPredictions, this.llmClient, this.model(), usageFor('change_review'))),
         // Layered on top of FailureModeLibrary's own exact-string-overlap match() — see
         // failure-mode-matcher.ts's doc comment for why exact equality against a curated symptom
         // list almost never happens for free-text observations in practice.
         // AUDIT_SEMANTIC_FAILURE_MATCH (feature-value audit, Phase A6) gates the whole hook: OFF →
         // no host semanticFailureMatcher is wired at all, so the harness runs its exact-match
         // FailureModeLibrary.match() only. Default ON — unchanged shipped behaviour.
-        semanticFailureMatcher: escalationHookWired('failure_match')
-          ? (symptoms: string[], libraryEntries: readonly FailureModeEntry[]) =>
-              checkSemanticFailureMatch(symptoms, libraryEntries, this.llmClient, this.model(), usageFor('failure_match'))
-          : undefined,
+        o.gated('semanticFailureMatcher', escalationHookWired('failure_match'), () =>
+          (symptoms: string[], libraryEntries: readonly FailureModeEntry[]) =>
+              checkSemanticFailureMatch(symptoms, libraryEntries, this.llmClient, this.model(), usageFor('failure_match'))),
         // Layered on top of reviewerPass's implementerLens's own `.includes()` substring check —
         // called only for a success criterion that substring check found no coverage for. See
         // semantic-criterion-coverage.ts's doc comment.
         // AUDIT_SEMANTIC_CRITERION_COVERAGE (feature-value audit, Phase C1) gates the whole hook:
         // OFF → no host semanticCriterionCoverage is wired at all, so the reviewer's implementer
         // lens runs its `.includes()` substring check alone. Default ON — unchanged shipped behaviour.
-        semanticCriterionCoverage: escalationHookWired('criterion_coverage')
-          ? (criterion: string, beliefs: Belief[]) =>
-              checkSemanticCriterionCoverage(criterion, beliefs, this.llmClient, this.model(), usageFor('criterion_coverage'))
-          : undefined,
+        o.gated('semanticCriterionCoverage', escalationHookWired('criterion_coverage'), () =>
+          (criterion: string, beliefs: Belief[]) =>
+              checkSemanticCriterionCoverage(criterion, beliefs, this.llmClient, this.model(), usageFor('criterion_coverage'))),
         // A plan task is complete only if its output actually did the task — without this the harness
         // completes it as soon as a reply is produced, so a run of refusals reads as a 100%-done plan.
         // Scoped to an approved plan's execution (not an ordinary single-task turn) and off by default:
         // AUDIT_SEMANTIC_TASK_COMPLETION. See task-completion-check.ts.
-        onTaskNotAccomplished: (e: { taskId: string; reason: string }) => { taskNotes[e.taskId] = e.reason },
+        o.set('onTaskNotAccomplished', (e: { taskId: string; reason: string }) => { taskNotes[e.taskId] = e.reason }),
         // The lexical caller-constraint check throws on a reply that merely names the constraint's subject; this judges
         // the reply against the constraints instead (AUDIT_SEMANTIC_CONSTRAINT_CHECK, default on). See constraint-check.ts.
-        semanticConstraintJudge: semanticConstraintCheckEnabled()
-          ? (input: { constraints: string[]; reply: string }) => checkConstraints(input, this.llmClient, this.model(), onUsage)
-          : undefined,
+        o.gated('semanticConstraintJudge', semanticConstraintCheckEnabled(), () =>
+          (input: { constraints: string[]; reply: string }) => checkConstraints(input, this.llmClient, this.model(), onUsage)),
         // The constraints the user has stated this session (earlier turns' plus this turn's, from the classifier). Fed to the
         // harness only where the semantic judge replaces the lexical match (a word match would fail an acknowledging reply)
         // AND there is a proposer to ask again — a violation sends the answer back once, and a tool-less turn's reply is
         // already drafted. Persisted per session by assistant.ts (AssistantSession.recordStandingConstraints).
-        ...(standingConstraints.length > 0 ? { callerConstraints: standingConstraints, onConstraintRevision } : {}),
-        semanticTaskCompletion:
-          activePlan?.executingOnPlan && semanticTaskCompletionEnabled()
-            ? (input: { taskDescription: string; output: unknown }) => checkTaskCompletion(input, this.llmClient, this.model(), onUsage)
-            : undefined,
+        o.group(standingConstraints.length > 0, () => ({ callerConstraints: standingConstraints, onConstraintRevision })),
+        o.gated('semanticTaskCompletion', activePlan?.executingOnPlan && semanticTaskCompletionEnabled(), () =>
+          (input: { taskDescription: string; output: unknown }) => checkTaskCompletion(input, this.llmClient, this.model(), onUsage)),
         // Stop right after a MEDIUM/HIGH-risk plan step resolves (COMPLETE or FAILED), before
         // the loop would go pick the next one — undefined for a non-plan turn, so shouldPause is
         // simply never checked and behavior is unchanged.
@@ -640,7 +629,7 @@ export class HarnessBridge {
         // safety net for a pre-P0-migration record) keeps today's conservative risk-based pause.
         // Auto-advance still stops at PLAN_AUTO_ADVANCE_TASK_CEILING resolved tasks regardless —
         // a distinct, always-on ceiling, not a reintroduction of the risk check.
-        shouldPause: planPacing
+        o.set('shouldPause', planPacing
           ? (cp: HarnessCheckpoint) => {
               if (cp.progress.nodeExecutionOrder.at(-1) !== 'update_task_state') return false
               let pause = false
@@ -667,16 +656,15 @@ export class HarnessBridge {
               if (pause && !cp.runState.taskGraph.tasks.some((t) => t.status === 'PENDING' || t.status === 'RUNNING')) pause = false
               return pause
             }
-          : undefined,
+          : undefined),
         // Q2 — see HarnessRunParams.askModeEnabled/updateChannel's doc comments.
-        askMode: askModeEnabled ? ('enabled' as const) : ('disabled' as const),
-        updateChannel,
+        o.set('askMode', askModeEnabled ? ('enabled' as const) : ('disabled' as const)),
+        o.set('updateChannel', updateChannel),
         // The harness carries on when the steering channel fails; leave a trace of it.
-        onUpdateChannelError: (error: unknown) => {
+        o.set('onUpdateChannelError', (error: unknown) => {
           this.onTrace?.({ kind: 'error', message: `mid-turn update check failed: ${error instanceof Error ? error.message : String(error)}` })
-        },
-      }
-      return runOptions
+        }),
+      ])
     }
 
     return runHarnessTurn({

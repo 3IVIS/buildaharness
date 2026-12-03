@@ -1389,6 +1389,18 @@ async function writeChatRecords(store: ArticleStore, id: string, next: ChatRecor
   await store.save(id, { ...b, meta: { ...b.meta, comments, corrections } })
 }
 
+/** Writes of chat records that are not routed through a queued service: one at a time per article and store, so two saves cannot both read the old record and the later one undo the earlier. */
+const chatWriteTails = new WeakMap<ArticleStore, Map<string, Promise<void>>>()
+function writeChatRecordsInTurn(store: ArticleStore, id: string, next: ChatRecords, base?: ChatRecords): Promise<void> {
+  let tails = chatWriteTails.get(store)
+  if (!tails) chatWriteTails.set(store, (tails = new Map()))
+  const run = (tails.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => writeChatRecords(store, id, next, base))
+  const tail = run.catch(() => undefined)
+  tails.set(id, tail)
+  void tail.then(() => { if (tails.get(id) === tail) tails.delete(id) })
+  return run
+}
+
 /**
  * The chat-held state port backed by the article store: each article's comments and corrections live in its own
  * metadata (so they travel with an export), the active article and any held items in the store's settings.
@@ -1441,7 +1453,7 @@ export function createArticleChatPort(store: ArticleStore, queued?: Pick<Article
         // An article the message did not touch is left alone, so a long step on it does not hold up the chat.
         if (was && JSON.stringify(was) === JSON.stringify(next)) continue
         if (queued) await queued.saveChatRecords(ref.id, next, was)
-        else await writeChatRecords(store, ref.id, next, was)
+        else await writeChatRecordsInTurn(store, ref.id, next, was)
       }
     },
     async getActive() {

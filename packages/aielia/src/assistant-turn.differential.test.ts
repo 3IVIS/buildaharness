@@ -27,8 +27,9 @@ interface Rig {
 }
 
 /** Wraps the scripted client: logs every call, can make the classifier fail, passes the rest through unchanged. */
-function recordingClient(inner: ILLMClient, opts: { failClassifier?: boolean } = {}): Rig {
+function recordingClient(inner: ILLMClient, opts: { failClassifier?: boolean; failStreamFrom?: number } = {}): Rig {
   const calls: unknown[] = []
+  let streams = 0
   const kindOf = (messages: ChatMessage[]): string => {
     const system = messages.find((m) => m.role === 'system')?.content ?? ''
     if (system.includes(' independent judgments')) return 'classify'
@@ -36,6 +37,8 @@ function recordingClient(inner: ILLMClient, opts: { failClassifier?: boolean } =
   }
   const llm: ILLMClient = {
     async *callChat(messages: ChatMessage[], options?: ChatOptions) {
+      streams++
+      if (opts.failStreamFrom !== undefined && streams >= opts.failStreamFrom) throw new Error('model unreachable')
       calls.push({ method: 'callChat', messages: structuredClone(messages), options: Object.keys(options ?? {}).sort() })
       yield* inner.callChat(messages, options)
     },
@@ -101,6 +104,7 @@ interface Setup {
   classify?: (message: string) => Record<string, unknown> | undefined
   sideResponses?: Array<[string, string]>
   failClassifier?: boolean
+  failStreamFrom?: number
   options?: Partial<PersonalAssistantOptions>
   files?: Record<string, string>
   /** Offer the file tools, so the turn runs a tool loop. Without them the draft is one streamed answer. */
@@ -110,7 +114,7 @@ interface Setup {
 function harness(setup: Setup = {}): Harness {
   const memory = new RecordingMemory()
   const backend = fakeBackend(setup.files)
-  const rig = recordingClient(createScriptedLLMClient({ responses: setup.responses, streamChunks: setup.streamChunks, classify: setup.classify, sideResponses: setup.sideResponses }), { failClassifier: setup.failClassifier })
+  const rig = recordingClient(createScriptedLLMClient({ responses: setup.responses, streamChunks: setup.streamChunks, classify: setup.classify, sideResponses: setup.sideResponses }), { failClassifier: setup.failClassifier, failStreamFrom: setup.failStreamFrom })
   const trace: unknown[] = []
   const debug: unknown[] = []
   const assistant = new PersonalAssistant({
@@ -386,5 +390,72 @@ describe('turn order differential snapshots', () => {
     await h.run('First message that is long enough to count.')
     await h.run('Second message that is long enough to count.')
     snap('spend cap', h)
+  })
+
+  // The wrapper pins below (step G, the `turn()` wrapper moving onto a shared guard): the spend check, the abort race, the audit retry and the usage totals.
+  const FLAGGED = '{"claimsUnrecordedWork": true, "promisesWorkNotDone": false, "unverifiedOutsideFacts": false, "contradictsCommandOutput": false, "contradictsRecordedWork": false, "leaksSelfCorrection": false}'
+  const PROMISED = '{"claimsUnrecordedWork": false, "promisesWorkNotDone": true, "unverifiedOutsideFacts": false, "contradictsCommandOutput": false, "contradictsRecordedWork": false, "leaksSelfCorrection": false}'
+  const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise<void>((r) => setTimeout(r, 0)) }
+
+  it('the spend cap by cost refuses the next turn, and the refusal carries the cost reason', async () => {
+    const h = harness({ streamChunks: ['one'], options: { spendCap: { sessionCostLimitUsd: 0.0000001 } }, classify: () => ({}) })
+    await h.run('First message that is long enough to count.', { sessionId: 'cost' })
+    await h.run('Second message that is long enough to count.', { sessionId: 'cost' })
+    snap('spend cap cost', h)
+    const state = await h.assistant.getSpendState('cost')
+    expect(norm(state)).toMatchSnapshot('spend cap cost state')
+  })
+
+  it('a staged write resumed by id after the cap was reached is not refused', async () => {
+    const h = harness({ tools: true, options: { spendCap: { sessionCallLimit: 1 } }, responses: [tools(call('t1', 'write_file', { path: 'summary.md', content: 'staged' })), 'Blue.', 'Done, written.'] })
+    const staged = await h.run('Write a summary to summary.md', { sessionId: 'cap-resume' })
+    await h.run('Is the sky blue today, in a few words?', { sessionId: 'cap-resume' })
+    await h.run('Yes, go ahead.', { sessionId: 'cap-resume', approved: true, pendingActionId: staged.pendingActionId })
+    snap('spend cap resume exempt', h)
+  })
+
+  it('a stop while the turn is running is a cancelled result, and the next turn starts clean', async () => {
+    const h = harness({ streamChunks: ['Tokyo ', 'is ', 'in JST.'] })
+    const stop = new AbortController()
+    await h.run('Tell me about time zones in Japan and why they matter.', { sessionId: 'stop', signal: stop.signal, onToken: () => stop.abort() })
+    await settle()
+    await h.run('And what about Korea, in a few words, please.', { sessionId: 'stop' })
+    snap('stopped mid turn', h)
+  })
+
+  it('a stop that arrives after the reply is ignored', async () => {
+    const h = harness({ streamChunks: ['Done.'] })
+    const stop = new AbortController()
+    await h.run('Tell me about time zones in Japan and why they matter.', { sessionId: 'late-stop', signal: stop.signal })
+    stop.abort()
+    await settle()
+    snap('stopped late', h)
+  })
+
+  it('a flagged reply twice in a row: the retry is retried once more, then the last answer stands', async () => {
+    const h = harness({ streamChunks: ['I will check the folder.'], options: { replyAudit: true }, sideResponses: [['You audit one reply of a coding assistant', PROMISED]] })
+    await h.run('Tell me what you did to the notes folder.', { sessionId: 'audit2' })
+    snap('audit retry twice', h)
+    expect(norm(await h.assistant.getSpendState('audit2'))).toMatchSnapshot('audit retry twice state')
+  })
+
+  it('an audit retry that throws keeps the flagged reply with the audit notice', async () => {
+    const h = harness({ streamChunks: ['Working on it.'], failStreamFrom: 2, options: { replyAudit: true }, sideResponses: [['You audit one reply of a coding assistant', FLAGGED]] })
+    await h.run('Tell me what you did to the notes folder.', { sessionId: 'audit-throw' })
+    snap('audit retry throws', h)
+  })
+
+  it('a turn that throws is traced as an error and rethrown', async () => {
+    const h = harness({ failStreamFrom: 1, classify: () => ({ isTrivial: true }) })
+    await h.run('Tell me about time zones in Japan and why they matter.', { sessionId: 'boom' })
+    snap('turn throws', h)
+  })
+
+  it('usage totals: the audit and the next-step calls are added to the turn and to the session spend', async () => {
+    const h = harness({ streamChunks: ['Here is the summary.'], options: { replyAudit: true, goalGraphSuggestMode: 'enabled' }, sideResponses: [['You audit one reply of a coding assistant', '{"claimsUnrecordedWork": false, "promisesWorkNotDone": false, "unverifiedOutsideFacts": false, "contradictsCommandOutput": false, "contradictsRecordedWork": false, "leaksSelfCorrection": false}'], ['You check whether a short reply', '{"respondsToMessage": true}']] })
+    await h.run('Summarise the meeting notes for me please.', { sessionId: 'usage' })
+    await h.run('Now list the decisions from them please.', { sessionId: 'usage' })
+    snap('usage totals', h)
+    expect(norm(await h.assistant.getSpendState('usage'))).toMatchSnapshot('usage totals state')
   })
 })

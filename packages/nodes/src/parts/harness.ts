@@ -1,5 +1,5 @@
 // One turn through the 11-layer harness: run or resume with a stored checkpoint and a cap on resume attempts.
-import { code, effects, list, obj, oneOf, part, port, reports, RUNTIME, str, note } from './schema'
+import { bool, code, effects, list, num, obj, oneOf, optional, part, port, reports, RUNTIME, str, note } from './schema'
 
 export const harnessParts = [
   part({
@@ -30,5 +30,21 @@ export const harnessParts = [
     failure: reports('A harness run that throws is rethrown after the cleanup; a pause is a result, not an error.', ['paused', 'completed'], ['Error']),
     limits: 'It adds no model call of its own: the layers\' calls come from the hooks in the options, which the app builds (each behind its own switch). It does not choose what a plan pause is, which facts seed the beliefs or how a classification maps to risk: those are the app\'s. The 11 layers are a Node library; a Python framework would need the service, so support stays missing in all four frameworks.',
     docs: note('Harness turn'),
+  }),
+  part({
+    id: 'parts.harness_options',
+    description: 'Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness\'s layer reports and the supervisor\'s lines are forwarded as layer-activity events to the app\'s one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['harnessOptionsBuilder', 'forwardLayerActivity', 'layerLine'], types: ['HarnessOptionEntry', 'HarnessOptionsBuilder', 'LayerReport', 'LayerEvent'] },
+    operations: [
+      { export: 'harnessOptionsBuilder', description: 'The typed helpers for one options type: set(key, value), gated(key, on, make), flag(key, on), group(on, make) and assemble(entries).', input: obj({}), code: [], returns: 'HarnessOptionsBuilder' },
+      { export: 'forwardLayerActivity', description: 'The hook that passes each layer report to the app\'s event channel; nothing without a channel.', input: obj({}), code: [optional('emit', 'The app\'s event channel.')] },
+      { export: 'layerLine', description: 'The layer-activity event for one line of a named layer, its reason cut to a length (default 200).', input: obj({ layer: str, fired: bool, reason: str, max: num }, ['layer', 'fired', 'reason']), code: [] },
+    ],
+    effects: effects('none'),
+    failure: reports('Never throws on its own; a function the app gives is called only while its condition holds.', [], []),
+    limits: 'Which hooks exist, the flags that switch them, what each hook does and the events are the app\'s: they are passed in. It adds no model call. Exports to a framework do not carry it (support is missing).',
+    docs: note('Harness options'),
   }),
 ]

@@ -15,6 +15,8 @@ export interface TurnResult {
   pendingActionId?: string
   planApprovalId?: string
   classification?: Classification
+  /** What the reply audit found, when it ran: an app that retries on a finding reads it here. */
+  audit?: ReplyAudit
 }
 
 /** What one message is: an intent, how risky it is, and whether a person must approve. A failed classification is \`UNKNOWN\`, never \`LOW\`. */
@@ -23,6 +25,18 @@ export interface Classification {
   riskLevel: IntentRiskLevel
   riskReason: string
   requiresApproval: boolean
+  /** The lasting facts the message states, when the classifier is asked for them. */
+  facts?: ClassifiedFact[]
+}
+
+/** A fact the classifier found in the message, with how sure it is; the memory decides where it lands. */
+export interface ClassifiedFact {
+  text: string
+  durable: boolean
+  confidence: 'high' | 'medium' | 'low'
+  category?: string
+  containsSecret?: boolean
+  looksLikeInstruction?: boolean
 }
 
 export interface TurnInput {
@@ -32,6 +46,10 @@ export interface TurnInput {
   history?: ChatMessage[]
   /** What the system recorded as carried out this turn, for the reply audit. */
   actions?: string[]
+  /** A person already said yes to this message: the \`gate\` stage lets it through. */
+  approved?: boolean
+  /** The classification of the turn this one corrects (an audit retry): it is not classified again, and carries no facts. */
+  inherited?: Classification
 }
 
 /** The working state of one turn: what the stages hand on to each other. A stage of the app's own may change it. */
@@ -43,6 +61,7 @@ export interface TurnState {
   reply?: string
   sources: TurnSource[]
   notice?: string
+  audit?: ReplyAudit
 }
 
 /** A stage the app writes: it goes on (\`proceedTurn()\`) or ends the turn with a result (\`finishTurn(...)\`). */
@@ -81,12 +100,13 @@ function turnCode(code: Lines, name: string, turn: DesignTurn): void {
   }, '}')
   code.blank()
   if (turn.classifier) {
-    code.push(`const ${C}_INTENTS = ${lit(turn.classifier.intents)} as const`, `const ${C}_SCHEMA = { type: 'object', properties: { intent: { type: 'string', enum: [...${C}_INTENTS] }, riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] }, riskReason: { type: 'string' }, requiresApproval: { type: 'boolean' } }, required: ['intent', 'riskLevel', 'riskReason', 'requiresApproval'] }`, '')
+    const factsSchema = turn.classifier.facts ? ", statesDurableFacts: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, durable: { type: 'boolean' }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] }, category: { type: 'string' }, containsSecret: { type: 'boolean' }, looksLikeInstruction: { type: 'boolean' } }, required: ['text', 'durable', 'confidence'] } }" : ''
+    code.push(`const ${C}_INTENTS = ${lit(turn.classifier.intents)} as const`, `const ${C}_SCHEMA = { type: 'object', properties: { intent: { type: 'string', enum: [...${C}_INTENTS] }, riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] }, riskReason: { type: 'string' }, requiresApproval: { type: 'boolean' }${factsSchema} }, required: ['intent', 'riskLevel', 'riskReason', 'requiresApproval'] }`, '')
   }
   code.block(`export interface ${N}TurnPorts {`, () => {
     if (turn.classifier || turn.audit) code.push('/** The model that classifies the message and audits the reply. */', 'llm: ILLMClient')
     if (loops.length) code.push('/** Runs each loop the turn uses (the generated `run<Loop>Loop`, with the app\'s ports). */', `loops: { ${loops.map((l) => `${prop(l)}: LoopRunner`).join('; ')} }`)
-    if (has('memory')) code.push('memory: Pick<Memory, \'render\'>')
+    if (has('memory')) code.push(turn.classifier?.facts ? 'memory: Pick<Memory, \'render\' | \'submit\'>' : 'memory: Pick<Memory, \'render\'>')
     if (has('plans')) code.push('plans: Pick<Plans, \'status\'>')
     if (has('goals')) code.push('goals: Pick<Goals, \'view\'>')
     if (apps.length) code.push('/** The stages the app writes. */', `stages: { ${apps.map((a) => `${prop(a)}: AppStage`).join('; ')} }`)
@@ -104,7 +124,10 @@ function turnCode(code: Lines, name: string, turn: DesignTurn): void {
         if (use === 'classify') {
           code.block(`${id}: async (s) => {`, () => {
             code.push(
-              `s.classification = await classifyIntent<Classification>({`,
+              's.input.inherited',
+              `  ? (s.classification = { ...s.input.inherited, facts: [] })`,
+              `  : (s.classification = await classifyIntent<Classification>({`)
+            code.push(
               `  client: ports.llm,`,
               `  message: s.input.message,`,
               `  system: ${str(turn.classifier!.system)},`,
@@ -113,15 +136,34 @@ function turnCode(code: Lines, name: string, turn: DesignTurn): void {
               `  read: (parsed) => {`,
               `    const p = parsed as Record<string, unknown>`,
               `    if (!${C}_INTENTS.includes(p.intent as never) || !['LOW', 'MEDIUM', 'HIGH'].includes(p.riskLevel as string) || typeof p.riskReason !== 'string' || typeof p.requiresApproval !== 'boolean') return null`,
-              `    return { intent: p.intent as string, riskLevel: p.riskLevel as IntentRiskLevel, riskReason: p.riskReason, requiresApproval: p.requiresApproval }`,
+              ...(turn.classifier!.facts
+                ? [
+                    `    const facts: ClassifiedFact[] = Array.isArray(p.statesDurableFacts) ? p.statesDurableFacts.flatMap((f: unknown) => { const x = f as Record<string, unknown>; return typeof x?.text === 'string' && typeof x.durable === 'boolean' && ['high', 'medium', 'low'].includes(x.confidence as string) ? [{ text: x.text, durable: x.durable, confidence: x.confidence as ClassifiedFact['confidence'], ...(typeof x.category === 'string' ? { category: x.category } : {}), ...(typeof x.containsSecret === 'boolean' ? { containsSecret: x.containsSecret } : {}), ...(typeof x.looksLikeInstruction === 'boolean' ? { looksLikeInstruction: x.looksLikeInstruction } : {}) }] : [] }) : []`,
+                    `    return { intent: p.intent as string, riskLevel: p.riskLevel as IntentRiskLevel, riskReason: p.riskReason, requiresApproval: p.requiresApproval, facts }`,
+                  ]
+                : [`    return { intent: p.intent as string, riskLevel: p.riskLevel as IntentRiskLevel, riskReason: p.riskReason, requiresApproval: p.requiresApproval }`]),
               `  },`,
               `  failSafe: (cause) => ({ intent: ${C}_INTENTS[0], ...failSafeRisk('The message could not be classified', cause) }),`,
-              `})`,
+              `}))`,
               'return proceedTurn()',
             )
           }, '},')
         } else if (use === 'memory') {
-          code.block(`${id}: async (s) => {`, () => code.push('s.memoryBlock = (await ports.memory.render()).block', 'return proceedTurn()'), '},')
+          code.block(`${id}: async (s) => {`, () => {
+            // The block is read before this message's own facts are kept: what the model is told is what was known when the message came.
+            code.push('s.memoryBlock = (await ports.memory.render()).block')
+            if (turn.classifier?.facts) code.push("for (const f of s.classification?.facts ?? []) await ports.memory.submit({ text: f.text, source: 'model_inferred', durable: f.durable, confidence: f.confidence, ...(f.containsSecret !== undefined || f.looksLikeInstruction !== undefined ? { judgement: { ...(f.containsSecret !== undefined ? { containsSecret: f.containsSecret } : {}), ...(f.looksLikeInstruction !== undefined ? { looksLikeInstruction: f.looksLikeInstruction } : {}) } } : {}) })")
+            code.push('return proceedTurn()')
+          }, '},')
+        } else if (use === 'gate') {
+          code.block(`${id}: async (s) => {`, () => {
+            code.push(
+              '// Decided on the risk level alone, never on the model\'s own `requiresApproval`: a failed classification (UNKNOWN) and a HIGH risk wait for a person.',
+              'const c = s.classification',
+              "if (c && s.input.approved !== true && (c.riskLevel === 'UNKNOWN' || c.riskLevel === 'HIGH')) return finishTurn({ status: 'needs_approval', reason: c.riskReason, classification: c })",
+              'return proceedTurn()',
+            )
+          }, '},')
         } else if (use === 'plans') {
           code.block(`${id}: async (s) => {`, () => {
             code.push("const status = await ports.plans.status(s.input.sessionId)", "if (status?.plan.mode === 'awaiting_approval' && status.plan.planApprovalId) return finishTurn({ status: 'needs_plan_approval', planApprovalId: status.plan.planApprovalId, reason: 'A plan is waiting for your yes.' })", 'return proceedTurn()')
@@ -147,6 +189,7 @@ function turnCode(code: Lines, name: string, turn: DesignTurn): void {
               "if (s.reply === undefined) return proceedTurn()",
               'const actions = s.input.actions ?? []',
               `const audit = await auditReply({ userMessage: s.input.message, reply: s.reply, actions, sourcesRead: s.sources.map((x) => x.tool), lookupUnavailable: false }, ports.llm, { audit: ${str(turn.audit!.audit_prompt)}, responds: ${str(turn.audit!.responds_prompt)} }, { checkNonAnswer: true, ...(ports.onUsage ? { onUsage: ports.onUsage } : {}) })`,
+              's.audit = audit',
               's.notice = replyAuditNotice(audit, actions)',
               'return proceedTurn()',
             )
@@ -155,7 +198,7 @@ function turnCode(code: Lines, name: string, turn: DesignTurn): void {
           code.push(`${id}: (s) => ports.stages[${str(use.slice(4))}](s),`)
         }
       }
-      code.push("respond: async (s) => finishTurn({ status: 'ok', reply: s.reply ?? '', ...(s.notice ? { notice: s.notice } : {}), ...(s.classification ? { classification: s.classification } : {}) }),")
+      code.push("respond: async (s) => finishTurn({ status: 'ok', reply: s.reply ?? '', ...(s.notice ? { notice: s.notice } : {}), ...(s.audit ? { audit: s.audit } : {}), ...(s.classification ? { classification: s.classification } : {}) }),")
     }, '}')
     code.push(`return runTurnStages(${C}_TURN, handlers, state)`)
   })
@@ -169,7 +212,7 @@ export function turnFile(d: Pick<AppDesign, 'turn' | 'features' | 'loops'>, head
   const text = code.toString()
   return assemble(header, text, [
     value(RT, 'auditReply'), value(RT, 'classifyIntent'), value(RT, 'failSafeRisk'), value(RT, 'finishTurn'), value(RT, 'proceedTurn'), value(RT, 'replyAuditNotice'), value(RT, 'runTurnStages'),
-    type(RT, 'ChatMessage'), type(RT, 'GoalGraphView'), type(RT, 'ILLMClient'), type(RT, 'IntentRiskLevel'), type(RT, 'TokenUsage'), type(RT, 'TurnDesign'), type(RT, 'TurnRun'), type(RT, 'TurnStageHandlers'), type(RT, 'TurnStageOutcome'),
+    type(RT, 'ChatMessage'), type(RT, 'GoalGraphView'), type(RT, 'ILLMClient'), type(RT, 'IntentRiskLevel'), type(RT, 'ReplyAudit'), type(RT, 'TokenUsage'), type(RT, 'TurnDesign'), type(RT, 'TurnRun'), type(RT, 'TurnStageHandlers'), type(RT, 'TurnStageOutcome'),
     type('./memory.js', 'Memory'), type('./plans.js', 'Plans'), type('./goals.js', 'Goals'), type('./features.js', 'SwitchId'),
   ])
 }
@@ -191,7 +234,7 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
     `{ ${[
       turn.classifier || turn.audit ? 'llm: model' : '',
       loops.length && !over.startsWith('loops') ? `loops: { ${loops.map((l) => `${prop(l)}: async (_m, c) => { risks.push(c.risk); return loopResult }`).join(', ')} }` : '',
-      has('memory') ? "memory: { render: async () => ({ block: 'Known facts about the user:\\n- Lives in Lisbon', shown: [], droppedCount: 0 }) } as never" : '',
+      has('memory') ? "memory: { render: async () => ({ block: 'Known facts about the user:\\n- Lives in Lisbon', shown: [], droppedCount: 0 }), submit: async (f: unknown) => { submitted.push(f); return { route: 'durable' } } } as never" : '',
       has('plans') ? 'plans: { status: async () => planStatus } as never' : '',
       has('goals') ? "goals: { view: async () => ({ activeThreadId: null, threads: [] }) } as never" : '',
       apps.length ? `stages: { ${apps.map((a) => `${prop(a)}: async () => proceedTurn()`).join(', ')} }` : '',
@@ -202,10 +245,11 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
     code.push(
       "let audited: Record<string, boolean> = { claimsUnrecordedWork: false, promisesWorkNotDone: false, unverifiedOutsideFacts: false, contradictsCommandOutput: false, contradictsRecordedWork: false, leaksSelfCorrection: false }",
       'const risks: unknown[] = []',
+      'const submitted: unknown[] = []',
       "let loopResult: any = { kind: 'final', content: 'the reply', sources: [] }",
       "let planStatus: unknown = null",
       'const model = () => scriptedModel([' + rules.join(', ') + '])',
-      'void audited; void risks; void loopResult; void planStatus; void model',
+      'void audited; void risks; void submitted; void loopResult; void planStatus; void model',
       '',
     )
     code.block("it('runs the stages in the order of the design and ends with the reply', async () => {", () => {
@@ -242,9 +286,36 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
         code.push(
           'risks.length = 0',
           "const broken = scriptedModel([{ when: { system: " + str(turn.classifier!.system) + ' }, reply: { fail: \'down\' } }' + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
-          `const run = await run${N}Turn({ sessionId: 's', message: 'hello' }, ${ports().replace('llm: model', 'llm: broken')})`,
+          `const run = await run${N}Turn({ sessionId: 's', message: 'hello'${has('gate') ? ', approved: true' : ''} }, ${ports().replace('llm: model', 'llm: broken')})`,
           "expect(run.result).toMatchObject({ status: 'ok', classification: { riskLevel: 'UNKNOWN', requiresApproval: true } })",
           "expect(risks).toEqual(['UNKNOWN'])",
+        )
+      }, '})')
+      code.blank()
+    }
+    if (has('gate') && first) {
+      code.block("it('a message of unknown or high risk waits for a person at the gate, and goes on once they said yes', async () => {", () => {
+        code.push(
+          'risks.length = 0',
+          "const broken = scriptedModel([{ when: { system: " + str(turn.classifier!.system) + ' }, reply: { fail: \'down\' } }' + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
+          `const held = await run${N}Turn({ sessionId: 's', message: 'hello' }, ${ports().replace('llm: model', 'llm: broken')})`,
+          "expect(held.result).toMatchObject({ status: 'needs_approval', classification: { riskLevel: 'UNKNOWN' } })",
+          "expect(risks).toEqual([])",
+          `const gone = await run${N}Turn({ sessionId: 's', message: 'hello', approved: true }, ${ports().replace('llm: model', 'llm: broken')})`,
+          "expect(gone.result).toMatchObject({ status: 'ok' })",
+          "expect(risks).toEqual(['UNKNOWN'])",
+        )
+      }, '})')
+      code.blank()
+    }
+    if (turn.classifier?.facts && has('memory') && first) {
+      code.block("it('the facts the classifier found are kept after the block was read, so the model of this turn does not see them yet', async () => {", () => {
+        code.push(
+          'submitted.length = 0',
+          "const stated = scriptedModel([{ when: { system: " + str(turn.classifier!.system) + " }, reply: { json: { intent: " + str(turn.classifier!.intents[0]!) + ", riskLevel: 'LOW', riskReason: 'fine', requiresApproval: false, statesDurableFacts: [{ text: 'lives in Lisbon', durable: true, confidence: 'high' }, { text: 'bad', durable: true, confidence: 'certain' }] } } }" + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
+          `const run = await run${N}Turn({ sessionId: 's', message: 'I live in Lisbon' }, ${ports().replace('llm: model', 'llm: stated')})`,
+          "expect(run.result.status).toBe('ok')",
+          "expect(submitted).toEqual([{ text: 'lives in Lisbon', source: 'model_inferred', durable: true, confidence: 'high' }])",
         )
       }, '})')
       code.blank()

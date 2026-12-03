@@ -190,12 +190,24 @@ export type { HarnessTurnOutcome, HarnessTurnParams, HarnessTurnStores } from '.
 // Turn sequencer
 export { runTurnStages, checkTurn, turnPauses, proceedTurn, finishTurn, addUsage, createUsageAccumulator, TurnSequencerError } from './parts/turn-sequencer'
 export type { TurnDesign, TurnStageSpec, TurnStageOutcome, TurnStageHandlers, TurnRun, UsageAccumulator } from './parts/turn-sequencer'
+// What surrounds a turn: ceiling check, stop, bounded correction retry, usage totals
+export { admitTurn, TurnGuard, createTurnGuard, createRetryBudget, mayRetry, attemptCorrection, sumUsage, STOPPED_TURN_GRACE_MS } from './parts/turn-guard'
+export type { TurnAdmission, TurnGuardHandlers, StartTurnWork, RetryBudget, CorrectionHooks } from './parts/turn-guard'
+// Assembling the options of one harness run (typed builder, forwarded layer reports)
+export { harnessOptionsBuilder, forwardLayerActivity, layerLine } from './parts/harness-options'
+export type { HarnessOptionEntry, HarnessOptionsBuilder, LayerReport, LayerEvent } from './parts/harness-options'
 
 // claude -p protocol and client over a process port and a tool-gate port (queue item 20)
 export { EMPTY_CLAUDE_MCP_CONFIG, stripClaudeMcpToolPrefix, buildClaudePrompt, stripJsonCodeFence, primaryModelFromUsage, parseClaudeCliOutput, claudeFailureMessage, buildClaudeMcpConfig, buildClaudePlainArgs, buildClaudeStreamArgs, createClaudeStreamReader, answerClaudeToolGate } from './parts/claude-cli-protocol'
 export type { ParsedClaudeCliOutput, ClaudeMcpServer, ClaudeStreamReader, ClaudeToolGateHandlers } from './parts/claude-cli-protocol'
+export { parseHeadings, expandSelection, unitOfSelection, autosaveStep } from './parts/text-selection'
+export type { ParsedHeading, HeadingsOf, SelectionUnit, SelectionRange, SelectionOptions, AutosaveStep } from './parts/text-selection'
+export { addTextComment, commentsOverlapping, refreshTextComments, DEFAULT_COMMENT_MESSAGES } from './parts/text-comments'
+export type { CommentSpan, SpannedComment, AddCommentResult, AddCommentMessages } from './parts/text-comments'
 export { ClaudeCliClient, createClaudeCliClient } from './parts/claude-cli-client'
 export type { ProcessRunner, ProcessEvents, ToolGateHost, ClaudeToolSurface, ClaudeCliClientOptions } from './parts/claude-cli-client'
+export { ClaudeHostClient, createClaudeHostClient } from './parts/claude-cli-host-client'
+export type { ClaudeHost, ClaudeHostCall, ClaudeHostToolOutcome, ClaudeHostClientOptions } from './parts/claude-cli-host-client'
 // Command table, first-run flow, provider/key setup and consent gate
 export { dispatchKey, commandsFor, dispatchKeysFor, checkCommandTable, matchCommand } from './parts/command-table'
 export type { CommandRow, CommandMatch } from './parts/command-table'

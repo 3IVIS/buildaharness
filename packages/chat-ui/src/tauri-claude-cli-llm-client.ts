@@ -7,15 +7,8 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { ILLMClient, ChatMessage, ChatOptions, ToolDefinition, LLMStructuredResponse, ToolStepEvent } from '@buildaharness/runtime'
-import {
-  buildClaudePrompt,
-  parseClaudeCliOutput,
-  ALREADY_STAGED_ACTION_TOOL,
-  stagedActionInput,
-  stripJsonCodeFence,
-  type PendingActionRecord,
-} from '@buildaharness/aielia'
+import { ClaudeHostClient, type ClaudeHost, type ToolStepEvent } from '@buildaharness/runtime'
+import { ALREADY_STAGED_ACTION_TOOL, stagedActionInput, type PendingActionRecord } from '@buildaharness/aielia'
 
 /** Event name run_claude_prompt_with_file_tools emits on — see src-tauri/src/lib.rs's TOOL_STEP_EVENT. */
 const TOOL_STEP_EVENT = 'claude-tool-step'
@@ -32,86 +25,44 @@ export interface TauriClaudeCliLLMClientOptions {
 }
 
 /**
- * ILLMClient backed by the desktop shell's `run_claude_prompt`/`run_claude_prompt_with_file_tools`
- * Tauri commands (see src-tauri/src/lib.rs) instead of an HTTP proxy — runs the desktop app
- * against the user's already-authenticated Claude Code CLI session, no ANTHROPIC_API_KEY
- * required. The desktop equivalent of aielia's ClaudeCliLLMClient, which can't
- * run directly inside a webview because it needs node:child_process; buildClaudePrompt/
- * parseClaudeCliOutput/ALREADY_STAGED_ACTION_TOOL/stagedActionInput are all imported from
- * that same package so both front ends turn a transcript into a `claude -p` prompt, parse
- * its reply, and surface a staged write/shell action identically instead of drifting into
- * two implementations.
+ * The desktop shell as the shared client's host: `run_claude_prompt`/`run_claude_prompt_with_file_tools` Tauri commands (see src-tauri/src/lib.rs)
+ * build the arguments, start `claude` and keep the tool server; this adapter only calls them. Tauri events are process-wide, not scoped to one
+ * invoke() call — fine here since PersonalAssistant only ever has one turn (and so one tool call) in flight at a time; the listener is torn down
+ * as soon as the call settles either way.
  */
-export class TauriClaudeCliLLMClient implements ILLMClient {
-  /** Runs its own tool loop inside `claude -p`; it cannot return tool calls to a caller's loop, so those callers use text tool calls (see writer/text-tool-calls.ts). */
-  readonly nativeToolCalls = false
-  private readonly fileTools: boolean
-
-  constructor(options: TauriClaudeCliLLMClientOptions = {}) {
-    this.fileTools = options.fileTools ?? false
-  }
-
-  async *callChat(messages: ChatMessage[], options: ChatOptions = {}): AsyncIterable<string> {
-    yield await this.callChatSync(messages, options)
-  }
-
-  async callChatSync(messages: ChatMessage[], options: ChatOptions = {}): Promise<string> {
-    const { systemPrompt, prompt } = buildClaudePrompt(messages)
-    const signal = options.signal
-    if (signal?.aborted) throw new DOMException('Stopped', 'AbortError')
-    // A call that may be stopped carries an id, so the host can end the `claude` process when the signal aborts.
-    const requestId = signal ? crypto.randomUUID() : null
-    const onAbort = (): void => { void invoke('cancel_claude_prompt', { requestId }).catch(() => undefined) }
-    signal?.addEventListener('abort', onAbort, { once: true })
-    let stdout: string
+const tauriHost: ClaudeHost = {
+  runPlain: ({ systemPrompt, prompt, model, requestId }) => invoke<string>('run_claude_prompt', { systemPrompt, prompt, model, requestId }),
+  // A call that may be stopped carries an id, so the host can end the `claude` process when the signal aborts.
+  cancel: (requestId) => { void invoke('cancel_claude_prompt', { requestId }).catch(() => undefined) },
+  newRequestId: () => crypto.randomUUID(),
+  async runWithTools({ systemPrompt, prompt, model }, onToolStep) {
+    const unlisten = onToolStep ? await listen<ToolStepEvent>(TOOL_STEP_EVENT, (event) => onToolStep(event.payload)) : undefined
     try {
-      stdout = await invoke<string>('run_claude_prompt', { systemPrompt, prompt, model: options.model?.trim() || null, requestId })
-    } finally {
-      signal?.removeEventListener('abort', onAbort)
-    }
-    const { reply, usage } = parseClaudeCliOutput(stdout)
-    if (usage) options.onUsage?.(usage)
-    return reply
-  }
-
-  async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options: ChatOptions = {}): Promise<LLMStructuredResponse> {
-    if (!tools || tools.length === 0) {
-      // claude has no schema-constrained output mode, so it often fences its JSON: strip it once here, as ClaudeCliLLMClient does.
-      const content = await this.callChatSync(messages, options)
-      return { content: options.structuredOutput ? stripJsonCodeFence(content) : content }
-    }
-    if (!this.fileTools) {
-      throw new Error('TauriClaudeCliLLMClient does not support tool calls unless constructed with fileTools enabled')
-    }
-
-    const { systemPrompt, prompt } = buildClaudePrompt(messages)
-
-    // Tauri events are process-wide, not scoped to this one invoke() call — fine here since
-    // PersonalAssistant only ever has one turn (and so one callChatStructured call) in
-    // flight at a time; the listener is torn down as soon as this call settles either way.
-    const unlisten = options.onToolStep
-      ? await listen<ToolStepEvent>(TOOL_STEP_EVENT, (event) => options.onToolStep?.(event.payload))
-      : undefined
-    let outcome: { stdout: string; staged_action?: string }
-    try {
-      outcome = await invoke<{ stdout: string; staged_action?: string }>('run_claude_prompt_with_file_tools', {
-        systemPrompt,
-        prompt,
-        model: options.model?.trim() || null,
-      })
+      const outcome = await invoke<{ stdout: string; staged_action?: string }>('run_claude_prompt_with_file_tools', { systemPrompt, prompt, model })
+      return { stdout: outcome.stdout, stagedAction: outcome.staged_action }
     } finally {
       unlisten?.()
     }
+  },
+}
 
-    if (outcome.staged_action) {
-      const record = JSON.parse(outcome.staged_action) as PendingActionRecord
-      return {
-        content: '',
-        toolCalls: [{ id: `tauri-staged-${record.id}`, name: ALREADY_STAGED_ACTION_TOOL, input: stagedActionInput(record) }],
-      }
-    }
-    const { reply, usage } = parseClaudeCliOutput(outcome.stdout)
-    if (usage) options.onUsage?.(usage)
-    return { content: reply }
+/**
+ * ILLMClient backed by the desktop shell instead of an HTTP proxy — runs the desktop app against the user's already-authenticated Claude Code
+ * CLI session, no ANTHROPIC_API_KEY required. The desktop equivalent of aielia's ClaudeCliLLMClient, which can't run inside a webview because it
+ * needs node:child_process. The logic is the shared `ClaudeHostClient` (runtime part `claude_cli_host_client`) over the shared
+ * claude_cli_protocol, so both front ends turn a transcript into a `claude -p` prompt and parse its reply identically; the staged write/shell
+ * action surfaces as the aielia ALREADY_STAGED_ACTION_TOOL call.
+ */
+export class TauriClaudeCliLLMClient extends ClaudeHostClient {
+  constructor(options: TauriClaudeCliLLMClientOptions = {}) {
+    super({
+      host: tauriHost,
+      fileTools: options.fileTools ?? false,
+      unavailableMessage: 'TauriClaudeCliLLMClient does not support tool calls unless constructed with fileTools enabled',
+      stagedResponse: (json) => {
+        const record = JSON.parse(json) as PendingActionRecord
+        return { content: '', toolCalls: [{ id: `tauri-staged-${record.id}`, name: ALREADY_STAGED_ACTION_TOOL, input: stagedActionInput(record) }] }
+      },
+    })
   }
 }

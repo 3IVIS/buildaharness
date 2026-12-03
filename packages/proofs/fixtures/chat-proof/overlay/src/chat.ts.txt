@@ -1,0 +1,199 @@
+// HAND-WRITTEN, not generated (kept as .txt so that this package's typecheck does not read it: it needs the generated modules next to it). This is everything of the Chat proof that the design cannot say: the bodies of the five tools, the held write
+// (the shared approval with Chat's own file format), the conversation kept between turns, the wording of a few replies, and the order in
+// which the generated parts are put together. It is copied into the generated project by test/chat-proof.test.ts (packages/app-generator),
+// which runs this project's turn next to Aielia's PersonalAssistant on the same scripted model replies. Nothing here is a copy of Aielia's
+// code: it uses only the generated modules and @buildaharness/runtime.
+import {
+  auditRetryNudge,
+  assertRealPathInWorkspace,
+  chatPendingCodec,
+  createApprovals,
+  fileStore,
+  fileWriteKind,
+  resolveInWorkspace,
+  type Approvals,
+  type ChatMessage,
+  type FsBackend,
+  type ILLMClient,
+  type MemoryAdapter,
+  type SettingsStore,
+  type TokenUsage,
+} from '@buildaharness/runtime'
+import { createAppFeatures, loadFeatureSet } from './features.js'
+import { createGoals } from './goals.js'
+import { resumeChatLoop, runChatLoop, type ChatLoopPorts, type LoopResult } from './loops.js'
+import { createMemory, type Memory } from './memory.js'
+import { createPlans } from './plans.js'
+import { runChatTurn, type Classification, type TurnResult } from './turn.js'
+
+/** What the model is told about the state of memory, after what it knows of the person. Chat's own wording. */
+export const MEMORY_STATE_ON =
+  '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]'
+
+/** Chat's words for a declined write. */
+export const CANCELLED = 'Cancelled — nothing was written or run.'
+
+export interface ChatDeps {
+  llm: ILLMClient
+  /** The workspace the file tools work in. */
+  fs: FsBackend
+  workspace: string
+  /** Small saved values: facts, a paused loop, reminders, the features' choices. */
+  settings: SettingsStore
+  /** Plans and goals. */
+  records: MemoryAdapter
+  env?: Record<string, string | undefined>
+  onUsage?: (usage: TokenUsage) => void
+}
+
+export interface ChatOptions {
+  sessionId?: string
+  /** A person said yes to the message the gate held (or to the held write, with `pendingActionId`). */
+  approved?: boolean
+  pendingActionId?: string
+  /** The turn is the automatic correction of the one before it. */
+  auditRetry?: Classification
+}
+
+export type ChatResult = TurnResult
+
+const wrote = (path: string, content: string): string => {
+  const lines = content.length === 0 ? 0 : content.split('\n').length
+  return `Wrote "${path}" (${lines} line${lines === 1 ? '' : 's'}, ${new TextEncoder().encode(content).length} bytes).`
+}
+
+export function createChat(deps: ChatDeps) {
+  const { fs, workspace, settings, llm } = deps
+  const features = createAppFeatures(settings, deps.env)
+  const memory: Memory = createMemory({ store: settings })
+  const transcripts = new Map<string, ChatMessage[]>()
+  const held = new Map<string, { sessionId: string; message: string }>()
+  const retryBudget = new Map<string, number>()
+
+  // The held write: the shared approval, writing Chat's own `.pending-actions/<id>.json`.
+  const approvals: Approvals = createApprovals({
+    kinds: { write: fileWriteKind(fs, workspace) },
+    store: fileStore(fs, `${workspace}/.pending-actions`, { ...chatPendingCodec(), claim: 'in_place' }),
+  })
+
+  const inside = async (path: string): Promise<string> => {
+    const resolved = resolveInWorkspace(workspace, path)
+    await assertRealPathInWorkspace(fs, workspace, resolved)
+    return resolved
+  }
+
+  const tools: ChatLoopPorts['tools'] = {
+    read_file: async (input) => {
+      const text = await fs.readTextFile(await inside(String(input.path)))
+      if (text === undefined) throw new Error(`No such file: ${String(input.path)}`)
+      return text
+    },
+    list_directory: async (input) => (await fs.readDir(await inside(String(input.path)))).join('\n'),
+    write_file: async () => {
+      throw new Error('write_file is held for approval and is never run by the loop')
+    },
+    create_reminder: async (input) => {
+      const all = ((await settings.getSetting('reminders')) as string[] | undefined) ?? []
+      await settings.setSetting('reminders', [...all, String(input.text)])
+      return `Reminder created: ${String(input.text)}`
+    },
+    list_reminders: async () => (((await settings.getSetting('reminders')) as string[] | undefined) ?? []).join('\n') || 'No reminders.',
+  }
+
+  async function loopPorts(risk: string | undefined, systemExtra: string): Promise<ChatLoopPorts> {
+    const set = await loadFeatureSet(features)
+    return {
+      llm,
+      tools,
+      features: set,
+      pause: settings,
+      ...(risk ? { risk: risk as 'LOW' } : {}),
+      systemExtra,
+      ...(deps.onUsage ? { onUsage: deps.onUsage } : {}),
+      stage: async (call) => {
+        const { path, content } = call.input as { path: string; content: string }
+        await inside(path) // outside the workspace: refused here, before anything is held
+        const pending = await approvals.stage('write', { path, content })
+        return { pendingActionId: pending.id, reason: `Proposes writing to "${path}":\n${content}` }
+      },
+    }
+  }
+
+  const finish = (sessionId: string, message: string, reply: string): void => {
+    transcripts.set(sessionId, [...(transcripts.get(sessionId) ?? []), { role: 'user', content: message }, { role: 'assistant', content: reply }])
+  }
+
+  async function turn(message: string, opts: ChatOptions & { pendingActionId?: string } = {}): Promise<ChatResult> {
+    const sessionId = opts.sessionId ?? 'default'
+    if (!opts.pendingActionId && !opts.auditRetry && !(opts.approved === true)) retryBudget.set(sessionId, 2)
+
+    // A held write: the answer to it, by id.
+    if (opts.pendingActionId) {
+      const id = opts.pendingActionId
+      const origin = held.get(id)
+      if (opts.approved !== true) {
+        await approvals.reject(id)
+        await settings.setSetting(`loop-pending:chat:${id}`, undefined)
+        held.delete(id)
+        return { status: 'ok', reply: CANCELLED }
+      }
+      const pending = await approvals.get(id)
+      const applied = pending ? await approvals.approve(id, pending.fingerprint) : undefined
+      if (!pending || applied?.status !== 'applied') return { status: 'ok', reply: 'That action is no longer waiting.' }
+      const { path, content } = pending.payload as { path: string; content: string }
+      const block = (await memory.render()).block
+      const ran: LoopResult = await resumeChatLoop(id, wrote(path, content), await loopPorts(undefined, block + MEMORY_STATE_ON))
+      held.delete(id)
+      if (ran.kind === 'final') {
+        finish(origin?.sessionId ?? sessionId, origin?.message ?? message, ran.content)
+        return { status: 'ok', reply: ran.content }
+      }
+      if (ran.kind === 'needs_approval') {
+        held.set(ran.pendingActionId, { sessionId, message: origin?.message ?? message })
+        return { status: 'needs_approval', reason: ran.reason, pendingActionId: ran.pendingActionId }
+      }
+      return { status: 'escalated', reason: ran.reason }
+    }
+
+    const set = await loadFeatureSet(features)
+    const run = await runChatTurn(
+      { sessionId, message, history: transcripts.get(sessionId) ?? [], actions: [], ...(opts.approved ? { approved: true } : {}), ...(opts.auditRetry ? { inherited: opts.auditRetry } : {}) },
+      {
+        llm,
+        loops: {
+          chat: async (messages, ctx) => {
+            // The memory block comes in as a leading system message; the model reads one system message, so it goes after the instructions.
+            const [first, ...rest] = messages
+            const block = first?.role === 'system' ? first.content : ''
+            const ran = await runChatLoop(first?.role === 'system' ? rest : messages, await loopPorts(ctx.risk, block + MEMORY_STATE_ON))
+            return ran
+          },
+        },
+        memory,
+        plans: createPlans({ memory: deps.records, features: set }),
+        goals: createGoals({ memory: deps.records, features: set }),
+        features: set,
+        ...(deps.onUsage ? { onUsage: deps.onUsage } : {}),
+      },
+    )
+    const result = run.result as ChatResult
+    if (result.status === 'needs_approval' && result.pendingActionId) held.set(result.pendingActionId, { sessionId, message })
+    if (result.status !== 'ok' || result.reply === undefined) return result
+    finish(sessionId, message, result.reply)
+
+    // One automatic correction: a reply that claimed or promised work with no record, or stated outside facts as checked, is asked again.
+    const audit = result.audit
+    const nudge = audit ? auditRetryNudge(audit, [], message) : undefined
+    const mayRetry = !opts.auditRetry || audit?.promisesWorkNotDone || audit?.nonAnswer
+    if (nudge && mayRetry && (retryBudget.get(sessionId) ?? 0) > 0) {
+      retryBudget.set(sessionId, (retryBudget.get(sessionId) ?? 0) - 1)
+      const retried = await turn(nudge, { sessionId, auditRetry: result.classification })
+      if (retried.status === 'ok' || retried.status === 'needs_approval') return retried
+    }
+    return result
+  }
+
+  return { turn, memory, approvals, features, transcripts }
+}
+
+export type Chat = ReturnType<typeof createChat>

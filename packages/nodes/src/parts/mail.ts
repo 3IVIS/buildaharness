@@ -2,7 +2,7 @@
 // ItemSource a judgement reads from. Imported from the runtime's mail subpath (browser-safe). The host supplies the provider
 // (IMAP, Apple Mail): a design's `mailbox` port names the route and what no model may read. Missing in every framework: an export has
 // no place for a provider, and refuses a design with a mailbox port.
-import { bool, code, effects, list, num, obj, part, port, reports, str, note } from './schema'
+import { bool, code, effects, list, num, obj, optional, part, port, reports, str, note } from './schema'
 
 const MAIL = '@buildaharness/runtime/mail'
 
@@ -292,6 +292,24 @@ export const mailParts = [
     failure: reports('A refused gate or an unknown tool returns ok false with the reason and reads nothing.', [], []),
     outsideText: [{ field: 'text', wrapped: true }],
     limits: 'Mail text in a result is wrapped; thread subjects and reasons are written from mail. No tool here changes mail.',
+    docs: note('Mail contract'),
+  }),
+  part({
+    id: 'parts.mail_local',
+    description: 'Mail already downloaded to this computer by a desktop mail program, as an account behind the one provider interface: read-only access through a source port (accounts, mailboxes, message rows, recipients, raw bodies, a cheap change mark), listing, reading and searching by subject and sender, changes (move, read, flag, save a draft) only through an optional actions port, and never sending or deleting. Also the folder kinds from names (and, for names in another language, one model question that sees folder names only), the owner\'s own address inferred from the Sent folder, and recent inbox counts per account. Apple Mail\'s scripted actions are one adapter: a named, allow-listed action with plain arguments, never script text built from mail.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: MAIL, exports: ['createLocalMailProvider', 'LocalMailProvider', 'AppleMailActions', 'tauriScriptRunner', 'classifyLocalFolder', 'resolveFolderKinds', 'inferOwnAddress', 'recentInboxCounts', 'mapLocalSourceError', 'LocalSourceError', 'isLocalOnlyAccount'], types: ['LocalMailSource', 'LocalMailActions', 'LocalMailProviderOptions', 'LocalMessageRef', 'ScriptRunner', 'ScriptKind', 'LocalMessageRow', 'LocalMailboxRow', 'LocalDiscovery'] },
+    operations: [
+      { export: 'createLocalMailProvider', description: 'The provider over a local mail source; ids are a<rowid>, m<mailbox>, c<conversation>.', input: obj({ concurrency: num }), code: [code('account', 'The account (provider apple_mail).', 'Account'), code('source', 'The read-only source port.', 'LocalMailSource'), code('localAccountId', 'The mail program\'s own id for the account.'), optional('actions', 'Changes through the program\'s own automation; without it they are refused with a reason.', 'LocalMailActions'), optional('folderKinds', 'Folder kinds decided once per account.')], returns: 'EmailProvider' },
+      { export: 'resolveFolderKinds', description: 'Ask the model once what folders the name table does not know are; folder names only, anything unclear stays custom.', input: obj({}), code: [code('paths', 'Folder paths.'), code('model', 'Text in, text out.'), optional('excludedFolders', 'Folders never named to the model.')], output: obj({}) },
+      { export: 'inferOwnAddress', description: 'The owner\'s address: the commonest sender in Sent, else the commonest recipient in recent inbox mail.', input: obj({ localAccountId: str }, ['localAccountId']), code: [code('source', 'The source port.'), code('kindOf', 'Folder kind of a path.')], output: str },
+    ],
+    ports: [port('source', 'LocalMailSource', 'Reads the mail program\'s local store, read-only.'), port('actions', 'LocalMailActions', 'The program\'s own automation for move, read, flag and draft.', { required: false })],
+    effects: effects('reversible', ['mail moved, marked or drafted through the program, only when actions are given'], ['the model behind the folder question']),
+    approval: 'none',
+    failure: reports('A source error carries a code (unsupported platform, not found, permission denied, unsupported layout, body not on this computer, message not found); a refused change is an invalid_argument with a plain reason; a script error becomes an error a person can act on.', ['unsupported_platform', 'permission_denied', 'invalid_argument']),
+    limits: 'It holds only what the program downloaded, there is no server to search, and it never sends or deletes. The source and the scripts are written by the host (the desktop app binds them to native commands). Exports to a framework do not carry it (support is missing).',
     docs: note('Mail contract'),
   }),
 ]

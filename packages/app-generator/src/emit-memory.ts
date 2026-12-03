@@ -64,7 +64,11 @@ export function createMemory(ports: MemoryPorts) {
       const fact = admitted.fact
       const route = admitted.action === 'session' ? 'session' : admitted.action === 'flag' ? 'pending' : resolveWriteRoute(writeMode(), writer, fact)
       if (route === 'durable') await keep(fact, writer, turn)
-      else if (route === 'pending') await ports.store.setSetting(key('pending'), [...(await list<MemoryFact>('pending')), fact])
+      else if (route === 'pending') {
+        await ports.store.setSetting(key('pending'), [...(await list<MemoryFact>('pending')), fact])
+        // A guess the model made this turn is shown to it, marked unconfirmed, until a person answers; a fact held back by the gate is not.
+        if (writer === 'in_turn' && !fact.flagged) session.push({ ...fact, durable: false })
+      }
       else session.push({ ...fact, durable: false })
       return { route, fact }
     },

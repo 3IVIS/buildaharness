@@ -10,7 +10,7 @@ import { Lines, oneLine, pascal, prop, str, upperSnake, camel } from './text.js'
 function inputSchema(tool: DesignTool): unknown {
   const input = tool.input
   if (!input) return { type: 'object', properties: {} }
-  return { type: 'object', properties: input.properties, ...(input.required?.length ? { required: input.required } : {}), additionalProperties: false }
+  return { type: 'object', properties: input.properties, ...(input.required?.length ? { required: input.required } : {}), ...(tool.strict_input === false ? {} : { additionalProperties: false }) }
 }
 
 const CORE = `/** Runs one tool of a loop; the app's own code. The text it returns is what the model reads (wrapped first when the tool's answer is outside content). */
@@ -44,6 +44,8 @@ export interface LoopPorts {
   onToken?: (token: string) => void
   /** How risky the message is, when something has judged it. \`UNKNOWN\` asks a person; the other levels change nothing. */
   risk?: 'LOW' | 'MEDIUM' | 'HIGH' | 'UNKNOWN'
+  /** Text added after the loop's instructions for this run (what is known about the person, the state of memory): the model reads one system message. */
+  systemExtra?: string
 }
 
 interface LoopDef {
@@ -173,7 +175,7 @@ function loopCode(code: Lines, name: string, loop: DesignLoop, tools: Record<str
   const extras = (): string => `{ bodies: ports.tools, ${staged ? 'stage: ports.stage, ' : ''}${loop.pause ? 'pause: ports.pause, ' : ''}features: ports.features }`
   code.push(`/** Runs the loop \`${name}\` on the conversation so far: ends with an answer, a pause for approval or an escalation. */`)
   code.block(`export function run${N}Loop(messages: ChatMessage[], ports: ${N}LoopPorts): Promise<LoopResult> {`, () => {
-    code.push(`return drive(${upperSnake(name)}_LOOP, [{ role: 'system', content: ${upperSnake(name)}_LOOP.system }, ...messages], [], ports, ${extras()}, false)`)
+    code.push(`return drive(${upperSnake(name)}_LOOP, [{ role: 'system', content: ${upperSnake(name)}_LOOP.system + (ports.systemExtra ?? '') }, ...messages], [], ports, ${extras()}, false)`)
   })
   if (loop.pause) {
     code.blank()

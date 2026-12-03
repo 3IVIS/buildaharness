@@ -293,14 +293,17 @@
                 "properties": {
                   "decision": {
                     "type": "string",
-                    "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "A decision of the design that holds the call until a person approves it."
+                  },
+                  "app": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "Or an approval the app writes itself (a held file write, a shell command): its name. Refused by exports, like `use.app`."
                   }
                 },
-                "required": [
-                  "decision"
-                ],
                 "additionalProperties": false,
-                "description": "The decision that holds the call until a person approves it. An outward tool needs one."
+                "description": "What holds the call until a person approves it: `decision` or `app`, one of them. An outward tool needs it."
               },
               "use": {
                 "type": "object",
@@ -375,6 +378,10 @@
                 ],
                 "additionalProperties": false,
                 "description": "What the model passes when it calls the tool (scalar properties). A loop offers it to the model; without it the tool takes no arguments."
+              },
+              "strict_input": {
+                "type": "boolean",
+                "description": "Default true: the schema offered to the model says `additionalProperties: false`. False leaves that out (a model that is already told the properties is not refused for an extra one)."
               }
             },
             "required": [
@@ -640,6 +647,10 @@
                     },
                     "minItems": 1,
                     "description": "The intents it may answer with."
+                  },
+                  "facts": {
+                    "type": "boolean",
+                    "description": "The answer also carries the lasting facts the message states (`statesDurableFacts`); the `memory` stage keeps them through the memory write route. Needs the design's `memory`."
                   }
                 },
                 "required": [
@@ -954,6 +965,418 @@
           ],
           "additionalProperties": false,
           "description": "The command table, first run, provider setup and consent."
+        },
+        "texts": {
+          "type": "object",
+          "properties": {
+            "store": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "A `records` store with `persist: true` that holds the texts. The app gives a key-value store for it."
+            },
+            "noun": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What one text is called in a refusal (\"article\": \"No article a-1.\")."
+            },
+            "id_prefix": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Ids of new texts start with this (`a-`)."
+            },
+            "stored_at": {
+              "type": "object",
+              "properties": {
+                "record": {
+                  "type": "string",
+                  "pattern": "\\{id\\}",
+                  "description": "The key of one text: `writer:article:{id}`."
+                },
+                "index": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The key of the list of texts."
+                },
+                "setting": {
+                  "type": "string",
+                  "pattern": "\\{key\\}",
+                  "description": "The key of one setting kept next to the texts: `writer:setting:{key}`."
+                }
+              },
+              "required": [
+                "record",
+                "index",
+                "setting"
+              ],
+              "additionalProperties": false
+            },
+            "format": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "What a refusal calls the metadata file (\"metadata file\")."
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The field that holds the version (`formatVersion`)."
+                },
+                "strings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Fields that must be text, or the file is refused as damaged."
+                },
+                "lists": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Fields that must be lists, or the file is refused as damaged."
+                },
+                "defaults": {
+                  "type": "object",
+                  "additionalProperties": {},
+                  "description": "Fields that are filled in when the file has none."
+                },
+                "initial": {
+                  "type": "object",
+                  "additionalProperties": {},
+                  "description": "The fields of a new text after its version, id and title, in the order they are stored."
+                }
+              },
+              "required": [
+                "name",
+                "version",
+                "field",
+                "strings",
+                "lists",
+                "initial"
+              ],
+              "additionalProperties": false
+            },
+            "files": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The file of the text itself (`article.md`)."
+                },
+                "meta": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The file of everything else (`article.meta.json`)."
+                },
+                "versions": {
+                  "type": "string",
+                  "pattern": "\\{n\\}",
+                  "description": "The file of one saved version, numbered from 1 with four digits (`versions/{n}.json`)."
+                }
+              },
+              "required": [
+                "text",
+                "meta",
+                "versions"
+              ],
+              "additionalProperties": false
+            },
+            "keys": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "description": "The order of the keys of a stored object, by its path (`meta`, `meta.comments[]`, `meta.comments[].span`, `snapshot`, `snapshot.readiness`). A key that is not listed is dropped when the file is read; an object with no entry is kept as it is."
+            },
+            "sections": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "const": "headings"
+                }
+              },
+              "required": [
+                "from"
+              ],
+              "additionalProperties": false,
+              "description": "Headings of the text define sections, kept in `meta.sections` with the ids they had."
+            },
+            "comments": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "\\{n\\}"
+                    },
+                    {
+                      "pattern": "\\{id\\}"
+                    }
+                  ],
+                  "description": "`wc{n}@{id}`"
+                },
+                "origin": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "unit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Words for a comment with no text of its own."
+                }
+              },
+              "required": [
+                "id",
+                "origin"
+              ],
+              "additionalProperties": false
+            },
+            "suggestions": {
+              "type": "object",
+              "properties": {
+                "id_prefix": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "noun": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "\"suggestion\""
+                }
+              },
+              "required": [
+                "id_prefix",
+                "noun"
+              ],
+              "additionalProperties": false
+            },
+            "snapshots": {
+              "type": "object",
+              "properties": {
+                "kinds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1,
+                  "description": "The first is the kind a person saves, the last the kind that is kept for ever."
+                },
+                "retention": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "not_label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "max"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Which snapshots a rule counts and how many of the newest it keeps. A kind no rule counts is kept for ever."
+                },
+                "labels": {
+                  "type": "object",
+                  "properties": {
+                    "saved": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "before_large_change": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "before_accept": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "before_restore": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "saved",
+                    "before_large_change",
+                    "before_accept",
+                    "before_restore"
+                  ],
+                  "additionalProperties": false
+                },
+                "readiness": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "count": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "const": 0
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "in": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "where": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "equals": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "in",
+                              "where",
+                              "equals"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "The counts a snapshot records, in order: a number that is always 0 (what this app does not track), or how many of a list have a field equal to a value (`in`: `comments`, `where`: `state`)."
+                },
+                "restore_feature": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                  "description": "The switch that makes restoring wait for an approval. It must be off by default."
+                },
+                "published_status": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The status a text has once the last kind of snapshot was made of it."
+                },
+                "keep_on_restore": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Fields of the working text that a restore leaves as they are (the conversation, not the text)."
+                }
+              },
+              "required": [
+                "kinds",
+                "retention",
+                "labels",
+                "readiness",
+                "restore_feature",
+                "published_status",
+                "keep_on_restore"
+              ],
+              "additionalProperties": false
+            },
+            "queue": {
+              "type": "object",
+              "properties": {
+                "read_only": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Calls that only read: they never wait."
+                }
+              },
+              "required": [
+                "read_only"
+              ],
+              "additionalProperties": false
+            },
+            "feature_keys": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "features": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                    },
+                    "minItems": 1
+                  },
+                  "omit_zero_budgets": {
+                    "type": "boolean",
+                    "description": "A budget at 0 means \"none\", and is left out of the permissions."
+                  }
+                },
+                "required": [
+                  "features"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "minLength": 1
+              },
+              "description": "Where the features are kept: each key holds one object of the features listed for it."
+            }
+          },
+          "required": [
+            "store",
+            "noun",
+            "id_prefix",
+            "stored_at",
+            "format",
+            "files",
+            "keys",
+            "comments",
+            "suggestions",
+            "snapshots",
+            "queue",
+            "feature_keys"
+          ],
+          "additionalProperties": false,
+          "description": "A store of texts with suggestions, comments and saved versions (Write's articles)."
         },
         "ports": {
           "type": "object",

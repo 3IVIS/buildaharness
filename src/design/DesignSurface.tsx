@@ -4,72 +4,28 @@
  * the thing itself or an icon.
  */
 import type React from 'react'
-import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { createContext, useContext, useMemo, useReducer, useRef, useState } from 'react'
 import type { PartCatalogue } from '@buildaharness/flow-spec/design'
 import partsFile from '@buildaharness/nodes/parts.json'
 import {
   booleanSettings, convertValue, FEATURE_KINDS, featureIds, HARNESS_CLASSES, stepConfigOptional, stepConfigOptions, TOOL_EFFECTS, designFileName, designReducer, describeParts, exportChecks, expectedEqualsKind, explainRefusal, fieldChoices, FRAMEWORKS, initialState,
   issuesUnder, listChoices, parseCondition, parseDesignFile, parseFlowTree, partApproval, serialiseDesign, stateKeys, stepConfigKeys, validateDraft, valueKind,
 } from './design-state'
+import type { MailDecisionOperation } from './design-sections'
 import type { DesignAction, DesignState, FeatureKind, Json, MailboxList, PartSummary, Place, TreeItem } from './design-state'
+
+import { CommandsSection, GoalsSection, LoopsSection, MailDecisionEditor, MemorySection, PlansSection, TurnSection, isMailOperation } from './SectionEditors'
+import { AddByName, Choice, Editable, FeaturePicker, OptionalChoice, strings } from './controls'
 
 const catalogue = partsFile as unknown as PartCatalogue
 
 type Dispatch = (a: DesignAction) => void
 const isObj = (v: Json | undefined): v is { [k: string]: Json } => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** A value that turns into an input when clicked and commits on Enter or blur. Lists are comma separated. */
-function Editable({ value, onCommit, label }: { value: Json | undefined; onCommit: (v: Json | undefined) => void; label: string }) {
-  const [editing, setEditing] = useState(false)
-  const button = useRef<HTMLButtonElement>(null)
-  const refocus = useRef(false)
-  // After a keyboard commit or cancel the input unmounts; hand focus back to the value so the keyboard user keeps their place.
-  useEffect(() => {
-    if (!editing && refocus.current) { refocus.current = false; button.current?.focus() }
-  }, [editing])
-  const text = Array.isArray(value) ? value.join(', ') : value === undefined ? '' : String(value)
-  if (!editing) {
-    return (
-      <button ref={button} className="ds-value" aria-label={`Edit ${label}`} onClick={() => setEditing(true)}>
-        {text === '' ? <em>empty</em> : text}
-      </button>
-    )
-  }
-  const commit = (raw: string, byKey = false) => {
-    refocus.current = byKey
-    setEditing(false)
-    if (raw === text) return
-    if (raw.trim() === '') return onCommit(undefined)
-    if (Array.isArray(value)) return onCommit(raw.split(',').map((s) => s.trim()).filter(Boolean))
-    if (typeof value === 'number') return onCommit(Number.isNaN(Number(raw)) ? raw : Number(raw))
-    if (typeof value === 'boolean') return onCommit(raw === 'true')
-    onCommit(raw)
-  }
-  return (
-    <input
-      className="ds-input" aria-label={label} autoFocus defaultValue={text}
-      onBlur={(e) => commit(e.target.value)}
-      onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget.value, true); if (e.key === 'Escape') { refocus.current = true; setEditing(false) } }}
-    />
-  )
-}
-
 /** What Fields needs from the surface: the design (for choices) and where to send changes. */
 const FieldsContext = createContext<{ state: DesignState; cat: PartCatalogue; send: Dispatch } | null>(null)
 
 const isScalar = (v: Json): boolean => v === null || typeof v !== 'object'
-
-/** A fixed or design-derived choice; a value that is not among the choices stays selectable so nothing is silently lost. */
-function Choice({ value, options, label, onPick }: { value: Json | undefined; options: string[]; label: string; onPick: (v: string) => void }) {
-  const current = value === undefined ? '' : String(value)
-  const all = current && !options.includes(current) ? [current, ...options] : options
-  return (
-    <select aria-label={label} value={current} onChange={(e) => onPick(e.target.value)}>
-      {current === '' && <option value="">choose</option>}
-      {all.map((o) => <option key={o}>{o}</option>)}
-    </select>
-  )
-}
 
 /** The `properties` of a schema: each property is a small object with a remove icon; a name box adds one. */
 function SchemaProperties({ value, path }: { value: { [k: string]: Json }; path: (string | number)[] }) {
@@ -363,45 +319,6 @@ function InputFields({ action, actionValue, send, state }: { action: string; act
   )
 }
 
-function AddByName({ placeholder, onAdd, state, make }: { placeholder: string; onAdd: Dispatch; state: DesignState; make: (name: string) => DesignAction }) {
-  const [name, setName] = useState('')
-  const action = make(name)
-  const refusal = name ? explainRefusal(state, action) : null
-  return (
-    <div className="ds-add">
-      <input className="ds-input" placeholder={placeholder} value={name} aria-label={placeholder} onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && name && !refusal) { onAdd(action); setName('') } }} />
-      {refusal && <span className="ds-refusal" role="alert">{refusal}</span>}
-    </div>
-  )
-}
-
-/** A multi-picker of feature ids: checkboxes, so an id cannot be misspelt. `onToggle` sends the change. */
-function FeaturePicker({ label, chosen, options, onToggle }: { label: string; chosen: string[]; options: string[]; onToggle: (id: string) => void }) {
-  const all = [...new Set([...options, ...chosen])]
-  if (all.length === 0) return null
-  return (
-    <div className="ds-row" role="group" aria-label={label}>
-      <span className="ds-key">{label.split('.').pop()}</span>
-      {all.map((o) => <label key={o}><input type="checkbox" aria-label={`${label}: ${o}`} checked={chosen.includes(o)} onChange={() => onToggle(o)} /> {o}</label>)}
-    </div>
-  )
-}
-
-const strings = (v: Json | undefined): string[] => (Array.isArray(v) ? v.map(String) : [])
-
-/** A "none" choice plus the options: for a field that may be left out. */
-function OptionalChoice({ value, options, label, none, onPick }: { value: Json | undefined; options: string[]; label: string; none: string; onPick: (v: string | undefined) => void }) {
-  const current = value === undefined ? '' : String(value)
-  return (
-    <select aria-label={label} value={current} onChange={(e) => onPick(e.target.value === '' ? undefined : e.target.value)}>
-      <option value="">{none}</option>
-      {current !== '' && !options.includes(current) && <option>{current}</option>}
-      {options.map((o) => <option key={o}>{o}</option>)}
-    </select>
-  )
-}
-
 /** One feature: click a value to edit it; the fields shown follow its kind. */
 function FeatureEditor({ feature }: { feature: { [k: string]: Json } }) {
   const { state, send } = useContext(FieldsContext)!
@@ -584,7 +501,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
     if (result.ok) { dispatch({ type: 'load', draft: result.draft }); setMessage(null) } else setMessage(result.message)
   }
 
-  const [decisionKind, setDecisionKind] = useState<'move' | 'undo'>('move')
+  const [decisionKind, setDecisionKind] = useState<'move' | 'undo' | MailDecisionOperation>('move')
   const [featureKind, setFeatureKind] = useState<FeatureKind>('switch')
   const featureEntries = Array.isArray(draft.features) ? draft.features.filter(isObj) : []
   const exports = useMemo(() => exportChecks(state.draft, cat), [state.draft, cat])
@@ -605,6 +522,7 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
               <p className="ds-muted">Approval kind of {v.part.split('@')[0]}: {partApproval(cat, v.part) ?? 'unknown part'}; this decision needs {String(v.needs)}.</p>
             )}
             {isObj(v) && key === 'ports' && v.kind === 'mailbox' ? <MailboxEditor name={name} port={v} />
+              : isObj(v) && key === 'decisions' && isMailOperation(v.operation) ? <MailDecisionEditor name={name} decision={v} state={state} send={send} />
               : isObj(v) && key === 'tools' ? <ToolEditor name={name} tool={v} />
               : isObj(v) && key === 'custom_actions' ? <CustomActionEditor name={name} value={v} />
               : isObj(v) && <Fields value={v} path={[key, name]} />}
@@ -678,12 +596,20 @@ export function DesignSurface({ catalogueOverride }: { catalogueOverride?: PartC
             </>)}
           {section('records', 'Records', (name) => ({ type: 'addRecords', name }), 'New records name')}
           {section('judgements', 'Judgements', (name) => ({ type: 'addJudgement', name }), 'New judgement name')}
-          {section('decisions', 'Decisions', (name) => ({ type: 'addDecision', name, operation: decisionKind }), 'New decision name',
-            <select aria-label="Decision kind" value={decisionKind} onChange={(e) => setDecisionKind(e.target.value as 'move' | 'undo')}>
+          {section('decisions', 'Decisions', (name) => (decisionKind === 'move' || decisionKind === 'undo' ? { type: 'addDecision', name, operation: decisionKind } : { type: 'addMailDecision', name, operation: decisionKind }), 'New decision name',
+            <select aria-label="Decision kind" value={decisionKind} onChange={(e) => setDecisionKind(e.target.value as typeof decisionKind)}>
               <option value="move">move (needs approval)</option><option value="undo">undo (of a move)</option>
+              <option value="send">send (mail, needs approval)</option><option value="organise">organise (mail)</option>
+              <option value="junk_move">junk_move (mail)</option><option value="restore">restore (puts mail back)</option>
             </select>)}
           {section('app_steps', 'App steps', (name) => ({ type: 'addAppStep', name }), 'New app step name')}
           {section('custom_actions', 'Custom actions', (name) => ({ type: 'addCustomAction', name }), 'New custom action name')}
+          <LoopsSection state={state} send={send} issues={validation.issues} />
+          <MemorySection state={state} send={send} issues={validation.issues} />
+          <PlansSection state={state} send={send} issues={validation.issues} />
+          <GoalsSection state={state} send={send} issues={validation.issues} />
+          <TurnSection state={state} send={send} issues={validation.issues} />
+          <CommandsSection state={state} send={send} issues={validation.issues} />
           <section className="ds-block" aria-label="Exports">
             <h3>Exports</h3>
             {FRAMEWORKS.map((f) => (

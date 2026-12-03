@@ -339,6 +339,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
 ## Text anchor
 
 `findNearest(text, quote, hint)` is the occurrence of a quote nearest where it was (the first on a tie; -1 when absent or empty). `findTolerant` allows any run of white space in the text to stand for any run in the quote. `findWithContext(text, anchor)` chooses between equal passages by the words remembered before and after (`contextAround` takes them). `locateAnchor(text, anchor, rules?)` tries exact, then context, then tolerant, and reports `found` with `how`, or not found; `rules` limits it, so an app whose stored anchors were made by the exact rule alone passes `['exact']`. `refreshAnchors(items, text, { anchorOf, settle })` returns a list of the same length: `settle` is given each item and where its anchor is now, and keeps it (Write marks a comment `outdated` and a suggestion `stale`; nothing is dropped). `sentenceAround` and `textUnitAt` find the sentence or selection under a cursor. All pure.
@@ -480,6 +482,15 @@ Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drop
 ## Claim check
 
 `checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
+
+
+## Text selection
+
+`expandSelection(text, range, { wholeArticle, headingsOf })` is the next larger unit around a selection (sentence, paragraph, section, article); `unitOfSelection` is the unit a selection is. `autosaveStep(prev, next, lastSentenceStart, { headingsOf })` says when to save a version while the writer types (`after` a finished sentence or heading, `before` when the writer leaves a sentence). `headingsOf` defaults to `parseHeadings` (ATX headings outside fenced code, with a lead section); an app with other headings passes its own. Pure.
+
+## Text comments
+
+`addTextComment(comments, markdown, range, text, make)` adds an open comment on the selection or the sentence under the cursor; `make` builds the app's comment from the trimmed text and `{ start, end, quote }`, so the record is the app's. `refreshTextComments` follows each comment's quote through an edit; a comment whose text is gone is marked `outdated` and kept, and found again if the text returns. `commentsOverlapping(comments, range)`. Pure.
 
 
 ## Intent classifier
@@ -626,6 +637,10 @@ Pure functions for the local `claude -p` command. `buildClaudePrompt(messages)` 
 - Node ports are in app-node (`createNodeProcessRunner`, `createNodeToolGateHost`); a desktop shell supplies its own runner. The app owns the tool server and its environment.
 - For developer testing only, as the app's client. Support in the four frameworks: missing.
 
+## Claude command host client
+
+`createClaudeHostClient({ host, fileTools?, unavailableMessage?, stagedResponse? })` is the same `ILLMClient` for a desktop shell whose native side builds the arguments, starts `claude` and keeps the tool server (so there is no process to start from this side). `host` (`ClaudeHost`) has `runPlain`, `cancel`, `newRequestId` and `runWithTools`; the prompt, the reading of the reply, the fence stripping and the abort rule are the shared protocol. A tool call is refused unless `fileTools`; an action the tool server staged becomes the app's response through `stagedResponse`. chat-ui's Tauri client is this over `invoke`/`listen`. For developer testing only. Support in the four frameworks: missing.
+
 ## View text
 
 ```ts
@@ -719,3 +734,37 @@ isKernelPathIn(KERNEL_PATHS, 'packages/app/src/tool-policy.ts')
 
 - **Rule:** a change uses only the scopes its surface declares; a value fits the schema; a kernel path is never a surface; only listed core keys are open.
 - **Not here:** consent, what is collected, redaction and sending. Those are the app's and stay off until the user turns them on.
+
+## Turn guard
+
+```ts
+const guard = createTurnGuard()                      // guard.gate goes to gateLlmClient(client, guard.gate)
+const admission = await admitTurn({ exempt: isResume, check: () => spendCheck(sessionId) })   // { allowed, reason? }
+const result = await guard.run(signal, async (start) => {
+  const out = await start(() => runTurn())           // raced against the signal
+  return out
+}, { onStopped: () => cancelledResult, onError: (err) => log(err) })
+```
+
+- **Spend check:** `admitTurn` does not ask the check for an exempt turn (a resume after an approval, a correction of a reply already given). A refusal is a result with its reason; no model call is made.
+- **Stop:** a stopped turn ends at once with `onStopped()`; its work is left to finish, its later model calls are refused (the gate stays armed until the work ends), and the next `run` waits for it at most `STOPPED_TURN_GRACE_MS` (10 s, or the `createTurnGuard` argument). Any other error goes to `onError` and is rethrown unchanged.
+- **Correction retry:** `createRetryBudget(max, initial?)` (`reset`, `remaining`, `take`), `mayRetry({ isCorrection, retryAgain, remaining })`, and `attemptCorrection(attempt, accept, { onThrew, onUnfinished })`, which returns the accepted result or nothing so the delivered answer stays.
+- **Usage:** `sumUsage([...])` adds usage records, skipping missing ones.
+- **Not here:** the ceiling's figures, what the turn does, what a correction says, what is logged. One turn at a time per guard. Support in the four frameworks: missing.
+
+## Harness options
+
+```ts
+const o = harnessOptionsBuilder<HarnessRunOptions>()
+const options = o.assemble([
+  o.set('max_steps', 5),
+  o.flag('skipVerification', !verificationOn),                 // key present: true, or undefined
+  o.gated('contradictionChecker', wired, () => checker),       // built only while wired
+  o.group(hasConstraints, () => ({ callerConstraints, onConstraintRevision })),   // keys exist only while on
+  o.set('onLayerActivity', forwardLayerActivity((event) => trace(event))),
+])
+```
+
+- **Rules:** entries apply in order; an off `gated` or `flag` leaves its key present with `undefined` (the harness reads that as not wired); an off `group` adds no keys. The condition is read for truthiness.
+- `forwardLayerActivity(emit)` passes each layer report on as a `layer_activity` event; `layerLine(layer, fired, reason, max = 200)` builds the event for one line of a layer's own report (the supervisor's).
+- **Not here:** which hooks exist, the flags that switch them, what a hook does. Support in the four frameworks: missing.

@@ -25,6 +25,12 @@ import {
   type TokenUsage,
   createUsageAccumulator,
   addUsage,
+  createTurnGuard,
+  admitTurn,
+  attemptCorrection,
+  createRetryBudget,
+  mayRetry,
+  sumUsage,
   runTurnStages,
   proceedTurn,
   finishTurn,
@@ -32,7 +38,7 @@ import {
   type TurnStageHandlers,
   type UsageAccumulator,
 } from '@buildaharness/runtime'
-import { AbortGate, gateLlmClient, raceAbort, TurnAbortedError } from './turn-abort.js'
+import { gateLlmClient } from './turn-abort.js'
 import { detectHomogeneousBatchList } from './batch-list-detector.js'
 import { classifyAndTraceExecutionMode } from './execution-mode.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
@@ -120,21 +126,6 @@ export type { AssistantTrace, AssistantTurnResult, AssistantProgress, ProposerKi
 export type { PlanDecision, PlanApprovalEdits } from './plan-approval-service.js'
 export type { PlanMode } from './plan-store.js'
 
-/** Adds token usage records together; undefined when none carried any. */
-function sumUsage(parts: (TokenUsage | undefined)[]): TokenUsage | undefined {
-  let total: TokenUsage | undefined
-  for (const u of parts) {
-    if (!u) continue
-    total = {
-      inputTokens: (total?.inputTokens ?? 0) + u.inputTokens,
-      outputTokens: (total?.outputTokens ?? 0) + u.outputTokens,
-      costUsd: u.costUsd !== undefined ? (total?.costUsd ?? 0) + u.costUsd : total?.costUsd,
-      cachedInputTokens: u.cachedInputTokens !== undefined ? (total?.cachedInputTokens ?? 0) + u.cachedInputTokens : total?.cachedInputTokens,
-    }
-  }
-  return total
-}
-
 /**
  * The order of one turn (the shared `turn_sequencer` part runs it). A stage ends the turn by finishing it with a result; the statuses it may
  * stop at to wait for a person are listed as `pauses`.
@@ -218,9 +209,6 @@ function parsePendingIndex(selector: string): number | undefined {
   const n = Number.parseInt(selector.trim(), 10)
   return Number.isInteger(n) && n >= 1 ? n - 1 : undefined
 }
-
-/** How long a new turn waits for a stopped turn's pending model call to come back before going ahead anyway. */
-const STOPPED_TURN_GRACE_MS = 10_000
 
 export interface TurnOptions {
   sessionId?: string
@@ -493,9 +481,8 @@ export interface PersonalAssistantOptions {
  */
 export class PersonalAssistant {
   private readonly llmClient: ILLMClient
-  private readonly abortGate: AbortGate = {}
-  /** A stopped turn whose in-flight model call has not come back yet. Its gate stays armed until it settles, so it cannot write the transcript late. */
-  private stoppedWork?: Promise<void>
+  /** Spend check, stop, correction retry and usage sums around a turn (the shared turn guard). A stopped turn's gate stays armed until its in-flight model call settles, so it cannot write the transcript late. */
+  private readonly turnGuard = createTurnGuard()
   private model?: string
   private activeProject?: string
   private memoryBudgetChars?: number
@@ -538,7 +525,7 @@ export class PersonalAssistant {
   /** Set when the reply was already logged by the reply-ready hook this turn (see AssistantSession.replyReadyHook). */
   private replyLoggedEarly = false
   /** Automatic correction retries still allowed for the current user message; resumed (approval) turns share it so a retry cannot chain. */
-  private auditRetryBudget = 1
+  private readonly auditRetryBudget = createRetryBudget(2, 1)
   /** The session of the turn in progress, for log lines written by code that has no session of its own (the side-call retry note). */
   private lastSessionId = 'default'
   /** The last real (not fail-safe) risk classification of a user message, per session, for the audit retry that may correct its reply. */
@@ -561,7 +548,7 @@ export class PersonalAssistant {
     // Inside the abort gate: a stopped turn must not wait out a hedged attempt. The note is what makes a slow endpoint visible in the activity log.
     this.llmClient = gateLlmClient(
       withSideCallPolicy(options.llmClient, { onHedge: ({ afterMs }) => this.onDebugLog?.({ kind: 'note', sessionId: this.lastSessionId, content: `a model side call had not answered after ${Math.round(afterMs / 1000)}s; asked a second time beside it` }) }),
-      this.abortGate,
+      this.turnGuard.gate,
     )
     this.model = options.model
     this.activeProject = options.activeProject
@@ -756,7 +743,7 @@ export class PersonalAssistant {
     this.replyLoggedEarly = false
     if (!options.pendingActionId && !options.auditRetry && !(options.approved === true && !options.pendingClarificationId && !options.planApprovalId)) {
       // Two attempts at most: the first for any finding, the second only when the correction itself came back unfinished or as a non-answer.
-      this.auditRetryBudget = 2
+      this.auditRetryBudget.reset()
       this.userMessageActionsStart = this.actionApproval.appliedActions.length
     }
     // A pendingActionId call resumes a turn whose user message was already logged when it first
@@ -775,24 +762,16 @@ export class PersonalAssistant {
     // could get silently stuck refusing to ever resolve once the ceiling was crossed by
     // something else in between.
     // The audit retry is the same user message's own correction: a cap crossed by the flagged turn must not replace its delivered reply with an escalation.
-    if (!options.pendingActionId && !options.auditRetry) {
-      const check = await this.session.checkSpendCapForTurn(sessionId)
-      if (!check.allowed) {
-        this.onTrace?.({ kind: 'turn_end', sessionId, status: 'escalated' })
-        return { status: 'escalated', reply: null, reason: check.reason, proposerKind: 'posthoc' }
-      }
+    const admission = await admitTurn({ exempt: !!options.pendingActionId || !!options.auditRetry, check: () => this.session.checkSpendCapForTurn(sessionId) })
+    if (!admission.allowed) {
+      this.onTrace?.({ kind: 'turn_end', sessionId, status: 'escalated' })
+      return { status: 'escalated', reply: null, reason: admission.reason, proposerKind: 'posthoc' }
     }
 
     const signal = options.pendingActionId ? undefined : options.signal
-    // A previous stopped turn may still be waiting on its model call; let it die (its gate is still armed) before this turn re-arms the gate.
-    if (this.stoppedWork) await Promise.race([this.stoppedWork, new Promise<void>((r) => setTimeout(r, STOPPED_TURN_GRACE_MS))])
-    this.abortGate.signal = signal
-    let turnWork: Promise<AssistantTurnResult> | undefined
-    let stopped = false
-    try {
-      if (signal?.aborted) throw new TurnAbortedError()
-      turnWork = this.runTurn(userMessage, options, sessionId)
-      const result = await (signal ? raceAbort(turnWork, signal) : turnWork)
+    // The guard first lets a previous stopped turn, which may still be waiting on its model call, die (its gate is still armed) before this turn re-arms the gate.
+    return this.turnGuard.run<AssistantTurnResult>(signal, async (start) => {
+      const result = await start(() => this.runTurn(userMessage, options, sessionId))
       // Reads from earlier turns, as the reply audit must see them; this turn's own reads join the record after the snapshot.
       const earlierSourcesRead = this.sourcesReadBySession.get(sessionId) ?? []
       this.noteSourcesRead(sessionId, result.sources)
@@ -853,26 +832,27 @@ export class PersonalAssistant {
         // facts as verified. The model gets a nudge to do the work with its tools or to say plainly that it did not.
         // A correction that is itself an announcement with nothing after it, or a non-answer, has corrected nothing (benchmark scenario 02 turn 2:
         // "Let me check only those directly:" and then nothing), so it earns the one further attempt; any other finding on a retry is final.
-        const retryMayRetry = !options.auditRetry || audit.promisesWorkNotDone || audit.nonAnswer
-        const nudge = !retryMayRetry || this.auditRetryBudget <= 0 ? undefined : auditRetryNudge(audit, recorded, userMessage)
+        const retryMayRetry = mayRetry({ isCorrection: !!options.auditRetry, retryAgain: !!(audit.promisesWorkNotDone || audit.nonAnswer), remaining: this.auditRetryBudget.remaining() })
+        const nudge = !retryMayRetry ? undefined : auditRetryNudge(audit, recorded, userMessage)
         if (nudge) {
-          this.auditRetryBudget--
+          this.auditRetryBudget.take()
           this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice ?? 'flagged'} — retrying once with a nudge` })
           // The flagged turn is a finished, billed turn: record what it and its audit cost before the retry runs (the early return skips recordSpend below).
           await this.session.recordSpend(sessionId, sumUsage([result.usage, ...auditUsage]))
           // The flagged reply is already delivered. If the correction cannot run (it comes back as an escalation, an approval request or an
           // error, or throws), the flagged reply stands with the audit's notice instead of being replaced by that failure (benchmark scenario 10 turn 2).
-          let retried: AssistantTurnResult | undefined
           // The flagged reply was already streamed to the screen; the corrected one follows it, so mark where it starts instead of running the two together.
           options.onToken?.('\n\n— Correcting my last answer —\n')
-          try {
-            retried = await this.turn(nudge, { ...options, sessionId, auditRetry: true, approved: undefined, pendingActionId: undefined, pendingClarificationId: undefined, planApprovalId: undefined })
-          } catch (err) {
-            this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry failed (${err instanceof Error ? err.message : String(err)}); keeping the flagged reply with the audit notice` })
-          }
           // A retry that pauses for the user (a command or write that needs their approval, a question) is a normal correction in progress: it is returned as before.
-          if (retried && (retried.status === 'ok' || retried.status === 'needs_approval' || retried.status === 'needs_clarification' || retried.status === 'needs_plan_approval')) return retried
-          if (retried) this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry did not complete (${retried.status}); keeping the flagged reply with the audit notice` })
+          const retried = await attemptCorrection(
+            () => this.turn(nudge, { ...options, sessionId, auditRetry: true, approved: undefined, pendingActionId: undefined, pendingClarificationId: undefined, planApprovalId: undefined }),
+            (r) => r.status === 'ok' || r.status === 'needs_approval' || r.status === 'needs_clarification' || r.status === 'needs_plan_approval',
+            {
+              onThrew: (err) => this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry failed (${err instanceof Error ? err.message : String(err)}); keeping the flagged reply with the audit notice` }),
+              onUnfinished: (r) => this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry did not complete (${r.status}); keeping the flagged reply with the audit notice` }),
+            },
+          )
+          if (retried) return retried
           if (auditNotice) {
             result.auditNotice = result.auditNotice ? `${result.auditNotice}\n${auditNotice}` : auditNotice
             this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice}` })
@@ -909,25 +889,18 @@ export class PersonalAssistant {
       if (result.status === 'ok' && !options.pendingActionId) this.maybeStartMemoryReview(sessionId, result, this.memoryService.writeCount !== writesBefore, options)
       this.onTrace?.({ kind: 'turn_end', sessionId, status: result.status })
       return result
-    } catch (err) {
-      if (err instanceof TurnAbortedError) {
-        stopped = true
-        if (turnWork) {
-          const armed = this.abortGate.signal
-          const settled = turnWork.then(() => undefined, () => undefined).then(() => { if (this.abortGate.signal === armed) this.abortGate.signal = undefined; if (this.stoppedWork === settled) this.stoppedWork = undefined })
-          this.stoppedWork = settled
-        }
+    }, {
+      onStopped: () => {
         this.onTrace?.({ kind: 'turn_end', sessionId, status: 'cancelled' })
         this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: '[cancelled] Stopped by user' })
         return { status: 'cancelled', reply: null, reason: 'Stopped by user', proposerKind: this.lastProposerKind }
-      }
-      const message = err instanceof Error ? err.message : String(err)
-      this.onTrace?.({ kind: 'error', message })
-      this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: `[threw] ${message}` })
-      throw err
-    } finally {
-      if (!stopped || !turnWork) this.abortGate.signal = undefined
-    }
+      },
+      onError: (err) => {
+        const message = err instanceof Error ? err.message : String(err)
+        this.onTrace?.({ kind: 'error', message })
+        this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: `[threw] ${message}` })
+      },
+    })
   }
 
   /**

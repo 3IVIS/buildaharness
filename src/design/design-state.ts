@@ -15,6 +15,9 @@ import type { CataloguePart, DesignIssue, PartCatalogue } from '@buildaharness/f
 import { conditionExpr, contains, defaultCondition, listAt, locate, parseFlowTree, writeFlowTree } from './flow-tree'
 import type { ConditionValue, FlowTree, Place, TreeItem } from './flow-tree'
 
+import { applySectionAction, explainSectionRefusal } from './design-sections'
+import type { SectionAction } from './design-sections'
+export * from './design-sections'
 export { parseCondition, parseFlowTree } from './flow-tree'
 export type { FlowTree, Place, Side, TreeItem } from './flow-tree'
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -295,6 +298,7 @@ export type DesignAction =
   | { type: 'setMailbox'; port: string; field: MailboxField; value: Json | undefined }
   | { type: 'addMailboxExclude'; port: string; list: MailboxList; value: string }
   | { type: 'removeMailboxExclude'; port: string; list: MailboxList; value: string }
+  | SectionAction
 
 
 export type FeatureKind = 'switch' | 'mode' | 'budget'
@@ -811,7 +815,7 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
       })
     default:
       void state
-      return false
+      return applySectionAction(draft, action)
   }
 }
 
@@ -998,7 +1002,7 @@ export function explainRefusal(state: DesignState, action: DesignAction): string
     case 'setEqualsKind':
       return whereOf(state.draft, action.decision) ? null : `"${action.decision}" has no plan to compare in.`
     default:
-      return null
+      return explainSectionRefusal(state, action) ?? null
   }
 }
 

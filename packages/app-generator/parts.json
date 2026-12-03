@@ -4370,6 +4370,197 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "host",
+          "type": "ClaudeHost",
+          "description": "The native side that runs the command.",
+          "required": true
+        }
+      ],
+      "modelCalls": "1",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model, through the command"
+        ],
+        "storage": [
+          "whatever the tool server does (it stages writes and shell commands for approval)"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.claude_cli_host_client",
+      "description": "A model client over the local `claude -p` command for a desktop shell whose native side starts the command, builds its arguments and keeps the tool server: the client asks the host for a plain call or a call with tools, ends a call the person stops, turns an action the tool server staged into the app's own response, and uses the same prompt, reply reading, fence stripping and usage as the other command client. Calls with tools are refused unless the app allows them. For developer testing only: a subscription login may not be used for a product.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createClaudeHostClient",
+          "ClaudeHostClient"
+        ],
+        "types": [
+          "ClaudeHost",
+          "ClaudeHostCall",
+          "ClaudeHostToolOutcome",
+          "ClaudeHostClientOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createClaudeHostClient",
+          "description": "The client.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fileTools": {
+                "type": "boolean"
+              },
+              "unavailableMessage": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "host",
+              "description": "Runs the command: a plain call, a call with tools, a cancel and a request id.",
+              "required": true,
+              "type": "ClaudeHost"
+            },
+            {
+              "name": "stagedResponse",
+              "description": "Turns the staged action's record text into the response that carries it.",
+              "required": false
+            }
+          ],
+          "returns": "ClaudeHostClient"
+        },
+        {
+          "export": "createClaudeHostClient",
+          "method": "callChatSync",
+          "description": "A plain call.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "messages"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "model, signal, onUsage.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createClaudeHostClient",
+          "method": "callChatStructured",
+          "description": "A call with tools, or a plain call with a fence taken off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "messages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "messages"
+            ]
+          },
+          "code": [
+            {
+              "name": "tools",
+              "description": "The tool definitions.",
+              "required": false
+            },
+            {
+              "name": "options",
+              "description": "onToolStep, onUsage, signal, model, structuredOutput.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Rejects with the host's own error, with an abort error when stopped before it starts, and when tools are asked for without being allowed.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "No tool gate on this side: the host owns the tool server and the loopback gate, so a read-only gate is the host's. Exports to a framework do not carry it yet (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Claude command host client"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -15778,6 +15969,106 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.harness_options",
+      "description": "Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness's layer reports and the supervisor's lines are forwarded as layer-activity events to the app's one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "harnessOptionsBuilder",
+          "forwardLayerActivity",
+          "layerLine"
+        ],
+        "types": [
+          "HarnessOptionEntry",
+          "HarnessOptionsBuilder",
+          "LayerReport",
+          "LayerEvent"
+        ]
+      },
+      "operations": [
+        {
+          "export": "harnessOptionsBuilder",
+          "description": "The typed helpers for one options type: set(key, value), gated(key, on, make), flag(key, on), group(on, make) and assemble(entries).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "returns": "HarnessOptionsBuilder"
+        },
+        {
+          "export": "forwardLayerActivity",
+          "description": "The hook that passes each layer report to the app's event channel; nothing without a channel.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "emit",
+              "description": "The app's event channel.",
+              "required": false
+            }
+          ]
+        },
+        {
+          "export": "layerLine",
+          "description": "The layer-activity event for one line of a named layer, its reason cut to a length (default 200).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "layer": {
+                "type": "string"
+              },
+              "fired": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "layer",
+              "fired",
+              "reason"
+            ]
+          },
+          "code": []
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws on its own; a function the app gives is called only while its condition holds.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which hooks exist, the flags that switch them, what each hook does and the events are the app's: they are passed in. It adds no model call. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Harness options"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "params",
@@ -18403,6 +18694,190 @@
         "throws": []
       },
       "limits": "It only judges: moving mail to Junk is a separate, previewed decision (the mail change part), never done here. A verdict the owner set by hand is never changed.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "source",
+          "type": "LocalMailSource",
+          "description": "Reads the mail program's local store, read-only.",
+          "required": true
+        },
+        {
+          "name": "actions",
+          "type": "LocalMailActions",
+          "description": "The program's own automation for move, read, flag and draft.",
+          "required": false
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model behind the folder question"
+        ],
+        "storage": [
+          "mail moved, marked or drafted through the program, only when actions are given"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_local",
+      "description": "Mail already downloaded to this computer by a desktop mail program, as an account behind the one provider interface: read-only access through a source port (accounts, mailboxes, message rows, recipients, raw bodies, a cheap change mark), listing, reading and searching by subject and sender, changes (move, read, flag, save a draft) only through an optional actions port, and never sending or deleting. Also the folder kinds from names (and, for names in another language, one model question that sees folder names only), the owner's own address inferred from the Sent folder, and recent inbox counts per account. Apple Mail's scripted actions are one adapter: a named, allow-listed action with plain arguments, never script text built from mail.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "createLocalMailProvider",
+          "LocalMailProvider",
+          "AppleMailActions",
+          "tauriScriptRunner",
+          "classifyLocalFolder",
+          "resolveFolderKinds",
+          "inferOwnAddress",
+          "recentInboxCounts",
+          "mapLocalSourceError",
+          "LocalSourceError",
+          "isLocalOnlyAccount"
+        ],
+        "types": [
+          "LocalMailSource",
+          "LocalMailActions",
+          "LocalMailProviderOptions",
+          "LocalMessageRef",
+          "ScriptRunner",
+          "ScriptKind",
+          "LocalMessageRow",
+          "LocalMailboxRow",
+          "LocalDiscovery"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createLocalMailProvider",
+          "description": "The provider over a local mail source; ids are a<rowid>, m<mailbox>, c<conversation>.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "concurrency": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "account",
+              "description": "The account (provider apple_mail).",
+              "required": true,
+              "type": "Account"
+            },
+            {
+              "name": "source",
+              "description": "The read-only source port.",
+              "required": true,
+              "type": "LocalMailSource"
+            },
+            {
+              "name": "localAccountId",
+              "description": "The mail program's own id for the account.",
+              "required": true
+            },
+            {
+              "name": "actions",
+              "description": "Changes through the program's own automation; without it they are refused with a reason.",
+              "required": false,
+              "type": "LocalMailActions"
+            },
+            {
+              "name": "folderKinds",
+              "description": "Folder kinds decided once per account.",
+              "required": false
+            }
+          ],
+          "returns": "EmailProvider"
+        },
+        {
+          "export": "resolveFolderKinds",
+          "description": "Ask the model once what folders the name table does not know are; folder names only, anything unclear stays custom.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "paths",
+              "description": "Folder paths.",
+              "required": true
+            },
+            {
+              "name": "model",
+              "description": "Text in, text out.",
+              "required": true
+            },
+            {
+              "name": "excludedFolders",
+              "description": "Folders never named to the model.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "inferOwnAddress",
+          "description": "The owner's address: the commonest sender in Sent, else the commonest recipient in recent inbox mail.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "localAccountId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "localAccountId"
+            ]
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The source port.",
+              "required": true
+            },
+            {
+              "name": "kindOf",
+              "description": "Folder kind of a path.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A source error carries a code (unsupported platform, not found, permission denied, unsupported layout, body not on this computer, message not found); a refused change is an invalid_argument with a plain reason; a script error becomes an error a person can act on.",
+        "statuses": [
+          "unsupported_platform",
+          "permission_denied",
+          "invalid_argument"
+        ],
+        "throws": []
+      },
+      "limits": "It holds only what the program downloaded, there is no server to search, and it never sends or deletes. The source and the scripts are written by the host (the desktop app binds them to native commands). Exports to a framework do not carry it (support is missing).",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -24460,6 +24935,192 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.text_comments",
+      "description": "Comments on text: the person highlights a phrase or clicks in a sentence and types. The comment keeps the quoted text; when the text changes it is found again by that quote, and when the text is gone the comment is kept and marked outdated, never dropped. The comment record is the app's: the part is told how to build one.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "addTextComment",
+          "commentsOverlapping",
+          "refreshTextComments",
+          "DEFAULT_COMMENT_MESSAGES"
+        ],
+        "types": [
+          "CommentSpan",
+          "SpannedComment",
+          "AddCommentResult",
+          "AddCommentMessages"
+        ]
+      },
+      "operations": [
+        {
+          "export": "addTextComment",
+          "description": "Add an open comment on the selection or the sentence under the cursor; empty text or no text there is refused with a reason.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown",
+              "range",
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "comments",
+              "description": "The comments so far.",
+              "required": true
+            },
+            {
+              "name": "make",
+              "description": "Builds the app's comment from the trimmed text and the span.",
+              "required": true
+            },
+            {
+              "name": "messages",
+              "description": "The words of a refusal.",
+              "required": false,
+              "type": "AddCommentMessages"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "comment": {},
+              "comments": {
+                "type": "array",
+                "items": {}
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "AddCommentResult"
+        },
+        {
+          "export": "commentsOverlapping",
+          "description": "Comments whose text overlaps a range; those without text of their own are not here.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            "required": [
+              "range"
+            ]
+          },
+          "code": [
+            {
+              "name": "comments",
+              "description": "The comments.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "refreshTextComments",
+          "description": "Follow every comment's quote through an edit; a comment whose text is gone is marked outdated, and found again if the text returns.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "comments",
+              "description": "The comments.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A refusal is a result with ok false and a reason; nothing throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Pure: the list goes in and comes out; the app stores it. Only the exact rule is used to find a quote again.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text comments"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.text_edit_buffer",
       "description": "How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view.",
       "kind": "code",
@@ -24682,6 +25343,300 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Text edit buffer"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.text_selection",
+      "description": "Growing a selection by units of writing (a sentence, the paragraph, the section a heading holds, the whole article) and the unit a selection already is; and when to save a version while the person types: a sentence was finished, a heading line was completed, or the person began changing a different sentence. What a heading is comes in as a parser (default: Markdown headings outside fenced code).",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "parseHeadings",
+          "expandSelection",
+          "unitOfSelection",
+          "autosaveStep"
+        ],
+        "types": [
+          "ParsedHeading",
+          "HeadingsOf",
+          "SelectionUnit",
+          "SelectionRange",
+          "SelectionOptions",
+          "AutosaveStep"
+        ]
+      },
+      "operations": [
+        {
+          "export": "parseHeadings",
+          "description": "Markdown headings outside fenced code, with a lead section for text before the first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "heading": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "number"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "end": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "heading",
+                "level",
+                "start",
+                "end"
+              ]
+            }
+          }
+        },
+        {
+          "export": "expandSelection",
+          "description": "The next larger unit around a selection, or nothing when the whole article is selected.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "wholeArticle": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "required": [
+              "text",
+              "range"
+            ]
+          },
+          "code": [
+            {
+              "name": "headingsOf",
+              "description": "Finds headings in the text; default parseHeadings.",
+              "required": false,
+              "type": "HeadingsOf"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "sentence",
+                  "paragraph",
+                  "section",
+                  "article"
+                ]
+              }
+            },
+            "required": [
+              "range",
+              "unit"
+            ]
+          }
+        },
+        {
+          "export": "unitOfSelection",
+          "description": "The unit a selection is: exactly a sentence, paragraph or section; a cursor or phrase is the sentence around it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            "required": [
+              "text",
+              "range"
+            ]
+          },
+          "code": [
+            {
+              "name": "headingsOf",
+              "description": "Finds headings in the text; default parseHeadings.",
+              "required": false,
+              "type": "HeadingsOf"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "sentence",
+                  "paragraph",
+                  "section",
+                  "article"
+                ]
+              }
+            },
+            "required": [
+              "range",
+              "unit"
+            ]
+          }
+        },
+        {
+          "export": "autosaveStep",
+          "description": "Whether to save the text as it is now (after), as it was before the change (before), or not, and where the sentence being edited starts.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "prev": {
+                "type": "string"
+              },
+              "next": {
+                "type": "string"
+              },
+              "lastSentenceStart": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "prev",
+              "next"
+            ]
+          },
+          "code": [
+            {
+              "name": "headingsOf",
+              "description": "Finds headings in the text; default parseHeadings.",
+              "required": false,
+              "type": "HeadingsOf"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "moment": {
+                "type": "string",
+                "enum": [
+                  "before",
+                  "after"
+                ]
+              },
+              "sentenceStart": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "sentenceStart"
+            ]
+          },
+          "returns": "AutosaveStep"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: no unit is a result of nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Offsets are characters of the string given. The text is read as it is now, not from saved sections.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text selection"
       }
     },
     {
@@ -25371,6 +26326,223 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Tool loop"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.turn_guard",
+      "description": "What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "admitTurn",
+          "TurnGuard",
+          "createTurnGuard",
+          "createRetryBudget",
+          "mayRetry",
+          "attemptCorrection",
+          "sumUsage",
+          "STOPPED_TURN_GRACE_MS"
+        ],
+        "types": [
+          "TurnAdmission",
+          "TurnGuardHandlers",
+          "StartTurnWork",
+          "RetryBudget",
+          "CorrectionHooks"
+        ]
+      },
+      "operations": [
+        {
+          "export": "admitTurn",
+          "description": "Whether a turn may start: an exempt turn always may; otherwise the check decides.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "exempt": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "exempt"
+            ]
+          },
+          "code": [
+            {
+              "name": "check",
+              "description": "The ceiling check: resolves to { allowed, reason }.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "allowed": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "allowed"
+            ]
+          },
+          "returns": "TurnAdmission"
+        },
+        {
+          "export": "createTurnGuard",
+          "description": "A guard for one app's turns (one at a time). `run(signal, body, { onStopped, onError })` runs the body with a function that starts the turn's work; its `gate` is handed to the model client wrapper.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "graceMs": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [],
+          "returns": "TurnGuard"
+        },
+        {
+          "export": "createRetryBudget",
+          "description": "The tries left for correcting one message's reply: reset, remaining, take.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "max": {
+                "type": "number"
+              },
+              "initial": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "max"
+            ]
+          },
+          "code": [],
+          "returns": "RetryBudget"
+        },
+        {
+          "export": "mayRetry",
+          "description": "Whether a finding earns a correction try: a first reply for any finding, a correction only when the finding asks for another try, never past the budget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "isCorrection": {
+                "type": "boolean"
+              },
+              "retryAgain": {
+                "type": "boolean"
+              },
+              "remaining": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "isCorrection",
+              "retryAgain",
+              "remaining"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "attemptCorrection",
+          "description": "One correction attempt that may not replace what was delivered: the accepted result, or nothing (a throw or an unaccepted result goes to the hooks).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "attempt",
+              "description": "Runs the correction.",
+              "required": true
+            },
+            {
+              "name": "accept",
+              "description": "Whether a result is a finished correction.",
+              "required": true
+            },
+            {
+              "name": "hooks",
+              "description": "onThrew and onUnfinished.",
+              "required": true,
+              "type": "CorrectionHooks"
+            }
+          ]
+        },
+        {
+          "export": "sumUsage",
+          "description": "Usage records added together; nothing when none carried any.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            },
+            "required": [
+              "parts"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "inputTokens": {
+                "type": "number"
+              },
+              "outputTokens": {
+                "type": "number"
+              },
+              "costUsd": {
+                "type": "number"
+              },
+              "cachedInputTokens": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A stop ends the turn with the app's stopped result; any other error of the turn is reported to the app's hook and rethrown unchanged. A failed correction never replaces the delivered answer.",
+        "statuses": [],
+        "throws": [
+          "TurnAbortedError"
+        ]
+      },
+      "limits": "The ceiling's figures, what the turn does, what a correction says, which findings ask for another try, and what is logged or traced for a stop or an error are the app's; the part orders the waiting, racing and counting only. One turn at a time per guard. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn guard"
       }
     },
     {

@@ -103,6 +103,7 @@ const EXPORT_REFUSAL: Record<string, string> = {
   goals: 'the goal tree (parts.goal_tree) is not supported in any framework yet (support: missing)',
   turn: 'a turn (parts.turn_sequencer, intent_classifier, reply_audit) is not supported in any framework yet (support: missing)',
   commands: 'a command table, first run and consent gate (parts.command_table, first_run, provider_setup, consent_gate) are not supported in any framework yet (support: missing)',
+  texts: 'a store of texts (parts.versioned_format, text_anchor, anchored_proposals, versions, keyed_queue) is not supported in any framework yet (support: missing)',
 }
 const SUPPORTED_NODE_TYPES = ['input', 'output', 'registered_node', 'condition', 'transform']
 /** Folders a move may never use, in any spelling of case. */
@@ -263,6 +264,7 @@ class Checker {
     this.memory()
     this.plans()
     this.goals()
+    this.texts()
     this.turns()
     this.commands()
     this.model()
@@ -322,7 +324,8 @@ class Checker {
     for (const [name, tool] of Object.entries(this.d.tools ?? {})) {
       const at = `tools.${name}`
       if (tool.effect === 'outward' && !tool.stage) this.bad(at, 'is outward (it leaves the machine, destroys, writes files or runs code), so it needs `stage`: the decision that holds the call until a person approves it')
-      if (tool.stage && !this.d.decisions?.[tool.stage.decision]) this.bad(`${at}.stage.decision`, `"${tool.stage.decision}" is not one of the design's decisions`)
+      if (tool.stage && (tool.stage.decision === undefined) === (tool.stage.app === undefined)) this.bad(`${at}.stage`, 'names `decision` or `app`, exactly one')
+      if (tool.stage?.decision !== undefined && !this.d.decisions?.[tool.stage.decision]) this.bad(`${at}.stage.decision`, `"${tool.stage.decision}" is not one of the design's decisions`)
       if (tool.enabled_by && !this.d.features?.some((f) => f.id === tool.enabled_by)) this.bad(`${at}.enabled_by`, `"${tool.enabled_by}" is not one of the design's features`)
     }
   }
@@ -425,6 +428,50 @@ class Checker {
     this.featureRef(g.feature, 'goals.feature')
   }
 
+  private texts(): void {
+    const t = this.d.texts
+    if (!t) return
+    this.partsFor('texts', ['parts.versioned_format', 'parts.text_anchor', 'parts.anchored_proposals', 'parts.versions', 'parts.keyed_queue'])
+    this.persistedStore(t.store, 'texts.store', 'texts')
+    for (const [name, other] of [['memory', this.d.memory?.store], ['plans', this.d.plans?.store], ['goals', this.d.goals?.store]] as const) {
+      if (other === t.store) this.bad('texts.store', `is also the store of ${name}: give each its own records store`)
+    }
+    const kinds = t.snapshots.kinds
+    if (new Set(kinds).size !== kinds.length) this.bad('texts.snapshots.kinds', 'has a kind twice')
+    t.snapshots.retention.forEach((r, i) => {
+      if (!kinds.includes(r.kind)) this.bad(`texts.snapshots.retention[${i}].kind`, `"${r.kind}" is not one of the kinds (${kinds.join(', ')})`)
+      if (r.label !== undefined && r.not_label !== undefined) this.bad(`texts.snapshots.retention[${i}]`, 'says label and not_label: a rule counts one or the other')
+    })
+    const last = kinds[kinds.length - 1]
+    if (t.snapshots.retention.some((r) => r.kind === last && r.label === undefined && r.not_label === undefined)) this.bad('texts.snapshots.retention', `a rule counts every "${last}" snapshot, but that kind is kept for ever: leave it out`)
+    const restore = this.d.features?.find((f) => f.id === t.snapshots.restore_feature)
+    this.featureRef(t.snapshots.restore_feature, 'texts.snapshots.restore_feature')
+    if (restore && restore.default === true) this.bad('texts.snapshots.restore_feature', `"${restore.id}" is on by default: restoring without a person's yes is what it replaces, so it must be off by default`)
+    if (restore && restore.locked) this.bad('texts.snapshots.restore_feature', `"${restore.id}" is locked: a person could never turn it on`)
+    const owner = new Map<string, string>()
+    for (const [key, group] of Object.entries(t.feature_keys)) {
+      group.features.forEach((id, i) => {
+        this.featureRef(id, `texts.feature_keys.${key}.features[${i}]`, ['switch', 'mode', 'budget'])
+        const first = owner.get(id)
+        if (first !== undefined) this.bad(`texts.feature_keys.${key}.features[${i}]`, `"${id}" is already kept under "${first}"`)
+        else owner.set(id, key)
+      })
+    }
+    if (restore && !owner.has(restore.id)) this.bad('texts.feature_keys', `"${restore.id}" (the restore feature) is not kept under any key: add it to one`)
+    const calls = ['create', 'updateText', 'propose', 'accept', 'reject', 'editSuggestion', 'addComment', 'setCommentState', 'saveVersion', 'publish', 'renameVersion', 'restore', 'get', 'list', 'history', 'getVersion', 'stageRestore', 'permissions']
+    t.queue.read_only.forEach((m, i) => {
+      if (!calls.includes(m)) this.bad(`texts.queue.read_only[${i}]`, `"${m}" is not a call of a store of texts (${calls.join(', ')})`)
+    })
+    for (const path of Object.keys(t.keys)) {
+      if (!/^(meta|snapshot)(\.[A-Za-z]+(\[\])?)*$/.test(path)) this.bad(`texts.keys.${path}`, 'must be a path such as `meta`, `meta.comments[]` or `meta.comments[].span`')
+    }
+    for (const need of ['meta', 'snapshot']) if (!t.keys[need]) this.bad('texts.keys', `needs the order of "${need}"`)
+    if (t.keys.meta && !t.keys.meta.includes(t.format.field)) this.bad('texts.keys.meta', `does not list the version field "${t.format.field}"`)
+    if (t.sections && !t.keys['meta.sections[]']) this.bad('texts.keys', 'sections come from headings, so the order of "meta.sections[]" is needed')
+    for (const key of ['meta.comments[]', 'meta.suggestions[]']) if (!t.keys[key]) this.bad('texts.keys', `needs the order of "${key}"`)
+    for (const r of t.snapshots.readiness) if (!(t.keys['snapshot.readiness'] ?? []).includes(r.key)) this.bad('texts.keys.snapshot.readiness', `does not list "${r.key}", which the readiness counts`)
+  }
+
   private turns(): void {
     const turns = this.d.turn
     if (!turns) return
@@ -442,11 +489,13 @@ class Checker {
         ids.add(stage.id)
         if (stage.id === 'respond') this.bad(`${here}.id`, '"respond" is the stage every turn ends with; it is added for you')
         const use = stage.use
-        const builtin: Record<string, string[]> = { classify: [], memory: [], plans: ['needs_plan_approval'], goals: [], audit: [] }
+        const builtin: Record<string, string[]> = { classify: [], gate: ['needs_approval'], memory: [], plans: ['needs_plan_approval'], goals: [], audit: [] }
         let pauses: string[] | undefined
         if (use in builtin) {
           pauses = builtin[use]
           if (use === 'classify' && !turn.classifier) this.bad(`${here}.use`, '"classify" needs the turn\'s `classifier`')
+          if (use === 'gate' && !turn.classifier) this.bad(`${here}.use`, '"gate" needs the turn\'s `classifier`: it decides on the risk the classifier gave')
+          if (use === 'gate' && !turns[name]!.stages.slice(0, i).some((s) => s.use === 'classify')) this.bad(`${here}.use`, '"gate" must come after the "classify" stage')
           if (use === 'audit' && !turn.audit) this.bad(`${here}.use`, '"audit" needs the turn\'s `audit`')
           if (use === 'memory' && !this.d.memory) this.bad(`${here}.use`, '"memory" needs the design\'s `memory` section')
           if (use === 'plans' && !this.d.plans) this.bad(`${here}.use`, '"plans" needs the design\'s `plans` section')
@@ -459,7 +508,7 @@ class Checker {
           if (!/^[a-z][a-zA-Z0-9_]*$/.test(use.slice('app:'.length))) this.bad(`${here}.use`, `"${use}" must be app: and a name that starts with a lower-case letter`)
           pauses = undefined // the app's own function may end the turn with any status
         } else {
-          this.bad(`${here}.use`, `"${use}" is not a stage: use classify, loop:<name>, memory, plans, goals, audit or app:<name>`)
+          this.bad(`${here}.use`, `"${use}" is not a stage: use classify, gate, loop:<name>, memory, plans, goals, audit or app:<name>`)
           continue
         }
         uses++
@@ -475,6 +524,8 @@ class Checker {
       const producing = order.findIndex((u) => u.startsWith('loop:') || u.startsWith('app:'))
       if (audit >= 0 && producing >= 0 && audit < producing) this.bad(`${at}.stages`, 'the audit comes before the stage that makes the reply: there would be nothing to check')
       if (turn.classifier && new Set(turn.classifier.intents).size !== turn.classifier.intents.length) this.bad(`${at}.classifier.intents`, 'has an intent twice')
+      if (turn.classifier?.facts && !this.d.memory) this.bad(`${at}.classifier.facts`, 'the classifier answers facts for the memory to keep, and the design has no `memory` section')
+      if (turn.classifier?.facts && !order.includes('memory')) this.bad(`${at}.classifier.facts`, 'has no "memory" stage to keep them: add one after "classify"')
     }
   }
 
@@ -1247,7 +1298,7 @@ class Checker {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
     if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
-    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['turn', this.d.turn], ['commands', this.d.commands]]
+    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['turn', this.d.turn], ['commands', this.d.commands], ['texts', this.d.texts]]
     for (const [name, value] of sections) {
       if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
     }

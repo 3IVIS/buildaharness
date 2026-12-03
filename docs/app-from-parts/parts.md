@@ -21,6 +21,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.change_log`](#partschange_log) | code / step | Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since. |
 | [`parts.claim_check`](#partsclaim_check) | code / wiring | Checking a claim against the passages stored for it: one bounded model question, a verdict (supported, partly supported, not supported, contradicted) with a reason, and what the verdict ran on (the claim text and each passage's fingerprint) so a later reader can refuse a verdict that no longer applies. A check that could not run is never a pass, and a claim backed only by the person's own say-so is never fully supported. Passages are shown to the model wrapped as untrusted. |
 | [`parts.claude_cli_client`](#partsclaude_cli_client) | code / wiring | A model client over the local `claude -p` command: plain calls, and calls where the command runs its own tool loop against a tool server (an MCP server the app names). The process and the loopback socket are ports, so it runs wherever the ports do (Node, or a desktop shell). Before a read-only tool runs, the tool server asks the client's caller through a gate on a loopback port; the gate fails open exactly as the protocol part says. The CLI's own tools stay off, the process runs in a folder with no project files, an abort kills the process, and the call can return an action the tool server staged. For developer testing only: a subscription login may not be used for a product. |
+| [`parts.claude_cli_host_client`](#partsclaude_cli_host_client) | code / wiring | A model client over the local `claude -p` command for a desktop shell whose native side starts the command, builds its arguments and keeps the tool server: the client asks the host for a plain call or a call with tools, ends a call the person stops, turns an action the tool server staged into the app's own response, and uses the same prompt, reply reading, fence stripping and usage as the other command client. Calls with tools are refused unless the app allows them. For developer testing only: a subscription login may not be used for a product. |
 | [`parts.claude_cli_node`](#partsclaude_cli_node) | code / wiring | The Node ports of the claude command client: a process runner over node:child_process (no input, piped output, UTF-8 per chunk) and the loopback TCP host of the tool gate (newline-delimited requests, one reply each, a peer that resets is ignored). |
 | [`parts.claude_cli_protocol`](#partsclaude_cli_protocol) | code / helper | The protocol of the local `claude -p` command, as pure functions: a transcript as a system prompt and one prompt (earlier turns framed as really said), the argument lists (no built-in tools, only the given MCP server, the prompt after `--`), reading the result (reply, usage with cache tokens counted in, the main model of several), stream-json read a chunk at a time with tool steps reported, the failure message, a code fence taken off a JSON reply, and the answers to the one-line requests of the read-only tool gate. The gate fails open: anything unreadable, missing or thrown is an allow. |
 | [`parts.cli_app_render`](#partscli_app_render) | code / wiring | An app session on a terminal: progress while an action runs, and each decision it staged shown and answered, with the changed-meanwhile case handled. |
@@ -46,6 +47,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.gesture_log`](#partsgesture_log) | code / helper | State for a touch layout, as plain values: where a dragged sheet settles (closed, half, full), what a horizontal swipe does (archive, later, or nothing under a threshold), a swipe log that undoes the latest swipe, and an approve, edit and skip queue that holds the current item while it is edited. |
 | [`parts.git_exclude`](#partsgit_exclude) | code / wiring | Keeps an app's own folders out of a workspace's git repository. |
 | [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; a classifier judges a message's scope and urgency in one model call (an unusable answer queues the message instead of switching tasks, and a correction to the task in flight is always immediate), and its answer is what the steering function takes; when a goal is done, or a turn ends, one model call proposes up to three next steps, each with a confidence that decides whether it is kept, asked about or only shown, built from a bounded summary of the earlier conversation, the steps taken and every other goal. Whether suggestions are on is the app's flag. |
+| [`parts.harness_options`](#partsharness_options) | code / wiring | Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness's layer reports and the supervisor's lines are forwarded as layer-activity events to the app's one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects. |
 | [`parts.harness_turn`](#partsharness_turn) | code / step | Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result. |
 | [`parts.intent_classifier`](#partsintent_classifier) | code / step | Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. |
 | [`parts.job`](#partsjob) | code / wiring | Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended. |
@@ -59,6 +61,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.mail_change`](#partsmail_change) | code / step | Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. |
 | [`parts.mail_draft`](#partsmail_draft) | code / step | Reply drafting with marked gaps and a facts check: a reply in the owner's voice that states only facts from the thread, memory or what the owner said, with a marked gap (the shared gap marker) where it lacks one. The thread is the only source for the facts check, which runs by default only for a draft the model reports as stating a date, price or commitment, is behind the spend cap, and marks claims the thread does not back with the shared unverified mark; a check that could not run says so. The article model and the claim check are ports. Saved to Drafts, never sent. |
 | [`parts.mail_junk`](#partsmail_junk) | code / step | Layered junk judgement. Exact signals first, with no model: senders and domains that fill the owner's Junk folder and that the owner never wrote to, and senders whose mail the owner kept. Then the sender profile (person, business, newsletter, notification, cold outreach, suspicious, unknown: only the deceptive kinds can be spam) and one model call per sender for the rest, shown a few of the owner's own examples. Then guards that only ever lower a verdict: mail from anyone the owner wrote to is never spam, and a thread with no triage record, or one that needs a reply, is never spam. Doubt is unsure, and unsure leaves the mail where it is. Learning counts only mail the privacy gate lets a model read. |
+| [`parts.mail_local`](#partsmail_local) | code / step | Mail already downloaded to this computer by a desktop mail program, as an account behind the one provider interface: read-only access through a source port (accounts, mailboxes, message rows, recipients, raw bodies, a cheap change mark), listing, reading and searching by subject and sender, changes (move, read, flag, save a draft) only through an optional actions port, and never sending or deleting. Also the folder kinds from names (and, for names in another language, one model question that sees folder names only), the owner's own address inferred from the Sent folder, and recent inbox counts per account. Apple Mail's scripted actions are one adapter: a named, allow-listed action with plain arguments, never script text built from mail. |
 | [`parts.mail_providers`](#partsmail_providers) | code / step | The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets. |
 | [`parts.mail_read_tools`](#partsmail_read_tools) | code / step | The read-only mail tools a chat model may call: search, read a thread, list folders, summarise, list the to-do items, count with grouping, and catch up. Each runs behind the host's read-only gate before it does anything, reads mail only through the privacy gate (excluded mail contributes a count, never text), wraps what it returns as outside text, and reports whether mail text reached the result so the turn can be marked untrusted. The gate, the search and the context chips are ports. |
 | [`parts.mail_rules`](#partsmail_rules) | code / step | Filing rules: learned from how mail is already filed (senders, domains and list ids that fill a folder), or described in plain words and judged by a model, or stated by the owner. A rule starts proposed and acts only after the owner approves it; two corrections pause it. Matching exact rules runs in code; described ones in one model call. A host gate has the last word after every match: mail that may need action is left where it is. Applying a rule goes through the host's organising path, so it is not in this part. |
@@ -92,11 +95,14 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.shell_command`](#partsshell_command) | code / wiring | Runs an already approved shell command with a reduced environment, a time limit and limited network. |
 | [`parts.source_passages`](#partssource_passages) | code / wiring | Stored source passages: a passage as read with its address, date and a change fingerprint (white space does not count), the lines of a file a source keeps, a repository file link, reading a source again (current, changed, unreachable) without moving a stored passage until accepted, and the sources as text for a model with every outside passage wrapped as untrusted. |
 | [`parts.text_anchor`](#partstext_anchor) | code / wiring | Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor. |
+| [`parts.text_comments`](#partstext_comments) | code / wiring | Comments on text: the person highlights a phrase or clicks in a sentence and types. The comment keeps the quoted text; when the text changes it is found again by that quote, and when the text is gone the comment is kept and marked outdated, never dropped. The comment record is the app's: the part is told how to build one. |
 | [`parts.text_edit_buffer`](#partstext_edit_buffer) | code / helper | How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view. |
+| [`parts.text_selection`](#partstext_selection) | code / wiring | Growing a selection by units of writing (a sentence, the paragraph, the section a heading holds, the whole article) and the unit a selection already is; and when to save a version while the person types: a sentence was finished, a heading line was completed, or the person began changing a different sentence. What a heading is comes in as a parser (default: Markdown headings outside fenced code). |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
 | [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_gate`](#partstool_gate) | code / wiring | Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call. |
 | [`parts.tool_loop`](#partstool_loop) | code / step | The generic half of a tool-using turn: ask the model, gate each proposed call, run it, record the outcome, feed it back, and stop with a final answer, a pause for approval or an escalation. Nudges once on an empty reply, never shows leaked tool-call syntax, streams the final answer, and makes one tool-less summary call when the steps run out. |
+| [`parts.turn_guard`](#partsturn_guard) | code / wiring | What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn. |
 | [`parts.turn_sequencer`](#partsturn_sequencer) | code / wiring | The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn. |
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
 | [`parts.versioned_format`](#partsversioned_format) | code / wiring | A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again. |
@@ -621,6 +627,28 @@ A model client over the local `claude -p` command: plain calls, and calls where 
 
 - Node ports are in app-node (`createNodeProcessRunner`, `createNodeToolGateHost`); a desktop shell supplies its own runner. The app owns the tool server and its environment.
 - For developer testing only, as the app's client. Support in the four frameworks: missing.
+
+## parts.claude_cli_host_client
+
+A model client over the local `claude -p` command for a desktop shell whose native side starts the command, builds its arguments and keeps the tool server: the client asks the host for a plain call or a call with tools, ends a call the person stops, turns an action the tool server staged into the app's own response, and uses the same prompt, reply reading, fence stripping and usage as the other command client. Calls with tools are refused unless the app allows them. For developer testing only: a subscription login may not be used for a product.
+
+- **Import:** `@buildaharness/runtime`: `createClaudeHostClient`, `ClaudeHostClient`
+- **Types:** `ClaudeHost`, `ClaudeHostCall`, `ClaudeHostToolOutcome`, `ClaudeHostClientOptions`
+- **Model calls:** 1. **Approval:** none. **Effects:** reversible; stores: whatever the tool server does (it stages writes and shell commands for approval); network: the model, through the command
+- **Ports it needs:** `host` (ClaudeHost, required): The native side that runs the command.
+- **Failure:** closed. Rejects with the host's own error, with an abort error when stopped before it starts, and when tools are asked for without being allowed. Throws: `Error`.
+- **Limits:** No tool gate on this side: the host owns the tool server and the loopback gate, so a read-only gate is the host's. Exports to a framework do not carry it yet (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createClaudeHostClient` | The client. | fileTools?: boolean, unavailableMessage?: string | ClaudeHostClient |
+| `createClaudeHostClient` | A plain call. | messages: array<object> | string |
+| `createClaudeHostClient` | A call with tools, or a plain call with a fence taken off. | messages: array<object> | content?: string |
+
+### Usage note
+
+`createClaudeHostClient({ host, fileTools?, unavailableMessage?, stagedResponse? })` is the same `ILLMClient` for a desktop shell whose native side builds the arguments, starts `claude` and keeps the tool server (so there is no process to start from this side). `host` (`ClaudeHost`) has `runPlain`, `cancel`, `newRequestId` and `runWithTools`; the prompt, the reading of the reply, the fence stripping and the abort rule are the shared protocol. A tool call is refused unless `fileTools`; an action the tool server staged becomes the app's response through `stagedResponse`. chat-ui's Tauri client is this over `invoke`/`listen`. For developer testing only. Support in the four frameworks: missing.
 
 ## parts.claude_cli_node
 
@@ -1482,6 +1510,40 @@ const view = goalGraphView(record)                    // read-only: visibility b
 - **Effects:** the store writes memory and the file; everything else returns a new record and writes nothing. Time and ids come from `Date` and `crypto.randomUUID`.
 - **Not covered:** the plan record, the flag that switches suggestions on, and any screen.
 
+## parts.harness_options
+
+Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness's layer reports and the supervisor's lines are forwarded as layer-activity events to the app's one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects.
+
+- **Import:** `@buildaharness/runtime`: `harnessOptionsBuilder`, `forwardLayerActivity`, `layerLine`
+- **Types:** `HarnessOptionEntry`, `HarnessOptionsBuilder`, `LayerReport`, `LayerEvent`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. Never throws on its own; a function the app gives is called only while its condition holds.
+- **Limits:** Which hooks exist, the flags that switch them, what each hook does and the events are the app's: they are passed in. It adds no model call. Exports to a framework do not carry it (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `harnessOptionsBuilder` | The typed helpers for one options type: set(key, value), gated(key, on, make), flag(key, on), group(on, make) and assemble(entries). |  | HarnessOptionsBuilder |
+| `forwardLayerActivity` | The hook that passes each layer report to the app's event channel; nothing without a channel. |  |  |
+| `layerLine` | The layer-activity event for one line of a named layer, its reason cut to a length (default 200). | layer: string, fired: boolean, reason: string, max?: number |  |
+
+### Usage note
+
+```ts
+const o = harnessOptionsBuilder<HarnessRunOptions>()
+const options = o.assemble([
+  o.set('max_steps', 5),
+  o.flag('skipVerification', !verificationOn),                 // key present: true, or undefined
+  o.gated('contradictionChecker', wired, () => checker),       // built only while wired
+  o.group(hasConstraints, () => ({ callerConstraints, onConstraintRevision })),   // keys exist only while on
+  o.set('onLayerActivity', forwardLayerActivity((event) => trace(event))),
+])
+```
+
+- **Rules:** entries apply in order; an off `gated` or `flag` leaves its key present with `undefined` (the harness reads that as not wired); an off `group` adds no keys. The condition is read for truthiness.
+- `forwardLayerActivity(emit)` passes each layer report on as a `layer_activity` event; `layerLine(layer, fired, reason, max = 200)` builds the event for one line of a layer's own report (the supervisor's).
+- **Not here:** which hooks exist, the flags that switch them, what a hook does. Support in the four frameworks: missing.
+
 ## parts.harness_turn
 
 Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result.
@@ -1833,6 +1895,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
 ## parts.mail_draft
 
 Reply drafting with marked gaps and a facts check: a reply in the owner's voice that states only facts from the thread, memory or what the owner said, with a marked gap (the shared gap marker) where it lacks one. The thread is the only source for the facts check, which runs by default only for a draft the model reports as stating a date, price or commitment, is behind the spend cap, and marks claims the thread does not back with the shared unverified mark; a check that could not run says so. The article model and the claim check are ports. Saved to Drafts, never sent.
@@ -1862,6 +1926,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
 
 ## parts.mail_junk
 
@@ -1895,6 +1961,42 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
+## parts.mail_local
+
+Mail already downloaded to this computer by a desktop mail program, as an account behind the one provider interface: read-only access through a source port (accounts, mailboxes, message rows, recipients, raw bodies, a cheap change mark), listing, reading and searching by subject and sender, changes (move, read, flag, save a draft) only through an optional actions port, and never sending or deleting. Also the folder kinds from names (and, for names in another language, one model question that sees folder names only), the owner's own address inferred from the Sent folder, and recent inbox counts per account. Apple Mail's scripted actions are one adapter: a named, allow-listed action with plain arguments, never script text built from mail.
+
+- **Import:** `@buildaharness/runtime/mail`: `createLocalMailProvider`, `LocalMailProvider`, `AppleMailActions`, `tauriScriptRunner`, `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts`, `mapLocalSourceError`, `LocalSourceError`, `isLocalOnlyAccount`
+- **Types:** `LocalMailSource`, `LocalMailActions`, `LocalMailProviderOptions`, `LocalMessageRef`, `ScriptRunner`, `ScriptKind`, `LocalMessageRow`, `LocalMailboxRow`, `LocalDiscovery`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: mail moved, marked or drafted through the program, only when actions are given; network: the model behind the folder question
+- **Ports it needs:** `source` (LocalMailSource, required): Reads the mail program's local store, read-only.; `actions` (LocalMailActions, optional): The program's own automation for move, read, flag and draft.
+- **Failure:** reports. A source error carries a code (unsupported platform, not found, permission denied, unsupported layout, body not on this computer, message not found); a refused change is an invalid_argument with a plain reason; a script error becomes an error a person can act on. Statuses: `unsupported_platform`, `permission_denied`, `invalid_argument`.
+- **Limits:** It holds only what the program downloaded, there is no server to search, and it never sends or deletes. The source and the scripts are written by the host (the desktop app binds them to native commands). Exports to a framework do not carry it (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createLocalMailProvider` | The provider over a local mail source; ids are a<rowid>, m<mailbox>, c<conversation>. | concurrency?: number | EmailProvider |
+| `resolveFolderKinds` | Ask the model once what folders the name table does not know are; folder names only, anything unclear stays custom. |  |  |
+| `inferOwnAddress` | The owner's address: the commonest sender in Sent, else the commonest recipient in recent inbox mail. | localAccountId: string | string |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
 ## parts.mail_providers
 
 The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets.
@@ -1927,6 +2029,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
 ## parts.mail_read_tools
 
 The read-only mail tools a chat model may call: search, read a thread, list folders, summarise, list the to-do items, count with grouping, and catch up. Each runs behind the host's read-only gate before it does anything, reads mail only through the privacy gate (excluded mail contributes a count, never text), wraps what it returns as outside text, and reports whether mail text reached the result so the turn can be marked untrusted. The gate, the search and the context chips are ports.
@@ -1957,6 +2061,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
 
 ## parts.mail_rules
 
@@ -1989,6 +2095,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
 ## parts.mail_send
 
 Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's.
@@ -2020,6 +2128,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
 
 ## parts.mail_source
 
@@ -2060,6 +2170,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
 ## parts.mail_todo
 
 The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model.
@@ -2088,6 +2200,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
 
 ## parts.mail_triage
 
@@ -2119,6 +2233,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
 
 ## parts.mail_writer
 
@@ -2153,6 +2269,8 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+`LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
 
 ## parts.map_list
 
@@ -2810,6 +2928,27 @@ Finding a quoted passage again in text that changes: the occurrence nearest wher
 
 `findNearest(text, quote, hint)` is the occurrence of a quote nearest where it was (the first on a tie; -1 when absent or empty). `findTolerant` allows any run of white space in the text to stand for any run in the quote. `findWithContext(text, anchor)` chooses between equal passages by the words remembered before and after (`contextAround` takes them). `locateAnchor(text, anchor, rules?)` tries exact, then context, then tolerant, and reports `found` with `how`, or not found; `rules` limits it, so an app whose stored anchors were made by the exact rule alone passes `['exact']`. `refreshAnchors(items, text, { anchorOf, settle })` returns a list of the same length: `settle` is given each item and where its anchor is now, and keeps it (Write marks a comment `outdated` and a suggestion `stale`; nothing is dropped). `sentenceAround` and `textUnitAt` find the sentence or selection under a cursor. All pure.
 
+## parts.text_comments
+
+Comments on text: the person highlights a phrase or clicks in a sentence and types. The comment keeps the quoted text; when the text changes it is found again by that quote, and when the text is gone the comment is kept and marked outdated, never dropped. The comment record is the app's: the part is told how to build one.
+
+- **Import:** `@buildaharness/runtime`: `addTextComment`, `commentsOverlapping`, `refreshTextComments`, `DEFAULT_COMMENT_MESSAGES`
+- **Types:** `CommentSpan`, `SpannedComment`, `AddCommentResult`, `AddCommentMessages`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A refusal is a result with ok false and a reason; nothing throws.
+- **Limits:** Pure: the list goes in and comes out; the app stores it. Only the exact rule is used to find a quote again.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `addTextComment` | Add an open comment on the selection or the sentence under the cursor; empty text or no text there is refused with a reason. | markdown: string, range: object, text: string | ok: boolean, comment?: any, comments?: array, reason?: string |
+| `commentsOverlapping` | Comments whose text overlaps a range; those without text of their own are not here. | range: object | array |
+| `refreshTextComments` | Follow every comment's quote through an edit; a comment whose text is gone is marked outdated, and found again if the text returns. | markdown: string | array |
+
+### Usage note
+
+`addTextComment(comments, markdown, range, text, make)` adds an open comment on the selection or the sentence under the cursor; `make` builds the app's comment from the trimmed text and `{ start, end, quote }`, so the record is the app's. `refreshTextComments` follows each comment's quote through an edit; a comment whose text is gone is marked `outdated` and kept, and found again if the text returns. `commentsOverlapping(comments, range)`. Pure.
+
 ## parts.text_edit_buffer
 
 How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view.
@@ -2841,6 +2980,28 @@ computeViewportStart(prevStart, row, rows.length, maxRows)
 
 - **Rule:** wrapping is by character; a wrap boundary puts the cursor at the start of the next row, a real line end keeps it. Home and End work on the logical line.
 - **Effects:** none.
+
+## parts.text_selection
+
+Growing a selection by units of writing (a sentence, the paragraph, the section a heading holds, the whole article) and the unit a selection already is; and when to save a version while the person types: a sentence was finished, a heading line was completed, or the person began changing a different sentence. What a heading is comes in as a parser (default: Markdown headings outside fenced code).
+
+- **Import:** `@buildaharness/runtime`: `parseHeadings`, `expandSelection`, `unitOfSelection`, `autosaveStep`
+- **Types:** `ParsedHeading`, `HeadingsOf`, `SelectionUnit`, `SelectionRange`, `SelectionOptions`, `AutosaveStep`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: no unit is a result of nothing.
+- **Limits:** Offsets are characters of the string given. The text is read as it is now, not from saved sections.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `parseHeadings` | Markdown headings outside fenced code, with a lead section for text before the first. | markdown: string | array |
+| `expandSelection` | The next larger unit around a selection, or nothing when the whole article is selected. | text: string, range: object, options?: object | range: object, unit: "sentence" \| "paragraph" \| "section" \| "article" |
+| `unitOfSelection` | The unit a selection is: exactly a sentence, paragraph or section; a cursor or phrase is the sentence around it. | text: string, range: object | range: object, unit: "sentence" \| "paragraph" \| "section" \| "article" |
+| `autosaveStep` | Whether to save the text as it is now (after), as it was before the change (before), or not, and where the sentence being edited starts. | prev: string, next: string, lastSentenceStart?: number | moment?: "before" \| "after", sentenceStart: number |
+
+### Usage note
+
+`expandSelection(text, range, { wholeArticle, headingsOf })` is the next larger unit around a selection (sentence, paragraph, section, article); `unitOfSelection` is the unit a selection is. `autosaveStep(prev, next, lastSentenceStart, { headingsOf })` says when to save a version while the writer types (`after` a finished sentence or heading, `before` when the writer leaves a sentence). `headingsOf` defaults to `parseHeadings` (ATX headings outside fenced code, with a lead section); an app with other headings passes its own. Pure.
 
 ## parts.tool_args
 
@@ -2952,6 +3113,43 @@ const saved = await persistPausedLoop(out.result, { store, key: (id) => `loop-pe
 - **What it does:** the generic half of a tool-using turn. One iteration asks the model, nudges once on an empty reply, never shows leaked tool-call syntax, runs each proposed call through the gate, records the outcome, folds the result back, and streams the final answer with markup held back. The loop ends with `final`, `needs_approval` (from the app's `stage` port) or `escalated`; when the steps run out one tool-less summary call is made.
 - **Ports:** `llm`, `tools`, `gate(call)` (allow, deny, require_approval; usually the tool gate over the control plane), `execute(call)`, `stage` (calls that pause for approval, and calls a backend already staged), `hooks` (reporting, trace, outcome recording), `callOptions` (model and backend gate hooks, passed straight to the client). Pause storage is `persistPausedLoop` over any `{ set }` store.
 - **Not this:** what a tool is (names, running, staging kinds, source quoting) and the pending-state format stay the app's. Held by the differential snapshots in `packages/aielia/src/agent-loop.differential.test.ts`; support is `missing` in all four frameworks.
+
+## parts.turn_guard
+
+What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn.
+
+- **Import:** `@buildaharness/runtime`: `admitTurn`, `TurnGuard`, `createTurnGuard`, `createRetryBudget`, `mayRetry`, `attemptCorrection`, `sumUsage`, `STOPPED_TURN_GRACE_MS`
+- **Types:** `TurnAdmission`, `TurnGuardHandlers`, `StartTurnWork`, `RetryBudget`, `CorrectionHooks`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. A stop ends the turn with the app's stopped result; any other error of the turn is reported to the app's hook and rethrown unchanged. A failed correction never replaces the delivered answer. Throws: `TurnAbortedError`.
+- **Limits:** The ceiling's figures, what the turn does, what a correction says, which findings ask for another try, and what is logged or traced for a stop or an error are the app's; the part orders the waiting, racing and counting only. One turn at a time per guard. Exports to a framework do not carry it (support is missing).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `admitTurn` | Whether a turn may start: an exempt turn always may; otherwise the check decides. | exempt: boolean | allowed: boolean, reason?: string |
+| `createTurnGuard` | A guard for one app's turns (one at a time). `run(signal, body, { onStopped, onError })` runs the body with a function that starts the turn's work; its `gate` is handed to the model client wrapper. | graceMs?: number | TurnGuard |
+| `createRetryBudget` | The tries left for correcting one message's reply: reset, remaining, take. | max: number, initial?: number | RetryBudget |
+| `mayRetry` | Whether a finding earns a correction try: a first reply for any finding, a correction only when the finding asks for another try, never past the budget. | isCorrection: boolean, retryAgain: boolean, remaining: number | boolean |
+| `attemptCorrection` | One correction attempt that may not replace what was delivered: the accepted result, or nothing (a throw or an unaccepted result goes to the hooks). |  |  |
+| `sumUsage` | Usage records added together; nothing when none carried any. | parts: array<object> | inputTokens?: number, outputTokens?: number, costUsd?: number, cachedInputTokens?: number |
+
+### Usage note
+
+```ts
+const guard = createTurnGuard()                      // guard.gate goes to gateLlmClient(client, guard.gate)
+const admission = await admitTurn({ exempt: isResume, check: () => spendCheck(sessionId) })   // { allowed, reason? }
+const result = await guard.run(signal, async (start) => {
+  const out = await start(() => runTurn())           // raced against the signal
+  return out
+}, { onStopped: () => cancelledResult, onError: (err) => log(err) })
+```
+
+- **Spend check:** `admitTurn` does not ask the check for an exempt turn (a resume after an approval, a correction of a reply already given). A refusal is a result with its reason; no model call is made.
+- **Stop:** a stopped turn ends at once with `onStopped()`; its work is left to finish, its later model calls are refused (the gate stays armed until the work ends), and the next `run` waits for it at most `STOPPED_TURN_GRACE_MS` (10 s, or the `createTurnGuard` argument). Any other error goes to `onError` and is rethrown unchanged.
+- **Correction retry:** `createRetryBudget(max, initial?)` (`reset`, `remaining`, `take`), `mayRetry({ isCorrection, retryAgain, remaining })`, and `attemptCorrection(attempt, accept, { onThrew, onUnfinished })`, which returns the accepted result or nothing so the delivered answer stays.
+- **Usage:** `sumUsage([...])` adds usage records, skipping missing ones.
+- **Not here:** the ceiling's figures, what the turn does, what a correction says, what is logged. One turn at a time per guard. Support in the four frameworks: missing.
 
 ## parts.turn_sequencer
 

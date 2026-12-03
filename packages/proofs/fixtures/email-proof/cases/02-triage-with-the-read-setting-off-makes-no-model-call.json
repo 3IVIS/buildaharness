@@ -1,0 +1,62 @@
+{
+  "case_version": "0.1",
+  "name": "with the read setting off a model reads no mail and no call is made",
+  "mailbox": {
+    "folders": [
+      "Inbox",
+      "Projects",
+      "Junk"
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "from": "ann@example.test",
+        "subject": "Lunch friday?",
+        "body": "Are you free for lunch on friday?",
+        "date": "2026-01-02T09:00:00Z"
+      },
+      {
+        "id": "m2",
+        "from": "news@letters.example",
+        "subject": "Weekly digest",
+        "body": "Ten links for you.",
+        "date": "2026-01-02T08:00:00Z"
+      },
+      {
+        "id": "m3",
+        "from": "bob@lumentravel.example.net",
+        "subject": "SENDER-EXCLUDED-SUBJECT",
+        "body": "SENDER-EXCLUDED-BODY",
+        "date": "2026-01-02T07:00:00Z"
+      },
+      {
+        "id": "m4",
+        "from": "cy@example.test",
+        "subject": "FOLDER-EXCLUDED-SUBJECT",
+        "body": "FOLDER-EXCLUDED-BODY",
+        "folder": "Projects",
+        "date": "2026-01-02T06:00:00Z"
+      },
+      {
+        "id": "m5",
+        "from": "dmitri.lindqvist@example.com",
+        "subject": "ADDRESS-EXCLUDED-SUBJECT",
+        "body": "ADDRESS-EXCLUDED-BODY",
+        "date": "2026-01-02T05:00:00Z"
+      }
+    ]
+  },
+  "model": [],
+  "steps": [
+    {
+      "run": "catch-up"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {}
+    ],
+    "calls": [],
+    "records": {}
+  }
+}

@@ -67,4 +67,23 @@ export const turnParts = [
     limits: 'The stages and their working state are the app\'s; the part runs them in order and does nothing else (no tracing, no abort check between stages, no retry). Clean-up that must run on an error belongs inside the stage. Exports to a framework do not carry it (support is missing).',
     docs: note('Turn sequencer'),
   }),
+  part({
+    id: 'parts.turn_guard',
+    description: 'What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn\'s later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['admitTurn', 'TurnGuard', 'createTurnGuard', 'createRetryBudget', 'mayRetry', 'attemptCorrection', 'sumUsage', 'STOPPED_TURN_GRACE_MS'], types: ['TurnAdmission', 'TurnGuardHandlers', 'StartTurnWork', 'RetryBudget', 'CorrectionHooks'] },
+    operations: [
+      { export: 'admitTurn', description: 'Whether a turn may start: an exempt turn always may; otherwise the check decides.', input: obj({ exempt: bool }, ['exempt']), code: [code('check', 'The ceiling check: resolves to { allowed, reason }.')], output: obj({ allowed: bool, reason: str }, ['allowed']), returns: 'TurnAdmission' },
+      { export: 'createTurnGuard', description: 'A guard for one app\'s turns (one at a time). `run(signal, body, { onStopped, onError })` runs the body with a function that starts the turn\'s work; its `gate` is handed to the model client wrapper.', input: obj({ graceMs: num }), code: [], returns: 'TurnGuard' },
+      { export: 'createRetryBudget', description: 'The tries left for correcting one message\'s reply: reset, remaining, take.', input: obj({ max: num, initial: num }, ['max']), code: [], returns: 'RetryBudget' },
+      { export: 'mayRetry', description: 'Whether a finding earns a correction try: a first reply for any finding, a correction only when the finding asks for another try, never past the budget.', input: obj({ isCorrection: bool, retryAgain: bool, remaining: num }, ['isCorrection', 'retryAgain', 'remaining']), code: [], output: bool },
+      { export: 'attemptCorrection', description: 'One correction attempt that may not replace what was delivered: the accepted result, or nothing (a throw or an unaccepted result goes to the hooks).', input: obj({}), code: [code('attempt', 'Runs the correction.'), code('accept', 'Whether a result is a finished correction.'), code('hooks', 'onThrew and onUnfinished.', 'CorrectionHooks')] },
+      { export: 'sumUsage', description: 'Usage records added together; nothing when none carried any.', input: obj({ parts: list(obj()) }, ['parts']), code: [], output: obj({ inputTokens: num, outputTokens: num, costUsd: num, cachedInputTokens: num }) },
+    ],
+    effects: effects('none'),
+    failure: reports('A stop ends the turn with the app\'s stopped result; any other error of the turn is reported to the app\'s hook and rethrown unchanged. A failed correction never replaces the delivered answer.', [], ['TurnAbortedError']),
+    limits: 'The ceiling\'s figures, what the turn does, what a correction says, which findings ask for another try, and what is logged or traced for a stop or an error are the app\'s; the part orders the waiting, racing and counting only. One turn at a time per guard. Exports to a framework do not carry it (support is missing).',
+    docs: note('Turn guard'),
+  }),
 ]

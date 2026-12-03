@@ -1,3 +1,4 @@
+import { parseHeadings } from '@buildaharness/runtime'
 import type { Section } from './article-model.js'
 
 /**
@@ -6,34 +7,10 @@ import type { Section } from './article-model.js'
  * unchanged outline. Anything less certain gets a new id and the old record is reported as removed, never dropped silently.
  */
 
-export interface ParsedHeading {
-  heading: string
-  level: number
-  start: number
-  end: number
-}
+export type { ParsedHeading } from '@buildaharness/runtime'
 
-/** ATX headings outside fenced code. Text before the first heading becomes a level-0 "lead" section when it is not blank. */
-export function parseSections(markdown: string): ParsedHeading[] {
-  const found: ParsedHeading[] = []
-  let offset = 0
-  let fence: string | null = null
-  for (const line of markdown.split('\n')) {
-    const fenceMatch = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
-    if (fenceMatch) {
-      if (fence === null) fence = fenceMatch[1][0]
-      else if (fenceMatch[1][0] === fence) fence = null
-    } else if (fence === null) {
-      const h = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line)
-      if (h) found.push({ heading: h[2].trim(), level: h[1].length, start: offset, end: markdown.length })
-    }
-    offset += line.length + 1
-  }
-  for (let i = 0; i < found.length; i++) found[i].end = i + 1 < found.length ? found[i + 1].start : markdown.length
-  const firstStart = found[0]?.start ?? markdown.length
-  if (markdown.slice(0, firstStart).trim()) found.unshift({ heading: '', level: 0, start: 0, end: firstStart })
-  return found
-}
+/** ATX headings outside fenced code; the parser is the shared `parseHeadings` part. */
+export const parseSections = parseHeadings
 
 export interface ReconcileResult {
   sections: Section[]

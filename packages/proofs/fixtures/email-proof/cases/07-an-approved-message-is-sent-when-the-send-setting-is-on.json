@@ -1,0 +1,52 @@
+{
+  "case_version": "0.1",
+  "name": "an approved message is sent once the owner has turned sending on",
+  "config": {
+    "sendMail": true
+  },
+  "mailbox": {
+    "folders": [
+      "Inbox",
+      "Archive",
+      "Junk"
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "from": "ann@example.test",
+        "subject": "Lunch friday?",
+        "body": "Are you free for lunch on friday?",
+        "date": "2026-01-02T09:00:00Z"
+      },
+      {
+        "id": "m2",
+        "from": "news@letters.example",
+        "subject": "Weekly digest",
+        "body": "Ten links for you.",
+        "date": "2026-01-02T08:00:00Z"
+      }
+    ]
+  },
+  "model": [],
+  "steps": [
+    {
+      "run": "send-mail",
+      "input": {
+        "to": "bob@example.test",
+        "subject": "Hi",
+        "body": "Hello Bob"
+      }
+    },
+    {
+      "decide": "approve"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {},
+      {
+        "draft-1": "sent"
+      }
+    ]
+  }
+}

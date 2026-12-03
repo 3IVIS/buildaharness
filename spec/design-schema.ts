@@ -353,9 +353,17 @@ const Tool = z
     harness_class: z.enum(['read', 'write', 'execute', 'network']).describe('The harness\'s view of which tools may change the world. `network` is outbound read-only access.'),
     output: z.enum(['data', 'untrusted']).optional().describe('`untrusted`: the answer is outside content, wrapped and never taken as instructions.'),
     enabled_by: FeatureId.optional().describe('A feature that must be on for the tool to exist.'),
-    stage: z.object({ decision: Ident }).strict().optional().describe('The decision that holds the call until a person approves it. An outward tool needs one.'),
+    stage: z
+      .object({
+        decision: Ident.optional().describe('A decision of the design that holds the call until a person approves it.'),
+        app: Ident.optional().describe('Or an approval the app writes itself (a held file write, a shell command): its name. Refused by exports, like `use.app`.'),
+      })
+      .strict()
+      .optional()
+      .describe('What holds the call until a person approves it: `decision` or `app`, one of them. An outward tool needs it.'),
     use: z.object({ app: z.string().min(1) }).strict().optional().describe('A hand-written function that runs the tool. Refused by exports.'),
     input: ObjectSchema.optional().describe('What the model passes when it calls the tool (scalar properties). A loop offers it to the model; without it the tool takes no arguments.'),
+    strict_input: z.boolean().optional().describe('Default true: the schema offered to the model says `additionalProperties: false`. False leaves that out (a model that is already told the properties is not refused for an extra one).'),
   })
   .strict()
 
@@ -447,6 +455,7 @@ const Turn = z
       .object({
         system: z.string().min(1).describe('What the classifier is asked. It answers an intent, a risk level and whether a person must approve.'),
         intents: z.array(Ident).min(1).describe('The intents it may answer with.'),
+        facts: z.boolean().optional().describe('The answer also carries the lasting facts the message states (`statesDurableFacts`); the `memory` stage keeps them through the memory write route. Needs the design\'s `memory`.'),
       })
       .strict()
       .optional(),
@@ -517,6 +526,66 @@ const Commands = z
   })
   .strict()
 
+/**
+ * A store of texts that carry suggestions, comments and saved versions (Aielia Write's articles): where each text is kept (the keys), its
+ * format version, what the stored objects look like (the order of their keys), how suggestions and comments are anchored to the text,
+ * which snapshots are kept, whether restoring waits for an approval, which calls queue per text, and which features are stored under
+ * which key. Written with `parts.versioned_format`, `text_anchor`, `anchored_proposals`, `versions` and `keyed_queue`.
+ */
+const Texts = z
+  .object({
+    store: Ident.describe('A `records` store with `persist: true` that holds the texts. The app gives a key-value store for it.'),
+    noun: z.string().min(1).describe('What one text is called in a refusal ("article": "No article a-1.").'),
+    id_prefix: z.string().min(1).describe('Ids of new texts start with this (`a-`).'),
+    stored_at: z
+      .object({
+        record: z.string().includes('{id}').describe('The key of one text: `writer:article:{id}`.'),
+        index: z.string().min(1).describe('The key of the list of texts.'),
+        setting: z.string().includes('{key}').describe('The key of one setting kept next to the texts: `writer:setting:{key}`.'),
+      })
+      .strict(),
+    format: z
+      .object({
+        name: z.string().min(1).describe('What a refusal calls the metadata file ("metadata file").'),
+        version: z.number().int().min(1),
+        field: z.string().min(1).describe('The field that holds the version (`formatVersion`).'),
+        strings: z.array(z.string().min(1)).describe('Fields that must be text, or the file is refused as damaged.'),
+        lists: z.array(z.string().min(1)).describe('Fields that must be lists, or the file is refused as damaged.'),
+        defaults: z.record(z.string(), z.unknown()).optional().describe('Fields that are filled in when the file has none.'),
+        initial: z.record(z.string(), z.unknown()).describe('The fields of a new text after its version, id and title, in the order they are stored.'),
+      })
+      .strict(),
+    files: z
+      .object({
+        text: z.string().min(1).describe('The file of the text itself (`article.md`).'),
+        meta: z.string().min(1).describe('The file of everything else (`article.meta.json`).'),
+        versions: z.string().includes('{n}').describe('The file of one saved version, numbered from 1 with four digits (`versions/{n}.json`).'),
+      })
+      .strict(),
+    keys: z.record(z.string(), z.array(z.string().min(1)).min(1)).describe('The order of the keys of a stored object, by its path (`meta`, `meta.comments[]`, `meta.comments[].span`, `snapshot`, `snapshot.readiness`). A key that is not listed is dropped when the file is read; an object with no entry is kept as it is.'),
+    sections: z.object({ from: z.literal('headings') }).strict().optional().describe('Headings of the text define sections, kept in `meta.sections` with the ids they had.'),
+    comments: z.object({ id: z.string().includes('{n}').includes('{id}').describe('`wc{n}@{id}`'), origin: z.string().min(1), unit: z.string().min(1).optional().describe('Words for a comment with no text of its own.') }).strict(),
+    suggestions: z.object({ id_prefix: z.string().min(1), noun: z.string().min(1).describe('"suggestion"') }).strict(),
+    snapshots: z
+      .object({
+        kinds: z.array(z.string().min(1)).min(1).describe('The first is the kind a person saves, the last the kind that is kept for ever.'),
+        retention: z.array(z.object({ kind: z.string().min(1), label: z.string().min(1).optional(), not_label: z.string().min(1).optional(), max: z.number().int().min(1) }).strict()).describe('Which snapshots a rule counts and how many of the newest it keeps. A kind no rule counts is kept for ever.'),
+        labels: z
+          .object({ saved: z.string().min(1), before_large_change: z.string().min(1), before_accept: z.string().min(1), before_restore: z.string().min(1) })
+          .strict(),
+        readiness: z.array(z.object({ key: z.string().min(1), count: z.union([z.literal(0), z.object({ in: z.string().min(1), where: z.string().min(1), equals: z.string().min(1) }).strict()]) }).strict()).describe('The counts a snapshot records, in order: a number that is always 0 (what this app does not track), or how many of a list have a field equal to a value (`in`: `comments`, `where`: `state`).'),
+        restore_feature: FeatureId.describe('The switch that makes restoring wait for an approval. It must be off by default.'),
+        published_status: z.string().min(1).describe('The status a text has once the last kind of snapshot was made of it.'),
+        keep_on_restore: z.array(z.string().min(1)).describe('Fields of the working text that a restore leaves as they are (the conversation, not the text).'),
+      })
+      .strict(),
+    queue: z.object({ read_only: z.array(z.string().min(1)).describe('Calls that only read: they never wait.') }).strict(),
+    feature_keys: z
+      .record(z.string().min(1), z.object({ features: z.array(FeatureId).min(1), omit_zero_budgets: z.boolean().optional().describe('A budget at 0 means "none", and is left out of the permissions.') }).strict())
+      .describe('Where the features are kept: each key holds one object of the features listed for it.'),
+  })
+  .strict()
+
 export const AppDesign = z
   .object({
     design_version: z.literal('0.1'),
@@ -531,6 +600,7 @@ export const AppDesign = z
     goals: Goals.optional().describe('The goal tree.'),
     turn: z.record(Ident, Turn).optional().describe('The stage order of a turn.'),
     commands: Commands.optional().describe('The command table, first run, provider setup and consent.'),
+    texts: Texts.optional().describe('A store of texts with suggestions, comments and saved versions (Write\'s articles).'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
     judgements: z.record(Ident, Judgement).optional(),
@@ -560,6 +630,7 @@ export type DesignGoals = z.infer<typeof Goals>
 export type DesignTurn = z.infer<typeof Turn>
 export type DesignTurnStage = z.infer<typeof TurnStage>
 export type DesignCommands = z.infer<typeof Commands>
+export type DesignTexts = z.infer<typeof Texts>
 export type DesignCommandRow = z.infer<typeof CommandRow>
 export type DesignKeyProvider = z.infer<typeof KeyProviderDef>
 export type DesignMoveDecision = z.infer<typeof MoveDecision>

@@ -50,6 +50,12 @@ export const LAYERS = {
     name: '@buildaharness/app-generator',
     mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node', 'packages/doc-triage-reference'],
   },
+  // Proofs by construction (step G): each test runs one area of an Aielia app twice, once through its hand-written code and once
+  // through a project generated from a design, and compares them. Test-only, so it may import both sides. Nothing imports it.
+  'packages/proofs': {
+    name: null,
+    mayImport: ['spec', 'packages/harness', 'packages/runtime', 'packages/nodes', 'packages/app-node', 'packages/aielia', 'packages/app-generator'],
+  },
   // Writes framework exports from an app design file: lowers each action's flow to node types the compilers handle, then compiles it. It
   // reads the design format (spec), the part descriptions and node contract (nodes), the parts the steps call (runtime) and the compilers.
   // Its bundled host also imports app-node, which only the export's own build resolves. Nothing imports it.

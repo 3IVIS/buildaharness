@@ -15,6 +15,7 @@ import { loopFiles } from './emit-loops.js'
 import { memoryFiles } from './emit-memory.js'
 import { planFiles } from './emit-plans.js'
 import { goalFiles } from './emit-goals.js'
+import { textsFiles } from './emit-write.js'
 import { turnFiles } from './emit-turn.js'
 import { commandFiles } from './emit-commands.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
@@ -143,6 +144,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   for (const f of memoryFiles(d, header)) add(f.path, f.content)
   for (const f of planFiles(d, header)) add(f.path, f.content)
   for (const f of goalFiles(d, header)) add(f.path, f.content)
+  for (const f of textsFiles(d, header)) add(f.path, f.content)
   for (const f of turnFiles(d, header)) add(f.path, f.content)
   for (const f of commandFiles(d, header)) add(f.path, f.content)
   for (const j of m.judgements.values()) add(`src/judgements/${j.file}.ts`, judgementFile(j, header))

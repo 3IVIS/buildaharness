@@ -1,0 +1,81 @@
+{
+  "design_version": "0.1",
+  "identity": { "id": "write-proof", "name": "Write proof", "version": "0.1.0", "envPrefix": "WRITEPROOF" },
+  "settings": { "label": { "type": "string", "default": "write" } },
+  "features": [
+    { "id": "captureChat", "description": "Read each message for reviewer comments, decisions and corrections.", "kind": "switch", "default": true, "who": "user" },
+    { "id": "autoCheck", "description": "Run the claim check and the effects check on its own after the writer stops typing.", "kind": "switch", "default": false, "who": "user", "caution": "It spends your money without being asked." },
+    { "id": "recheckBeforePublish", "description": "Read the web sources again just before publishing and say which changed or could not be reached.", "kind": "switch", "default": true, "who": "user" },
+    { "id": "spendCapUsd", "description": "Stop all model calls once this much has been spent, in US dollars. 0 means no cap.", "kind": "budget", "default": 0, "min": 0, "max": 1000000, "who": "user" },
+    { "id": "restoreNeedsApproval", "description": "Restoring an earlier version waits for an approval that shows what will be replaced.", "kind": "switch", "default": false, "who": "user" }
+  ],
+  "records": { "articles": { "persist": true } },
+  "texts": {
+    "store": "articles",
+    "noun": "article",
+    "id_prefix": "a-",
+    "stored_at": { "record": "writer:article:{id}", "index": "writer:index", "setting": "writer:setting:{key}" },
+    "format": {
+      "name": "metadata file",
+      "version": 1,
+      "field": "formatVersion",
+      "strings": ["id", "title", "status"],
+      "lists": ["sections", "claims", "sources", "links", "comments", "corrections", "suggestions"],
+      "defaults": { "ideas": [] },
+      "initial": { "status": "drafting", "sections": [], "claims": [], "sources": [], "links": [], "comments": [], "corrections": [], "suggestions": [], "ideas": [] }
+    },
+    "files": { "text": "article.md", "meta": "article.meta.json", "versions": "versions/{n}.json" },
+    "keys": {
+      "meta": ["formatVersion", "id", "title", "name", "status", "sections", "claims", "sources", "links", "comments", "corrections", "suggestions", "ideas", "scratchpad", "brief", "style"],
+      "meta.sections[]": ["id", "heading", "level", "order", "parentId", "purpose", "span", "review"],
+      "meta.sections[].span": ["start", "end"],
+      "meta.sections[].review": ["state", "reason", "setBy", "at"],
+      "meta.comments[]": ["id", "articleId", "label", "reviewer", "text", "state", "decision", "conflictsWith", "origin", "anchor", "span", "outdated", "suggestionId", "capturedAt"],
+      "meta.comments[].anchor": ["type", "id"],
+      "meta.comments[].span": ["start", "end", "quote"],
+      "meta.corrections[]": ["id", "articleId", "kind", "trust", "note", "supersedes", "capturedAt"],
+      "meta.suggestions[]": ["id", "span", "replacement", "reason", "proposedBy", "model", "ideaIds", "commentIds", "sectionIds", "state", "createdAt"],
+      "meta.suggestions[].span": ["start", "end", "quote"],
+      "snapshot": ["kind", "label", "at", "markdown", "meta", "readiness"],
+      "snapshot.readiness": ["unsourcedFactualClaims", "staleOrUnsupportedClaims", "openComments", "sectionsNeedingReview"]
+    },
+    "sections": { "from": "headings" },
+    "comments": { "id": "wc{n}@{id}", "origin": "writer" },
+    "suggestions": { "id_prefix": "sg", "noun": "suggestion" },
+    "snapshots": {
+      "kinds": ["checkpoint", "published"],
+      "retention": [
+        { "kind": "checkpoint", "not_label": "Autosaved", "max": 20 },
+        { "kind": "checkpoint", "label": "Autosaved", "max": 30 }
+      ],
+      "labels": {
+        "saved": "Saved by you",
+        "before_large_change": "Before a large change",
+        "before_accept": "Before accepting a suggested change",
+        "before_restore": "Before restoring an earlier version"
+      },
+      "readiness": [
+        { "key": "unsourcedFactualClaims", "count": 0 },
+        { "key": "staleOrUnsupportedClaims", "count": 0 },
+        { "key": "openComments", "count": { "in": "comments", "where": "state", "equals": "open" } },
+        { "key": "sectionsNeedingReview", "count": { "in": "sections", "where": "review.state", "equals": "needs_review" } }
+      ],
+      "restore_feature": "restoreNeedsApproval",
+      "published_status": "published",
+      "keep_on_restore": ["comments", "corrections"]
+    },
+    "queue": { "read_only": ["get", "list", "history", "getVersion", "permissions"] },
+    "feature_keys": {
+      "writer:permissions": { "features": ["captureChat", "autoCheck", "recheckBeforePublish", "spendCapUsd"], "omit_zero_budgets": true },
+      "writer:features": { "features": ["restoreNeedsApproval"] }
+    }
+  },
+  "actions": {},
+  "custom_actions": {
+    "show-text": {
+      "description": "Show the title and the words of one text.",
+      "input": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "title": { "type": "string" } } }
+    }
+  }
+}
