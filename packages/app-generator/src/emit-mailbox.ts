@@ -13,9 +13,10 @@ export const mailboxPorts = (d: Pick<AppDesign, 'ports'>): [string, DesignMailbo
 export function mailboxesFile(d: Pick<AppDesign, 'ports'>, header: string): string {
   const code = new Lines()
   const exceptKinds = mailboxPorts(d).some(([, p]) => p.all_folders_except !== undefined)
+  const listWithheld = mailboxPorts(d).some(([, p]) => p.list_withheld)
   code.push('/** What the design says about one mailbox. */')
   code.block('export interface MailboxDef {', () => {
-    code.push('readonly route: string', 'readonly readSetting: string', 'readonly excludeFolders: readonly string[]', 'readonly excludeSenders: readonly string[]', 'readonly folder?: string', ...(exceptKinds ? ["readonly exceptKinds?: readonly ('sent' | 'drafts' | 'trash' | 'junk')[]"] : []), 'readonly windowDays?: number', 'readonly maxThreads?: number')
+    code.push('readonly route: string', 'readonly readSetting: string', 'readonly excludeFolders: readonly string[]', 'readonly excludeSenders: readonly string[]', 'readonly folder?: string', ...(exceptKinds ? ["readonly exceptKinds?: readonly ('sent' | 'drafts' | 'trash' | 'junk')[]"] : []), ...(listWithheld ? ['readonly listWithheld?: boolean'] : []), 'readonly windowDays?: number', 'readonly maxThreads?: number')
   })
   code.blank()
   code.push('/** What the design says about each mailbox. The setting named here must be on before a model reads any mail from it. */')
@@ -28,6 +29,7 @@ export function mailboxesFile(d: Pick<AppDesign, 'ports'>, header: string): stri
         `excludeSenders: [${(p.exclude_senders ?? []).map(str).join(', ')}]`,
         ...(p.folder ? [`folder: ${str(p.folder)}`] : []),
         ...(p.all_folders_except ? [`exceptKinds: [${p.all_folders_except.map(str).join(', ')}]`] : []),
+        ...(p.list_withheld ? ['listWithheld: true'] : []),
         ...(p.window_days !== undefined ? [`windowDays: ${p.window_days}`] : []),
         ...(p.maxThreads !== undefined ? [`maxThreads: ${p.maxThreads}`] : []),
       ]
@@ -52,7 +54,8 @@ export function mailboxesFile(d: Pick<AppDesign, 'ports'>, header: string): stri
     code.push('const provider = host.provider(name, def.route)')
     code.push('const account = { ...provider.account, aieliaMayRead: mayRead, excludedFolders: [...def.excludeFolders], excludedSenders: [...def.excludeSenders] }')
     code.push('const source = { ...mailSourceOf(provider), account }')
-    code.push(exceptKinds ? 'const inner = mailThreadSource(source, { folderId: def.folder, ...(def.exceptKinds ? { exceptKinds: def.exceptKinds } : {}) })' : 'const inner = mailThreadSource(source, { folderId: def.folder })')
+    const extra = [...(exceptKinds ? ['...(def.exceptKinds ? { exceptKinds: def.exceptKinds } : {})'] : []), ...(listWithheld ? ['...(def.listWithheld ? { listWithheld: true } : {})'] : [])]
+    code.push(`const inner = mailThreadSource(source, { folderId: def.folder${extra.map((e) => `, ${e}`).join('')} })`)
     code.push('const windowStart = (): string | undefined => (def.windowDays !== undefined ? new Date(now() - def.windowDays * 86_400_000).toISOString() : undefined)')
     code.block('return {', () => {
       code.push('...inner,', 'mail: source,')

@@ -204,6 +204,7 @@ const MailboxPort = z
     exclude_senders: z.array(z.string().min(1)).optional().describe('Sender addresses, or `@domain` for a whole domain, whose mail no model may read.'),
     folder: z.string().min(1).optional().describe('The folder judged by default. Default: the inbox.'),
     all_folders_except: z.array(z.enum(['sent', 'drafts', 'trash', 'junk'])).min(1).optional().describe('Read every folder except those of these kinds, instead of one `folder`. A thread in two folders is listed once. Refused by exports.'),
+    list_withheld: z.boolean().optional().describe('List the threads the privacy gate withholds too (they still reach no model). For a judgement with `chunk_before_render`, which cuts the listing into batches before the withheld are dropped, as Aielia\'s catch-up does. Refused by exports.'),
     window_days: z.number().int().positive().optional().describe('Only mail from this many days back is listed.'),
     maxThreads: z.number().int().positive().optional().describe('Threads in one listing.'),
   })
@@ -229,6 +230,7 @@ const Judgement = z
   .object({
     system: z.string().min(1).describe('The instructions. The generator adds the text that says what outside-content tags mean, unless `own_untrusted_notice` is true.'),
     own_untrusted_notice: z.boolean().optional().describe('The `system` text already says what the `<untrusted_external_content>` tags mean, so the generator adds nothing after it. Refused by exports.'),
+    chunk_before_render: z.boolean().optional().describe('Mail judgement: cut the listing into batches of `batch_size` first and drop withheld threads from each batch afterwards (Aielia: 16 asked, then 4), instead of batching only the readable threads. Pair it with the port\'s `list_withheld`. Refused by exports.'),
     source: z.object({ port: Ident }).strict().describe('The folder port whose documents are judged. They reach the model wrapped, never raw.'),
     records: Ident.describe('The record store that keeps the answers.'),
     list_key: Ident.describe('The answer is {"<list_key>": [entry, ...]}.'),
@@ -337,6 +339,7 @@ const WriteDecision = z
     pending_dir: z.string().min(1).optional().describe('Where held actions are kept, relative to the workspace. Default `.pending-actions`.'),
     undo_dir: z.string().min(1).optional().describe('Where the undo entries are kept, relative to the workspace. Default `.undo-log`.'),
     preview: z.enum(['diff', 'content']).optional().describe('`diff` (default): an existing file is shown as a diff of the lines that change. `content`: the new text.'),
+    result: z.object({ lines_ignore_final_newline: z.boolean().optional().describe('The line count in the words the model reads after the write ignores the final newline.') }).strict().optional().describe('The words the model reads after the write was carried out.'),
   })
   .strict()
 
@@ -347,6 +350,17 @@ const ShellDecision = z
     needs: z.literal('approval'),
     hook: Ident.describe('The function the app supplies to run the command: `(command, cwd) => { output, exitCode, timedOut }`.'),
     pending_dir: z.string().min(1).optional(),
+    result: z
+      .object({
+        status: z.string().min(1).describe('The first line of what the model reads: `{command}`, `{exit_code}`, `{timed_out}` and `{duration}` are replaced (the last two by their words below, or nothing).'),
+        timed_out: z.string().optional().describe('The words for `{timed_out}` when the command timed out.'),
+        duration: z.string().optional().describe('The words for `{duration}` (`{time}` is the run time, `12 ms` or `1.5 s`). Without them the time is not told.'),
+        no_output: z.string().optional().describe('What stands for an empty output. Default: nothing.'),
+        untrusted: z.boolean().optional().describe('The output is outside content: it is wrapped as such, and checked by the app\'s `injection` port when it gives one.'),
+      })
+      .strict()
+      .optional()
+      .describe('The words the model reads after the command was carried out. Without them: a fixed line and the raw output.'),
   })
   .strict()
 
@@ -357,6 +371,7 @@ const EmailDecision = z
     needs: z.literal('approval'),
     hook: Ident.describe('The function the app supplies to send the message: `({ to, subject, body, cc?, bcc? }) => result`.'),
     pending_dir: z.string().min(1).optional(),
+    result: z.object({ line: z.string().min(1).describe('The words the model reads after the message was sent: `{to}` and `{subject}` are replaced.') }).strict().optional().describe('The words the model reads after the message was sent. Without them: a fixed line.'),
   })
   .strict()
 
@@ -466,6 +481,7 @@ const Memory = z
     store: Ident.describe('A `records` store with `persist: true` that holds the facts. The app gives a settings-style store for it.'),
     write_mode: z.enum(['auto', 'staged', 'user_only']).optional().describe('Default `staged`: a fact a model infers waits for a person unless it is stated outright.'),
     write_mode_feature: FeatureId.optional().describe('A mode feature (choices auto, staged, user_only) that overrides `write_mode` while it is set.'),
+    feature: FeatureId.optional().describe('A switch feature that turns the whole memory on: while it is off a turn neither shows the model the facts nor keeps any. Absent: memory is always on.'),
     write_gate: OnOrFeature.optional().describe('Check each model-inferred fact for secrets and instructions before it is kept. Default off, as in the memory flags.'),
     budget_chars: z.number().int().min(200).max(100000).optional().describe('The most characters of the facts block. Default 4000.'),
     audit_log: OnOrFeature.optional().describe('Record every change with its pre-image, for undo. Default off.'),
@@ -480,8 +496,37 @@ const Memory = z
       .describe('Fields a stored fact carries besides the shared core\'s (Aielia\'s `category`, `origin`, `sourceTurn`).'),
     project_scope: z.object({ category: z.string().min(1) }).strict().optional().describe('Facts of this category belong to the project the app is in (`ports.project()`), and only those of the current project and the global ones are shown to the model.'),
     supersession: z.literal('in_turn').optional().describe('A fact the turn states with a key: restating a live value of the same key and project is kept once, a fact that waits for a person retires nothing, and a replaced value is also removed from the session\'s own list.'),
-    digest: z.object({ feature: FeatureId, ships_on: z.boolean().optional().describe('The owner decided it ships on (Aielia\'s episodic digest): the switch may be on by default.') }).strict().optional().describe('Session digests at the end of a conversation, behind a switch that is off by default.'),
-    reviewer: z.object({ feature: FeatureId, every: z.number().int().min(1).max(100).optional(), ships_on: z.boolean().optional().describe('The owner decided it ships on: the switch may be on by default.') }).strict().optional().describe('A post-turn reviewer that proposes memory changes every `every` turns, behind a switch that is off by default.'),
+    digest: z
+      .object({
+        feature: FeatureId,
+        ships_on: z.boolean().optional().describe('The owner decided it ships on (Aielia\'s episodic digest): the switch may be on by default.'),
+        session_edge: z.boolean().optional().describe('The generated `createMemoryWriters` writes the conversation\'s digest at the end of a conversation (`writeSessionDigest`: one bounded call, skipped without a user message or while memory is off, fails open) and ends its identity (`endConversation`).'),
+        flush: z.boolean().optional().describe('The writers also have `flushBeforeCompaction`: with the messages a fold is about to drop, one call extracts candidate facts and a digest delta; the facts are judged with the gate forced on and wait in the pending queue (never kept at once). Needs `session_edge`; the turn calls it when `guard.history.flush` is set.'),
+      })
+      .strict()
+      .optional()
+      .describe('Session digests at the end of a conversation, behind a switch that is off by default.'),
+    reviewer: z
+      .object({
+        feature: FeatureId,
+        every: z.number().int().min(1).max(100).optional(),
+        ships_on: z.boolean().optional().describe('The owner decided it ships on: the switch may be on by default.'),
+        staging: z.boolean().optional().describe('The generated `createMemoryReviewer` is the shared reviewer over the memory: its proposals are staged (an upsert goes through the write route as writer `reviewer`, a retire of a model-inferred fact waits for a person, an op the verifier called unsupported is kept for the session only), and a turn counts toward the trigger when `guard.review` is set.'),
+      })
+      .strict()
+      .optional()
+      .describe('A post-turn reviewer that proposes memory changes every `every` turns, behind a switch that is off by default.'),
+  })
+  .strict()
+
+/**
+ * A conversation kept as a transcript with a searchable index (`parts.transcript_index`): each message is also written as its own record
+ * `transcript-msg:<session>:<n>` (the layout Aielia writes), so a search finds the one message that matched.
+ */
+const Transcript = z
+  .object({
+    store: Ident.describe('A `records` store with `persist: true` that holds the conversations. The app gives a memory adapter (get, set, search) for it.'),
+    backfill: z.boolean().optional().describe('The generated `createTranscript` has `backfill`: it indexes conversations kept before the index existed, once per store.'),
   })
   .strict()
 
@@ -599,6 +644,7 @@ const TurnGuard = z
       .optional()
       .describe('A reply the audit flags is corrected once by running the turn again with a nudge, carrying the classification over. Needs the turn\'s `audit`.'),
     next_steps: FeatureId.optional().describe('A switch that adds up to three proposed next steps (one bounded model call) to a finished turn.'),
+    review: z.boolean().optional().describe('After a delivered reply, the app\'s `review` port is called (not awaited, fail-open): the memory reviewer counts the turn and starts a review every N turns without a memory write. Needs `memory.reviewer.staging`.'),
     history: z
       .object({
         max_messages: z.number().int().min(2).max(10000).optional().describe('The conversation is folded once it has more messages than this. Default 40.'),
@@ -607,6 +653,8 @@ const TurnGuard = z
         preview_chars: z.number().int().min(10).max(10000).optional().describe('The characters kept of each older message when it is folded without a summarizer. Default 200.'),
         max_summary_chars: z.number().int().min(100).max(1000000).optional().describe('The most characters of the summary; the oldest lines go first. Default 8000.'),
         semantic: FeatureId.optional().describe('A switch that has the app\'s `summarize` port write the summary of the folded part instead of cutting each message to a preview.'),
+        summarizer: z.literal('model').optional().describe('With `semantic`: when the app gives no `summarize` port, the summary is written by the shared model summariser (`parts.transcript_index`): one bounded call with the older messages as JSON; any failure cuts each message to a preview. The turn needs a model (`classifier` or `audit`).'),
+        flush: z.boolean().optional().describe('Before a fold, the app\'s `flush` port is called with exactly the messages about to be dropped (fail-open), when the memory has a digest with `flush`. A fold already summarised is not flushed again.'),
       })
       .strict()
       .optional()
@@ -638,7 +686,27 @@ const Harness = z
     description: z.string().min(1).optional(),
     checkpoint: z.object({ records: Ident.describe('A `records` store with `persist: true` for the run\'s checkpoint and its resume attempts.') }).strict(),
     max_steps: z.number().int().min(1).max(100).optional().describe('Default 15.'),
+    recovery: z.boolean().optional().describe('A run that a crash left behind can be looked at (`status`: whether a checkpoint exists, how many resumes failed) and dropped (`clear`); a discarded checkpoint is reported to the app (`onDiscarded`).'),
     layers: z.record(Ident, HarnessLayer).describe('The layers, by name, in the order their options are assembled.'),
+  })
+  .strict()
+
+/**
+ * Messages that arrive while a turn runs and the goal a message belongs to (`parts.goal_tree`, `parts.scope_urgency`): a message sent mid-turn is
+ * accepted at once and judged (one model call each) as a note for the answer being made, or a follow-up turn, a new goal or a cancel; a goal
+ * thread is found for each message first. Needs the design's `goals`.
+ */
+const TurnSteering = z
+  .object({
+    note: z.string().min(1).describe('The words put before the notes in the message the model reads: what a message sent while it worked was, and what to do with it. The notes follow, one `- ` line each.'),
+    goal_identity: z.boolean().optional().describe('The `goals` stage first finds which open goal the message continues (one model call, none when no goal is open) and gives it focus, or starts a goal for it.'),
+  })
+  .strict()
+
+/** A check of the finished reply against what the tools returned (`parts.reply_grounding`): one model call, never a harness layer. */
+const TurnGrounding = z
+  .object({
+    feature: FeatureId.optional().describe('A switch that turns the check on. Without it the check always runs when a source was read.'),
   })
   .strict()
 
@@ -652,6 +720,7 @@ const Turn = z
         intents: z.array(Ident).min(1).describe('The intents it may answer with.'),
         facts: z.boolean().optional().describe('The answer also carries the lasting facts the message states (`statesDurableFacts`); the `memory` stage keeps them through the memory write route. Needs the design\'s `memory`.'),
         fact_keys: z.boolean().optional().describe('Each fact may carry a `key`, a short stable name for a single-valued attribute, so a later value replaces it. Needs `facts`.'),
+        fact_evidence: z.boolean().optional().describe('Each fact may carry `evidence`, the person\'s own words it rests on; it is kept with the fact. Needs `facts`.'),
         judgements: z.array(ClassifierJudgement).max(40).optional().describe('The other fields of the answer, read by one set of rules (see `parts.intent_classifier`).'),
         context: z.array(ClassifierContextNote).max(6).optional().describe('Notes added to the prompt after its system text, in this order: the first is the context line, the others follow it.'),
         constraints: z
@@ -679,6 +748,8 @@ const Turn = z
     gate: TurnGate.optional(),
     system_blocks: z.array(SystemBlock).max(12).optional().describe('The pieces of the text the model is told besides the loop\'s own instructions, in order; the `memory` stage builds them.'),
     guard: TurnGuard.optional(),
+    steering: TurnSteering.optional(),
+    grounding: TurnGrounding.optional().describe('Used by a stage `grounding`: the reply is compared with what the loop\'s tools returned.'),
     stages: z.array(TurnStage).min(1),
   })
   .strict()
@@ -728,6 +799,18 @@ const FirstRun = z
   })
   .strict()
 
+/**
+ * The chat app's entry point: the generator writes `src/chat.ts` (runs the named turn: `ask`, and carries a held call on after a yes or no),
+ * the actions `ask`, `approve`, `decline` (and `confirm-fact`, `reject-fact` with a `memory`) over it, the command line for them, and a stub
+ * `src/chat-hooks.ts` for the app's own tool bodies. Needs the design's `model` (the capped client) and a `turn`.
+ */
+const ChatApp = z
+  .object({
+    turn: Ident.describe('The turn `ask` runs: a key of `turn`.'),
+    workspace_setting: Ident.optional().describe('The folder setting a held file write or shell command works in. Needed when the design has a decision of kind write or shell.'),
+  })
+  .strict()
+
 /** The commands a person types, which surface handles each, the first run with provider setup, and the terms a person accepts once. */
 const Commands = z
   .object({
@@ -736,6 +819,43 @@ const Commands = z
     providers: z.array(KeyProviderDef).min(1).optional(),
     first_run: FirstRun.optional(),
     consent: z.object({ version: z.string().min(1).describe('The version of the terms. A new version asks once more.') }).strict().optional(),
+  })
+  .strict()
+
+const FieldItem = z
+  .object({
+    type: z.enum(['string', 'number', 'integer', 'boolean', 'enum', 'literal', 'list', 'map', 'object', 'any']).describe('string, number, integer (a whole number), boolean; enum (one of `values`); literal (the one value in `values`); list and map (their elements are `of`); object (a record kind named by `ref`); any (not checked).'),
+    values: z.array(z.string()).min(1).optional().describe('enum: the allowed words. literal: the one word.'),
+    min: z.number().optional().describe('number and integer: the lowest value, inclusive.'),
+    max: z.number().optional().describe('number and integer: the highest value, inclusive.'),
+    ref: Ident.optional().describe('object: the name of the record kind in `texts.schema.records`.'),
+  })
+  .strict()
+
+const FieldType = FieldItem.extend({
+  of: FieldItem.optional().describe('list: the type of an element. map: the type of a value (the keys are text).'),
+  optional: z.boolean().optional().describe('A missing field is fine.'),
+  default: z.unknown().optional().describe('A missing field is filled with this.'),
+}).strict()
+
+/**
+ * The fields a stored record must have (`parts.record_fields`), so a damaged record is refused when a text is read, with the same words a
+ * zod schema gives (`Required`, `Expected string, received number`, `Invalid enum value. Expected 'a' | 'b', received 'z'`).
+ */
+const TextSchema = z
+  .object({
+    meta: Ident.describe('The record kind the metadata file is. When it is given, the metadata is checked by it, in place of `format.strings` and `format.lists`.'),
+    records: z
+      .record(
+        Ident,
+        z
+          .object({
+            fields: z.record(z.string().min(1), FieldType).describe('The fields in the order they are checked and kept.'),
+            unknown: z.enum(['strip', 'keep', 'reject']).optional().describe('A field the kind does not name: strip (leave it out; the default), keep, or reject (the record is refused).'),
+          })
+          .strict(),
+      )
+      .describe('The record kinds, by name.'),
   })
   .strict()
 
@@ -862,6 +982,7 @@ const Texts = z
     feature_keys: z
       .record(z.string().min(1), z.object({ features: z.array(FeatureId).min(1), omit_zero_budgets: z.boolean().optional().describe('A budget at 0 means "none", and is left out of the permissions.') }).strict())
       .describe('Where the features are kept: each key holds one object of the features listed for it.'),
+    schema: TextSchema.optional().describe('The fields of the stored records (claims, sources, links, ideas, brief, style ...): a text whose metadata does not fit is refused when read, with the reason a zod schema gives.'),
   })
   .strict()
 
@@ -875,11 +996,13 @@ export const AppDesign = z
     tools: ToolsSection.optional().describe('The tools the model may call: each one\'s effect, harness class and approval.'),
     loops: z.record(Ident, Loop).optional().describe('Tool-calling loops over the declared tools.'),
     memory: Memory.optional().describe('Fact memory: store, write mode, write gate, budget, audit log.'),
+    transcript: Transcript.optional().describe('The conversation with a searchable message index (Aielia\'s `transcript-msg:` records) and a history port for the turn\'s guard.'),
     plans: Plans.optional().describe('Durable plans with approval.'),
     goals: Goals.optional().describe('The goal tree.'),
     harness: Harness.optional().describe('The harness a turn runs through: the layers, the switches that wire them, the checkpoint.'),
     turn: z.record(Ident, Turn).optional().describe('The stage order of a turn.'),
     commands: Commands.optional().describe('The command table, first run, provider setup and consent.'),
+    chat_app: ChatApp.optional().describe('The chat app\'s entry point: `ask`, held calls answered, memory confirm and reject, generated over the turn.'),
     texts: Texts.optional().describe('A store of texts with suggestions, comments and saved versions (Write\'s articles).'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
@@ -905,6 +1028,8 @@ export type DesignDecision = z.infer<typeof Decision>
 export type DesignTool = z.infer<typeof Tool>
 export type DesignLoop = z.infer<typeof Loop>
 export type DesignMemory = z.infer<typeof Memory>
+export type DesignTranscript = z.infer<typeof Transcript>
+export type DesignChatApp = z.infer<typeof ChatApp>
 export type DesignPlans = z.infer<typeof Plans>
 export type DesignGoals = z.infer<typeof Goals>
 export type DesignHarness = z.infer<typeof Harness>

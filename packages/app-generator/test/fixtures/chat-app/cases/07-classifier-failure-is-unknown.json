@@ -1,0 +1,38 @@
+{
+  "case_version": "0.1",
+  "name": "classifier failure gives UNKNOWN risk and needs approval",
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "fail": "classifier down"
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "Hello."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "hi"
+      }
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "Hello.",
+        "risk": "UNKNOWN",
+        "approvalRequired": "true"
+      }
+    ]
+  }
+}

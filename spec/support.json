@@ -190,6 +190,7 @@
     "parts.tool_args": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.intent_classifier": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.reply_audit": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.reply_grounding": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.turn_sequencer": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.turn_guard": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.harness_options": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
@@ -239,7 +240,9 @@
     "parts.text_sections": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.id_migration": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.version_change": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
-    "parts.quoted_records": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" }
+    "parts.quoted_records": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.record_fields": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.transcript_index": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" }
   },
   "part_cases": {
     "parts.documents": { "langgraph": "adapter/tests/test_export_app_design.py", "crewai": "adapter/tests/test_export_app_design.py", "mastra": "adapter/tests/test_export_app_design_mastra.py", "microsoft_agent_framework": "adapter/tests/test_export_app_design.py" },

@@ -153,6 +153,25 @@ export async function carryOn(def: LoopDef, pendingActionId: string, outcome: st
   return drive(def, messages, [...kept.sources], ports, extras, true)
 }`
 
+/**
+ * CORE, with the one change a design needs when a tool of a loop waits for a feature (`enabled_by`): a tool that is not offered is not a tool
+ * the loop has. A call to it is refused (the model is told it is unknown) and never staged for approval; a design without such a tool gets CORE as it is.
+ */
+function coreFor(d: Pick<AppDesign, 'loops' | 'tools'>): string {
+  const tools = d.tools ?? {}
+  if (!Object.values(d.loops ?? {}).some((l) => l.tools.some((t) => tools[t]?.enabled_by))) return CORE
+  let core = CORE
+  const swap = (from: string, to: string): void => {
+    if (!core.includes(from)) throw new Error(`loops core changed: ${from.slice(0, 60)}`)
+    core = core.replace(from, to)
+  }
+  swap("isDeclared: (name) => (def.tools as readonly string[]).includes(name),", 'isDeclared: (name) => tools.some((t) => t.name === name),')
+  swap('stageHeld(def, response, held, sources, extras.stage!)', 'stageHeld(def, response, held, sources, extras.stage!, tools)')
+  swap('messages: ChatMessage[], sources: LoopSource[], stage: StageCall): Promise<StageOutcome<LoopPaused> | undefined> {', 'messages: ChatMessage[], sources: LoopSource[], stage: StageCall, offered: readonly ToolDefinition[] = def.tools.map((t) => TOOL_DEFINITIONS[t])): Promise<StageOutcome<LoopPaused> | undefined> {')
+  swap("TOOL_STAGES[c.name as ToolName] !== undefined && (def.tools as readonly string[]).includes(c.name))", 'TOOL_STAGES[c.name as ToolName] !== undefined && offered.some((t) => t.name === c.name))')
+  return core
+}
+
 const loopName = (n: string): string => pascal(n)
 
 function loopCode(code: Lines, name: string, loop: DesignLoop, tools: Record<string, DesignTool>): void {
@@ -196,7 +215,7 @@ export function loopsFile(d: Pick<AppDesign, 'loops' | 'tools' | 'features'>, he
   })
   code.blank()
   code.push('/** Only what a loop reads of the features: a switch by id. */', 'interface FeatureSetLike {', `  featureOn(id: ${d.features?.some((f) => f.kind === 'switch') ? 'SwitchId' : 'never'}): boolean`, '}', '')
-  code.push(CORE, '')
+  code.push(coreFor(d), '')
   for (const [name, loop] of Object.entries(d.loops ?? {})) loopCode(code, name, loop, tools)
   const text = code.toString()
   return assemble(header, text, [
@@ -236,6 +255,7 @@ export function loopsTestFile(d: Pick<AppDesign, 'loops' | 'tools' | 'features'>
     const N = loopName(name)
     const plain = loop.tools.find((t) => !tools[t]?.stage && (tools[t]?.effect === 'read' || tools[t]?.effect === 'local') && !tools[t]?.enabled_by)
     const staged = loop.tools.find((t) => tools[t]?.stage)
+    const gatedStaged = staged !== undefined && tools[staged]?.enabled_by !== undefined
     const untrusted = loop.tools.find((t) => tools[t]?.output === 'untrusted' && !tools[t]?.stage && !tools[t]?.enabled_by)
     const ports = (extra = ''): string => `{ llm: model, tools: { ${loop.tools.map((t) => `${prop(t)}: ${t === plain ? 'seen(' + str(t) + ')' : body()}`).join(', ')} }, ${staged ? 'stage: staging(), ' : ''}${loop.pause ? 'pause: createMemorySettingsStore(), ' : ''}${extra}}`
     code.block(`describe(${str(`the loop ${name}`)}, () => {`, () => {
@@ -295,7 +315,7 @@ export function loopsTestFile(d: Pick<AppDesign, 'loops' | 'tools' | 'features'>
           code.push(
             'const pause = createMemorySettingsStore()',
             `const model = scriptedModel([{ when: { afterTool: false }, reply: { toolCalls: [{ id: 's1', name: ${str(staged)}, input: {} }] } }, { when: { afterTool: true }, reply: 'it was applied' }])`,
-            `const ports = { ...${ports()}, pause }`,
+            `const ports = { ...${ports(gatedStaged ? 'features: { featureOn: () => true }, ' : '')}, pause }`,
             `const paused = await run${N}Loop([{ role: 'user', content: 'do it' }], ports)`,
             `expect(paused).toMatchObject({ kind: 'needs_approval', pendingActionId: ${str(`held-${staged}`)} })`,
             "expect(paused).not.toHaveProperty('resume')",
@@ -305,6 +325,21 @@ export function loopsTestFile(d: Pick<AppDesign, 'loops' | 'tools' | 'features'>
             "expect(model.calls[1]!.messages.filter((m) => m.role === 'tool').map((m) => m.content)).toEqual(['applied'])",
             `expect(await pause.getSetting('loop-pending:${name}:held-${staged}')).toBeUndefined()`,
             `await expect(resume${N}Loop(${str(`held-${staged}`)}, 'again', ports)).rejects.toThrow(/no paused run/)`,
+          )
+        }, '})')
+      }
+      const gated = loop.tools.find((t) => tools[t]?.enabled_by)
+      if (gated) {
+        code.blank()
+        code.block(`it(${str(`a call of ${gated} while its feature is off is refused, never run or held for approval`)}, async () => {`, () => {
+          code.push(
+            'calls.length = 0',
+            `const model = scriptedModel([{ when: { afterTool: false }, reply: { toolCalls: [{ id: 'g1', name: ${str(gated)}, input: {} }] } }, { when: { afterTool: true }, reply: 'fine' }])`,
+            `const result = await run${N}Loop([{ role: 'user', content: 'go' }], ${ports('features: { featureOn: () => false }, ')})`,
+            "expect(result).toMatchObject({ kind: 'final', content: 'fine' })",
+            `expect((model.calls[0]!.tools ?? []).map((t) => t.name)).not.toContain(${str(gated)})`,
+            "expect(model.calls[1]!.messages.find((m) => m.role === 'tool')!.content).toMatch(/Unknown tool/)",
+            'expect(calls).toEqual([])',
           )
         }, '})')
       }

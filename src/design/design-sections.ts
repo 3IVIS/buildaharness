@@ -110,6 +110,15 @@ export const restorableDecisions = (d: Draft): string[] => {
   return Object.keys(s).filter((k) => isObject(s[k]) && ((s[k] as Obj).operation === 'organise' || (s[k] as Obj).operation === 'junk_move'))
 }
 
+/** `restore.of` is one decision name or a list of them (one restore covering several): why a value is not one, or null. */
+const restoreOfProblem = (d: Draft, v: unknown): string | null => {
+  const ok = restorableDecisions(d)
+  const names = Array.isArray(v) ? v : [v]
+  if (Array.isArray(v) && (v.length === 0 || new Set(v).size !== v.length)) return 'List each decision to put back once.'
+  const bad = names.find((n) => typeof n !== 'string' || !ok.includes(n))
+  return bad === undefined ? null : `"${String(bad)}" is not an organise or junk_move decision.`
+}
+
 /** Boolean settings that do not default to on: a send setting must start off. A mailbox's read setting is not offered: reading is not sending. */
 export const offByDefaultSettings = (d: Draft): string[] => {
   const s = sectionOf(d, 'settings') ?? {}
@@ -512,7 +521,7 @@ export function explainSectionRefusal(state: DesignState, action: { type: string
         case 'irreversible':
           return only(['organise', 'junk_move'], 'Irreversible') ?? (v === undefined || typeof v === 'boolean' ? null : 'Irreversible is yes or no.')
         case 'of':
-          return only(['restore'], 'The decision to put back') ?? (typeof v === 'string' && restorableDecisions(d).includes(v) ? null : `"${String(v)}" is not an organise or junk_move decision.`)
+          return only(['restore'], 'The decision to put back') ?? restoreOfProblem(d, v)
         default:
           return `"${String((a as { field: unknown }).field)}" is not a field of a mail decision.`
       }

@@ -13,6 +13,7 @@ import { mailDecisionsFile } from './emit-mail-decisions.js'
 import { toolsFile } from './emit-tools.js'
 import { loopFiles } from './emit-loops.js'
 import { memoryFiles } from './emit-memory.js'
+import { transcriptFiles } from './emit-transcript.js'
 import { planFiles } from './emit-plans.js'
 import { goalFiles } from './emit-goals.js'
 import { textsFiles } from './emit-write.js'
@@ -20,6 +21,7 @@ import { turnFiles } from './emit-turn.js'
 import { chatApprovalFiles } from './emit-tools.js'
 import { harnessFiles } from './emit-harness.js'
 import { commandFiles } from './emit-commands.js'
+import { chatActionNames, chatActions, chatFiles } from './emit-app.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
 import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vitestConfig } from './emit-project.js'
 import { appTestFile, casesTestFile, cliTestFile } from './emit-tests.js'
@@ -83,8 +85,8 @@ function checkCases(m: ReturnType<typeof buildModel>, cases: readonly CaseFile[]
     try {
       const parsed = parseCase(c.text)
       parsed.steps.forEach((step, i) => {
-        if ('run' in step && !m.d.actions[step.run] && !m.d.custom_actions?.[step.run]) issues.push({ path: `${at}.steps[${i}].run`, message: `"${step.run}" is not an action of the design` })
-        if ('decide' in step && !m.hasDecisions) issues.push({ path: `${at}.steps[${i}].decide`, message: 'the design has no decision to answer' })
+        if ('run' in step && !m.d.actions[step.run] && !m.d.custom_actions?.[step.run] && !chatActionNames(m.d).includes(step.run)) issues.push({ path: `${at}.steps[${i}].run`, message: `"${step.run}" is not an action of the design` })
+        if ('decide' in step && !m.hasDecisions && !chatActionNames(m.d).some((n) => n === 'approve' || n === 'confirm-fact')) issues.push({ path: `${at}.steps[${i}].decide`, message: 'the design has no decision to answer' })
       })
     } catch (e) {
       issues.push({ path: at, message: e instanceof Error ? e.message : String(e) })
@@ -103,8 +105,14 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (!result.ok) throw new GeneratorError('The design is not valid:', result.issues)
   const noTemplate = missingTemplates(result.design, catalogue)
   if (noTemplate.length) throw new GeneratorError('The design cannot be generated:', noTemplate)
-  const m = buildModel(result.design)
-  refuseWhatCannotBeGenerated(m)
+  let m: ReturnType<typeof buildModel>
+  try {
+    m = buildModel(result.design)
+    refuseWhatCannotBeGenerated(m)
+  } catch (e) {
+    if (e instanceof GeneratorError) throw e
+    throw new GeneratorError('The generator failed on this design:', [{ path: 'design', message: `${e instanceof Error ? e.message : String(e)}. This is a fault of the generator, not of the design.` }])
+  }
 
   const d = m.d
   const cases = options.cases ?? []
@@ -119,11 +127,15 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   const designText = `${JSON.stringify(design, null, 2)}\n`
   const designSha = createHash('sha256').update(designText).digest('hex')
 
-  const actions: ActionCode[] = [
-    ...Object.entries(d.actions).map(([name, action]) => compileAction(m, name, action, header)),
-    ...Object.entries(d.custom_actions ?? {}).map(([name, action]) => compileCustom(name, action, header)),
-  ]
+  // A fault inside the generator is reported with the place in the design it was working on, never as a bare "cannot read properties".
+  let at = 'design'
+  const actions: ActionCode[] = []
   const files: GeneratedFile[] = []
+  try {
+  for (const [name, action] of Object.entries(d.actions)) actions.push((at = `actions.${name}`, compileAction(m, name, action, header)))
+  for (const [name, action] of Object.entries(d.custom_actions ?? {})) actions.push((at = `custom_actions.${name}`, compileCustom(name, action, header)))
+  at = 'chat_app'
+  actions.push(...chatActions(d, header))
   const add = (path: string, content: string): void => void files.push({ path, content })
 
   add('package.json', packageJson(m, designSha))
@@ -142,14 +154,23 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (m.hasFeatures) add('src/features.ts', featuresFile(m, header))
   if (mailboxPorts(d).length) add('src/mailboxes.ts', mailboxesFile(d, header))
   if (Object.keys(d.tools ?? {}).length) add('src/tools.ts', toolsFile(d, header))
+  at = 'loops'
   for (const f of loopFiles(d, header)) add(f.path, f.content)
   for (const f of chatApprovalFiles(d, header)) add(f.path, f.content)
+  at = 'harness'
   for (const f of harnessFiles(d, header)) add(f.path, f.content)
+  at = 'memory'
   for (const f of memoryFiles(d, header)) add(f.path, f.content)
+  for (const f of transcriptFiles(d, header)) add(f.path, f.content)
+  at = 'plans'
   for (const f of planFiles(d, header)) add(f.path, f.content)
+  at = 'goals'
   for (const f of goalFiles(d, header)) add(f.path, f.content)
+  at = 'texts'
   for (const f of textsFiles(d, header)) add(f.path, f.content)
+  at = 'turn'
   for (const f of turnFiles(d, header)) add(f.path, f.content)
+  at = 'commands'
   for (const f of commandFiles(d, header)) add(f.path, f.content)
   for (const j of m.judgements.values()) add(`src/judgements/${j.file}.ts`, judgementFile(j, header))
   for (const mv of m.moves.values()) add(`src/decisions/${mv.file}.ts`, moveFile(mv, header))
@@ -159,6 +180,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
     add(`src/${a.file}`, a.text)
     if (a.custom) files[files.length - 1]!.yours = true
   }
+  at = 'the app'
   add('src/app.ts', appFile(m, actions, header))
   add('src/render.ts', renderFile(m, actions, header))
   add('src/cli.ts', cliFile(m, actions, header))
@@ -167,7 +189,13 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
 
   add('test/app.test.ts', appTestFile(m, actions, header))
   add('test/cli.test.ts', cliTestFile(m, actions, header))
-  if (cases.length) add('test/cases.test.ts', casesTestFile(m, actions, header))
+  if (cases.length && !d.chat_app) add('test/cases.test.ts', casesTestFile(m, actions, header))
+  at = 'chat_app'
+  for (const f of chatFiles(m, header, cases.length > 0)) {
+    add(f.path, f.content)
+    if (f.yours) files[files.length - 1]!.yours = true
+  }
+
 
   // a last guard: nothing that looks like a secret is ever written, wherever it came from
   const leaks: Issue[] = []
@@ -180,4 +208,8 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
     seen.add(f.path)
   }
   return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  } catch (e) {
+    if (e instanceof GeneratorError) throw e
+    throw new GeneratorError('The generator failed on this design:', [{ path: at, message: `${e instanceof Error ? e.message : String(e)}. This is a fault of the generator, not of the design's shape; the path is the part of the design it was writing.` }])
+  }
 }

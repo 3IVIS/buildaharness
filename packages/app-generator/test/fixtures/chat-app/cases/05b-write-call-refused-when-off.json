@@ -1,0 +1,63 @@
+{
+  "case_version": "0.1",
+  "name": "a write call the model makes although it was not offered is not staged",
+  "files": {},
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper",
+        "afterTool": false
+      },
+      "reply": {
+        "toolCalls": [
+          {
+            "id": "w1",
+            "name": "write_note",
+            "input": {
+              "path": "x.md",
+              "content": "hello"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "It could not be done."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "write x.md saying hello"
+      }
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "It could not be done.",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      }
+    ],
+    "files": {}
+  }
+}

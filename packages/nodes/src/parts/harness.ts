@@ -7,7 +7,7 @@ export const harnessParts = [
     description: 'Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['runHarnessTurn', 'discardPausedHarnessRun', 'harnessTurnRunId', 'resumeAttemptsKey', 'RESUME_ATTEMPT_CAP'], types: ['HarnessTurnParams', 'HarnessTurnOutcome', 'HarnessTurnStores'] },
+    implementation: { import: RUNTIME, exports: ['runHarnessTurn', 'discardPausedHarnessRun', 'harnessTurnStatus', 'clearHarnessTurn', 'harnessTurnRunId', 'resumeAttemptsKey', 'RESUME_ATTEMPT_CAP'], types: ['HarnessTurnParams', 'HarnessTurnOutcome', 'HarnessTurnStores', 'HarnessTurnStatus'] },
     operations: [
       {
         export: 'runHarnessTurn',

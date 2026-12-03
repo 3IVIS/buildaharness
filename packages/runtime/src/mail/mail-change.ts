@@ -1,4 +1,5 @@
 import { InMemoryAdapter } from '../memory/in-memory'
+import type { MemoryAdapter } from '../memory/adapter'
 import type { ActionKind } from '../parts/approval'
 import { adapterLogStore, createChangeLog, type ChangeEntry, type LogRecord, type Subject } from '../parts/change-log'
 import type { Message } from './model'
@@ -128,31 +129,55 @@ function toAction(record: LogRecord<MessageState>, undoneAt: string | undefined)
   return { id: record.actionId, accountId, at: record.at, change, entries, ...(undoneAt ? { undoneAt } : {}) }
 }
 
-/** The mail actions of one session, kept in memory in the shared change log's store. */
+const META_KEY = 'mail:changes:meta'
+
+/**
+ * The mail actions of one session. By default kept in memory; give an adapter (`MemoryAdapter`, e.g. the app's storage) and the log, which undone
+ * actions were put back, and the id counter survive a restart. What is stored holds the messages' earlier states: "delete all my data" must clear it.
+ */
 export class EmailActionLog {
-  readonly store = adapterLogStore(new InMemoryAdapter(), { prefix: 'mail:changes:', retain: Number.MAX_SAFE_INTEGER })
+  readonly store: ReturnType<typeof adapterLogStore>
   private readonly undone = new Map<string, string>()
   private seq = 0
   private queue: Promise<unknown> = Promise.resolve()
+  private loaded?: Promise<void>
+
+  constructor(private readonly adapter: MemoryAdapter = new InMemoryAdapter()) {
+    this.store = adapterLogStore(adapter, { prefix: 'mail:changes:', retain: Number.MAX_SAFE_INTEGER })
+  }
+
+  /** Reads what an earlier session stored (once). */
+  private ready(): Promise<void> {
+    return (this.loaded ??= (async () => {
+      const meta = (await this.adapter.get(META_KEY)) as { seq?: unknown; undone?: unknown } | undefined
+      if (typeof meta?.seq === 'number') this.seq = meta.seq
+      if (meta?.undone && typeof meta.undone === 'object') for (const [k, v] of Object.entries(meta.undone)) if (typeof v === 'string') this.undone.set(k, v)
+    })())
+  }
+  private save(): Promise<void> {
+    return this.adapter.set(META_KEY, { seq: this.seq, undone: Object.fromEntries(this.undone) }, 'overwrite')
+  }
 
   /** Changes and undos run one at a time. */
   exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(work)
+    const run = this.queue.then(() => this.ready()).then(work)
     this.queue = run.then(() => undefined, () => undefined)
     return run
   }
-  /** The id the next logged action gets; `used` once it is in the log. */
+  /** The id the next logged action gets; `used` once it is in the log (call inside `exclusive`). */
   nextId(): string { return `act-${this.seq + 1}` }
-  used(): void { this.seq++ }
+  used(): Promise<void> { this.seq++; return this.save() }
   undoneAt(id: string): string | undefined { return this.undone.get(id) }
-  markUndone(id: string, at: string): void { this.undone.set(id, at) }
+  markUndone(id: string, at: string): Promise<void> { this.undone.set(id, at); return this.save() }
 
   async get(id: string): Promise<MailAction | undefined> {
+    await this.ready()
     const record = (await this.store.get(id)) as LogRecord<MessageState> | undefined
     return record && record.status !== 'applying' ? toAction(record, this.undone.get(id)) : undefined
   }
   /** Newest first. */
   async list(): Promise<MailAction[]> {
+    await this.ready()
     const all = (await this.store.list()) as LogRecord<MessageState>[]
     return all.filter((r) => r.status !== 'applying').reverse().map((r) => toAction(r, this.undone.get(r.actionId)))
   }
@@ -357,7 +382,7 @@ export async function applyChange(
       { rows, unchanged: [], missing: [], overCeiling: false, needsConfirmation: preview.needsConfirmation },
       { label: JSON.stringify({ accountId: ctx.provider.account.id, change }), confirmed: true },
     )
-    if (done.status === 'applied' || done.status === 'partial') ctx.log.used()
+    if (done.status === 'applied' || done.status === 'partial') await ctx.log.used()
     return done
   })
   if (result.status !== 'applied' && result.status !== 'partial') {
@@ -452,7 +477,7 @@ export function undoAction(ctx: ActionContext, actionId: string): Promise<UndoRe
       const m = current.get(id)
       if (m && !written.has(id)) await mirror(ctx, [m.id], [m])
     }
-    if (out.restored.length > 0) ctx.log.markUndone(actionId, clock(ctx))
+    if (out.restored.length > 0) await ctx.log.markUndone(actionId, clock(ctx))
     return { actionId, restored: out.restored.map((id) => current.get(id)?.id ?? id), conflicts: out.conflicts.map((c) => ({ messageId: c.id, reason: c.reason })) }
   })
 }

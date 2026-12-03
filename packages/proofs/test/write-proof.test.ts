@@ -20,7 +20,7 @@
 // | article.md, article.meta.json (2-space JSON, key order) after create, edit, reconcile of headings | byte equal                                    |
 // | sections from headings: the shared `text_sections` part, used by Aielia (article-sections.ts) and the generated store | equal (same part, pinned by write-wave7-pins) |
 // | pinned fixture (stored-formats.test.ts): re-saved meta and 2 snapshot files | byte equal to the oracle text                                |
-// | refusals of a damaged or newer file (reason text)                   | equal for: no text, no meta, bad JSON, newer, bad snapshot; damaged keeps the same place, not the same words |
+// | refusals of a damaged or newer file (reason text)                   | equal for: no text, no meta, bad JSON, newer, bad snapshot, a damaged record (table below: the same words) |
 // | suggestions: propose, accept, edited accept, reject, edit, stale, overlap, shift, from, refusals | equal (results, reasons, stored bytes)       |
 // | accept closes the comment it addressed and clears a section's review | equal                                                                |
 // | anchors: comment found again, moved, outdated, cleared; equal passages; selection and sentence units | equal (stored bytes)                       |
@@ -36,7 +36,8 @@
 // | accept marks the ideas the suggestion carries as used, with their section (`marks_used`) | byte equal                                                   |
 // | source passages in sources/<id>.txt, read back, refused when missing (`passages`)  | byte equal; same reason                                       |
 // | an edit drops claims whose sentence went (not confirmed) with their links, moves the rest, drops proposed section links of a changed section (`follow`) | byte equal |
-// |   claims, sources, links, ideas, brief, style: schema validation when read (a damaged field refuses the text) | design gap: carried as read, not validated (keys of a list are ordered only for the paths the design names) |
+// | claims, sources, links, ideas, brief, style (and sections, comments, corrections, suggestions): validated when read, a damaged field refuses the text (`texts.schema`, `parts.record_fields`) | equal: wrong type, missing field, bad enum, number limit, extra field, nested and listed records, a fixed word; same words, same stored bytes |
+// |   not matched: the wrapper of a refusal by the store ("Article a could not be read" / "The article a could not be read"; not changed, designs without schema keep their bytes), a field the schema strips is dropped on both sides, but a record kind with `unknown: reject` has no Aielia twin (Aielia uses strip everywhere); zod messages are English only | none found in the table |
 // | history rows: the `change` summary (lines, sections, claims, sources); readiness counts of claims | equal (rows) / equal to computeReadiness |
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -922,6 +923,146 @@ describe.skipIf(problem)('the pinned fixtures of stored-formats.test.ts are the 
     expect(g).toEqual(a)
     expect(a[3]).toBe('The metadata file is format version 2, newer than this app understands (1). Update the app to open it.')
     expect(a[9]).toBe('The metadata file is damaged at id')
+  })
+})
+
+// A damaged record, through both stores: the metadata of the pinned fixture with one thing wrong, and the reason each refuses it with.
+describe.skipIf(problem)('a damaged record is refused when a text is read, with the same reason on both sides (texts.schema, parts.record_fields)', () => {
+  const at = (m: Record<string, unknown>, list: string, i = 0): Record<string, unknown> => (m[list] as Record<string, unknown>[])[i]!
+  const table: [string, (m: Record<string, unknown>) => void][] = [
+    ['claim: kind not one of the words', (m) => void (at(m, 'claims').kind = 'rumour')],
+    ['claim: kind is a number', (m) => void (at(m, 'claims').kind = 3)],
+    ['claim: confirmed is text', (m) => void (at(m, 'claims').confirmed = 'yes')],
+    ['claim: position is a fraction', (m) => void (at(m, 'claims').position = 1.5)],
+    ['claim: quote missing', (m) => void delete at(m, 'claims').quote],
+    ['claim: quote is null', (m) => void (at(m, 'claims').quote = null)],
+    ['claim: sourceStatus bad', (m) => void (at(m, 'claims').sourceStatus = 'fine')],
+    ['claim: check is a list', (m) => void (at(m, 'claims').check = [])],
+    ['claim: check lacks its reason', (m) => void delete (at(m, 'claims').check as Record<string, unknown>).reason],
+    ['claim: a fingerprint that is a number', (m) => void ((at(m, 'claims').check as { sourceFingerprints: Record<string, unknown> }).sourceFingerprints.src1 = 7)],
+    ['claim: lookup outcome bad', (m) => void (at(m, 'claims').lookup = { at: 'x', claimText: 'y', outcome: 'maybe', tried: [] })],
+    ['claim: lookup tried holds a number', (m) => void (at(m, 'claims').lookup = { at: 'x', claimText: 'y', outcome: 'no_results', tried: ['a', 1] })],
+    ['claim: needsRecheck is text', (m) => void (at(m, 'claims').needsRecheck = 'true')],
+    ['source: kind bad', (m) => void (at(m, 'sources').kind = 'blog')],
+    ['source: trust missing', (m) => void delete at(m, 'sources', 1).trust],
+    ['source: freshness bad', (m) => void (at(m, 'sources').freshness = 'old')],
+    ['source: address is a number', (m) => void (at(m, 'sources').address = 5)],
+    ['source: lines from 0', (m) => void (at(m, 'sources').lines = { from: 0, to: 3 })],
+    ['source: lines to is a fraction', (m) => void (at(m, 'sources').lines = { from: 1, to: 2.5 })],
+    ['source: lines lacks to', (m) => void (at(m, 'sources').lines = { from: 1 })],
+    ['link: origin bad', (m) => void (m.links = [{ id: 'l1', from: { type: 'claim', id: 'c1' }, to: { type: 'source', id: 'src1' }, kind: 'supported_by', origin: 'guess', at: AT0 }])],
+    ['link: end type bad', (m) => void (m.links = [{ id: 'l1', from: { type: 'page', id: 'c1' }, to: { type: 'source', id: 'src1' }, kind: 'supported_by', origin: 'drawn', at: AT0 }])],
+    ['link: to missing', (m) => void (m.links = [{ id: 'l1', from: { type: 'claim', id: 'c1' }, kind: 'supported_by', origin: 'drawn', at: AT0 }])],
+    ['link: confidence above 1', (m) => void (m.links = [{ id: 'l1', from: { type: 'claim', id: 'c1' }, to: { type: 'source', id: 'src1' }, kind: 'supported_by', origin: 'drawn', confidence: 1.5, at: AT0 }])],
+    ['link: confidence below 0', (m) => void (m.links = [{ id: 'l1', from: { type: 'claim', id: 'c1' }, to: { type: 'source', id: 'src1' }, kind: 'supported_by', origin: 'drawn', confidence: -0.1, at: AT0 }])],
+    ['link: kind is a number', (m) => void (m.links = [{ id: 'l1', from: { type: 'claim', id: 'c1' }, to: { type: 'source', id: 'src1' }, kind: 4, origin: 'drawn', at: AT0 }])],
+    ['idea: state bad', (m) => void (m.ideas = [{ id: 'i1', text: 't', origin: 'writer', state: 'done', createdAt: AT0 }])],
+    ['idea: origin bad', (m) => void (m.ideas = [{ id: 'i1', text: 't', origin: 'robot', state: 'open', createdAt: AT0 }])],
+    ['idea: text missing', (m) => void (m.ideas = [{ id: 'i1', origin: 'writer', state: 'open', createdAt: AT0 }])],
+    ['idea: second idea damaged (the index is in the place)', (m) => void (m.ideas = [{ id: 'i1', text: 't', origin: 'writer', state: 'open', createdAt: AT0 }, { id: 'i2', text: 7, origin: 'writer', state: 'open', createdAt: AT0 }])],
+    ['ideas: not a list', (m) => void (m.ideas = 'none')],
+    ['brief: not an object', (m) => void (m.brief = 'for experts')],
+    ['brief: audience is a number', (m) => void (m.brief = { audience: 3 })],
+    ['brief: notes is a list', (m) => void (m.brief = { notes: ['a'] })],
+    ['style: name missing', (m) => void (m.style = { id: 'st1' })],
+    ['style: voice is a number', (m) => void (m.style = { id: 'st1', name: 'House', voice: 3 })],
+    ['style: terms is text', (m) => void (m.style = { id: 'st1', name: 'House', terms: 'use' })],
+    ['style: a term without its word', (m) => void (m.style = { id: 'st1', name: 'House', terms: [{ instead: 'x' }] })],
+    ['style: a term instead is a number', (m) => void (m.style = { id: 'st1', name: 'House', terms: [{ use: 'a', instead: 9 }] })],
+    ['section: level above 6', (m) => void (at(m, 'sections').level = 7)],
+    ['section: review state bad', (m) => void ((at(m, 'sections').review as Record<string, unknown>).state = 'unknown')],
+    ['section: span end is text', (m) => void ((at(m, 'sections').span as Record<string, unknown>).end = '40')],
+    ['comment: state bad', (m) => void (at(m, 'comments').state = 'closed')],
+    ['comment: conflictsWith is text', (m) => void (at(m, 'comments').conflictsWith = 'wc2')],
+    ['comment: anchor type bad', (m) => void (at(m, 'comments').anchor = { type: 'source', id: 's' })],
+    ['correction: kind is not say_so', (m) => void (at(m, 'corrections').kind = 'other')],
+    ['correction: trust is not lower', (m) => void (at(m, 'corrections').trust = 'normal')],
+    ['suggestion: proposedBy bad', (m) => void (at(m, 'suggestions').proposedBy = 'nobody')],
+    ['suggestion: ideaIds holds a number', (m) => void (at(m, 'suggestions').ideaIds = [1])],
+    ['suggestion: span quote missing', (m) => void delete (at(m, 'suggestions').span as Record<string, unknown>).quote],
+    ['top: title is a number', (m) => void (m.title = 4)],
+    ['top: id missing', (m) => void delete m.id],
+    ['top: name is a list', (m) => void (m.name = [])],
+    ['top: status bad', (m) => void (m.status = 'done')],
+    ['top: claims is text', (m) => void (m.claims = 'none')],
+    ['top: scratchpad is a number', (m) => void (m.scratchpad = 1)],
+  ]
+  const loads = (load: (folder: Record<string, string>) => { ok: boolean; reason?: string }, meta: string): { ok: boolean; reason?: string } => {
+    const r = load({ ...fixtureFolder(), 'article.meta.json': meta })
+    return r.ok ? { ok: true } : { ok: false, reason: r.reason }
+  }
+  const aLoad = (f: Record<string, string>) => aielia.folder.loadArticleFolder(f) as { ok: boolean; reason?: string }
+  const gLoad = (f: Record<string, string>) => generated.loadText(f)
+
+  it.each(table)('%s', (_name, change) => {
+    const meta = withMeta(change)
+    const a = loads(aLoad, meta)
+    expect(a.ok).toBe(false)
+    expect(a.reason).toMatch(/^The metadata file is damaged at /)
+    expect(loads(gLoad, meta)).toEqual(a)
+  })
+
+  it('the same damage in a saved version is refused with the file named, with the same words', () => {
+    const snap = JSON.parse(SNAPSHOT_TEXT('published'))
+    snap.meta.claims[0].kind = 'rumour'
+    const files = { ...fixtureFolder(), 'versions/0001.json': JSON.stringify(snap) }
+    const a = aLoad(files)
+    expect(a.reason).toBe("versions/0001.json: The metadata file is damaged at claims.0.kind: Invalid enum value. Expected 'factual' | 'opinion' | 'framing', received 'rumour'.")
+    expect(gLoad(files)).toEqual(a)
+  })
+
+  it('records that fit are read the same: brief, style with its defaults, links, ideas, an extra field left out', () => {
+    const meta = withMeta((m) => {
+      m.brief = { audience: 'engineers', extra: 1 }
+      m.style = { id: 'st1', name: 'House' }
+      m.links = [{ id: 'l1', from: { type: 'claim', id: 'c1' }, to: { type: 'source', id: 'src1' }, kind: 'supported_by', origin: 'confirmed', confidence: 0.5, at: AT0, stray: true }]
+      m.ideas = [{ id: 'i1', text: 't', origin: 'assistant', model: 'm1', state: 'open', createdAt: AT0 }]
+      at(m, 'claims').stray = 1
+    })
+    expect(loads(aLoad, meta)).toEqual({ ok: true })
+    expect(loads(gLoad, meta)).toEqual({ ok: true })
+  })
+
+  it('and a text with such records is saved again as the same bytes: unknown fields gone, the style filled in with its defaults', async () => {
+    const meta = withMeta((m) => {
+      m.brief = { audience: 'engineers', extra: 1 }
+      m.style = { id: 'st1', name: 'House' }
+      m.links = [{ id: 'l1', from: { type: 'claim', id: 'c1' }, to: { type: 'source', id: 'src1' }, kind: 'supported_by', origin: 'confirmed', at: AT0, stray: true }]
+      at(m, 'claims').stray = 1
+    })
+    const saved: string[] = []
+    for (const build of [(m: InMemoryAdapter) => aieliaSide(aielia, m), (m: InMemoryAdapter) => generatedSide(generated, m)]) {
+      const memory = new InMemoryAdapter()
+      await memory.set('writer:article:a-1a2b3c4d', { ...fixtureFolder(), 'article.meta.json': meta })
+      const s = build(memory)
+      s.ids.push('a-1a2b3c4d')
+      await s.setCommentState('a-1a2b3c4d', 'wc1@a-1a2b3c4d', 'open')
+      saved.push(((await memory.get('writer:article:a-1a2b3c4d')) as Record<string, string>)['article.meta.json']!)
+    }
+    expect(saved[1]).toBe(saved[0])
+    const out = JSON.parse(saved[0]!)
+    expect(out.style).toEqual({ id: 'st1', name: 'House', voice: '', terms: [] })
+    expect(out.brief).toEqual({ audience: 'engineers' })
+    expect(out.claims[0].stray).toBeUndefined()
+  })
+
+  it('a damaged text is refused by the stores themselves, with the same words, and the store keeps it as it was', async () => {
+    const meta = withMeta((m) => void (at(m, 'sources').trust = 'maybe'))
+    const outcomes: unknown[] = []
+    for (const build of [(m: InMemoryAdapter) => aieliaSide(aielia, m), (m: InMemoryAdapter) => generatedSide(generated, m)]) {
+      const memory = new InMemoryAdapter()
+      const folder = { ...fixtureFolder(), 'article.meta.json': meta }
+      await memory.set('writer:article:a-1a2b3c4d', folder)
+      const s = build(memory)
+      s.ids.push('a-1a2b3c4d')
+      outcomes.push(await s.setCommentState('a-1a2b3c4d', 'wc1@a-1a2b3c4d', 'open'))
+      expect(await memory.get('writer:article:a-1a2b3c4d')).toEqual(folder)
+    }
+    // the store's own wrapper words differ ("Article a could not be read" / "The article a could not be read", the generated one is older than this proof
+    // and unchanged here); what follows the colon is the reason of the stored format, and it is equal
+    const after = (o: unknown): string => ((o as { reason: string }).reason.split(': ').slice(1).join(': '))
+    expect(after(outcomes[1])).toBe(after(outcomes[0]))
+    expect(JSON.stringify(outcomes[0])).toContain("damaged at sources.0.trust: Invalid enum value. Expected 'normal' | 'lower', received 'maybe'.")
   })
 })
 

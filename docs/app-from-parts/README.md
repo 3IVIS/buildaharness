@@ -39,7 +39,7 @@ Node 20 or later.
 
 ## 3. A first design, end to end
 
-The smallest useful design judges the notes in a folder. Save as `note-check.app.json`. (A complete second example with cases ships in the generator package: `node_modules/@buildaharness/app-generator/examples/notes/`.)
+The smallest useful design judges the notes in a folder. Save as `note-check.app.json`. (A complete second example with cases ships in the generator package: `node_modules/@buildaharness/app-generator/examples/notes/`, and in the repository as `packages/app-generator/examples/notes/`.)
 
 ```json
 {
@@ -107,7 +107,16 @@ npx buildaharness-generate note-check.app.json --out ../note-check
 cd ../note-check && npm install && npm test
 ```
 
-The generated project's libraries (`@buildaharness/runtime` 0.3.5 and `@buildaharness/app-node`) come from the npm registry, so `npm install` needs no overrides or packed files. (The generator itself is still installed from the packed libraries in section 2.)
+For a design like this one (documents, judgements, decisions, features), the generated project's libraries (`@buildaharness/runtime` 0.3.5 and `@buildaharness/app-node`) come from the npm registry, so `npm install` needs no overrides or packed files.
+
+**The chat sections need the next runtime release.** The tool loop, memory, turn, commands, features and held actions of section 4 ("A chat assistant") use parts that the published `@buildaharness/runtime` 0.3.5 does not have: with it, `tsc` fails and most generated tests stop with "`runTurnStages` is not a function", although the version number is the same as the packed one. Until the next release is published, install such a project from the packed libraries in `libs/`: in its `package.json` point `@buildaharness/runtime` and `@buildaharness/app-node` at the packed files, in `dependencies` and again in `overrides` (`@buildaharness/app-node` depends on the runtime too, and the override keeps npm from fetching the registry copy for it):
+
+```json
+"dependencies": { "@buildaharness/runtime": "file:../libs/buildaharness-runtime-0.3.5.tgz", "@buildaharness/app-node": "file:../libs/buildaharness-app-node-0.1.0.tgz" },
+"overrides": { "@buildaharness/runtime": "file:../libs/buildaharness-runtime-0.3.5.tgz" }
+```
+
+(Use the file names of the packed libraries you were given.) The generator itself is installed from the packed libraries in section 2 in any case.
 
 Run it (it needs a real model key; the tests need none):
 
@@ -263,6 +272,11 @@ These sections say what a chat assistant is made of. Each is written with shared
 
 Generated: `createMemory({ store, features })` with `submit`, `facts`, `pending`, `confirm`, `reject`, `render` and `history`. Keyed facts replace older ones, which are retired, not deleted.
 
+- **Switching the memory off: `memory.feature`.** Name a switch (`"feature": "memory"`) and the whole memory follows it: while the switch is off `render` returns an empty block and `submit` keeps nothing (it answers `dropped`). Without `feature`, the memory is always on. (`write_gate`, `audit_log`, `write_mode_feature` are separate switches for one rule each.)
+- **What `staged` holds.** In the default `staged` mode only a fact the model was not sure of (medium confidence) and a fact a cross-turn writer proposes (the digest, the reviewer) wait for `confirm`. A fact the person states outright, or the model is sure of (high confidence, `durable`), is kept at once; low confidence stays for the session only. Use `user_only` when every model-found fact must wait.
+- **The write gate** (`write_gate: true`) needs each model-inferred fact to arrive with the classifier's judgement of secrets and instructions; the generated classifier asks for them. A fact submitted without one is kept for the session only.
+- **Order in the turn.** The `memory` stage both renders the block the model reads and keeps the facts of this message, so put it **before** the loop stage. A turn that runs the loop first leaves the model blind to memory (and the generated turn test says so).
+
 **`plans` and `goals`** (`parts.plans`, `plan_approval`, `goal_tree`). Durable plans are drafted, put up for a person's yes (`stage`), and run only after `approve`; `approve_trusted` is not offered. Goals are threads, one in focus.
 
 ```json
@@ -291,6 +305,21 @@ Generated: `createPlans({ memory, features })` (`draft`, `stage`, `resolve`, `st
 
 A classification that fails is `UNKNOWN` risk and needs approval, never `LOW`; the loop is told the risk. Generated: `run<Turn>Turn(input, ports)` returning the stages that ran and the result.
 
+**`chat_app`: the entry point that runs the turn.** The sections above generate libraries with ports. `chat_app` adds the code that connects them, so a chat design is an app that runs and not only its parts:
+
+```json
+"model": { "backends": ["anthropic", "openai"], "backend_setting": "provider", "key_setting": "apiKey", "cap_setting": "budgetUsd" },
+"actions": {},
+"chat_app": { "turn": "chat", "workspace_setting": "notesFolder" }
+```
+
+- `turn` is the turn that `ask` runs; `workspace_setting` is a folder setting, needed when the design has a decision of kind `write` or `shell` (the held calls and their undo entries are kept in it). `model` is needed (the capped client is built from it: no call starts once the cap is reached). `actions` may be empty.
+- Generated: `src/chat.ts` (`createChat`: `ask`, `approve`, `decline`, `confirmFact`, `rejectFact`), the actions `ask`, `approve`, `decline` (when a loop pauses for approval) and `confirm-fact`, `reject-fact` (when there is `memory`) over it, and the command line for them: `ask what is in my notes`, `approve <id>`, `decline <id>`, `confirm-fact 0`. A turn with a `gate` stage also gets `ask --approved`. Nothing else is needed to run it: `src/main.ts` calls the command line.
+- **The commands table is the command line's help.** `help` prints `helpLines('cli')`, and `features list|on|off|set|reset` is there when the design has `features`. A row of the table for the command line (`both` or `cli-only`) must be one of the command line's commands (`ask`, `approve`, `decline`, `confirm-fact`, `reject-fact`, `help`, `config`, `features` or an action) or name a `handler`; otherwise the design is refused with the row's path. The names in the table keep their slash (`/ask`); the command line has none.
+- **Tool bodies are yours: `src/chat-hooks.ts`.** The generator writes it once, as a stub that fails with "is not written yet", and never overwrites it; `--check` lists it like a custom action. It has one function body per tool of the loops that is not held for approval (`tools.<name>`), and, only when the design needs them, the hook of a held shell command or email, and `held.stage` / `held.answer` for a tool whose `stage.app` names an approval you write yourself. A tool held by a `write` decision needs no body: the generated approvals write the file after a yes (the tool's input must be `path` and `content`; the file is written inside `workspace_setting` and has an undo entry).
+- A tool whose `enabled_by` feature is off is **not offered** to the model, and if the model calls it anyway the call is refused (the model is told the tool is unknown); it is never held for approval.
+- Not carried by `chat_app` yet, and refused with the design path: a turn with `plans`, `goals`, `harness` or `app:` stages, and a turn `guard`. Exports refuse `chat_app`, like the sections it is made of.
+
 **`commands`** (`parts.command_table`, `first_run`, `provider_setup`, `consent_gate`). The commands a person types, with which surface has each (`both`, or `<surface>-only` with a `reason`); the providers a person may bring a key for; the first run; and the terms accepted once per version.
 
 ```json
@@ -311,6 +340,7 @@ package.json  tsconfig.json  tsconfig.build.json  vitest.config.ts  .gitignore  
 design/<id>.app.json            a copy of the design: a record, never read back
 cases/*.json                    your behaviour cases
 src/identity.ts settings.ts ports.ts model.ts app.ts render.ts cli.ts main.ts index.ts
+src/chat.ts chat-hooks.ts       with chat_app: the chat over the turn; chat-hooks.ts is yours (tool bodies)
 src/judgements/<name>.ts        prompt, answer format, what is kept
 src/decisions/<name>.ts         the file mover; approvals.ts holds the approval kinds
 src/actions/<name>.ts           one per action, straight-line code
@@ -352,6 +382,10 @@ A case:
 - The generated project keeps **its own copy** of `cases/` and its tests run that copy. If you keep cases next to the design, copy them again after changing them.
 - `files`: the folder at the start. `model`: rules, first match wins; `reply` is a string, `{json: …}`, `{fail: "message"}`; `replies: [...]` are used once each. A model call with no matching rule fails the case (it is never silently answered).
 - `steps`: `{run: "<action>", input?}`, `{decide: "approve"}` or `{decide: "decline"}`, `{write: {path: text}, remove: [path]}` to change the folder between steps.
+- `config`: settings the app starts with, by key. A chat design's generated cases read three more things from it: `features` (`{ "write-tools": "on" }`, the user's choices), `env` (`{ "APP_FEATURE_X": "off" }`, the operator's environment: it pins a feature, and wins over the user's choice) and any setting.
+- In a model rule's `when`: `system` and `user` (substrings), `tool` (the request offers the model a tool of this name: a way to see that a tool was or was not offered), `afterTool` (`true`: the conversation already holds a tool's result, `false`: it does not). A chat turn is scripted as a rule for the classifier (`when.system` its text), a rule that answers with `toolCalls` while `afterTool` is `false`, and one that gives the final text.
+- `expect.notInCalls`: texts that no model request may contain (the privacy check: excluded mail never reaches a model). It is checked on every request, so it fails a case where the text reached a model at all.
+- **Chat cases.** The generated cases test runs `ask`, `approve`, `decline`, `confirm-fact`, `reject-fact` by name. Each `run` or `decide` step has one outcome entry whose words the test chooses, and for a chat they are free-form strings: `status` (`ok`, `needs_approval`, `escalated`, `spend_cap`, `gone`), `reply`, `risk` (the classifier's level) and `approvalRequired` (`"true"`/`"false"`). `{decide: "approve"}` / `{decide: "decline"}` answer the held call of the last `ask`; `{decide: "confirm"}` / `{decide: "reject"}` the first waiting fact. `records` is `{ "<fact text>": "durable" | "pending" }` and `files` the workspace folder (held calls and undo entries are not in it). A case with a tool call needs the tool bodies of `src/chat-hooks.ts` written.
 - `expect`: only what is listed is compared: `calls` (how many; and any of `temperature`, `maxTokens`, `system`/`user`, each matched exactly: the whole text), `outcomes` (per step: item → `written`, `alreadyDone`, `skipped:<reason>`, after a move `moved`, `declined`, `restored`, `refused`, `refused:changed`, …), `records`, `files`.
 
 Cases worth having for every app: a good answer; a second run that judges nothing; an unreadable answer; a model error; an answer about a document not asked about; a document that gives orders; a file of another type; for a move: approved, declined, and refused because the file changed; undo, and undo of an edited file.

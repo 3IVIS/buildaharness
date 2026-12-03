@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { InMemoryExperienceStore, EscalationHalt, makeSurfaceBlocker, saveHarnessCheckpoint, loadHarnessCheckpoint } from '@buildaharness/harness'
 import type { HarnessCheckpoint } from '@buildaharness/harness'
 import { InMemoryAdapter } from '../memory/in-memory'
-import { runHarnessTurn, discardPausedHarnessRun, harnessTurnRunId, resumeAttemptsKey, RESUME_ATTEMPT_CAP } from './harness-turn'
+import { runHarnessTurn, discardPausedHarnessRun, harnessTurnStatus, clearHarnessTurn, harnessTurnRunId, resumeAttemptsKey, RESUME_ATTEMPT_CAP } from './harness-turn'
 
 // The part against a scripted runtime: the counter, the cap, the cleanup and the hooks. The real harness is exercised by
 // aielia's differential gate (harness-bridge.differential.test.ts), which drives it through the bridge on top of this part.
@@ -84,6 +84,21 @@ describe('runHarnessTurn', () => {
     await saveHarnessCheckpoint(r.checkpointStore, cp('turn:s'))
     await r.memory.set(resumeAttemptsKey('s'), 1)
     await discardPausedHarnessRun(r, 's')
+    expect(await loadHarnessCheckpoint(r.checkpointStore, 'turn:s')).toBeUndefined()
+    expect(await r.memory.get(resumeAttemptsKey('s'))).toBeUndefined()
+  })
+})
+
+describe('looking at and dropping a stuck run', () => {
+  it('status reports whether a checkpoint is kept and how many resumes failed, without changing anything; clear drops both and says what it dropped', async () => {
+    const r = rig({})
+    expect(await harnessTurnStatus(r, 's')).toEqual({ present: false, stepsUsed: undefined, currentNode: undefined, failedResumeAttempts: 0 })
+    expect(await clearHarnessTurn(r, 's')).toEqual({ cleared: false })
+    await saveHarnessCheckpoint(r.checkpointStore, cp('turn:s'))
+    await r.memory.set(resumeAttemptsKey('s'), 2)
+    expect(await harnessTurnStatus(r, 's')).toEqual({ present: true, stepsUsed: 1, currentNode: 'a', failedResumeAttempts: 2 })
+    expect(await loadHarnessCheckpoint(r.checkpointStore, 'turn:s')).toBeDefined() // looking changed nothing
+    expect(await clearHarnessTurn(r, 's')).toEqual({ cleared: true, stepsUsed: 1, currentNode: 'a' })
     expect(await loadHarnessCheckpoint(r.checkpointStore, 'turn:s')).toBeUndefined()
     expect(await r.memory.get(resumeAttemptsKey('s'))).toBeUndefined()
   })

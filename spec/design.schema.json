@@ -539,6 +539,11 @@
               "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
               "description": "A mode feature (choices auto, staged, user_only) that overrides `write_mode` while it is set."
             },
+            "feature": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "description": "A switch feature that turns the whole memory on: while it is off a turn neither shows the model the facts nor keeps any. Absent: memory is always on."
+            },
             "write_gate": {
               "anyOf": [
                 {
@@ -617,6 +622,14 @@
                 "ships_on": {
                   "type": "boolean",
                   "description": "The owner decided it ships on (Aielia's episodic digest): the switch may be on by default."
+                },
+                "session_edge": {
+                  "type": "boolean",
+                  "description": "The generated `createMemoryWriters` writes the conversation's digest at the end of a conversation (`writeSessionDigest`: one bounded call, skipped without a user message or while memory is off, fails open) and ends its identity (`endConversation`)."
+                },
+                "flush": {
+                  "type": "boolean",
+                  "description": "The writers also have `flushBeforeCompaction`: with the messages a fold is about to drop, one call extracts candidate facts and a digest delta; the facts are judged with the gate forced on and wait in the pending queue (never kept at once). Needs `session_edge`; the turn calls it when `guard.history.flush` is set."
                 }
               },
               "required": [
@@ -640,6 +653,10 @@
                 "ships_on": {
                   "type": "boolean",
                   "description": "The owner decided it ships on: the switch may be on by default."
+                },
+                "staging": {
+                  "type": "boolean",
+                  "description": "The generated `createMemoryReviewer` is the shared reviewer over the memory: its proposals are staged (an upsert goes through the write route as writer `reviewer`, a retire of a model-inferred fact waits for a person, an op the verifier called unsupported is kept for the session only), and a turn counts toward the trigger when `guard.review` is set."
                 }
               },
               "required": [
@@ -654,6 +671,25 @@
           ],
           "additionalProperties": false,
           "description": "Fact memory: store, write mode, write gate, budget, audit log."
+        },
+        "transcript": {
+          "type": "object",
+          "properties": {
+            "store": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "A `records` store with `persist: true` that holds the conversations. The app gives a memory adapter (get, set, search) for it."
+            },
+            "backfill": {
+              "type": "boolean",
+              "description": "The generated `createTranscript` has `backfill`: it indexes conversations kept before the index existed, once per store."
+            }
+          },
+          "required": [
+            "store"
+          ],
+          "additionalProperties": false,
+          "description": "The conversation with a searchable message index (Aielia's `transcript-msg:` records) and a history port for the turn's guard."
         },
         "plans": {
           "type": "object",
@@ -727,6 +763,10 @@
               "minimum": 1,
               "maximum": 100,
               "description": "Default 15."
+            },
+            "recovery": {
+              "type": "boolean",
+              "description": "A run that a crash left behind can be looked at (`status`: whether a checkpoint exists, how many resumes failed) and dropped (`clear`); a discarded checkpoint is reported to the app (`onDiscarded`)."
             },
             "layers": {
               "type": "object",
@@ -812,6 +852,10 @@
                   "fact_keys": {
                     "type": "boolean",
                     "description": "Each fact may carry a `key`, a short stable name for a single-valued attribute, so a later value replaces it. Needs `facts`."
+                  },
+                  "fact_evidence": {
+                    "type": "boolean",
+                    "description": "Each fact may carry `evidence`, the person's own words it rests on; it is kept with the fact. Needs `facts`."
                   },
                   "judgements": {
                     "type": "array",
@@ -1184,6 +1228,10 @@
                     "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
                     "description": "A switch that adds up to three proposed next steps (one bounded model call) to a finished turn."
                   },
+                  "review": {
+                    "type": "boolean",
+                    "description": "After a delivered reply, the app's `review` port is called (not awaited, fail-open): the memory reviewer counts the turn and starts a review every N turns without a memory write. Needs `memory.reviewer.staging`."
+                  },
                   "history": {
                     "type": "object",
                     "properties": {
@@ -1221,6 +1269,15 @@
                         "type": "string",
                         "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
                         "description": "A switch that has the app's `summarize` port write the summary of the folded part instead of cutting each message to a preview."
+                      },
+                      "summarizer": {
+                        "type": "string",
+                        "const": "model",
+                        "description": "With `semantic`: when the app gives no `summarize` port, the summary is written by the shared model summariser (`parts.transcript_index`): one bounded call with the older messages as JSON; any failure cuts each message to a preview. The turn needs a model (`classifier` or `audit`)."
+                      },
+                      "flush": {
+                        "type": "boolean",
+                        "description": "Before a fold, the app's `flush` port is called with exactly the messages about to be dropped (fail-open), when the memory has a digest with `flush`. A fold already summarised is not flushed again."
                       }
                     },
                     "additionalProperties": false,
@@ -1228,6 +1285,36 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "steering": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The words put before the notes in the message the model reads: what a message sent while it worked was, and what to do with it. The notes follow, one `- ` line each."
+                  },
+                  "goal_identity": {
+                    "type": "boolean",
+                    "description": "The `goals` stage first finds which open goal the message continues (one model call, none when no goal is open) and gives it focus, or starts a goal for it."
+                  }
+                },
+                "required": [
+                  "note"
+                ],
+                "additionalProperties": false
+              },
+              "grounding": {
+                "type": "object",
+                "properties": {
+                  "feature": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                    "description": "A switch that turns the check on. Without it the check always runs when a source was read."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Used by a stage `grounding`: the reply is compared with what the loop's tools returned."
               },
               "stages": {
                 "type": "array",
@@ -1515,6 +1602,26 @@
           ],
           "additionalProperties": false,
           "description": "The command table, first run, provider setup and consent."
+        },
+        "chat_app": {
+          "type": "object",
+          "properties": {
+            "turn": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "The turn `ask` runs: a key of `turn`."
+            },
+            "workspace_setting": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "The folder setting a held file write or shell command works in. Needed when the design has a decision of kind write or shell."
+            }
+          },
+          "required": [
+            "turn"
+          ],
+          "additionalProperties": false,
+          "description": "The chat app's entry point: `ask`, held calls answered, memory confirm and reject, generated over the turn."
         },
         "texts": {
           "type": "object",
@@ -2127,6 +2234,154 @@
                 "minLength": 1
               },
               "description": "Where the features are kept: each key holds one object of the features listed for it."
+            },
+            "schema": {
+              "type": "object",
+              "properties": {
+                "meta": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                  "description": "The record kind the metadata file is. When it is given, the metadata is checked by it, in place of `format.strings` and `format.lists`."
+                },
+                "records": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "fields": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "enum": [
+                                "string",
+                                "number",
+                                "integer",
+                                "boolean",
+                                "enum",
+                                "literal",
+                                "list",
+                                "map",
+                                "object",
+                                "any"
+                              ],
+                              "description": "string, number, integer (a whole number), boolean; enum (one of `values`); literal (the one value in `values`); list and map (their elements are `of`); object (a record kind named by `ref`); any (not checked)."
+                            },
+                            "values": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "minItems": 1,
+                              "description": "enum: the allowed words. literal: the one word."
+                            },
+                            "min": {
+                              "type": "number",
+                              "description": "number and integer: the lowest value, inclusive."
+                            },
+                            "max": {
+                              "type": "number",
+                              "description": "number and integer: the highest value, inclusive."
+                            },
+                            "ref": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                              "description": "object: the name of the record kind in `texts.schema.records`."
+                            },
+                            "of": {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "string",
+                                    "number",
+                                    "integer",
+                                    "boolean",
+                                    "enum",
+                                    "literal",
+                                    "list",
+                                    "map",
+                                    "object",
+                                    "any"
+                                  ],
+                                  "description": "string, number, integer (a whole number), boolean; enum (one of `values`); literal (the one value in `values`); list and map (their elements are `of`); object (a record kind named by `ref`); any (not checked)."
+                                },
+                                "values": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "minItems": 1,
+                                  "description": "enum: the allowed words. literal: the one word."
+                                },
+                                "min": {
+                                  "type": "number",
+                                  "description": "number and integer: the lowest value, inclusive."
+                                },
+                                "max": {
+                                  "type": "number",
+                                  "description": "number and integer: the highest value, inclusive."
+                                },
+                                "ref": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                                  "description": "object: the name of the record kind in `texts.schema.records`."
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false,
+                              "description": "list: the type of an element. map: the type of a value (the keys are text)."
+                            },
+                            "optional": {
+                              "type": "boolean",
+                              "description": "A missing field is fine."
+                            },
+                            "default": {
+                              "description": "A missing field is filled with this."
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "propertyNames": {
+                          "minLength": 1
+                        },
+                        "description": "The fields in the order they are checked and kept."
+                      },
+                      "unknown": {
+                        "type": "string",
+                        "enum": [
+                          "strip",
+                          "keep",
+                          "reject"
+                        ],
+                        "description": "A field the kind does not name: strip (leave it out; the default), keep, or reject (the record is refused)."
+                      }
+                    },
+                    "required": [
+                      "fields"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "propertyNames": {
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                  },
+                  "description": "The record kinds, by name."
+                }
+              },
+              "required": [
+                "meta",
+                "records"
+              ],
+              "additionalProperties": false,
+              "description": "The fields of the stored records (claims, sources, links, ideas, brief, style ...): a text whose metadata does not fit is refused when read, with the reason a zod schema gives."
             }
           },
           "required": [
@@ -2314,6 +2569,10 @@
                     "minItems": 1,
                     "description": "Read every folder except those of these kinds, instead of one `folder`. A thread in two folders is listed once. Refused by exports."
                   },
+                  "list_withheld": {
+                    "type": "boolean",
+                    "description": "List the threads the privacy gate withholds too (they still reach no model). For a judgement with `chunk_before_render`, which cuts the listing into batches before the withheld are dropped, as Aielia's catch-up does. Refused by exports."
+                  },
                   "window_days": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -2370,6 +2629,10 @@
               "own_untrusted_notice": {
                 "type": "boolean",
                 "description": "The `system` text already says what the `<untrusted_external_content>` tags mean, so the generator adds nothing after it. Refused by exports."
+              },
+              "chunk_before_render": {
+                "type": "boolean",
+                "description": "Mail judgement: cut the listing into batches of `batch_size` first and drop withheld threads from each batch afterwards (Aielia: 16 asked, then 4), instead of batching only the readable threads. Pair it with the port's `list_withheld`. Refused by exports."
               },
               "source": {
                 "type": "object",
@@ -3086,6 +3349,17 @@
                       "content"
                     ],
                     "description": "`diff` (default): an existing file is shown as a diff of the lines that change. `content`: the new text."
+                  },
+                  "result": {
+                    "type": "object",
+                    "properties": {
+                      "lines_ignore_final_newline": {
+                        "type": "boolean",
+                        "description": "The line count in the words the model reads after the write ignores the final newline."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "The words the model reads after the write was carried out."
                   }
                 },
                 "required": [
@@ -3118,6 +3392,37 @@
                   "pending_dir": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "result": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The first line of what the model reads: `{command}`, `{exit_code}`, `{timed_out}` and `{duration}` are replaced (the last two by their words below, or nothing)."
+                      },
+                      "timed_out": {
+                        "type": "string",
+                        "description": "The words for `{timed_out}` when the command timed out."
+                      },
+                      "duration": {
+                        "type": "string",
+                        "description": "The words for `{duration}` (`{time}` is the run time, `12 ms` or `1.5 s`). Without them the time is not told."
+                      },
+                      "no_output": {
+                        "type": "string",
+                        "description": "What stands for an empty output. Default: nothing."
+                      },
+                      "untrusted": {
+                        "type": "boolean",
+                        "description": "The output is outside content: it is wrapped as such, and checked by the app's `injection` port when it gives one."
+                      }
+                    },
+                    "required": [
+                      "status"
+                    ],
+                    "additionalProperties": false,
+                    "description": "The words the model reads after the command was carried out. Without them: a fixed line and the raw output."
                   }
                 },
                 "required": [
@@ -3151,6 +3456,21 @@
                   "pending_dir": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "result": {
+                    "type": "object",
+                    "properties": {
+                      "line": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The words the model reads after the message was sent: `{to}` and `{subject}` are replaced."
+                      }
+                    },
+                    "required": [
+                      "line"
+                    ],
+                    "additionalProperties": false,
+                    "description": "The words the model reads after the message was sent. Without them: a fixed line."
                   }
                 },
                 "required": [

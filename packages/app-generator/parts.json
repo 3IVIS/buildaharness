@@ -11374,7 +11374,9 @@
           "summarizeNextStepConversation",
           "summarizeNextStepGoals",
           "summarizeNextStepSources",
-          "buildNextStepContext"
+          "buildNextStepContext",
+          "MessageInbox",
+          "createInboxReconciler"
         ],
         "types": [
           "GoalStatus",
@@ -11411,7 +11413,10 @@
           "SuggestionConfidence",
           "SuggestionPromotion",
           "NextStepSuggestion",
-          "SuggestedNextStepNode"
+          "SuggestedNextStepNode",
+          "InboxMessage",
+          "Delivery",
+          "InboxReconciler"
         ]
       },
       "operations": [
@@ -16202,6 +16207,8 @@
         "exports": [
           "runHarnessTurn",
           "discardPausedHarnessRun",
+          "harnessTurnStatus",
+          "clearHarnessTurn",
           "harnessTurnRunId",
           "resumeAttemptsKey",
           "RESUME_ATTEMPT_CAP"
@@ -16209,7 +16216,8 @@
         "types": [
           "HarnessTurnParams",
           "HarnessTurnOutcome",
-          "HarnessTurnStores"
+          "HarnessTurnStores",
+          "HarnessTurnStatus"
         ]
       },
       "operations": [
@@ -22647,6 +22655,96 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.record_fields",
+      "description": "Checking a stored record against a field schema written as data: text, number, whole number with limits, true or false, one of a list of words, one fixed word, a list, a map, a nested record, optional fields, defaults and what to do with a field the schema does not name (leave it out, keep it or refuse it). It names the first problem with the path of the field and the words zod's English messages use, so a record that a zod schema used to check is refused with the same reason. It fits the schema of the versioned format part.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "validateFields",
+          "fieldsFormatSchema"
+        ],
+        "types": [
+          "FieldSchema",
+          "FieldType",
+          "FieldKind",
+          "FieldIssue",
+          "FieldsResult",
+          "RecordKind",
+          "UnknownFields"
+        ]
+      },
+      "operations": [
+        {
+          "export": "validateFields",
+          "description": "The record read with its defaults filled in and its unknown fields dealt with, or every problem with its path and message.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [
+            {
+              "name": "schema",
+              "description": "The record kinds and the name of the one the value is.",
+              "required": true,
+              "type": "FieldSchema"
+            }
+          ],
+          "output": {},
+          "returns": "FieldsResult"
+        },
+        {
+          "export": "fieldsFormatSchema",
+          "description": "The schema in the form the versioned format part takes.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "schema",
+              "description": "The record kinds and the name of the one the value is.",
+              "required": true,
+              "type": "FieldSchema"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a damaged record is a result with its problems.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Structure and limits only: no custom message, no refinement, no choice between shapes. The words are zod's English ones.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Record fields"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "adapter",
@@ -22970,6 +23068,139 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Reply audit"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "llmClient",
+          "type": "ILLMClient",
+          "description": "The model.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0-1",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.reply_grounding",
+      "description": "Compares a finished reply with the raw text the tools returned: one bounded model call, never a harness layer. It recomputes any arithmetic itself instead of trusting a figure a source states about itself, treats the tool text as untrusted data, and answers grounded or ungrounded (with one sentence on the discrepancy). With nothing to compare (no raw tool text, an empty reply) or a failed or unreadable call it answers not checked, never a guessed grounded: a check that could not run must not upgrade a reply to verified.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "checkReplyGrounding",
+          "GROUNDING_SYSTEM_PROMPT"
+        ],
+        "types": [
+          "GroundingResult",
+          "GroundingSource",
+          "GroundingVerdict"
+        ]
+      },
+      "operations": [
+        {
+          "export": "checkReplyGrounding",
+          "description": "The check of one reply against what the tools returned.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "reply": {
+                    "type": "string"
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "tool": {
+                          "type": "string"
+                        },
+                        "target": {
+                          "type": "string"
+                        },
+                        "excerpt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tool"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "question",
+                  "reply"
+                ]
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "llmClient",
+              "description": "The model.",
+              "required": true,
+              "type": "ILLMClient"
+            },
+            {
+              "name": "model",
+              "description": "The model id.",
+              "required": false
+            },
+            {
+              "name": "onUsage",
+              "description": "Receives the usage of the call.",
+              "required": false
+            }
+          ],
+          "returns": "GroundingResult",
+          "output": {
+            "type": "object",
+            "properties": {
+              "verdict": {
+                "type": "string"
+              },
+              "discrepancy": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Nothing to compare, a failed call or an unreadable answer gives not_checked.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It reports; what a verdict changes (a note, a downgrade of a claim) and whether the check is on are the app's. The prompt is fixed by the app's tests. Exports to a framework do not carry it yet (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Reply grounding"
       }
     },
     {
@@ -26931,6 +27162,235 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Tool loop"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "memory",
+          "type": "MemoryAdapter",
+          "description": "Where the conversation and its index are kept.",
+          "required": true
+        },
+        {
+          "name": "llm",
+          "type": "ILLMClient",
+          "description": "The model that writes a summary.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0-1",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "`transcript:<session>`, `transcript-msg:<session>:<n>`, `transcript-msg-count:<session>` and `message-index-backfill-version`, through the store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.transcript_index",
+      "description": "A conversation that can be searched, and a summary of its older part. Every message added to `transcript:<session>` is also written as its own record `transcript-msg:<session>:<n>` (n from a persisted per-session counter, so a fold that shortens the transcript never makes a new index collide with an old one); a failed index write is reported and never loses the message. Search scores every key of the store once and keeps the message entries, across all sessions, so a small number of results is cut after the ranking. A backfill indexes conversations kept before the index existed, once per store. The summariser is the port a fold calls (`older messages -> text or null`) with one model-written implementation: one bounded call that is given the older messages as JSON (each long message shortened in the middle), keeps what a later question could depend on, and answers null on any failure so the fold cuts each message to a preview instead.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "appendIndexedMessage",
+          "searchIndexedMessages",
+          "backfillMessageIndex",
+          "transcriptKey",
+          "transcriptMessageKey",
+          "transcriptCountKey",
+          "TRANSCRIPT_MESSAGE_PREFIX",
+          "TRANSCRIPT_PREFIX",
+          "MESSAGE_INDEX_BACKFILL_VERSION",
+          "MESSAGE_INDEX_BACKFILL_VERSION_KEY",
+          "summarizeOlderMessages",
+          "createSemanticSummarizer",
+          "shortenMiddle",
+          "SUMMARY_SYSTEM_PROMPT",
+          "SUMMARY_SCHEMA"
+        ],
+        "types": [
+          "IndexedMessage",
+          "TranscriptHit",
+          "TranscriptIndexOptions",
+          "Summarizer",
+          "SummarizerOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "appendIndexedMessage",
+          "description": "Add a message to the conversation and index it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "message": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "content": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "role",
+                  "content"
+                ]
+              }
+            },
+            "required": [
+              "sessionId",
+              "message"
+            ]
+          },
+          "code": [
+            {
+              "name": "memory",
+              "description": "The store.",
+              "required": true
+            }
+          ]
+        },
+        {
+          "export": "searchIndexedMessages",
+          "description": "Ranked search over the indexed messages of every session.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "topK": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "code": [
+            {
+              "name": "memory",
+              "description": "The store.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        {
+          "export": "backfillMessageIndex",
+          "description": "Index the conversations kept before the index existed (once per store).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "memory",
+              "description": "The store.",
+              "required": true
+            }
+          ]
+        },
+        {
+          "export": "summarizeOlderMessages",
+          "description": "One bounded model call that condenses the older messages of a long conversation; null on any failure.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "older": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "older"
+            ]
+          },
+          "code": [
+            {
+              "name": "llm",
+              "description": "The model.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "createSemanticSummarizer",
+          "description": "The summariser as the port a fold takes.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "llm",
+              "description": "The model.",
+              "required": true
+            }
+          ],
+          "returns": "Summarizer"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An index write that fails is reported to the app's hook and swallowed; a search or backfill that fails gives no results or does nothing; a summary that cannot be written is null.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The key layout is fixed (the app's stored data uses it). Which messages are older, when to fold, the wording of the summary heading, and whether a message is stored at all (an automatic nudge is not a user turn) are the app's or the fold's. Search is the store's own scoring. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Transcript index"
       }
     },
     {

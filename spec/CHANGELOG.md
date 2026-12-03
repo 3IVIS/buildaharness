@@ -10,6 +10,27 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
 
+- `turn.*.steering` (`{ note, goal_identity? }`): messages sent while a turn runs are accepted at once and judged when the harness polls (the shared
+  scope and urgency judgement and the goal steering of `parts.goal_tree`; a cancel tells the harness), and `goal_identity` finds the goal a message
+  belongs to (a goal whose tasks all finished is done). `turn.*.grounding` (`{ feature? }`) with a stage `grounding`: the reply compared with what the
+  tools returned (`parts.reply_grounding`, one model call, not a harness layer). `turn.*.classifier.fact_evidence` (the person's own words and the
+  redacted text of a fact, kept with it; `fact_keys` already carried the key). `harness.recovery` (`status` and `clear` of the run a crash left behind,
+  `onDiscarded`; the resume attempts and their cap of 2 are `parts.harness_turn`'s). `decisions.<name>.result` on the write, shell and email decisions
+  (the words the model reads after an approval: line count without the final newline, the command's status line with its duration, no-output words, the
+  untrusted wrap and the app's injection check, the email line). All optional and additive: a design without them generates the same files as before;
+  exports refuse them with their sections.
+
+- `transcript` (`{ store, backfill? }`): the conversation kept per session with a searchable index of its messages (`transcript-msg:<session>:<n>`,
+  the layout Aielia writes) and a `history` port for the turn's guard (`parts.transcript_index`); `memory.digest.session_edge` / `flush` (the digest
+  at the end of a conversation, and the flush of what a fold is about to drop, through the write route with the gate forced on); `memory.reviewer.staging`
+  (the shared reviewer over the memory, staged by default); `turn.*.guard.history.summarizer` (`model`: the shared model summariser), `guard.history.flush`
+  and `guard.review`. All optional and additive: a design without them generates the same files as before; exports refuse `transcript`.
+
+- `chat_app` (`{ turn, workspace_setting? }`): the chat entry point written over the design's turn, loops and memory (`ask`, answers to held
+  calls, facts waiting for a yes, the command line for them, a stub for the tool bodies); and `memory.feature`, a switch that turns the whole
+  memory on. Both optional and additive; exports refuse `chat_app`. A design with a tool whose `enabled_by` feature is off now has the call to it
+  refused by the generated loop (it was held for approval).
+
 - `<id>.app.json`: an app as data. It contains flows (FlowSpec, unchanged) and adds what a flow cannot say: actions,
   settings, folder and extractor ports, records, judgements, decisions that need a person's yes, hand-written steps.
   Every object is strict (an unknown key is an error). `validateDesign(raw, catalogue)` also checks references against
@@ -17,6 +38,23 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 - `custom_actions` (an action written by hand: name, description, `input`, `output`; the generator writes a stub that is never
   overwritten; exports refuse it) and, for the step config of a part's code template, the kinds `setting`, `text`,
   `list_field` and `group_field` and a list of `optional` keys (used by `parts.report_file`). Both additive.
+
+### Added — mail keys in the app design file (Email proof, waves 6 to 9)
+
+- Mailbox port (`kind: mailbox`): `route`, `read_setting`, `exclude_folders`, `exclude_senders`, `folder`, `window_days`, `maxThreads`; since wave 8
+  `all_folders_except` (`sent|drafts|trash|junk`: read every folder but those kinds, a thread once; not with `folder`); wave 9 `list_withheld`
+  (list the threads the privacy gate withholds too; for a judgement with `chunk_before_render`).
+- Mail decisions (`operation: send|organise|junk_move|restore`, part `parts.mail_send` or `parts.mail_change`): `port`, `send_setting`
+  (must default off), `delay_seconds`, `ceiling` (1 to 200), `irreversible`; wave 8 `organise.apply_without_asking: {feature}` (one change applies at
+  once, logged and restorable; bulk still asks), `restore.of` as a list (one restore for several decisions), `restore.undo: immediate`
+  (put back at once), `restore.change_log: exposed` (the app gives `changeLog()` to its host). The runtime follows since wave 9
+  (`exceptKinds`, `immediateRestore`, `applyWithoutAsking`, `changes()`, `logStore`).
+- Judgement over a mailbox: wave 8 `own_untrusted_notice`, `record_fields` (`{clock: true}` or `{value}`), `normalise` (`iso_instant`), `pin`
+  `{field, equals}`, a nested flat object in the entry (`waitingOn`); wave 9 `chunk_before_render` (cut the listing into batches, then drop withheld
+  threads: Aielia's 16 + 4). Model: `cap: optional` (no default; wave 8).
+- Exports refuse every one of the new keys (`all_folders_except`, `list_withheld`, `apply_without_asking`, restore `undo`/`change_log`,
+  `own_untrusted_notice`, `record_fields`, `normalise`, `pin`, `chunk_before_render`, an optional cap). All additive: a design without them
+  generates the same files.
 
 ### Added — loops, memory, plans, goals, turn and commands in the app design file (G, chat sections)
 

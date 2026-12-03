@@ -36,6 +36,7 @@ function config(d: AppDesign): string {
     },
     readOnly: t.queue.read_only,
     featureKeys: Object.fromEntries(Object.entries(t.feature_keys).map(([key, g]) => [key, { features: g.features, omitZeroBudgets: g.omit_zero_budgets ?? false }])),
+    ...(t.schema ? { schema: { root: t.schema.meta, records: t.schema.records } } : {}),
   }
   return `export const TEXTS: TextsConfig = ${JSON.stringify(out, null, 2)}`
 }
@@ -698,8 +699,23 @@ export function createTexts(ports: TextsPorts) {
 
 export type Texts = ReturnType<typeof createTexts>`
 
+const FEATURE_KEYS_TYPE = '  featureKeys: Record<string, { features: string[]; omitZeroBudgets: boolean }>\n'
+const SCHEMA_TYPE = '  /** The fields of the stored records, when the design gives them (`parts.record_fields`). */\n  schema?: FieldSchema\n'
+
+// the plain check (text and lists named by the design) and what replaces it when the design gives the fields of its records
+const PLAIN_CHECK = String.raw`      for (const key of TEXTS.format.strings) if (typeof work[key] !== 'string') return bad(key, 'Expected text')
+      for (const key of TEXTS.format.lists) if (!Array.isArray(work[key])) return bad(key, 'Expected a list')
+      return { success: true as const, data: ordered(work, 'meta') as TextMeta }`
+const SCHEMA_CHECK = String.raw`      // the fields of the records are checked by the design's schema, with the words a zod schema gives (\`parts.record_fields\`)
+      void bad
+      const read = fieldsFormatSchema<Record<string, unknown>>(TEXTS.schema as FieldSchema).safeParse(work)
+      return read.success ? { success: true as const, data: ordered(read.data, 'meta') as TextMeta } : read`
+
 export function textsFile(d: AppDesign, header: string): string {
-  const code = `/** What the design says about the store of texts. */\n${config(d)}\n\n${TYPES}\n\n${CORE}`
+  const schema = d.texts!.schema !== undefined
+  const types = schema ? TYPES.replace(FEATURE_KEYS_TYPE, FEATURE_KEYS_TYPE + SCHEMA_TYPE) : TYPES
+  const core = schema ? CORE.replace(PLAIN_CHECK, SCHEMA_CHECK) : CORE
+  const code = `/** What the design says about the store of texts. */\n${config(d)}\n\n${types}\n\n${core}`
   // the generated code writes a backtick-free, ${}-free body; the two doc comments above escape nothing
   const body = code.replace(/\\`/g, '`')
   return assemble(header, body, [
@@ -708,6 +724,7 @@ export function textsFile(d: AppDesign, header: string): string {
     value(RT, 'restoreApproved'), value(RT, 'restoreVersion'), value(RT, 'serializeByKey'), value(RT, 'stageRestore'), value(RT, 'textUnitAt'), value(RT, 'titleFromSections'),
     type(RT, 'MemoryAdapter'), type(RT, 'SettingsStore'), type(RT, 'Features'), type(RT, 'FeatureDef'), type(RT, 'ProposalMessages'), type(RT, 'ProposalState'), type(RT, 'RetentionRule'), type(RT, 'StagedRestore'), type(RT, 'VersionChangeSide'), type(RT, 'VersionChangeSummary'),
     value('./features.js', 'FEATURES'),
+    ...(schema ? [value(RT, 'fieldsFormatSchema'), type(RT, 'FieldSchema')] : []),
   ])
 }
 

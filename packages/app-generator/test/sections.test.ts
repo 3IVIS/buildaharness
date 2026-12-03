@@ -58,7 +58,7 @@ describe('loops', () => {
   })
 
   it.skipIf(problem)('writes a project that typechecks, builds and passes its own tests', async () => {
-    await runProject(await generated('loops', 'loops-demo.app.json'), ['loops.test.ts  (4 tests)'])
+    await runProject(await generated('loops', 'loops-demo.app.json'), ['loops.test.ts  (5 tests)'])
   })
 
   it.skipIf(problem)('holds a staged call for approval and carries on after the answer (generated test of the pause)', async () => {

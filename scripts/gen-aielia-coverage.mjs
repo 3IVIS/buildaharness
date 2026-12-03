@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Coverage table for the Aielia apps (Chat, Write, Email): one row per code module, with its real line count and a status.
-//   shared part  - already uses shared code (an `import` of a value from @buildaharness/runtime, nodes or app-node), or is generated
+//   shared part  - generated from a shared source of truth
+//   shim         - imports a value from a shared library or a door to one and delegates (shim lines vs remaining app code are counted)
 //   to build     - will become a shared part or be generated from a design (part name and queue item from the map)
 //   app-only     - stays app code, with a reason letter (a platform/screen, b stored data, c bound to one app, d safety)
 // The status of each module comes from plans/step_g_coverage.json (a hand-kept map: path -> {status, part?, queue?, reason?, why?}).
@@ -40,15 +41,24 @@ function walk(dir, out = []) {
   return out
 }
 
-/** True when the file imports or re-exports at least one value (not only types) from a shared library. */
-function usesShared(text) {
-  const re = /(?:import|export)\s+(type\s+)?([^;]*?)\s+from\s+['"]@buildaharness\/(?:runtime|nodes|app-node)(?:\/[^'"]*)?['"]/gs
-  for (const m of text.matchAll(re)) {
-    if (m[1]) continue
-    const names = m[2].replace(/^\{|\}$/g, '').split(',').map((s) => s.trim()).filter(Boolean)
-    if (names.some((n) => !n.startsWith('type '))) return true
+/** A shared source: a shared library, or one of this package's own doors to one (shared-parts, mail-contract, shared-settings, shared-ui). */
+const SHARED_SRC = /['"](?:@buildaharness\/(?:runtime|nodes|app-node|harness)(?:\/[^'"]*)?|(?:\.\.?\/)+(?:shared-parts|mail-contract|shared-settings)(?:\.js)?|(?:\.\.?\/)+shared-ui\/[^'"]*|[^'"]*\.contract(?:\.js)?)['"]\s*$/
+
+/** Splits a file into: lines of import/export-from statements, and app code (non-blank, non-comment lines that are not such statements). Also tells whether a value (not only types) comes from a shared source. */
+function analyse(text) {
+  const noBlock = text.replace(/\/\*[\s\S]*?\*\//g, (m) => '\n'.repeat(m.split('\n').length - 1))
+  const t = noBlock.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')
+  let covered = 0
+  let sharedValue = false
+  for (const m of t.matchAll(/(?:^|\n)\s*((?:import|export)\s[^;]*?from\s+['"][^'"]+['"])/g)) {
+    covered += m[1].split('\n').length
+    if (SHARED_SRC.test(m[1]) && !/^(import|export)\s+type\s/.test(m[1].trim())) {
+      const names = m[1].replace(/^(import|export)\s*/, '').replace(/\s+from[\s\S]*$/, '').replace(/^\{|\}$/g, '').split(',').map((x) => x.trim()).filter(Boolean)
+      if (names.length === 0 || names.some((n) => !n.startsWith('type '))) sharedValue = true
+    }
   }
-  return false
+  const code = Math.max(0, t.split('\n').filter((l) => l.trim()).length - covered)
+  return { code, sharedValue }
 }
 
 const map = JSON.parse(readFileSync(MAP, 'utf8'))
@@ -63,23 +73,41 @@ for (const f of files) {
   }
   const text = readFileSync(join(ROOT, f), 'utf8')
   const lines = text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
-  const imports = usesShared(text)
+  const { code, sharedValue } = analyse(text)
   let status
-  if (entry.status === 'shared') status = 'shared part'
-  else if (entry.status === 'auto') {
-    if (imports) status = 'shared part'
-    else {
-      problems.push(`marked auto but imports no shared library: ${f}`)
+  let kind
+  let appLines = 0 // lines of this file that stay app code, by the class below
+  let buildLines = 0
+  let appReason
+  if (entry.status === 'shared') {
+    status = 'shared part'
+    kind = 'shared'
+  } else if (entry.status === 'shim') {
+    if (!sharedValue) {
+      problems.push(`marked shim but imports no value from a shared source: ${f}`)
       continue
     }
-  } else if (entry.status === 'to-build') status = `to build (${entry.part}, queue ${entry.queue})`
-  else if (entry.status === 'app-only') status = `app-only (${entry.reason}: ${entry.why})`
-  else {
+    kind = 'shim'
+    appLines = Math.min(code, lines)
+    status = `shared (shim): ${lines - appLines} shim / ${appLines} app`
+  } else if (entry.status === 'to-build') {
+    kind = 'build'
+    const sp = entry.split
+    buildLines = sp ? sp.buildLines : lines
+    appLines = lines - buildLines
+    appReason = sp ? sp.appReason : undefined
+    const built = entry.partBuilt ? 'part built, switch over' : 'part still to build'
+    status = `to build (${entry.part}, queue ${entry.queue}; ${built}${sp ? `; ${buildLines} build / ${appLines} stay: ${sp.appWhy}` : ''})${entry.note ? ' - ' + entry.note : ''}`
+  } else if (entry.status === 'app-only') {
+    kind = 'app'
+    appLines = lines
+    appReason = entry.reason
+    status = `app-only (${entry.reason}: ${entry.why})`
+  } else {
     problems.push(`unknown status "${entry.status}": ${f}`)
     continue
   }
-  const kind = entry.status === 'auto' || entry.status === 'shared' ? 'shared' : entry.status === 'to-build' ? 'build' : 'app'
-  rows.push({ app: appOf(f), file: f, lines, kind, status, partly: entry.status === 'to-build' && imports })
+  rows.push({ app: appOf(f), file: f, lines, kind, status, appLines, buildLines, appReason, partBuilt: !!entry.partBuilt, part: entry.part, queue: entry.queue, sharedValue })
 }
 for (const k of Object.keys(map)) if (!files.includes(k)) problems.push(`in the map but no such source file: ${k}`)
 if (problems.length) {
@@ -88,32 +116,51 @@ if (problems.length) {
 }
 
 const apps = ['Chat', 'Write', 'Email']
-const kinds = [['shared', 'shared part'], ['build', 'to build'], ['app', 'app-only']]
-const sum = (rs, k) => rs.filter((r) => r.kind === k).reduce((a, r) => ({ n: a.n + 1, l: a.l + r.lines }), { n: 0, l: 0 })
+const sumL = (rs, f) => rs.reduce((a, r) => a + f(r), 0)
 const pct = (a, b) => (b ? `${((100 * a) / b).toFixed(1)}%` : '0%')
 const out = []
 out.push('# Step G coverage table', '', 'Generated by `scripts/gen-aielia-coverage.mjs` from the source files and `plans/step_g_coverage.json`. Do not edit by hand; edit the map and run the script.', '')
-out.push('Lines are counted from the files (test files, type declarations and generated test folders are not modules). `app-only` reasons: (a) screen or platform plumbing, (b) stored data with no safe migration yet, (c) bound to one app own data or screens, (d) a part would weaken a safety property.', '')
-out.push('## Totals', '', '| App | Modules | Lines | shared part | to build | app-only |', '|---|---|---|---|---|---|')
+out.push('Lines are counted from the files (test files, type declarations and generated test folders are not modules). Classes:', '', '- **shared part**: generated from a shared source of truth (memory core).', '- **shared (shim)**: imports a value from a shared library or a door to one (shared-parts, mail-contract, shared-settings, shared-ui) and delegates to it. The `shim` lines are imports, re-exports, comments and blanks; the `app` lines are the code that remains in the file, counted by the script (non-blank, non-comment lines that are not import/export-from).', '- **to build**: the generic half is not yet in a shared part, or the part exists and the app copy is still to be switched over (`part built, switch over`) or the part itself is still to be built (`part still to build`). A row with a `split` has an estimated share that stays as screen or process wiring (counted as app-only reason a in the line totals).', '- **app-only** reasons: (a) screen or platform plumbing, (b) stored data with no safe migration yet, (c) bound to one app own data or screens, (d) a part would weaken a safety property.', '')
+const rowsOf = (app) => (app === 'All' ? rows : rows.filter((r) => r.app === app))
+out.push('## Totals by modules', '', '| App | Modules | shared part | shared (shim) | to build | app-only |', '|---|---|---|---|---|---|')
 for (const app of [...apps, 'All']) {
-  const rs = app === 'All' ? rows : rows.filter((r) => r.app === app)
-  const tot = rs.reduce((a, r) => a + r.lines, 0)
-  const cell = (k) => {
-    const s = sum(rs, k)
-    return `${s.n} mod / ${s.l} lines (${pct(s.l, tot)})`
-  }
-  out.push(`| ${app} | ${rs.length} | ${tot} | ${cell('shared')} | ${cell('build')} | ${cell('app')} |`)
+  const rs = rowsOf(app)
+  const n = (k) => rs.filter((r) => r.kind === k).length
+  out.push(`| ${app} | ${rs.length} | ${n('shared')} | ${n('shim')} (${pct(n('shim') + n('shared'), rs.length)} with part) | ${n('build')} | ${n('app')} |`)
 }
-out.push('', '## App-only modules by reason', '', '| App | Reason | Modules | Lines |', '|---|---|---|---|')
+out.push('', '## Totals by lines', '', '"Lines" is the file line count. A shim file contributes its shim lines to shared (shim) and its remaining code to "shim, app code left"; a split to-build file contributes its stay-lines to app-only (a).', '', '| App | Lines | shared part | shared (shim) lines | shim files: app code left | to build | app-only |', '|---|---|---|---|---|---|---|')
+for (const app of [...apps, 'All']) {
+  const rs = rowsOf(app)
+  const tot = sumL(rs, (r) => r.lines)
+  const sh = rs.filter((r) => r.kind === 'shared')
+  const sm = rs.filter((r) => r.kind === 'shim')
+  const bd = sumL(rs.filter((r) => r.kind === 'build'), (r) => r.buildLines)
+  const ap = sumL(rs.filter((r) => r.kind === 'app'), (r) => r.lines) + sumL(rs.filter((r) => r.kind === 'build'), (r) => r.appLines)
+  const shL = sumL(sh, (r) => r.lines)
+  const smL = sumL(sm, (r) => r.lines - r.appLines)
+  const smA = sumL(sm, (r) => r.appLines)
+  out.push(`| ${app} | ${tot} | ${shL} (${pct(shL, tot)}) | ${smL} (${pct(smL, tot)}) | ${smA} (${pct(smA, tot)}) | ${bd} (${pct(bd, tot)}) | ${ap} (${pct(ap, tot)}) |`)
+}
+out.push('', '## To build: part built (switch over) or part still to build', '', '| App | Part built: modules | lines | Part still to build: modules | lines |', '|---|---|---|---|---|')
+for (const app of [...apps, 'All']) {
+  const rs = rowsOf(app).filter((r) => r.kind === 'build')
+  const a = rs.filter((r) => r.partBuilt)
+  const b = rs.filter((r) => !r.partBuilt)
+  out.push(`| ${app} | ${a.length} | ${sumL(a, (r) => r.buildLines)} | ${b.length} | ${sumL(b, (r) => r.buildLines)} |`)
+}
+out.push('', '## App-only lines by reason (whole app-only modules plus stay-lines of split to-build files)', '', '| App | Reason | Modules | Lines |', '|---|---|---|---|')
 for (const app of apps) {
   for (const reason of ['a', 'b', 'c', 'd']) {
-    const rs = rows.filter((r) => r.app === app && r.status.startsWith(`app-only (${reason}:`))
-    if (rs.length) out.push(`| ${app} | ${reason} | ${rs.length} | ${rs.reduce((a, r) => a + r.lines, 0)} |`)
+    const whole = rows.filter((r) => r.app === app && r.kind === 'app' && r.appReason === reason)
+    const part = rows.filter((r) => r.app === app && r.kind === 'build' && r.appLines > 0 && r.appReason === reason)
+    if (whole.length || part.length) out.push(`| ${app} | ${reason} | ${whole.length}${part.length ? ` + ${part.length} split` : ''} | ${sumL(whole, (r) => r.lines) + sumL(part, (r) => r.appLines)} |`)
   }
 }
+out.push('', '## Largest remaining to-build modules (build lines)', '', '| Module | Build lines | Part | Queue | Part built |', '|---|---|---|---|---|')
+for (const r of rows.filter((x) => x.kind === 'build').sort((a, b) => b.buildLines - a.buildLines).slice(0, 30)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.buildLines} | ${r.part} | ${r.queue} | ${r.partBuilt ? 'yes' : 'no'} |`)
 for (const app of apps) {
   out.push('', `## ${app}`, '', '| Module | Lines | Status |', '|---|---|---|')
-  for (const r of rows.filter((x) => x.app === app)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.lines} | ${r.status}${r.partly ? ' (already uses shared code in part)' : ''} |`)
+  for (const r of rows.filter((x) => x.app === app)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.lines} | ${r.status} |`)
 }
 const text = out.join('\n') + '\n'
 if (check) {

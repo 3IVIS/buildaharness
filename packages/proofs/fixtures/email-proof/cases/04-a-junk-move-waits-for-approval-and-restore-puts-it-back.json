@@ -1,6 +1,6 @@
 {
   "case_version": "0.1",
-  "name": "a junk move moves nothing until it is approved; restore puts the messages back",
+  "name": "a junk move moves nothing until it is approved; restore puts the messages back at once",
   "mailbox": {
     "folders": [
       "Inbox",
@@ -37,9 +37,6 @@
     },
     {
       "run": "restore-mail"
-    },
-    {
-      "decide": "approve"
     }
   ],
   "expect": {
@@ -48,10 +45,7 @@
       {
         "m2": "moved"
       },
-      {},
-      {
-        "m2": "restored"
-      }
+      {}
     ]
   }
 }

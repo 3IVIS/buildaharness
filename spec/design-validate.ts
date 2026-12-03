@@ -105,6 +105,8 @@ const EXPORT_REFUSAL: Record<string, string> = {
   goals: 'the goal tree (parts.goal_tree) is not supported in any framework yet (support: missing)',
   turn: 'a turn (parts.turn_sequencer, intent_classifier, reply_audit) is not supported in any framework yet (support: missing)',
   commands: 'a command table, first run and consent gate (parts.command_table, first_run, provider_setup, consent_gate) are not supported in any framework yet (support: missing)',
+  chat_app: 'the chat entry point is written over the generated turn, loop and memory',
+  transcript: 'a searchable conversation (parts.transcript_index) is not supported in any framework yet (support: missing)',
   texts: 'a store of texts (parts.versioned_format, text_anchor, anchored_proposals, versions, keyed_queue) is not supported in any framework yet (support: missing)',
 }
 const SUPPORTED_NODE_TYPES = ['input', 'output', 'registered_node', 'condition', 'transform']
@@ -264,12 +266,14 @@ class Checker {
     this.tools()
     this.loops()
     this.memory()
+    this.transcript()
     this.plans()
     this.goals()
     this.texts()
     this.harness()
     this.turns()
     this.commands()
+    this.chatApp()
     this.model()
     this.ports()
     this.records()
@@ -401,6 +405,7 @@ class Checker {
       if (typeof mode.default === 'string' && !['auto', 'staged', 'user_only'].includes(mode.default)) this.bad('memory.write_mode_feature', `the default ${JSON.stringify(mode.default)} is not a write mode`)
     }
     if (m.write_mode !== undefined && m.write_mode_feature !== undefined) this.bad('memory.write_mode', 'is given with write_mode_feature too: say the mode in one of them')
+    this.featureRef(m.feature, 'memory.feature', ['switch'])
     this.onOrFeature(m.write_gate, 'memory.write_gate')
     this.onOrFeature(m.audit_log, 'memory.audit_log')
     // a layer that writes on its own is a choice a person makes: it ships off
@@ -411,6 +416,17 @@ class Checker {
       const f = this.d.features?.find((x) => x.id === layer.feature)
       if (f && f.default === true && !layer.ships_on) this.bad(`memory.${key}.feature`, `"${layer.feature}" is on by default, but the ${key} writes memory without being asked: it must be off by default`)
       if (f && f.locked) this.bad(`memory.${key}.feature`, `"${layer.feature}" is locked: a person could never turn the ${key} on`)
+    }
+    if (m.digest?.flush && !m.digest.session_edge) this.bad('memory.digest.flush', 'needs `session_edge`: the flush folds its facts into the conversation\'s digest')
+  }
+
+  private transcript(): void {
+    const t = this.d.transcript
+    if (!t) return
+    this.partsFor('transcript', ['parts.transcript_index'])
+    this.persistedStore(t.store, 'transcript.store', 'the conversation')
+    for (const [name, other] of [['memory', this.d.memory?.store], ['plans', this.d.plans?.store], ['goals', this.d.goals?.store], ['texts', this.d.texts?.store]] as const) {
+      if (other === t.store) this.bad('transcript.store', `is also the store of ${name}: give each its own records store`)
     }
   }
 
@@ -453,10 +469,30 @@ class Checker {
     this.featureRef(g.feature, 'goals.feature')
   }
 
+  private textSchema(s: NonNullable<NonNullable<AppDesign['texts']>['schema']>, versionField: string): void {
+    const at = 'texts.schema'
+    if (!s.records[s.meta]) this.bad(`${at}.meta`, `"${s.meta}" is not a record kind (${Object.keys(s.records).join(', ')})`)
+    else if (!s.records[s.meta]!.fields[versionField]) this.bad(`${at}.records.${s.meta}.fields`, `does not have the version field "${versionField}"`)
+    const check = (f: { type: string; values?: string[]; min?: number; max?: number; ref?: string; of?: unknown }, where: string): void => {
+      if (f.type === 'enum' && !f.values) this.bad(where, 'an enum needs `values`')
+      if (f.type === 'literal' && (!f.values || f.values.length !== 1)) this.bad(where, 'a literal needs exactly one value in `values`')
+      if (f.type === 'object' && (f.ref === undefined || !s.records[f.ref])) this.bad(`${where}.ref`, `"${f.ref ?? ''}" is not a record kind (${Object.keys(s.records).join(', ')})`)
+      if ((f.type === 'list' || f.type === 'map') && !f.of) this.bad(where, `a ${f.type} needs \`of\``)
+      if (f.min !== undefined && f.max !== undefined && f.min > f.max) this.bad(where, 'min is above max')
+      if ((f.min !== undefined || f.max !== undefined) && f.type !== 'number' && f.type !== 'integer') this.bad(where, 'min and max are for a number or an integer')
+    }
+    for (const [name, kind] of Object.entries(s.records)) {
+      for (const [field, f] of Object.entries(kind.fields)) {
+        check(f, `${at}.records.${name}.fields.${field}`)
+        if (f.of) check(f.of, `${at}.records.${name}.fields.${field}.of`)
+      }
+    }
+  }
+
   private texts(): void {
     const t = this.d.texts
     if (!t) return
-    this.partsFor('texts', ['parts.versioned_format', 'parts.text_anchor', 'parts.anchored_proposals', 'parts.versions', 'parts.keyed_queue', ...(t.sections ? ['parts.text_sections'] : []), ...(t.id_migrations ? ['parts.id_migration'] : []), ...(t.follow ? ['parts.quoted_records'] : []), ...(t.snapshots.history_change ? ['parts.version_change'] : []), ...(t.snapshots.readiness.some((r) => typeof r.count === 'object' && 'claims' in r.count) ? ['parts.claim_check'] : [])])
+    this.partsFor('texts', ['parts.versioned_format', 'parts.text_anchor', 'parts.anchored_proposals', 'parts.versions', 'parts.keyed_queue', ...(t.sections ? ['parts.text_sections'] : []), ...(t.id_migrations ? ['parts.id_migration'] : []), ...(t.schema ? ['parts.record_fields'] : []), ...(t.follow ? ['parts.quoted_records'] : []), ...(t.snapshots.history_change ? ['parts.version_change'] : []), ...(t.snapshots.readiness.some((r) => typeof r.count === 'object' && 'claims' in r.count) ? ['parts.claim_check'] : [])])
     for (const [i, m] of (t.id_migrations ?? []).entries()) {
       const at = `texts.id_migrations[${i}]`
       if (!(m.list in t.format.initial) && !t.format.lists.includes(m.list)) this.bad(`${at}.list`, `"${m.list}" is not a list of the metadata (${t.format.lists.join(', ')})`)
@@ -497,6 +533,7 @@ class Checker {
     }
     for (const need of ['meta', 'snapshot']) if (!t.keys[need]) this.bad('texts.keys', `needs the order of "${need}"`)
     if (t.keys.meta && !t.keys.meta.includes(t.format.field)) this.bad('texts.keys.meta', `does not list the version field "${t.format.field}"`)
+    if (t.schema) this.textSchema(t.schema, t.format.field)
     if (t.sections && !t.keys['meta.sections[]']) this.bad('texts.keys', 'sections come from headings, so the order of "meta.sections[]" is needed')
     for (const key of ['meta.comments[]', 'meta.suggestions[]']) if (!t.keys[key]) this.bad('texts.keys', `needs the order of "${key}"`)
     const needLists = (at: string, names: string[]): void => {
@@ -543,7 +580,7 @@ class Checker {
         ids.add(stage.id)
         if (stage.id === 'respond') this.bad(`${here}.id`, '"respond" is the stage every turn ends with; it is added for you')
         const use = stage.use
-        const builtin: Record<string, string[]> = { classify: [], gate: ['needs_approval'], memory: [], plans: ['needs_plan_approval'], goals: [], audit: [], harness: [] }
+        const builtin: Record<string, string[]> = { classify: [], gate: ['needs_approval'], memory: [], plans: ['needs_plan_approval'], goals: [], audit: [], harness: [], grounding: [] }
         let pauses: string[] | undefined
         if (use in builtin) {
           pauses = builtin[use]
@@ -555,6 +592,8 @@ class Checker {
           if (use === 'plans' && !this.d.plans) this.bad(`${here}.use`, '"plans" needs the design\'s `plans` section')
           if (use === 'goals' && !this.d.goals) this.bad(`${here}.use`, '"goals" needs the design\'s `goals` section')
           if (use === 'harness' && !this.d.harness) this.bad(`${here}.use`, '"harness" needs the design\'s `harness` section')
+          if (use === 'grounding' && !turn.grounding) this.bad(`${here}.use`, '"grounding" needs the turn\'s `grounding`')
+          if (use === 'grounding' && !turns[name]!.stages.slice(0, i).some((s) => s.use.startsWith('loop:'))) this.bad(`${here}.use`, '"grounding" must come after the loop stage whose reply it checks')
         } else if (use.startsWith('loop:')) {
           const loop = use.slice('loop:'.length)
           if (!this.d.loops?.[loop]) this.bad(`${here}.use`, `"${loop}" is not one of the design's loops`)
@@ -563,7 +602,7 @@ class Checker {
           if (!/^[a-z][a-zA-Z0-9_]*$/.test(use.slice('app:'.length))) this.bad(`${here}.use`, `"${use}" must be app: and a name that starts with a lower-case letter`)
           pauses = undefined // the app's own function may end the turn with any status
         } else {
-          this.bad(`${here}.use`, `"${use}" is not a stage: use classify, gate, loop:<name>, memory, plans, goals, harness, audit or app:<name>`)
+          this.bad(`${here}.use`, `"${use}" is not a stage: use classify, gate, loop:<name>, memory, plans, goals, harness, grounding, audit or app:<name>`)
           continue
         }
         uses++
@@ -589,6 +628,16 @@ class Checker {
   private turnOptions(at: string, turn: DesignTurn, order: string[]): void {
     const c = turn.classifier
     if (c?.fact_keys && !c.facts) this.bad(`${at}.classifier.fact_keys`, 'the keys belong to the facts: set `facts` too')
+    if (c?.fact_evidence && !c.facts) this.bad(`${at}.classifier.fact_evidence`, 'the evidence belongs to the facts: set `facts` too')
+    if (turn.grounding) this.partsFor(`${at}.grounding`, ['parts.reply_grounding'])
+    if (turn.grounding && !order.includes('grounding')) this.bad(`${at}.grounding`, 'has no "grounding" stage that runs it: add one after the loop')
+    this.featureRef(turn.grounding?.feature, `${at}.grounding.feature`)
+    if (turn.steering) {
+      this.partsFor(`${at}.steering`, ['parts.goal_tree'])
+      if (!this.d.goals) this.bad(`${at}.steering`, 'steering keeps the goals of the person: the design has no `goals` section')
+      if (!order.some((u) => u.startsWith('loop:'))) this.bad(`${at}.steering`, 'a message sent mid-turn is taken in by a loop: the turn has no `loop:<name>` stage')
+      if (turn.steering.goal_identity && !order.includes('goals')) this.bad(`${at}.steering.goal_identity`, 'has no "goals" stage to find the goal: add one before the loop')
+    }
     const reserved = new Set(['intent', 'riskLevel', 'riskReason', 'requiresApproval', 'statesDurableFacts'])
     const sources = new Set<string>()
     for (const [i, n] of (c?.context ?? []).entries()) {
@@ -661,6 +710,10 @@ class Checker {
       if (k.retry?.initial !== undefined && k.retry.initial > k.retry.max) this.bad(`${at}.guard.retry.initial`, 'is more than `max`')
       this.featureRef(k.next_steps, `${at}.guard.next_steps`)
       this.featureRef(k.history?.semantic, `${at}.guard.history.semantic`)
+      if (k.history?.summarizer && !k.history.semantic) this.bad(`${at}.guard.history.summarizer`, 'needs `semantic`: the switch that turns the summary on')
+      if (k.history?.summarizer && !turn.classifier && !turn.audit) this.bad(`${at}.guard.history.summarizer`, 'needs a model: the turn has no `classifier` or `audit` to give it one')
+      if (k.history?.flush && !this.d.memory?.digest?.flush) this.bad(`${at}.guard.history.flush`, 'needs the memory\'s `digest` with `flush`: that is what writes the flush')
+      if (k.review && !this.d.memory?.reviewer?.staging) this.bad(`${at}.guard.review`, 'needs the memory\'s `reviewer` with `staging`: that is what the turn counts toward')
       if (k.history?.keep_recent !== undefined && k.history.max_messages !== undefined && k.history.keep_recent >= k.history.max_messages) this.bad(`${at}.guard.history.keep_recent`, 'must be fewer than `max_messages`: a fold that keeps as many as it folds at is never short')
     }
     if (turn.audit?.rich_inputs && !turn.audit) this.bad(`${at}.audit.rich_inputs`, 'needs the audit')
@@ -960,6 +1013,7 @@ class Checker {
         for (const r of p.items.required ?? []) if (!p.items.properties[r]) this.bad(`${at}.entry.properties.${key}.items.required`, `"${r}" is not a property`)
       }
       if (j.own_untrusted_notice && !j.system.includes('untrusted_external_content')) this.bad(`${at}.own_untrusted_notice`, 'the system text does not mention <untrusted_external_content>, so nothing would tell the model what the tags mean')
+      if (j.chunk_before_render && !this.mailboxOf(j.source.port)) this.bad(`${at}.chunk_before_render`, 'is for a judgement over a mailbox port')
       const fields = j.record_fields ?? {}
       for (const key of Object.keys(fields)) if (props[key]) this.bad(`${at}.record_fields.${key}`, 'is also a property of the entry: a record field is not in the answer')
       for (const [key, form] of Object.entries(j.normalise ?? {})) {
@@ -1143,6 +1197,36 @@ class Checker {
       else if (skip.has(s.toLowerCase())) this.bad(at, `"${s}" is a folder the app never moves into`)
     }
     if (to.length > 200) this.bad(at, 'is too long')
+  }
+
+  private chatApp(): void {
+    const c = this.d.chat_app
+    if (!c) return
+    const turn = this.d.turn?.[c.turn]
+    if (!turn) {
+      this.bad('chat_app.turn', `"${c.turn}" is not in turn`)
+      return
+    }
+    if (!this.d.model) this.bad('chat_app', 'a chat app calls a model: add `model` (with its spending cap setting)')
+    const loops = [...new Set(turn.stages.map((s) => s.use).filter((u) => u.startsWith('loop:')).map((u) => u.slice(5)))].filter((n) => this.d.loops?.[n]?.pause)
+    for (const [i, stage] of turn.stages.entries()) {
+      if (['plans', 'goals', 'harness'].includes(stage.use) || stage.use.startsWith('app:')) this.bad(`turn.${c.turn}.stages[${i}].use`, `"${stage.use}" is not carried by chat_app yet: the generated chat gives a turn its model, loops and memory only. Write the app's own entry by hand, or remove chat_app`)
+    }
+    if (turn.guard) this.bad(`turn.${c.turn}.guard`, 'a turn guard is not carried by chat_app yet: remove it, or remove chat_app')
+    if (loops.length > 1) this.bad('chat_app.turn', `the turn has more than one loop that pauses for approval (${loops.join(', ')}): a held call is carried on in one loop`)
+    const held = Object.entries(this.d.decisions ?? {}).filter(([, dec]) => dec.operation === 'write' || dec.operation === 'shell')
+    if (held.length && !c.workspace_setting) this.bad('chat_app.workspace_setting', 'a held write or shell command needs the folder it works in: name a folder setting')
+    if (c.workspace_setting && this.d.settings[c.workspace_setting]?.type !== 'string') this.bad('chat_app.workspace_setting', `"${c.workspace_setting}" must be a string setting`)
+    const built = ['ask', ...(loops.length ? ['approve', 'decline'] : []), ...(this.d.memory ? ['confirm-fact', 'reject-fact'] : [])]
+    for (const name of built) {
+      if (this.d.actions[name] || this.d.custom_actions?.[name]) this.bad(`${this.d.actions[name] ? 'actions' : 'custom_actions'}.${name}`, `"${name}" is made by chat_app: remove it, or remove chat_app`)
+    }
+    const known = new Set([...built, 'help', 'config', ...(this.d.features?.length ? ['features'] : []), ...Object.keys(this.d.actions), ...Object.keys(this.d.custom_actions ?? {})])
+    for (const [i, row] of (this.d.commands?.table ?? []).entries()) {
+      if (row.handler || !this.d.commands!.surfaces.includes('cli') || (row.surfaces !== 'both' && row.surfaces !== 'cli-only')) continue
+      const word = row.name.replace(/^\//, '').split(' ')[0]!
+      if (!known.has(word)) this.bad(`commands.table[${i}].name`, `"${row.name}" is not a command of the command line (${[...known].join(', ')}): name a handler for it, or give it another surface`)
+    }
   }
 
   private appSteps(): void {
@@ -1507,16 +1591,17 @@ class Checker {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
     if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
-    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['texts', this.d.texts]]
+    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['chat_app', this.d.chat_app], ['transcript', this.d.transcript], ['texts', this.d.texts]]
     for (const [name, value] of sections) {
       if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
     }
     for (const [name, j] of Object.entries(this.d.judgements ?? {})) {
-      for (const key of ['own_untrusted_notice', 'record_fields', 'normalise', 'pin'] as const) if (j[key] !== undefined) this.bad(`judgements.${name}.${key}`, 'exports do not carry this: it is for the generated project')
+      for (const key of ['own_untrusted_notice', 'chunk_before_render', 'record_fields', 'normalise', 'pin'] as const) if (j[key] !== undefined) this.bad(`judgements.${name}.${key}`, 'exports do not carry this: it is for the generated project')
       for (const [k, p] of Object.entries(j.entry.properties)) if (p.type === 'object') this.bad(`judgements.${name}.entry.properties.${k}`, 'exports do not carry a nested object in an answer: use scalars and lists')
     }
     if (this.d.model?.cap === 'optional') this.bad('model.cap', 'exports always carry their spending cap setting: an optional cap is for the generated project')
     for (const [name, p] of Object.entries(this.d.ports ?? {})) if (p.kind === 'mailbox' && p.all_folders_except) this.bad(`ports.${name}.all_folders_except`, 'exports do not read mail')
+    for (const [name, p] of Object.entries(this.d.ports ?? {})) if (p.kind === 'mailbox' && p.list_withheld) this.bad(`ports.${name}.list_withheld`, 'exports do not read mail')
     for (const [name, dec] of Object.entries(this.d.decisions ?? {})) {
       if (isChatOperation(dec.operation)) this.bad(`decisions.${name}`, `exports do not carry a ${dec.operation} decision: it is Chat's own held action, with a hook the app supplies`)
       if (dec.operation === 'organise' && dec.apply_without_asking) this.bad(`decisions.${name}.apply_without_asking`, 'exports do not carry features or decisions that skip approval')

@@ -162,3 +162,31 @@ export async function discardPausedHarnessRun(stores: HarnessTurnStores, session
   await deleteHarnessCheckpoint(stores.checkpointStore, keys.runId ?? harnessTurnRunId(sessionId)).catch(() => {})
   await stores.memory.delete((keys.resumeAttemptsKey ?? resumeAttemptsKey)(sessionId)).catch(() => {})
 }
+
+/** What a crash or a pause left behind for a session. */
+export interface HarnessTurnStatus {
+  /** A checkpoint is kept for the session. */
+  present: boolean
+  stepsUsed?: number
+  /** The last node the run reached. */
+  currentNode?: string
+  /** How many resumes of the checkpoint in a row have failed (a process death in between). */
+  failedResumeAttempts: number
+}
+
+/** Looks at the run a session left behind without changing anything. */
+export async function harnessTurnStatus(stores: HarnessTurnStores, sessionId: string, keys: { runId?: string; resumeAttemptsKey?: (sessionId: string) => string } = {}): Promise<HarnessTurnStatus> {
+  const checkpoint = await loadHarnessCheckpoint(stores.checkpointStore, keys.runId ?? harnessTurnRunId(sessionId))
+  const failedResumeAttempts = ((await stores.memory.get((keys.resumeAttemptsKey ?? resumeAttemptsKey)(sessionId))) as number | undefined) ?? 0
+  return { present: checkpoint !== undefined, stepsUsed: checkpoint?.progress.stepsUsed, currentNode: checkpoint?.progress.nodeExecutionOrder.at(-1), failedResumeAttempts }
+}
+
+/** Drops a stuck run (its checkpoint and its failed-resume count) and says what was dropped; nothing is dropped when there was no checkpoint. */
+export async function clearHarnessTurn(stores: HarnessTurnStores, sessionId: string, keys: { runId?: string; resumeAttemptsKey?: (sessionId: string) => string } = {}): Promise<{ cleared: boolean; stepsUsed?: number; currentNode?: string }> {
+  const runId = keys.runId ?? harnessTurnRunId(sessionId)
+  const checkpoint = await loadHarnessCheckpoint(stores.checkpointStore, runId)
+  await stores.memory.delete((keys.resumeAttemptsKey ?? resumeAttemptsKey)(sessionId))
+  if (!checkpoint) return { cleared: false }
+  await deleteHarnessCheckpoint(stores.checkpointStore, runId)
+  return { cleared: true, stepsUsed: checkpoint.progress.stepsUsed, currentNode: checkpoint.progress.nodeExecutionOrder.at(-1) }
+}

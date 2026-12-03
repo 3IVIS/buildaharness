@@ -372,7 +372,24 @@ export function MailDecisionEditor({ name, decision, state, send }: { name: stri
           <Row k="irreversible"><input type="checkbox" aria-label={label('irreversible')} checked={decision.irreversible === true} onChange={(e) => set('irreversible', e.target.checked)} /></Row>
         </>
       )}
-      {op === 'restore' && <Row k="of"><Choice label={label('of')} value={decision.of} options={restorableDecisions(d)} onPick={(v) => set('of', v)} /></Row>}
+      {op === 'restore' && (
+        <Row k="of">
+          {restorableDecisions(d).map((n) => {
+            const now = (Array.isArray(decision.of) ? decision.of : decision.of === undefined ? [] : [decision.of]).filter((x): x is string => typeof x === 'string')
+            const on = now.includes(n)
+            // one name stays a string (what a design always said); two or more become a list; the last one cannot be switched off
+            const toggle = () => {
+              const next = on ? now.filter((x) => x !== n) : [...now, n]
+              if (next.length > 0) set('of', next.length === 1 ? next[0]! : next)
+            }
+            return (
+              <label key={n} className="ds-check">
+                <input type="checkbox" aria-label={`${label('of')}.${n}`} checked={on} onChange={toggle} /> {n}
+              </label>
+            )
+          })}
+        </Row>
+      )}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 // @vitest-environment node
-// Wave 8 (Email proof gaps D1, D3-D10): the new design keys for mail, what they generate, what the validator refuses, and that a design
-// without them generates what it did before. Options that need the runtime to follow (D5 `exceptKinds`, D7 `immediateRestore`, D8
-// `applyWithoutAsking`, D6 `changes()`) are checked as emitted text here; the proof (packages/proofs) runs the ones the runtime has.
+// Waves 8 and 9 (Email proof gaps D1, D3-D11): the new design keys for mail, what they generate, what the validator refuses, and that a design
+// without them generates what it did before. The runtime options (D5 `exceptKinds`, D7 `immediateRestore`, D8 `applyWithoutAsking`, D6 `changes()`,
+// D11 `chunkBeforeRender`/`listWithheld`) exist since wave 9: the emitted text is pinned here and the proof (packages/proofs) runs it.
 import { readFileSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -38,6 +38,7 @@ async function full(): Promise<Design> {
   d.decisions.restore.of = ['organise', 'junk']
   d.decisions.restore.undo = 'immediate'
   d.decisions.restore.change_log = 'exposed'
+  d.ports.inbox.list_withheld = true
   return d
 }
 
@@ -93,6 +94,24 @@ describe('mail design keys of wave 8', () => {
     expect(result.ok).toBe(false)
     const paths = !result.ok ? result.issues.map((i) => i.path) : []
     for (const at of ['ports.inbox.all_folders_except', 'decisions.organise.apply_without_asking', 'decisions.restore']) expect(paths).toContain(at)
+  })
+})
+
+describe('D11 keys of wave 9', () => {
+  it('list_withheld reaches mailThreadSource and chunk_before_render reaches judgeBatchFrom', async () => {
+    const d = await load(PROOF)
+    expect(text(d, 'src/mailboxes.ts')).toContain('...(def.listWithheld ? { listWithheld: true } : {})')
+    expect(text(d, 'src/mailboxes.ts')).toContain('listWithheld: true')
+    const flows = gen(d).filter((f) => f.path.startsWith('src/actions/')).map((f) => f.content).join('\n')
+    expect(flows).toContain('chunkBeforeRender: true,')
+    const plain = await load(MAIL)
+    expect(gen(plain).map((f) => f.content).join('\n')).not.toMatch(/chunkBeforeRender|listWithheld/)
+  })
+  it('chunk_before_render needs a mailbox; exports refuse both keys', async () => {
+    const { validateDesign } = await import('@buildaharness/flow-spec/design')
+    const result = validateDesign(await load(PROOF), loadCatalogue(), { exportTo: ['langgraph'] })
+    const paths = !result.ok ? result.issues.map((i) => i.path) : []
+    for (const at of ['judgements.triage.chunk_before_render', 'ports.inbox.list_withheld']) expect(paths).toContain(at)
   })
 })
 

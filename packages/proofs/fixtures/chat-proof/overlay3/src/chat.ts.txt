@@ -1,0 +1,296 @@
+// THIRD PROOF COPY of overlay/src/chat.ts.txt: the conversation is kept by the generated transcript (with its message index), the memory writers (session-edge digest, flush before a fold, reviewer) are wired to the turn's guard ports.
+// HAND-WRITTEN, not generated (kept as .txt so that this package's typecheck does not read it: it needs the generated modules next to it). This is everything of the Chat proof that the design cannot say: the bodies of the five tools, the held write
+// (the shared approval with Chat's own file format), the conversation kept between turns, the wording of a few replies, and the order in
+// which the generated parts are put together. It is copied into the generated project by test/chat-proof.test.ts (packages/app-generator),
+// which runs this project's turn next to Aielia's PersonalAssistant on the same scripted model replies. Nothing here is a copy of Aielia's
+// code: it uses only the generated modules and @buildaharness/runtime.
+import {
+  InMemoryAdapter,
+  addTurnToSpend,
+  buildNextStepContext,
+  ApprovalMemory,
+  assertRealPathInWorkspace,
+  checkSpendCap,
+  EMPTY_SPEND_STATE,
+  gateLlmClient,
+  chatPendingCodec,
+  createApprovals,
+  fileStore,
+  fileWriteKind,
+  resolveInWorkspace,
+  type Approvals,
+  type FsBackend,
+  type ILLMClient,
+  type MemoryAdapter,
+  type SettingsStore,
+  type SpendCapConfig,
+  type SpendState,
+  type TokenUsage,
+} from '@buildaharness/runtime'
+import { createAppFeatures, loadFeatureSet } from './features.js'
+import { createGoals } from './goals.js'
+import { resumeChatLoop, runChatLoop, type ChatLoopPorts, type LoopResult } from './loops.js'
+import { createMemory, createMemoryWriters, type Memory } from './memory.js'
+import { createPlans } from './plans.js'
+import { createTranscript } from './transcript.js'
+import { createChatTurn, type GuardedInput, type TurnResult } from './turn.js'
+
+/** What the model is told about the state of memory, after what it knows of the person. Chat's own wording. */
+export const MEMORY_STATE_ON =
+  '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]'
+
+/** Chat's words for a declined write. */
+export const CANCELLED = 'Cancelled — nothing was written or run.'
+
+export interface ChatDeps {
+  llm: ILLMClient
+  /** The workspace the file tools work in. */
+  fs: FsBackend
+  workspace: string
+  /** Small saved values: facts, a paused loop, reminders, the features' choices. */
+  settings: SettingsStore
+  /** Plans and goals. */
+  records: MemoryAdapter
+  /** Whether memory writes are switched off. */
+  isOff?: () => Promise<boolean>
+  /** The conversations, their message index and the session digests (Aielia keeps them in one memory). */
+  conversations?: MemoryAdapter
+  env?: Record<string, string | undefined>
+  onUsage?: (usage: TokenUsage) => void
+  /** The session ceiling: checked before a new turn, counted after a finished one. */
+  spendCap?: SpendCapConfig
+  /** Every message goes through the gate (the app's own switch). */
+  skipPermissions?: boolean
+  /** The state of a writing task, told to the model (the app's own). */
+  writer?: (message: string) => Promise<string>
+  /** Earlier sessions have digests, so the model is pointed at them. */
+  recall?: () => Promise<boolean>
+}
+
+export interface ChatOptions {
+  sessionId?: string
+  /** A person said yes to the message the gate held (or to the held write, with `pendingActionId`). */
+  approved?: boolean
+  pendingActionId?: string
+  /** Stops the turn. */
+  signal?: AbortSignal
+  /** A yes that asks not to be asked again for this message at this risk. */
+  rememberApproval?: boolean
+}
+
+export type ChatResult = TurnResult
+
+const wrote = (path: string, content: string): string => {
+  const lines = content.length === 0 ? 0 : content.split('\n').length
+  return `Wrote "${path}" (${lines} line${lines === 1 ? '' : 's'}, ${new TextEncoder().encode(content).length} bytes).`
+}
+
+export function createChat(deps: ChatDeps) {
+  const { fs, workspace, settings } = deps
+  const features = createAppFeatures(settings, deps.env)
+  const conversations = deps.conversations ?? new InMemoryAdapter()
+  const transcript = createTranscript({ memory: conversations })
+  // Conversations kept before the message index existed are indexed in the background, as Aielia does when it is built.
+  void transcript.backfill()
+  // The writers read the features as they are now: the view is refreshed at the start of a turn and before a session ends.
+  let liveFeatures: Awaited<ReturnType<typeof loadFeatureSet>> | undefined
+  const refresh = async (): Promise<void> => void (liveFeatures = await loadFeatureSet(features))
+  const featureView = { featureOn: (id: never) => liveFeatures?.featureOn(id) === true, featureMode: (id: never) => liveFeatures?.featureMode(id) ?? 'staged' }
+  const injected = { block: '' }
+  const base = createMemory({ store: settings, features: featureView as never })
+  // The block shown to the model is what the reviewer must not read back as the person's words.
+  const memory: Memory = { ...base, render: async () => { const shown = await base.render(); injected.block = shown.block; return shown } }
+  const writers = createMemoryWriters(memory, { llm: deps.llm, adapter: conversations, features: featureView as never, transcript: transcript.history.load, injectedBlock: () => injected.block, ...(deps.isOff ? { isOff: deps.isOff } : {}) })
+  const held = new Map<string, { sessionId: string; message: string }>()
+  const sourcesBySession = new Map<string, string[]>()
+  const approvalMemory = new ApprovalMemory()
+  /** What the last loop read, for the next-step proposal. */
+  let lastSources: { tool: string; path: string }[] = []
+
+  // The stop of the app's turns; the model is wrapped so a stopped turn's later calls are refused.
+  const turns = createChatTurn({
+    admit: async (sessionId) => (deps.spendCap ? checkSpendCap(await spendOf(sessionId), deps.spendCap) : { allowed: true }),
+    record: async (sessionId, usage) => {
+      await settings.setSetting(`spend:${sessionId}`, addTurnToSpend(await spendOf(sessionId), usage, { model: 'proof' }))
+    },
+    // What the next-step proposal is shown besides the turn: the conversation so far and what this turn read.
+    nextStepContext: async (sessionId, input) => buildNextStepContext({ transcript: await transcript.load(sessionId), currentExchange: { userMessage: input.message }, sources: lastSources }),
+    // The conversation is kept in the settings store, as the turn loads and extends it.
+    history: transcript.history,
+    // The memory's flush: what a fold is about to drop is read for facts and a digest delta first.
+    flush: async (sessionId, older) => writers.flushBeforeCompaction(sessionId, older, deps.onUsage),
+    // The memory reviewer counts the turn.
+    review: (sessionId) => writers.reviewTurn(sessionId, false, deps.onUsage),
+    // What a correction is told besides the nudge: what was read, as it is after the flagged turn.
+    retryInput: async (input) => ({ earlierSourcesRead: [...(sourcesBySession.get(input.sessionId) ?? [])] }),
+  })
+  const llm = gateLlmClient(deps.llm, turns.guard.gate)
+
+  /** The reminders kept so far (Chat's record: id, text, done). */
+  async function reminders(): Promise<{ id: string; rawText: string; done: boolean }[]> {
+    return ((await settings.getSetting('reminders')) as { id: string; rawText: string; done: boolean }[] | undefined) ?? []
+  }
+
+  async function spendOf(sessionId: string): Promise<SpendState> {
+    return ((await settings.getSetting(`spend:${sessionId}`)) as SpendState | undefined) ?? EMPTY_SPEND_STATE
+  }
+
+  // The held write: the shared approval, writing Chat's own `.pending-actions/<id>.json`.
+  const approvals: Approvals = createApprovals({
+    kinds: { write: fileWriteKind(fs, workspace) },
+    store: fileStore(fs, `${workspace}/.pending-actions`, { ...chatPendingCodec(), claim: 'in_place' }),
+  })
+
+  const inside = async (path: string): Promise<string> => {
+    const resolved = resolveInWorkspace(workspace, path)
+    await assertRealPathInWorkspace(fs, workspace, resolved)
+    return resolved
+  }
+
+  const tools: ChatLoopPorts['tools'] = {
+    read_file: async (input) => {
+      const text = await fs.readTextFile(await inside(String(input.path)))
+      if (text === undefined) throw new Error(`No such file: ${String(input.path)}`)
+      return text
+    },
+    list_directory: async (input) => (await fs.readDir(await inside(String(input.path)))).join('\n'),
+    write_file: async () => {
+      throw new Error('write_file is held for approval and is never run by the loop')
+    },
+    create_reminder: async (input) => {
+      const record = { id: crypto.randomUUID(), rawText: String(input.text), done: false }
+      await settings.setSetting('reminders', [...(await reminders()), record])
+      return `Reminder created: "${record.rawText}" (id ${record.id}).`
+    },
+    list_reminders: async () => {
+      const all = await reminders()
+      return all.length === 0 ? 'No reminders yet.' : all.map((r) => `- ${r.rawText}${r.done ? ' (done)' : ''}`).join('\n')
+    },
+  }
+
+  async function loopPorts(risk: string | undefined, systemExtra: string, onUsage?: (usage: TokenUsage) => void): Promise<ChatLoopPorts> {
+    const set = await loadFeatureSet(features)
+    return {
+      llm,
+      tools,
+      features: set,
+      pause: settings,
+      ...(risk ? { risk: risk as 'LOW' } : {}),
+      systemExtra,
+      ...((onUsage ?? deps.onUsage) ? { onUsage: (onUsage ?? deps.onUsage)! } : {}),
+      stage: async (call) => {
+        const { path, content } = call.input as { path: string; content: string }
+        await inside(path) // outside the workspace: refused here, before anything is held
+        const pending = await approvals.stage('write', { path, content })
+        return { pendingActionId: pending.id, reason: `Proposes writing to "${path}":\n${content}` }
+      },
+    }
+  }
+
+  /** The exchange that an answered held write completes is added to the conversation (the turn itself keeps the others). */
+  const finish = async (sessionId: string, message: string, reply: string): Promise<void> => {
+    await transcript.append(sessionId, { role: 'user', content: message })
+    await transcript.append(sessionId, { role: 'assistant', content: reply })
+  }
+
+  /** What this turn read joins the session's record (the audit of later turns sees it); the last 60 entries are kept. */
+  const noteSources = (sessionId: string, entries: string[]): void => {
+    const known = sourcesBySession.get(sessionId) ?? []
+    for (const entry of entries) if (known[known.length - 1] !== entry) known.push(entry)
+    sourcesBySession.set(sessionId, known.slice(-60))
+  }
+
+  async function turn(message: string, opts: ChatOptions & { pendingActionId?: string } = {}): Promise<ChatResult> {
+    const sessionId = opts.sessionId ?? 'default'
+
+    // A held write: the answer to it, by id.
+    if (opts.pendingActionId) {
+      const id = opts.pendingActionId
+      const origin = held.get(id)
+      if (opts.approved !== true) {
+        await approvals.reject(id)
+        await settings.setSetting(`loop-pending:chat:${id}`, undefined)
+        held.delete(id)
+        return { status: 'ok', reply: CANCELLED }
+      }
+      const pending = await approvals.get(id)
+      const applied = pending ? await approvals.approve(id, pending.fingerprint) : undefined
+      if (!pending || applied?.status !== 'applied') return { status: 'ok', reply: 'That action is no longer waiting.' }
+      const { path, content } = pending.payload as { path: string; content: string }
+      const block = (await memory.render()).block
+      const ran: LoopResult = await resumeChatLoop(id, wrote(path, content), await loopPorts(undefined, block + MEMORY_STATE_ON))
+      held.delete(id)
+      if (ran.kind === 'final') {
+        await finish(origin?.sessionId ?? sessionId, origin?.message ?? message, ran.content)
+        return { status: 'ok', reply: ran.content }
+      }
+      if (ran.kind === 'needs_approval') {
+        held.set(ran.pendingActionId, { sessionId, message: origin?.message ?? message })
+        return { status: 'needs_approval', reason: ran.reason, pendingActionId: ran.pendingActionId }
+      }
+      return { status: 'escalated', reason: ran.reason }
+    }
+
+    await refresh()
+    const set = await loadFeatureSet(features)
+    const earlierSourcesRead = [...(sourcesBySession.get(sessionId) ?? [])]
+    const input: GuardedInput = {
+      sessionId,
+      message,
+      actions: [],
+      earlierSourcesRead,
+      ...(opts.approved ? { approved: true } : {}),
+      ...(opts.rememberApproval ? { rememberApproval: true } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    }
+    const result = await turns.run(input, {
+      llm,
+      loops: {
+        chat: async (messages, ctx) => {
+          // The memory block comes in as a leading system message; the model reads one system message, so it goes after the instructions.
+          const [first, ...rest] = messages
+          const block = first?.role === 'system' ? first.content : ''
+          const ran = await runChatLoop(first?.role === 'system' ? rest : messages, await loopPorts(ctx.risk, block, ctx.onUsage))
+          if (ran.kind === 'final') {
+            // What was read joins the session's record before the reply is audited.
+            noteSources(sessionId, ran.sources.map((x) => `${x.tool}: ${String(x.input.path ?? x.input.query ?? x.input.url)}`))
+            lastSources = ran.sources.map((x) => ({ tool: x.tool, path: String(x.input.path ?? x.input.query ?? x.input.url) }))
+          }
+          return ran
+        },
+      },
+      memory,
+      plans: createPlans({ memory: deps.records, features: set }),
+      goals: createGoals({ memory: deps.records, features: set }),
+      features: set,
+      constraints: {
+        get: async (id) => (((await settings.getSetting(`standing-constraints:${id}`)) as string[] | undefined) ?? []),
+        set: async (id, list) => settings.setSetting(`standing-constraints:${id}`, list),
+      },
+      blocks: {
+        reminders: async () => (await reminders()).filter((r) => !r.done).map((r) => r.rawText),
+        memoryOn: async () => ((await settings.getSetting('memory-off')) as { off?: boolean } | undefined)?.off !== true,
+        ...(deps.writer ? { writer: deps.writer } : {}),
+        ...(deps.recall ? { recall: deps.recall } : {}),
+      },
+      approvals: approvalMemory,
+      ...(deps.skipPermissions ? { skipPermissions: () => true } : {}),
+      ...(deps.onUsage ? { onUsage: deps.onUsage } : {}),
+    })
+    if (result.status === 'needs_approval' && result.pendingActionId) held.set(result.pendingActionId, { sessionId, message })
+    return result
+  }
+
+  /** The end of a conversation (`/new`, exit): the digest of it, then its identity ends; then the last review. */
+  async function endSession(sessionId: string): Promise<void> {
+    await refresh()
+    const digest = await writers.writeSessionDigest(sessionId, await transcript.load(sessionId), deps.onUsage)
+    void digest
+    await writers.endConversation(sessionId)
+    await writers.endSession(sessionId, deps.onUsage)
+  }
+
+  return { turn, memory, approvals, features, transcript, writers, endSession }
+}
+
+export type Chat = ReturnType<typeof createChat>

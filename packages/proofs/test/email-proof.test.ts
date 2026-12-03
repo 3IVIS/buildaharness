@@ -12,7 +12,7 @@
 // |----------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
 // | the project typechecks, builds, passes its own 7 cases         | SAME                                                                                                 |
 // | triage prompt text (design `system`)                           | SAME text and nothing appended since wave 8 (D1 closed: judgement `own_untrusted_notice`)             |
-// | threads asked about, batch sizes and order (20 per call)       | SAME when nothing is withheld (20 + 5); with threads withheld DIFFERENT batching (D11, runtime)      |
+// | threads asked about, batch sizes and order (20 per call)       | SAME when nothing is withheld (20 + 5) and with threads withheld (16 + 4): D11 closed in wave 9      |
 // | what a request shows of a thread (subject, sender, date, body) | SAME facts; layout differs: one wrapper per thread vs per message, no To line/names/each message's   |
 // |                                                                | own subject (D2, runtime): CLOSED in wave 8, the request text is now identical                       |
 // | privacy: excluded sender, domain and folder never reach model  | SAME (same threads withheld, text in no request); exclusions are design options, not account fields  |
@@ -24,19 +24,19 @@
 // | a new message arrives in a judged thread                       | DIFFERENT, intended: generated judges it again (shared part keeps a basis); hand-written never does  |
 // | a failed model call                                            | SAME (no record written, same number of calls)                                                       |
 // | a record the person corrected, then "again"                    | SAME since wave 8 (D4 closed: judgement `pin`): the corrected record survives "again"                 |
-// | which folders catch-up reads                                   | DIFFERENT, runtime R1 open (D5): design `all_folders_except` and generator done, need `exceptKinds`  |
+// | which folders catch-up reads                                   | SAME since wave 9 (D5 closed: R1 `exceptKinds`, every folder but sent, drafts, trash, junk, once each)|
 // | junk-move approval: summary, details, choices, reversible      | SAME                                                                                                 |
 // | junk-move approval fingerprint                                 | SAME (decision names chosen as Aielia's approval kinds: email_move_to_junk, email_send)              |
 // | approval id                                                    | DIFFERENT, intended: a random id each time on both sides                                             |
 // | junk-move applied: messages in the junk folder, status, action | SAME                                                                                                 |
 // | junk-move applied: the words of the result                     | SAME since wave 8 (D12 closed): "mail_move changed 6 message(s) (action act-1). The user can undo it."|
-// | stored change-log record                                       | NOT COMPARED (D6: design `change_log: exposed` + generator done, need runtime R4 `changes()`); restore is the |
-// |                                                                | proxy: SAME messages put back in the same folders                                                    |
-// | restore asks for a yes                                         | DIFFERENT, runtime R2 open (D7): design `undo: immediate` and generator done, need `immediateRestore`|
+// | stored change-log record                                       | SAME facts since wave 9 (D6 closed: `changeLog()`; entries' messages, undone mark; log kept in memory |
+// |                                                                | unless the host gives `logStore`); the messages put back are the same folders                         |
+// | restore asks for a yes                                         | SAME since wave 9 (D7 closed: R2 `immediateRestore`, put back at once, no decision)                  |
 // | send approval: summary, details, warnings, fingerprint         | SAME (with thread_id and bcc declared as action inputs)                                              |
 // | send with the switch off                                       | SAME (refused, nothing in Sent)                                                                      |
 // | send with the switch on                                        | SAME (the message in Sent has the same recipients, subject and text)                                 |
-// | feature organise-without-asking                                | SAME default (off); D8: design `apply_without_asking` + generator done, need runtime R3 to consume it |
+// | feature organise-without-asking                                | SAME default (off); on: one message at once, logged, restorable; bulk asks (D8 closed in wave 9: R3)  |
 // | spend cap optional                                             | SAME since wave 8 (D9 closed: `model.cap: optional`, no default, no cap until the owner sets one)     |
 //
 // Differences, by kind (design gap = the design language cannot say it; generator = a fault or choice in the generator; intended = both are right):
@@ -50,36 +50,27 @@
 //    entry (`waitingOn: {address, name?}`). The clock is a parameter of the judgement function (default the real time). The project's own case
 //    01 no longer lists the records exactly, since `triagedAt` is the real time there; this proof compares the records instead.
 // D4 design: CLOSED (wave 8): judgement `pin: {field, equals}` becomes `adapterRecordStore(..., { pinned })`.
-// D5 design: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R1): mailbox port `all_folders_except: [sent|drafts|trash|junk]` makes `mailboxes.ts` pass
-//    `exceptKinds` to `mailThreadSource`, which has no such option yet. Not in the proof fixture until it has (the generated project would not
-//    typecheck). Text pinned in packages/app-generator/test/mail-gaps.test.ts.
-// D6 generator: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R4): restore `change_log: exposed` makes the app expose `changeLog()`
-//    (`mail.changes()`, which `MailDecisions` does not have yet). Persisting the log is not designed (needs a runtime store option).
-// D7 design: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R2): restore `undo: immediate` passes `immediateRestore: true` and the restore action
-//    reports `applied` (a result `{ applied: true, count }` of `MailDecisions.restore`, not there yet).
-// D8 design: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R3): organise `apply_without_asking: {feature}` passes `applyWithoutAsking: () =>
-//    features.on(id)` to `createMailDecisions`. The proof design now has the `organise` decision (action `organise-mail`, approval as before).
-//    Other limits met writing the design: the send action's `thread_id` and `bcc` had to be declared as inputs for the approval to match; the
-//    judgement's record cannot hold the model's `reason` as "one sentence" (a length limit only), so the entry has none.
+// D5 CLOSED (wave 9): mailbox port `all_folders_except` passes `exceptKinds` to `mailThreadSource` (R1: every folder but those kinds, each thread once,
+//    newest activity first like Aielia's cache listing, one page token over the merge).
+// D6 CLOSED (wave 9): restore `change_log: exposed` gives `changeLog()` = `MailDecisions.changes()` (R4). Persistence: `createMailDecisions(..., { logStore })`
+//    takes a MemoryAdapter and keeps the log, the undone marks and the id counter; the default stays in memory. The generator does not wire a store (the host does).
+// D7 CLOSED (wave 9): restore `undo: immediate` passes `immediateRestore: true`; `restore()` returns `{ staged: false, applied: true, count, actionId, reason }`
+//    (`staged: false` so code written for the earlier result type still compiles).
+// D8 CLOSED (wave 9): organise `apply_without_asking: {feature}` passes `applyWithoutAsking: () => features.on(id)` (R3): ONE message applies at once, logged and
+//    restorable, the result reads `mail_flag changed 1 message(s) ...` in `reason`; bulk still stages. Other limits met writing the design: the send action's
+//    `thread_id` and `bcc` had to be declared as inputs for the approval to match; the judgement's record cannot hold the model's `reason` as "one sentence"
+//    (a length limit only), so the entry has none.
 // D9 design: CLOSED (wave 8): `model.cap: 'optional'` (the setting has no default; the validator refuses a default). It is refused by exports.
-// D11 runtime: `runCatchUp` cuts the listing into chunks of 20 and only then drops the threads the privacy gate withholds (16 asked, then 4);
-//    `judgeBatchFrom` lists only readable threads and batches those (one call of 20 here). Same threads asked, fewer calls: intended.
-//    Runtime side DONE (wave 8): `judgeBatchFrom(..., { chunkBeforeRender: true })` plus `mailThreadSource(source, { listWithheld: true })` give
-//    Aielia's 16 + 4 (pinned in mail-wording-pins.test.ts). STILL OPEN in the generator: emit-mailbox.ts must pass `listWithheld: true` to
-//    `mailThreadSource` and flow.ts must pass `chunkBeforeRender: true` to `judgeBatchFrom` for a mail judgement; then flip the D11 assertion below.
+// D11 CLOSED (wave 9): `runCatchUp` cuts the listing into chunks of 20 and then drops the threads the privacy gate withholds (16 asked, then 4). The design says
+//    judgement `chunk_before_render: true` (passes `chunkBeforeRender` to `judgeBatchFrom`) and port `list_withheld: true` (passes `listWithheld` to
+//    `mailThreadSource`); both are refused by exports. Pinned in mail-wording-pins.test.ts and asserted here as [16, 4] on both sides.
 // D12 runtime: CLOSED (wave 8): `createMailDecisions` now words the applied result as Aielia does (`assistantAppliedText`); the option
 //    `appliedText` replaces it (`plainAppliedText` is the earlier wording). A move to the archive folder reads `mail_move` (the tool name
 //    cannot be told from the change alone).
 // D10 design: CLOSED (wave 8): `restore.of` may be a list; one restore covers organise and junk_move, as Aielia's one undo does.
 //
-// Runtime changes the generator now waits for (list for the runtime owner; names are what the generated code uses):
-// R1 `mailThreadSource(source, { folderId?, exceptKinds?: readonly ('sent'|'drafts'|'trash'|'junk')[] })`: with `exceptKinds` and no `folderId`,
-//    list the threads of every folder whose kind is not named, each thread once, one page token over the merge.
-// R2 `createMailDecisions(..., { immediateRestore?: boolean })` and `MailStageResult` gaining `{ applied: true; count: number }`: `restore()` puts
-//    the newest unrestored (or the named) change back at once and returns it; today it only stages.
-// R3 `createMailDecisions(..., { applyWithoutAsking?: () => Promise<boolean> })`: while true, `organise` for ONE message applies at once (logged,
-//    restorable) and returns `{ applied: true, count: 1 }`; bulk and changes proposed after reading outside mail still stage.
-// R4 `MailDecisions.changes(): Promise<MailAction[]>` (the change log, newest first: `log.list()`).
+// Runtime options R1 to R4 (all built in wave 9; the generator passes them, runtime/src/mail/mail-decisions.test.ts covers them alone):
+// R1 `mailThreadSource(source, { exceptKinds })`  R2 `createMailDecisions(..., { immediateRestore })`  R3 `{ applyWithoutAsking }`  R4 `MailDecisions.changes()`.
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -343,9 +334,9 @@ describe('triage and catch-up on the same mailbox and answers', () => {
     const genHas = Object.keys(await genRecords(x)).sort()
     expect(genHas).toEqual(hwHas)
     for (const id of withheld) expect(hwHas).not.toContain(id)
-    // D11: Aielia cuts the listing into 20 and then drops what is withheld (16 + 4 asked); the shared batch part lists only readable threads (one call of 19)
+    // D11 closed (wave 9): Aielia cuts the listing into 20 and then drops what is withheld (16 + 4 asked); the design's `chunk_before_render` and the port's `list_withheld` do the same
     expect(x.hwCalls.map((c) => c.ids.length)).toEqual([16, 4])
-    expect(x.genCalls().map((c) => c.ids.length)).toEqual([asked(x.hwCalls).length])
+    expect(x.genCalls().map((c) => c.ids.length)).toEqual([16, 4])
   })
 
   it.skipIf(problem)('makes no model call and keeps no record while the read setting is off', async () => {
@@ -453,12 +444,13 @@ describe('triage and catch-up on the same mailbox and answers', () => {
     expect((await genRecords(x))[id].priority).toBe(wanted)
   })
 
-  it.skipIf(problem)('reads one folder where Aielia reads every folder but sent, drafts, trash and junk (D5)', async () => {
+  it.skipIf(problem)('reads every folder but sent, drafts, trash and junk, as Aielia does (D5 closed in wave 9)', async () => {
     const x = sides({ archive: true })
     await runHw(x)
     await runGen(x)
     expect(x.hwCalls.flatMap((c) => c.ids)).toContain(x.s.archived)
-    expect(x.genCalls().flatMap((c) => c.ids)).not.toContain(x.s.archived)
+    expect(x.genCalls().flatMap((c) => c.ids)).toContain(x.s.archived)
+    expect(x.genCalls().map((c) => c.ids)).toEqual(x.hwCalls.map((c) => c.ids))
   })
 })
 
@@ -511,17 +503,19 @@ describe('the junk move, approved, then put back', () => {
     const moved = await folderOf(x.hwBoxes.provider, ids)
     expect(await folderOf(x.provider, ids)).toEqual(moved)
     expect(Object.values(moved).every((f) => f.length === 1 && f[0] === 'fld-junk')).toBe(true)
-    // put back: Aielia applies at once, the generated app asks first (D7)
+    // put back: both apply at once (D7 closed in wave 9: restore `undo: immediate`)
     const undo: any = await resultOf(x.hw.app.start('undoChange', {}))
     expect(undo.length).toBeGreaterThan(0)
     const restoreJob = x.app.session.start('restore-mail', {})
     const events: any[] = []
     restoreJob.subscribe((e: any) => events.push(e))
-    expect(await restoreJob.done).toMatchObject({ status: 'done', result: { staged: true } })
-    expect(await folderOf(x.provider, ids)).toEqual(moved) // not yet put back
-    const decision = events.find((e) => e.kind === 'decision').request
-    const back: any = await x.app.session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerprint }).done
-    expect(back.result.restored.sort()).toEqual([...ids].sort())
+    expect(await restoreJob.done).toMatchObject({ status: 'done', result: { staged: false, applied: true, count: ids.length } })
+    expect(events.some((e) => e.kind === 'decision')).toBe(false)
+    // D6 closed in wave 9: the change log is exposed (`changeLog()`): one action, put back, the same messages as Aielia's log
+    const log: any[] = await x.app.changeLog()
+    expect(log).toHaveLength(1)
+    expect(log[0].entries.map((e: any) => e.messageId).sort()).toEqual([...ids].sort())
+    expect(typeof log[0].undoneAt).toBe('string')
     expect(await folderOf(x.hwBoxes.provider, ids)).toEqual(original)
     expect(await folderOf(x.provider, ids)).toEqual(original)
   })
@@ -545,9 +539,7 @@ describe('the junk move, approved, then put back', () => {
       const restore = x.app.session.start('restore-mail', {})
       const ev: any[] = []
       restore.subscribe((e: any) => ev.push(e))
-      expect(await restore.done).toMatchObject({ status: 'done', result: { staged: true } })
-      const d = ev.find((e) => e.kind === 'decision').request
-      await x.app.session.resolve(d.id, { choice: 'approve', fingerprint: d.fingerprint }).done
+      expect(await restore.done).toMatchObject({ status: 'done', result: { staged: false, applied: true } })
       await check()
     }
   })
@@ -651,7 +643,25 @@ describe('features and the spend cap', () => {
     const states = await x.app.features.states()
     expect(states.map((s: any) => [s.id, s.value])).toEqual([['organise-without-asking', false]])
     expect(DEFAULT_MAIL_PERMISSIONS.organiseWithoutAsking).toBe(false)
-    expect(design.decisions).not.toHaveProperty('organise')
+    expect(design.decisions.email_organise.apply_without_asking).toEqual({ feature: 'organise-without-asking' })
+  })
+
+  it.skipIf(problem)('with organise-without-asking on, one message is organised at once and can be restored; a bulk change still asks (D8 closed in wave 9)', async () => {
+    const x = sides()
+    await x.app.features.set('organise-without-asking', true)
+    const [a, b, c] = x.s.mailbox.messages.map((m) => m.id)
+    const job = x.app.session.start('organise-mail', { message_ids: a, change: 'star' })
+    const events: any[] = []
+    job.subscribe((e: any) => events.push(e))
+    expect(await job.done).toMatchObject({ status: 'done', result: { staged: false, reason: expect.stringContaining('mail_flag changed 1 message(s)') } })
+    expect(events.some((e) => e.kind === 'decision')).toBe(false)
+    expect((await x.provider.getMessage(a!)).flags.starred).toBe(true)
+    const bulk = x.app.session.start('organise-mail', { message_ids: `${b},${c}`, change: 'star' })
+    const ev: any[] = []
+    bulk.subscribe((e: any) => ev.push(e))
+    expect(await bulk.done).toMatchObject({ result: { staged: true, count: 2 } })
+    expect(ev.some((e) => e.kind === 'decision')).toBe(true)
+    expect(await x.app.changeLog()).toHaveLength(1)
   })
 
   it.skipIf(problem)('the generated app always has a spend cap; Aielia has none until the owner sets one (D9)', () => {

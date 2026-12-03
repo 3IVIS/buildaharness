@@ -77,6 +77,8 @@ export interface ActionCode {
   inputs: Record<string, InputProp>
   /** Written by hand: this is a stub that the generator never overwrites. */
   custom?: boolean
+  /** An action of the chat entry point (emit-app.ts): its lines are `chatLines` of src/chat.ts. */
+  chat?: true
   file: string
   fn: string
   Pascal: string
@@ -226,6 +228,7 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
         out.push(`ask: ${ask},`, `store: ${store},`)
         if (j.def.batch_size !== undefined) out.push(`batchSize: ${j.constant}.batchSize,`)
         if (j.def.concurrency !== undefined) out.push(`concurrency: ${j.constant}.concurrency,`)
+        if (mail && j.def.chunk_before_render) out.push('chunkBeforeRender: true,')
         if (again) out.push(`...(${again} ? { again${again === 'again' ? '' : `: ${again}`} } : {}),`)
         out.push('shouldStop: ctx.shouldStop,', 'signal: ctx.signal,', `progress: { label: ${str(`Judging ${sentence(j.name)}`)}, emit: ctx.progress },`)
         out.dedent()

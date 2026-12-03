@@ -1,12 +1,13 @@
 // The mail decisions of a design (`send`, `organise`, `junk_move`, `restore`) over the parts `mail_send` and `mail_change`: each is put up for a
 // person (nothing leaves or moves until an approval), shown exactly, and applied only if what was shown is still what is applied. The generated
 // app holds one of these and names its approval kinds after the design's decisions. Pure over a provider the host supplies; no node:* and no DOM.
-// The change log lives in memory for the session (nothing is stored yet), so a restore reaches changes made since the app opened.
+// The change log lives in memory for the session unless the host gives `logStore`, so a restore reaches changes made since the app opened.
+import type { MemoryAdapter } from '../memory/adapter'
 import type { ActionKind } from '../parts/approval'
 import { DEFAULT_PERMISSIONS, GuardedProvider, type AccountPermissions } from './guarded-provider'
 import {
-  BULK_CEILING_PER_TURN, EmailActionLog, EmailActionError, NO_MAIL_CACHE, applyChange, previewChange, undoChangeKind, pendingChangeKind, describeChange,
-  type ActionContext, type EmailChange, type PendingChangeView,
+  BULK_CEILING_PER_TURN, EmailActionLog, EmailActionError, NO_MAIL_CACHE, applyChange, previewChange, undoAction, undoChangeKind, pendingChangeKind, describeChange,
+  type ActionContext, type EmailChange, type MailAction, type PendingChangeView,
 } from './mail-change'
 import { EmailSendError, MAYBE_SENT_WARNING, SendCoordinator, sendKind, type StagedMessage } from './mail-send'
 import type { Folder } from './model'
@@ -33,6 +34,15 @@ export interface MailDecisionsOptions {
    * The words of a change that was applied. Default `assistantAppliedText`, Aielia's: "mail_move changed 6 message(s) (action act-1). The user
    * can undo it." Pass another to word it differently; `plainAppliedText` is the earlier "Changed 6 message(s): move to fld-junk.".
    */
+  /**
+   * Where the change log is kept (R4 `changes()` reads it; a restore reaches it). Default: memory, for this session only. An adapter keeps the log
+   * and which actions were put back across restarts; it holds the messages' earlier states, so "delete all my data" must clear it.
+   */
+  logStore?: MemoryAdapter
+  /** `restore()` puts the change back at once instead of asking (Aielia's undo). Default false. */
+  immediateRestore?: boolean
+  /** Read on every call: while true, `organise` for ONE message applies at once (logged, restorable). Bulk changes still ask. Default: always asks. */
+  applyWithoutAsking?: () => Promise<boolean> | boolean
   appliedText?: (applied: { change: EmailChange; count: number; actionId: string }) => string
 }
 
@@ -43,7 +53,14 @@ export const assistantAppliedText = (a: { change: EmailChange; count: number; ac
 export const plainAppliedText = (a: { change: EmailChange; count: number }): string => `Changed ${a.count} message(s): ${describeChange(a.change)}.`
 
 export type MailOrganiseChange = 'move' | 'label' | 'unlabel' | 'archive' | 'read' | 'unread' | 'star' | 'unstar'
-export type MailStageResult = { staged: true; count: number } | { staged: false; reason: string }
+/**
+ * What a decision did. `applied` is a change made at once (R2, R3): `staged` is false because nothing waits for a person; `reason` words it
+ * ("mail_move changed 1 message(s) ...") so a caller that shows only `reason` still says what happened.
+ */
+export type MailStageResult =
+  | { staged: true; count: number }
+  | { staged: false; reason: string }
+  | { staged: false; applied: true; count: number; reason: string; actionId: string; conflicts?: { messageId: string; reason: string }[] }
 
 /** The folder of a kind, or one that carries its name (a backend that cannot tell kinds says only names). */
 const folderOfKind = (folders: readonly Folder[], kind: 'junk' | 'archive'): Folder | undefined =>
@@ -58,6 +75,8 @@ export interface MailDecisions {
   organise(ctx: DecisionStager, request: { messageIds: string; change: MailOrganiseChange; folder?: string }): Promise<MailStageResult>
   junkMove(ctx: DecisionStager, request: { messageIds: string }): Promise<MailStageResult>
   restore(ctx: DecisionStager, request: { actionId?: string }): Promise<MailStageResult>
+  /** The change log, newest first (R4). */
+  changes(): Promise<MailAction[]>
 }
 
 export function createMailDecisions(host: MailDecisionsHost, options: MailDecisionsOptions): MailDecisions {
@@ -68,7 +87,7 @@ export function createMailDecisions(host: MailDecisionsHost, options: MailDecisi
       opened = {
         provider,
         send: new SendCoordinator(provider, { delaySeconds: options.delaySeconds ?? 0 }),
-        ctx: { cache: NO_MAIL_CACHE, provider, log: new EmailActionLog(), ...(options.now ? { now: options.now } : {}) },
+        ctx: { cache: NO_MAIL_CACHE, provider, log: new EmailActionLog(options.logStore), ...(options.now ? { now: options.now } : {}) },
       }
     }
     return opened
@@ -103,6 +122,20 @@ export function createMailDecisions(host: MailDecisionsHost, options: MailDecisi
     pending.set(id, { id, change, messageIds: preview.rows.map((r) => r.messageId), preview })
     await ctx.stage(kind, { pendingId: id })
     return { staged: true, count: preview.rows.length }
+  }
+
+  /** Apply one change now: logged, so it can be put back. */
+  const applyAtOnce = async (change: EmailChange, ids: string[]): Promise<MailStageResult> => {
+    const preview = await previewChange(open().ctx, change, ids)
+    if (preview.rows.length === 0) return { staged: false, reason: preview.missing.length ? `No such message: ${preview.missing.join(', ')}.` : 'Nothing would change.' }
+    try {
+      const a = await applyChange(open().ctx, change, preview.rows.map((r) => r.messageId))
+      if (!a) return { staged: false, reason: 'Nothing needed to change.' }
+      return { staged: false, applied: true, count: a.entries.length, actionId: a.id, reason: (options.appliedText ?? assistantAppliedText)({ change, count: a.entries.length, actionId: a.id }) }
+    } catch (e) {
+      if (e instanceof EmailActionError) return { staged: false, reason: e.message }
+      throw e
+    }
   }
 
   /** A pending change's kind that also says which messages it moved or changed (what a case or a screen lists). */
@@ -165,7 +198,9 @@ export function createMailDecisions(host: MailDecisionsHost, options: MailDecisi
         case 'star': change = { type: 'flag', starred: true }; break
         case 'unstar': change = { type: 'flag', starred: false }; break
       }
-      return stageChange(ctx, names.organise, change, idsOf(r.messageIds))
+      const ids = idsOf(r.messageIds)
+      if (ids.length === 1 && (await options.applyWithoutAsking?.())) return applyAtOnce(change, ids)
+      return stageChange(ctx, names.organise, change, ids)
     },
     async junkMove(ctx, r) {
       if (!names.junkMove) return { staged: false, reason: 'The design has no junk_move decision.' }
@@ -179,9 +214,19 @@ export function createMailDecisions(host: MailDecisionsHost, options: MailDecisi
       const action = r.actionId ? await log.get(r.actionId) : await log.latestUndoable()
       if (!action) return { staged: false, reason: r.actionId ? `There is no change ${r.actionId}.` : 'There is no change to put back.' }
       if (action.undoneAt) return { staged: false, reason: `Change ${action.id} was already put back.` }
+      if (options.immediateRestore) {
+        try {
+          const u = await undoAction(open().ctx, action.id)
+          return { staged: false, applied: true, count: u.restored.length, actionId: u.actionId, reason: `Put back ${u.restored.length} message(s).`, ...(u.conflicts.length ? { conflicts: u.conflicts.map((c) => ({ messageId: c.messageId, reason: c.reason })) } : {}) }
+        } catch (e) {
+          if (e instanceof EmailActionError) return { staged: false, reason: e.message }
+          throw e
+        }
+      }
       await ctx.stage(names.restore, r.actionId ? { actionId: r.actionId } : {})
       return { staged: true, count: action.entries.length }
     },
+    changes: () => open().ctx.log.list(),
   }
 }
 

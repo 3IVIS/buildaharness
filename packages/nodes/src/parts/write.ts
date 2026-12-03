@@ -224,4 +224,19 @@ export const writeParts = [
     limits: 'Records are found again by their exact quote. Finding the records in a text is a model step and stays in the app.',
     docs: note('Quoted records'),
   }),
+  part({
+    id: 'parts.record_fields',
+    description: 'Checking a stored record against a field schema written as data: text, number, whole number with limits, true or false, one of a list of words, one fixed word, a list, a map, a nested record, optional fields, defaults and what to do with a field the schema does not name (leave it out, keep it or refuse it). It names the first problem with the path of the field and the words zod\'s English messages use, so a record that a zod schema used to check is refused with the same reason. It fits the schema of the versioned format part.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['validateFields', 'fieldsFormatSchema'], types: ['FieldSchema', 'FieldType', 'FieldKind', 'FieldIssue', 'FieldsResult', 'RecordKind', 'UnknownFields'] },
+    operations: [
+      { export: 'validateFields', description: 'The record read with its defaults filled in and its unknown fields dealt with, or every problem with its path and message.', input: obj({ value: anything }, ['value']), code: [code('schema', 'The record kinds and the name of the one the value is.', 'FieldSchema')], output: anything, returns: 'FieldsResult' },
+      { export: 'fieldsFormatSchema', description: 'The schema in the form the versioned format part takes.', input: obj({}, []), code: [code('schema', 'The record kinds and the name of the one the value is.', 'FieldSchema')], output: anything },
+    ],
+    approval: 'none',
+    failure: never('Pure: a damaged record is a result with its problems.'),
+    limits: 'Structure and limits only: no custom message, no refinement, no choice between shapes. The words are zod\'s English ones.',
+    docs: note('Record fields'),
+  }),
 ]

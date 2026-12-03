@@ -1,0 +1,644 @@
+// A chat design's entry point (`chat_app`): what runs the turn. The generator writes
+//   src/chat.ts        createChat(deps): ask (runs the turn), approve / decline (answer a held call and carry the loop on), confirm-fact and
+//                      reject-fact (the facts waiting for a yes); the model is the capped client; the memory is gated by its feature;
+//   src/chat-hooks.ts  YOURS: the bodies of the tools (and the hooks of a held shell command, email, or a hand-written approval). Written once,
+//                      never overwritten, listed by --check like a custom action;
+//   src/actions/*.ts   the actions over createChat, so the command line, the app session and the cases all run the same code;
+//   test/chat.test.ts  and test/cases.test.ts (the design's cases, driving the chat).
+// Nothing here is written for a design without `chat_app`.
+import type { AppDesign, DesignTurn } from '@buildaharness/flow-spec/design'
+import type { ActionCode } from './flow.js'
+import { chatDecisions } from './emit-tools.js'
+import { featureRefs, judgedAnswer } from './emit-turn-options.js'
+import { KIT, RT, assemble, lit, type, value } from './section-support.js'
+import type { Model } from './model.js'
+import { camel, oneLine, pascal, prop, str } from './text.js'
+
+export interface AppFile {
+  path: string
+  content: string
+  /** Written once and the person's to change. */
+  yours?: true
+}
+
+/** The facts of a chat design the writers below share. */
+function facts(d: AppDesign) {
+  const c = d.chat_app!
+  const turn = d.turn![c.turn]!
+  const tools = d.tools ?? {}
+  const loops = [...new Set(turn.stages.map((s) => s.use).filter((u) => u.startsWith('loop:')).map((u) => u.slice(5)))]
+  const paused = loops.find((n) => d.loops?.[n]?.pause)
+  const toolsOf = (names: string[]): string[] => [...new Set(names.flatMap((n) => d.loops![n]!.tools))]
+  const used = toolsOf(loops)
+  const staged = used.filter((t) => tools[t]?.stage)
+  const plain = used.filter((t) => !tools[t]?.stage)
+  const appStaged = staged.filter((t) => tools[t]!.stage!.app !== undefined)
+  const decisions = chatDecisions(d)
+  const hooks = { shell: decisions.find((x) => x.def.operation === 'shell'), email: decisions.find((x) => x.def.operation === 'email') }
+  return {
+    c,
+    turn,
+    N: pascal(c.turn),
+    loops,
+    paused,
+    used,
+    staged,
+    plain,
+    appStaged,
+    decisions,
+    hooks,
+    memory: turn.stages.some((s) => s.use === 'memory') && d.memory !== undefined,
+    gate: turn.stages.some((s) => s.use === 'gate'),
+    untrusted: used.some((t) => tools[t]?.output === 'untrusted'),
+    featured: featureRefs(turn).length > 0,
+  }
+}
+
+type Scalar = { type: string; description?: string }
+
+/** The built-in actions of a chat app: what each takes, so the command line and the session know them. */
+function chatActionSpecs(d: AppDesign): { name: string; description: string; inputs: Record<string, Scalar>; required: string[]; call: string; fn: string }[] {
+  const f = facts(d)
+  const specs: ReturnType<typeof chatActionSpecs> = [
+    {
+      name: 'ask',
+      description: 'Ask the assistant one message (runs one turn).',
+      inputs: { message: { type: 'string', description: 'What to ask.' }, ...(f.gate ? { approved: { type: 'boolean', description: 'Say yes to a message that waits for it (an unknown or high risk).' } } : {}) },
+      required: ['message'],
+      call: f.gate ? 'deps.chat.ask(input.message, { approved: input.approved === true })' : 'deps.chat.ask(input.message)',
+      fn: 'ask',
+    },
+  ]
+  if (f.paused) {
+    specs.push(
+      { name: 'approve', description: 'Say yes to a call the assistant proposed, carry it out, and let the assistant carry on.', inputs: { id: { type: 'string', description: 'The id shown with the proposal.' } }, required: ['id'], call: 'deps.chat.approve(input.id)', fn: 'approve' },
+      { name: 'decline', description: 'Say no to a call the assistant proposed: nothing is done, and the assistant carries on knowing that.', inputs: { id: { type: 'string', description: 'The id shown with the proposal.' } }, required: ['id'], call: 'deps.chat.decline(input.id)', fn: 'decline' },
+    )
+  }
+  if (d.memory) {
+    specs.push(
+      { name: 'confirm-fact', description: 'Keep the fact that is waiting for a yes at this number (0 first).', inputs: { index: { type: 'integer', description: 'The number shown with the waiting fact.' } }, required: ['index'], call: 'deps.chat.confirmFact(input.index)', fn: 'confirmFact' },
+      { name: 'reject-fact', description: 'Drop the fact that is waiting for a yes at this number (0 first).', inputs: { index: { type: 'integer', description: 'The number shown with the waiting fact.' } }, required: ['index'], call: 'deps.chat.rejectFact(input.index)', fn: 'rejectFact' },
+    )
+  }
+  return specs
+}
+
+/** The names the chat app makes actions of. */
+export const chatActionNames = (d: AppDesign): string[] => (d.chat_app ? chatActionSpecs(d).map((s) => s.name) : [])
+
+/** The actions of a chat app, as the rest of the generator reads actions. */
+export function chatActions(d: AppDesign, header: string): ActionCode[] {
+  if (!d.chat_app) return []
+  return chatActionSpecs(d).map((spec): ActionCode => {
+    const Pascal = pascal(spec.name)
+    const fields = Object.entries(spec.inputs).map(([k, p]) => `${prop(k)}: ${p.type === 'integer' ? 'z.number().int()' : `z.${p.type}()`}${spec.required.includes(k) ? '' : '.optional()'}`)
+    const text = `${header}
+
+import { z } from 'zod'
+import type { ActionSpec } from '@buildaharness/runtime'
+import type { Chat, ChatResult } from '../chat.js'
+
+const Input = z.object({ ${fields.join(', ')} }).strict()
+
+export interface ${Pascal}Deps {
+  /** The chat app (\`createChat\`). */
+  chat: Chat
+}
+
+/** What the action gives back: the turn's status, the reply and what waits for a yes. */
+export type ${Pascal}Result = ChatResult
+
+/** ${oneLine(spec.description)} */
+export function ${camel(spec.name)}(deps: ${Pascal}Deps): ActionSpec<z.infer<typeof Input>, ${Pascal}Result> {
+  return {
+    input: Input,
+    stop: 'soft',
+    takesMessages: false,
+    async run(input) {
+      return ${spec.call}
+    },
+  }
+}
+`
+    return {
+      name: spec.name,
+      description: spec.description,
+      stop: 'soft',
+      inputs: spec.inputs,
+      file: `actions/${spec.name}.ts`,
+      fn: camel(spec.name),
+      Pascal,
+      deps: [{ key: 'chat', type: 'Chat', wire: 'chat' }],
+      returns: [],
+      chat: true,
+      text,
+    }
+  })
+}
+
+// -- src/chat.ts -------------------------------------------------------------------------------------------------------------------
+
+export function chatFile(m: Model, header: string): string {
+  const d = m.d
+  const f = facts(d)
+  const { c, turn, N } = f
+  const hasFeatures = m.hasFeatures
+  const feature = d.memory?.feature
+  const workspace = c.workspace_setting
+  const toolUnion = f.plain.length ? f.plain.map(str).join(' | ') : 'never'
+  const both = f.decisions.length > 0 && f.appStaged.length > 0
+  const hasHeld = f.decisions.length > 0 || f.appStaged.length > 0
+  const out: string[] = []
+  const push = (...lines: string[]): void => void out.push(...lines)
+
+  push(
+    '/** What a turn, or the answer to a held call, gives back. */',
+    'export interface ChatResult {',
+    "  /** `ok` for an answer; `needs_approval`, `escalated` or `spend_cap` when the turn stopped; `gone` or `not_found` when there was nothing to answer. */",
+    '  status: string',
+    '  reply?: string',
+    '  /** A note from the reply audit, to show next to the reply. */',
+    '  notice?: string',
+    '  reason?: string',
+    '  /** The id a held call waits under: answer it with `approve` or `decline`. */',
+    '  pendingActionId?: string',
+    '  riskLevel?: string',
+    '  requiresApproval?: boolean',
+    ...(f.memory ? ['  /** The facts waiting for a yes, in order: `confirm-fact` or `reject-fact` takes the number. */', '  waitingFacts?: string[]'] : []),
+    '}',
+    '',
+    '/** What a person\'s answer to a held call did. */',
+    "export type ChatAnswer = { status: 'applied'; text: string } | { status: 'declined' } | { status: 'gone' } | { status: 'failed'; error: string }",
+    '',
+    '/**',
+    ' * What the app supplies: the bodies of the tools the model may call (`src/chat-hooks.ts` is yours to write), and what carries out a held call.',
+    ' * A tool that is held for a yes has no body here: the approval does the work after the yes.',
+    ' */',
+    'export interface ChatHooks {',
+    `  tools: Record<${toolUnion}, ToolBody>`,
+  )
+  if (f.appStaged.length) {
+    push(
+      `  /** Holds a call of ${f.appStaged.map(str).join(', ')} for a person (the design says the app writes this approval), and carries it out on a yes. */`,
+      '  held: { stage: StageCall; answer(id: string, approved: boolean): Promise<ChatAnswer> }',
+    )
+  }
+  if (f.hooks.shell || f.hooks.email) push('  /** Carries out what was approved. */', '  approvals: ChatApprovalHooks')
+  push('}', '')
+  push(
+    'export interface ChatDeps {',
+    '  config: Config',
+    '  fs: FsBackend',
+    "  /** Small saved values: the paused run, the facts, the spending total. */",
+    '  settings: SettingsStore',
+    ...(hasFeatures ? ["  /** The design's features. */", '  features: Features'] : []),
+    '  /** The model behind the spending cap; made on first use. */',
+    '  model: () => Promise<Model>',
+    '  hooks: ChatHooks',
+    '}',
+    '',
+    `const SESSION = ${str('cli')}`,
+    '',
+  )
+  if (f.staged.length) {
+    push('/** A tool that is held for a yes is never run by the loop. */')
+    push(`const NOT_RUN = (tool: string): ToolBody => async () => { throw new Error(\`\${tool} is held for approval and is never run by the loop\`) }`, '')
+  }
+  push('export function createChat(deps: ChatDeps) {')
+  if (hasFeatures) push('  const featureSet = (): Promise<FeatureSet> => loadFeatureSet(deps.features)')
+  if (f.decisions.length) {
+    push(
+      '  let held: ChatApprovals | undefined',
+      '  const approvals = (): ChatApprovals => {',
+      `    if (!held) held = createChatApprovals({ fs: deps.fs, workspace: workspaceOf(deps.config)${f.hooks.shell || f.hooks.email ? ', hooks: deps.hooks.approvals' : ''} })`,
+      '    return held',
+      '  }',
+    )
+  }
+  const stageBody = both ? `(call, decision) => (decision in HELD_ACTIONS ? approvals().stage(call, decision) : deps.hooks.held.stage(call, decision))` : f.decisions.length ? '(call, decision) => approvals().stage(call, decision)' : '(call, decision) => deps.hooks.held.stage(call, decision)'
+  if (hasHeld) {
+    push(`  const stage: StageCall = ${stageBody}`)
+    if (both) push('  const answerHeld = async (id: string, yes: boolean): Promise<ChatAnswer> => {', '    const answer = await approvals().answer(id, yes)', "    return answer.status === 'gone' ? deps.hooks.held.answer(id, yes) : answer", '  }')
+    else if (f.decisions.length) push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => approvals().answer(id, yes)')
+    else push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => deps.hooks.held.answer(id, yes)')
+  }
+  push(`  const bodies = { ...deps.hooks.tools${f.staged.map((t) => `, ${prop(t)}: NOT_RUN(${str(t)})`).join('')} } as Record<ToolName, ToolBody>`)
+  push('', `  /** The ports of a loop: the model behind the cap, the tool bodies, where a held call is kept and what holds it. */`)
+  const portsOf = (loop: string): string => {
+    const L = pascal(loop)
+    const l = d.loops![loop]!
+    const staged = l.tools.some((t) => d.tools![t]?.stage)
+    return `(${hasFeatures ? 'features: FeatureSet, ' : ''}model: Model, risk?: ${L}LoopPorts['risk']): ${L}LoopPorts => ({ llm: model.llm, tools: bodies, ${staged ? 'stage, ' : ''}${l.pause ? 'pause: deps.settings, ' : ''}${hasFeatures ? 'features, ' : ''}${f.untrusted ? 'systemExtra: `\\n\\n${UNTRUSTED_CONTENT_PROMPT}`, ' : ''}...(risk ? { risk } : {}) })`
+  }
+  for (const loop of f.loops) push(`  const ${camel(loop)}Ports = ${portsOf(loop)}`)
+  push(
+    '',
+    '  const describe = async (r: { status: string; reply?: string; notice?: string; reason?: string; pendingActionId?: string; classification?: { riskLevel: string; requiresApproval: boolean } }): Promise<ChatResult> => {',
+    '    const out: ChatResult = { status: r.status }',
+    '    if (r.reply !== undefined) out.reply = r.reply',
+    '    if (r.notice) out.notice = r.notice',
+    '    if (r.reason) out.reason = r.reason',
+    '    if (r.pendingActionId) out.pendingActionId = r.pendingActionId',
+    '    if (r.classification) {',
+    '      out.riskLevel = r.classification.riskLevel',
+    '      out.requiresApproval = r.classification.requiresApproval',
+    '    }',
+    '    return out',
+    '  }',
+    '',
+    '  const guarded = async (work: () => Promise<ChatResult>): Promise<ChatResult> => {',
+    '    try {',
+    '      return await work()',
+    '    } catch (e) {',
+    "      if (e instanceof SpendCapReachedError) return { status: 'spend_cap', reason: e.message }",
+    '      throw e',
+    '    }',
+    '  }',
+    '',
+  )
+  if (f.paused) {
+    push(
+      '  const fromLoop = (loop: LoopResult): Promise<ChatResult> =>',
+      "    describe(loop.kind === 'final' ? { status: 'ok', reply: loop.content } : loop.kind === 'needs_approval' ? { status: 'needs_approval', pendingActionId: loop.pendingActionId, reason: loop.reason } : { status: 'escalated', reason: loop.reason })",
+      '',
+    )
+  }
+  if (f.memory) {
+    const on = feature ? `(await featureSet()).featureOn(${str(feature)} as never)` : 'true'
+    push(
+      '  const memoryOf = async () => createMemory({ store: deps.settings' + (hasFeatures ? ', features: await featureSet()' : '') + ' })',
+      '  /** The facts waiting for a yes, shown with the answer so a person can say which. Nothing while the memory is off. */',
+      `  const waiting = async (): Promise<string[]> => ((${on}) ? (await (await memoryOf()).pending()).map((x) => x.text) : [])`,
+      '',
+    )
+  }
+  push('  return {', '    /** One turn on one message: what the design\'s turn does, with the model behind the spending cap. */')
+  const asked = f.gate ? 'async ask(message: string, options: { approved?: boolean } = {}): Promise<ChatResult> {' : 'async ask(message: string): Promise<ChatResult> {'
+  push(`    ${asked}`, '      return guarded(async () => {')
+  if (hasFeatures) push('        const features = await featureSet()')
+  push('        const model = await deps.model()')
+  const input = `{ sessionId: SESSION, message${f.gate ? ', ...(options.approved ? { approved: true } : {})' : ''} }`
+  const ports: string[] = []
+  if (turn.classifier || turn.audit) ports.push('llm: model.llm')
+  ports.push(`loops: { ${f.loops.map((l) => `${prop(l)}: (messages, ctx) => run${pascal(l)}Loop(messages, ${camel(l)}Ports(${hasFeatures ? 'features, ' : ''}model, ctx.risk))`).join(', ')} }`)
+  if (f.memory) ports.push('memory: await memoryOf()')
+  if (f.featured) ports.push('features')
+  push(`        const run = await run${N}Turn(${input}, { ${ports.join(', ')} })`)
+  if (f.memory) push('        const result = await describe(run.result)', '        const facts = await waiting()', '        return facts.length ? { ...result, waitingFacts: facts } : result')
+  else push('        return describe(run.result)')
+  push('      })', '    },')
+  if (f.paused) {
+    const P = pascal(f.paused)
+    const carry = (outcome: string): string => `fromLoop(await resume${P}Loop(id, ${outcome}, ${camel(f.paused!)}Ports(${hasFeatures ? 'await featureSet(), ' : ''}await deps.model())))`
+    push(
+      '    /** A yes: the held call is carried out, then the paused loop carries on knowing what came of it. */',
+      '    approve(id: string): Promise<ChatResult> {',
+      '      return guarded(async () => {',
+      '        const answer = await answerHeld(id, true)',
+      "        if (answer.status === 'gone') return { status: 'gone', pendingActionId: id, reason: 'Nothing is waiting under that id.' }",
+      "        const outcome = answer.status === 'applied' ? answer.text : answer.status === 'failed' ? `The action failed: ${answer.error}` : 'The person declined. Nothing was done.'",
+      `        return ${carry('outcome')}`,
+      '      })',
+      '    },',
+      '    /** A no: nothing is done; the loop carries on knowing that. */',
+      '    decline(id: string): Promise<ChatResult> {',
+      '      return guarded(async () => {',
+      "        if ((await answerHeld(id, false)).status === 'gone') return { status: 'gone', pendingActionId: id, reason: 'Nothing is waiting under that id.' }",
+      `        return ${carry("'The person declined. Nothing was done.'")}`,
+      '      })',
+      '    },',
+    )
+  }
+  if (f.memory) {
+    push(
+      '    /** Keeps the waiting fact at this number (0 first). */',
+      "    async confirmFact(index: number): Promise<ChatResult> {",
+      "      return { status: (await (await memoryOf()).confirm(index)) ? 'ok' : 'not_found' }",
+      '    },',
+      '    /** Drops the waiting fact at this number (0 first). */',
+      "    async rejectFact(index: number): Promise<ChatResult> {",
+      "      return { status: (await (await memoryOf()).reject(index)) ? 'ok' : 'not_found' }",
+      '    },',
+      '    /** The memory, for a screen or a test that lists the facts. */',
+      '    memory: memoryOf,',
+    )
+  }
+  push('  }', '}', '', 'export type Chat = ReturnType<typeof createChat>', '')
+  // what a person reads
+  push(
+    '/** What a result says, one line each, for the command line. */',
+    'export function chatLines(r: ChatResult): string[] {',
+    '  const lines: string[] = []',
+    '  if (r.reply) lines.push(r.reply)',
+    '  if (r.notice) lines.push(r.notice)',
+    "  if (r.status === 'needs_approval') {",
+    "    lines.push(r.reason ?? 'This waits for a yes.')",
+    f.paused
+      ? "    lines.push(r.pendingActionId ? `To go ahead: approve --id ${r.pendingActionId}. To refuse: decline --id ${r.pendingActionId}.` : 'To go ahead, ask again with --approved.')"
+      : "    lines.push('To go ahead, ask again with --approved.')",
+    "  } else if (r.status === 'escalated') lines.push(`Stopped: ${r.reason ?? 'the assistant could not finish'}`)",
+    "  else if (r.status === 'spend_cap') lines.push(r.reason ?? 'The spending cap was reached.')",
+    "  else if (r.status === 'gone') lines.push(r.reason ?? 'Nothing is waiting.')",
+    "  else if (r.status === 'not_found') lines.push('There is nothing at that number.')",
+    ...(f.memory ? ['  ;(r.waitingFacts ?? []).forEach((text, i) => lines.push(`Waiting for a yes, ${i}: ${text}  (confirm-fact --index ${i} or reject-fact --index ${i})`))'] : []),
+    '  return lines',
+    '}',
+  )
+  const code = out.join('\n')
+  const turnLoops = f.loops.flatMap((l) => [`run${pascal(l)}Loop`, `resume${pascal(l)}Loop`])
+  return assemble(header, code, [
+    value(RT, 'SpendCapReachedError'),
+    value(RT, 'UNTRUSTED_CONTENT_PROMPT'),
+    type(RT, 'Features'),
+    type(RT, 'FsBackend'),
+    type(RT, 'SettingsStore'),
+    ...turnLoops.map((n) => value('./loops.js', n)),
+    ...f.loops.map((l) => type('./loops.js', `${pascal(l)}LoopPorts`)),
+    type('./loops.js', 'LoopResult'),
+    type('./loops.js', 'StageCall'),
+    type('./loops.js', 'ToolBody'),
+    type('./tools.js', 'ToolName'),
+    value('./memory.js', 'createMemory'),
+    value('./chat-approvals.js', 'createChatApprovals'),
+    value('./chat-approvals.js', 'HELD_ACTIONS'),
+    type('./chat-approvals.js', 'ChatApprovals'),
+    type('./chat-approvals.js', 'ChatApprovalHooks'),
+    value('./features.js', 'loadFeatureSet'),
+    type('./features.js', 'FeatureSet'),
+    type('./model.js', 'Model'),
+    type('./settings.js', 'Config'),
+    value(`./turn.js`, `run${N}Turn`),
+  ]).replace(/^(?=export interface ChatResult)/m, workspace && f.decisions.length ? workspaceHelper(workspace) : '')
+}
+
+/** The folder a held write or shell command works in: the design's setting. */
+function workspaceHelper(setting: string): string {
+  return `/** The folder a held write or shell command works in: the design's setting \`${setting}\`. */\nconst workspaceOf = (config: Config): string => {\n  const root = config[${str(setting)}]\n  if (!root) throw new Error(${str(`No workspace is set. Run: config set ${setting} <folder>`)})\n  return root.replace(/\\/+$/, '') || '/'\n}\n\n`
+}
+
+// -- src/chat-hooks.ts -------------------------------------------------------------------------------------------------------------
+
+export function chatHooksFile(m: Model, header: string): string {
+  const d = m.d
+  const f = facts(d)
+  const lines: string[] = []
+  const push = (...x: string[]): void => void lines.push(...x)
+  push(
+    '/**',
+    ' * YOURS TO WRITE. The generated chat (src/chat.ts) calls these; the generator wrote this file once and never touches it again.',
+    ' * Replace each body with the real work. Until then a call fails with a message that says so.',
+    ' *',
+    ' * A tool\'s body gets what the model passed and answers the text the model reads. A tool of the design that is held for a yes has no body',
+    ' * here: its approval does the work.',
+    ' */',
+    'export interface ChatHooksDeps {',
+    '  config: Config',
+    '  fs: FsBackend',
+    '  settings: SettingsStore',
+    '}',
+    '',
+    'const notWritten = (what: string): never => {',
+    '  throw new AppActionError(`${what} is not written yet. Write it in src/chat-hooks.ts.`)',
+    '}',
+    '',
+    'export function createChatHooks(_deps: ChatHooksDeps): ChatHooks {',
+    '  return {',
+    '    tools: {',
+    ...f.plain.map((t) => `      ${prop(t)}: async () => notWritten(${str(`The tool "${t}"`)}),`),
+    '    },',
+  )
+  if (f.appStaged.length) {
+    push(
+      '    held: {',
+      `      stage: async () => notWritten(${str(`The approval that holds ${f.appStaged.join(', ')}`)}),`,
+      `      answer: async () => notWritten(${str(`The answer to ${f.appStaged.join(', ')}`)}),`,
+      '    },',
+    )
+  }
+  if (f.hooks.shell || f.hooks.email) {
+    push('    approvals: {')
+    if (f.hooks.shell) push(`      ${prop(f.hooks.shell.def.hook!)}: async () => notWritten(${str('Running a shell command')}),`)
+    if (f.hooks.email) push(`      ${prop(f.hooks.email.def.hook!)}: async () => notWritten(${str('Sending an email')}),`)
+    push('    },')
+  }
+  push('  }', '}')
+  return assemble(header, lines.join('\n'), [
+    value(RT, 'AppActionError'),
+    type(RT, 'FsBackend'),
+    type(RT, 'SettingsStore'),
+    type('./chat.js', 'ChatHooks'),
+    type('./settings.js', 'Config'),
+  ])
+}
+
+// -- the tests ---------------------------------------------------------------------------------------------------------------------
+
+function auditRules(turn: DesignTurn): string[] {
+  if (!turn.audit) return []
+  return [
+    `{ when: { system: ${str(turn.audit.audit_prompt)} }, reply: { json: { claimsUnrecordedWork: false, promisesWorkNotDone: false, unverifiedOutsideFacts: false, contradictsCommandOutput: false, contradictsRecordedWork: false, leaksSelfCorrection: false } } }`,
+    `{ when: { system: ${str(turn.audit.responds_prompt)} }, reply: { json: { respondsToMessage: true } } }`,
+  ]
+}
+
+/** A platform for a test: in-memory files and settings, a scripted model. */
+export function chatTestFile(m: Model, header: string): string {
+  const d = m.d
+  const f = facts(d)
+  const { turn } = f
+  const rootSetting = f.c.workspace_setting
+  const rules = [
+    ...(turn.classifier ? [`{ when: { system: ${str(turn.classifier.system)} }, reply: { json: { intent: ${str(turn.classifier.intents[0]!)}, riskLevel: 'LOW', riskReason: 'fine', requiresApproval: false${judgedAnswer(turn)} } } }`] : []),
+    ...auditRules(turn),
+    "{ reply: 'the reply' }",
+  ]
+  const code: string[] = []
+  const push = (...x: string[]): void => void code.push(...x)
+  push(
+    'const platform = (client: ILLMClient) => ({ fs: fakeFs(), dataDir: \'/data\', settings: createMemorySettingsStore(), configFile: \'/config.json\', client })',
+    '',
+    `const config = (): Config => settings.resolve({ ${rootSetting ? `${prop(rootSetting)}: '/ws', ` : ''}${d.model ? `${prop(d.model.key_setting)}: 'a-test-key-value'` : ''} } as never).config`,
+    '',
+    "describe('the chat app', () => {",
+    "  it('ask runs the turn on the message and gives the reply, with the model behind the spending cap', async () => {",
+    `    const model = scriptedModel([${rules.join(', ')}])`,
+    '    const app = createApp(config(), platform(model))',
+    "    const job = app.session.start('ask', { message: 'hello' })",
+    '    const done = await job.done',
+    "    expect(done).toMatchObject({ status: 'done', result: { status: 'ok', reply: 'the reply' } })",
+    '    expect(model.unmatched).toEqual([])',
+    '    expect((await app.model()).meter).toBeDefined()',
+    '  })',
+  )
+  if (f.paused) {
+    push(
+      '',
+      "  it('an answer to nothing held says so, and changes nothing', async () => {",
+      '    const app = createApp(config(), platform(scriptedModel([])))',
+      "    expect(await app.chat.approve('nothing-here')).toMatchObject({ status: 'gone' })",
+      "    expect(await app.chat.decline('nothing-here')).toMatchObject({ status: 'gone' })",
+      '  })',
+    )
+  }
+  if (d.commands) {
+    push(
+      '',
+      "  it('help lists the commands of the table, and every command of the table is a command of the command line', async () => {",
+      '    const output = new PassThrough()',
+      "    let out = ''",
+      "    output.on('data', (chunk: Buffer) => (out += chunk.toString()))",
+      "    expect(await runCli({ argv: ['help'], env: {}, output, platform: platform(scriptedModel([])) })).toBe(0)",
+      '    for (const line of helpLines(\'cli\')) expect(out).toContain(line)',
+      "    const keys = dispatchKeys('cli').map((k) => k.replace(/^\\//, ''))",
+      "    const commands = createApp(config(), platform(scriptedModel([]))).session.describe().actions.map((a) => a.name)",
+      "    for (const key of keys) expect([...commands, 'help', 'config'" + (m.hasFeatures ? ", 'features'" : '') + `, ...${lit(commandHandlerKeys(d))}]).toContain(key)`,
+      '  })',
+    )
+  }
+  push('})')
+  return assemble(header, code.join('\n'), [
+    value('node:stream', 'PassThrough'),
+    value(RT, 'createMemorySettingsStore'),
+    type(RT, 'ILLMClient'),
+    value(KIT, 'fakeFs'),
+    value(KIT, 'scriptedModel'),
+    value('vitest', 'describe'),
+    value('vitest', 'expect'),
+    value('vitest', 'it'),
+    value('../src/app.js', 'createApp'),
+    value('../src/cli.js', 'runCli'),
+    value('../src/commands.js', 'dispatchKeys'),
+    value('../src/commands.js', 'helpLines'),
+    type('../src/settings.js', 'Config'),
+    value('../src/settings.js', 'settings'),
+  ])
+}
+
+/** The first words of the table's commands that name a handler of the app's own: they are not commands of the command line. */
+function commandHandlerKeys(d: AppDesign): string[] {
+  return (d.commands?.table ?? []).filter((r) => r.handler).map((r) => r.name.replace(/^\//, '').split(' ')[0]!)
+}
+
+/** The design's cases, run against the chat: the actions by name, a `decide` step answering the held call, the facts read back. */
+export function chatCasesTestFile(m: Model, header: string): string {
+  const d = m.d
+  const f = facts(d)
+  const ws = f.c.workspace_setting
+  const code = [
+    "const dir = join(dirname(fileURLToPath(import.meta.url)), '../cases')",
+    "const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()",
+    '',
+    '/** What a result says, as outcomes (a case compares them as written): the status, the reply, the risk the classifier gave and whether it asked for approval. */',
+    'const outcomesOfResult = (r: ChatResult): Record<string, string> => ({',
+    '  status: r.status,',
+    '  ...(r.reply !== undefined ? { reply: r.reply } : {}),',
+    '  ...(r.riskLevel ? { risk: r.riskLevel } : {}),',
+    '  ...(r.requiresApproval !== undefined ? { approvalRequired: String(r.requiresApproval) } : {}),',
+    '})',
+    '',
+    ...(f.decisions.length
+      ? [
+          '/** Held calls and undo entries are the app\'s own bookkeeping, kept inside the workspace: a case observes the notes, so they are kept elsewhere. */',
+          'function apart(fs: FsBackend, root: string): FsBackend {',
+          `  const hidden = [${['PENDING_DIR', ...(f.decisions.some((x) => x.def.operation !== 'email') ? ['UNDO_DIR'] : [])].map((n) => `\`\${root}/\${${n}}\``).join(', ')}]`,
+          '  const away = (p: string): string => (hidden.some((h) => p === h || p.startsWith(`${h}/`)) ? `/bookkeeping${p.slice(root.length)}` : p)',
+          '  return {',
+          '    readTextFile: (p) => fs.readTextFile(away(p)),',
+          '    writeTextFile: (p, c) => fs.writeTextFile(away(p), c),',
+          '    removeFile: (p) => fs.removeFile(away(p)),',
+          '    mkdir: (p) => fs.mkdir(away(p)),',
+          '    readDir: (p) => fs.readDir(away(p)),',
+          '    ...(fs.realpath ? { realpath: (p: string) => fs.realpath!(away(p)) } : {}),',
+          '    ...(fs.stat ? { stat: (p: string) => fs.stat!(away(p)) } : {}),',
+          '    ...(fs.rename ? { rename: (from: string, to: string) => fs.rename!(away(from), away(to)) } : {}),',
+          '  }',
+          '}',
+          '',
+        ]
+      : []),
+    '/**',
+    " * The chat as a case drives it. The case's `config` sets settings by key; its `features` (`{ id: value }`) are the user's choices and its",
+    " * `env` (`{ ENV_VAR: value }`) the operator's environment. A `decide` step answers the held call with `approve` or `decline`, and the first waiting fact with `confirm` or `reject`.",
+    ' */',
+    'async function target(env: CaseEnv): Promise<CaseTarget> {',
+    '  const { features, env: pins, ...own } = (env.config ?? {}) as { features?: Record<string, string | boolean | number>; env?: Record<string, string> } & Record<string, unknown>',
+    `  const { config } = settings.resolve({ ${ws ? `${prop(ws)}: env.root, ` : ''}${d.model ? `${prop(d.model.key_setting)}: 'a-test-key-value', ` : ''}...own } as never)`,
+    `  const app = createApp(config, { fs: ${f.decisions.length ? 'apart(env.fs, env.root)' : 'env.fs'}, dataDir: '/data', settings: createMemorySettingsStore(), client: env.model${m.hasFeatures ? ', env: pins' : ''} })`,
+    ...(m.hasFeatures ? ['  for (const [id, value] of Object.entries(features ?? {})) await app.features.set(id, value)'] : []),
+    "  let pending = ''",
+    '  const run = async (action: string, input: unknown): Promise<Record<string, string>> => {',
+    '    const outcome = await app.session.start(action, input).done',
+    "    if (outcome.status !== 'done') throw new Error(`${action} did not finish: ${JSON.stringify(outcome)}`)",
+    '    const result = outcome.result as ChatResult',
+    '    pending = result.pendingActionId ?? pending',
+    '    return outcomesOfResult(result)',
+    '  }',
+    '  return {',
+    '    run,',
+    ...(f.paused || f.memory
+      ? [
+          '    decide: (choice) => {',
+          ...(f.paused ? ["      if (choice === 'approve' || choice === 'decline') return run(choice, { id: pending })"] : []),
+          ...(f.memory ? ["      if (choice === 'confirm' || choice === 'reject') return run(`${choice}-fact`, { index: 0 })"] : []),
+          '      throw new Error(`nothing to ${choice}`)',
+          '    },',
+        ]
+      : []),
+    ...(f.memory
+      ? [
+          '    async records() {',
+          '      const memory = await app.chat.memory()',
+          '      return { ...Object.fromEntries((await memory.facts()).map((x) => [x.text, \'durable\'])), ...Object.fromEntries((await memory.pending()).map((x) => [x.text, \'pending\'])) }',
+          '    },',
+        ]
+      : []),
+    '  }',
+    '}',
+    '',
+    "describe('the cases of the design', () => {",
+    "  it.each(files)('%s', async (file) => {",
+    "    const c = parseCase(readFileSync(join(dir, file), 'utf8'))",
+    '    const observed = await runCase(c, target)',
+    '    assertCase(c, observed)',
+    '    expect(observed.unmatched).toEqual([])',
+    '  })',
+    '})',
+  ]
+  const pre = ''
+  void pre
+  return assemble(header, code.join('\n'), [
+    value('node:fs', 'readdirSync'),
+    value('node:fs', 'readFileSync'),
+    value('node:path', 'dirname'),
+    value('node:path', 'join'),
+    value('node:url', 'fileURLToPath'),
+    value(RT, 'createMemorySettingsStore'),
+    value(KIT, 'assertCase'),
+    value(KIT, 'parseCase'),
+    value(KIT, 'runCase'),
+    type(KIT, 'CaseEnv'),
+    type(KIT, 'CaseTarget'),
+    type(RT, 'FsBackend'),
+    value('vitest', 'describe'),
+    value('vitest', 'expect'),
+    value('vitest', 'it'),
+    value('../src/app.js', 'createApp'),
+    value('../src/chat-approvals.js', 'PENDING_DIR'),
+    value('../src/chat-approvals.js', 'UNDO_DIR'),
+    type('../src/chat.js', 'ChatResult'),
+    value('../src/settings.js', 'settings'),
+  ])
+}
+
+/** The files of a chat design's entry point; none for a design without. */
+export function chatFiles(m: Model, header: string, cases: boolean): AppFile[] {
+  if (!m.d.chat_app) return []
+  return [
+    { path: 'src/chat.ts', content: chatFile(m, header) },
+    { path: 'src/chat-hooks.ts', content: chatHooksFile(m, header), yours: true },
+    { path: 'test/chat.test.ts', content: chatTestFile(m, header) },
+    ...(cases ? [{ path: 'test/cases.test.ts', content: chatCasesTestFile(m, header) }] : []),
+  ]
+}
+

@@ -39,6 +39,7 @@ export function recordLine(record: object, idField: string): string {
 }`
 
 function linesFor(m: Model, a: ActionCode): string {
+  if (a.chat) return `export function ${a.fn}Lines(r: ${a.Pascal}Result): string[] {\n  return chatLines(r)\n}`
   const find = (role: Role, of?: string): ReturnedKey | undefined => a.returns.find((r) => r.role === role && (of === undefined || r.of === of))
   const out: string[] = []
   const documents = find('documents')
@@ -110,6 +111,7 @@ export function renderFile(m: Model, actions: ActionCode[], header: string): str
   const candidates: ImportCandidate[] = [
     { module: RUNTIME, name: 'escapeFileName' },
     { module: NODE, name: 'oneLine' },
+    { module: './chat.js', name: 'chatLines' },
     ...actions.map((a): ImportCandidate => ({ module: `./actions/${a.name}.js`, name: `${a.Pascal}Result`, type: true })),
   ]
   return finish(header, parts.join('\n\n'), candidates)
@@ -136,26 +138,33 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
         const help = a.description ?? `run ${a.name}`
         code.push(`${prop(a.name)}: { help: ${str(oneLine(help))}${commandOptions(inputsOf(a))} },`)
       }
+      if (d.chat_app && d.commands) code.push("help: { help: 'List the commands' },")
       code.push("config: { help: 'config get [key]  |  config set <key> <value>' },")
       if (m.hasFeatures) code.push("features: { help: 'features list | on <id> | off <id> | set <id> <value> | reset [id]' },")
     }, '},')
   }, '}')
   code.blank()
   code.push('/** What each command passes to its action, from the options typed. */')
-  code.block('const INPUTS: Record<string, (options: Record<string, string | boolean | undefined>) => unknown> = {', () => {
+  const chat = d.chat_app !== undefined
+  code.block(`const INPUTS: Record<string, (options: Record<string, string | boolean | undefined>${chat ? ', words: string[]' : ''}) => unknown> = {`, () => {
     for (const a of actions) {
       const entries = Object.entries(inputsOf(a))
       if (entries.length === 0) {
         code.push(`${prop(a.name)}: () => ({}),`)
         continue
       }
-      const fields = entries.map(([key, p]) => {
+      const fields = entries.map(([key, p], i) => {
         const o = `options${/^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${str(key)}]`}`
         if (p.type === 'boolean') return `${prop(key)}: ${o} === true`
         const value = p.type === 'string' ? o : `Number(${o})`
+        // The first input of a chat action may be given as the words after the command: `ask what is in my notes`, `approve <id>`.
+        if (a.chat && i === 0) {
+          const given = p.type === 'string' ? (a.name === 'ask' ? 'words.join(\' \')' : 'words[0]') : 'Number(words[0])'
+          return `...(typeof ${o} === 'string' ? { ${prop(key)}: ${value} } : words.length ? { ${prop(key)}: ${given} } : {})`
+        }
         return `...(typeof ${o} === 'string' ? { ${prop(key)}: ${value} } : {})`
       })
-      code.push(`${prop(a.name)}: (options) => ({ ${fields.join(', ')} }),`)
+      code.push(`${prop(a.name)}: (options${a.chat ? ', words' : ''}) => ({ ${fields.join(', ')} }),`)
     }
   }, '}')
   code.blank()
@@ -175,6 +184,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     code.push('const say = (text: string): void => void out.write(`${stripTerminalControls(text)}\\n`)')
     code.push('const parsed = parseCommandLine(o.argv, ARGS)')
     code.push("if (parsed.kind === 'help') return say(commandLineHelp(ARGS)), 0", "if (parsed.kind === 'version') return say(ARGS.version), 0", "if (parsed.kind === 'error') return say(`${parsed.message}\\nTry --help.`), 2", 'if (!parsed.command) return say(commandLineHelp(ARGS)), 2', '')
+    if (d.chat_app && d.commands) code.push("if (parsed.command === 'help') return helpLines('cli').forEach(say), 0", '')
     code.push('const env = o.env ?? process.env', 'const store = jsonConfigStore<Config>(o.platform.configFile, { warn: say })')
     code.push("const fromEnv = settings.fromEnv(env, 'cli')", 'fromEnv.warnings.forEach(say)', 'const { config, overridden } = settings.resolve(await store.load(), fromEnv.values)', '')
     code.push("if (parsed.command === 'config') return configCommand(say, parsed.words, config, overridden, store)")
@@ -195,7 +205,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     code.push('} catch (e) {', '  if (e instanceof StartupError) return say(e.message), 2', '  throw e', '}')
     code.block('try {', () => {
       code.push(m.hasFeatures ? 'const app = createApp(config, { ...o.platform, env })' : 'const app = createApp(config, o.platform)')
-      code.push('return await runAction(host, app.session, parsed.command, INPUTS[parsed.command]?.(parsed.options) ?? {})')
+      code.push(`return await runAction(host, app.session, parsed.command, INPUTS[parsed.command]?.(parsed.options${chat ? ', parsed.words' : ''}) ?? {})`)
     }, '} finally {')
     code.push('  host.close()', '}')
   })
@@ -256,6 +266,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     { module: RUNTIME, name: 'SettingError' },
     { module: RUNTIME, name: 'AppSession', type: true },
     { module: './app.js', name: 'createApp' },
+    { module: './commands.js', name: 'helpLines' },
     { module: './features.js', name: 'createAppFeatures' },
     { module: './features.js', name: 'featuresCommand' },
     { module: './identity.js', name: 'IDENTITY' },

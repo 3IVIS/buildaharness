@@ -526,6 +526,10 @@ Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drop
 - `replyAuditNotice(audit, actions)` and `auditRetryNudge(audit, recorded, userMessage?)` give the notice and the one automatic retry message; `AUDIT_NUDGE_PREFIX` starts every retry message.
 - `createActionRecordFormat(marker)` gives `suffix`, `contains` and `strip` for the block the system appends to a stored reply; the marker is the app's stored format. Support in the four frameworks: missing.
 
+## Reply grounding
+
+`checkReplyGrounding({ question, reply, sources }, llm, model?, onUsage?)` (`reply-grounding.ts`) compares a finished reply with the raw text its tools returned, in one bounded model call. A source is `{ tool, target?, excerpt? }`; only sources with text count, and each is wrapped as outside content. The model recomputes any arithmetic itself instead of trusting a figure a source states about itself, and answers `grounded` or `ungrounded` (with one sentence in `discrepancy`). With nothing to compare (no source text, an empty reply) or a failed or unreadable call the result is `not_checked`, never a guessed `grounded`: a check that could not run must not upgrade a reply to verified. `GROUNDING_SYSTEM_PROMPT` is the prompt. It reports; what a verdict changes and whether the check is on are the app's. It is a check of the reply, not a layer of the harness. A design asks for it with the turn's `grounding` option and a `grounding` stage.
+
 ## Turn sequencer
 
 `runTurnStages(design, handlers, state)` runs `design.stages` (`{ id, pauses? }`) in order. Each handler is `async (state) => proceedTurn() | finishTurn(result)`; it may change `state` for later stages. An error is rethrown unchanged; a turn no stage finishes throws `TurnSequencerError`. `checkTurn` lists the mismatches between design and handlers (run first), `turnPauses` the statuses where a turn may wait.
@@ -770,6 +774,22 @@ const result = await guard.run(signal, async (start) => {
 - **Usage:** `sumUsage([...])` adds usage records, skipping missing ones.
 - **Not here:** the ceiling's figures, what the turn does, what a correction says, what is logged. One turn at a time per guard. Support in the four frameworks: missing.
 
+## Transcript index
+
+```ts
+await appendIndexedMessage(memory, sessionId, { role: 'user', content })     // transcript:<session> += message; transcript-msg:<session>:<n> written
+const hits = await searchIndexedMessages(memory, 'dentist', 10)               // ranked, across sessions
+void backfillMessageIndex(memory)                                             // once per store, never awaited by a turn
+
+const summarize = createSemanticSummarizer(llm, () => ({ model, onUsage }))   // the port a fold calls
+const folded = await compactTranscriptSemantic(stored, summarize)            // null from it = each message cut to a preview
+```
+
+- **Keys:** `transcript:<s>` (the conversation, the one source of truth), `transcript-msg:<s>:<n>` (`{ sessionId, role, content, at }`), `transcript-msg-count:<s>` (the next `n`), `message-index-backfill-version`. `n` comes from the counter, not from the transcript length, because a fold shortens the transcript.
+- **Best effort:** a failed index write goes to `onError` and is not thrown; a lost entry only costs search recall. A search the store fails gives no results.
+- **Summariser:** one bounded call with the older messages as JSON (long ones shortened in the middle), `{ summary }` back, cut to 8000 characters; null on an error, an empty answer or an input over 80000 characters.
+- **Not here:** which messages are older and when to fold (`compactTranscript*`), whether a message is stored at all, the flag that turns the summary on. Support in the four frameworks: missing.
+
 ## Harness options
 
 ```ts
@@ -786,3 +806,7 @@ const options = o.assemble([
 - **Rules:** entries apply in order; an off `gated` or `flag` leaves its key present with `undefined` (the harness reads that as not wired); an off `group` adds no keys. The condition is read for truthiness.
 - `forwardLayerActivity(emit)` passes each layer report on as a `layer_activity` event; `layerLine(layer, fired, reason, max = 200)` builds the event for one line of a layer's own report (the supervisor's).
 - **Not here:** which hooks exist, the flags that switch them, what a hook does. Support in the four frameworks: missing.
+
+## Record fields
+
+`validateFields({ root, records }, value)` checks a stored record against a field schema written as data and returns `{ ok: true, value }` or `{ ok: false, issues: [{ path, message }] }`, all problems in the order of the schema. A record kind is `{ fields, unknown? }`; a field is `{ type, optional?, default?, ... }` with `type` one of `string`, `number`, `integer` (with `min`/`max`, inclusive), `boolean`, `enum` and `literal` (`values`), `list` and `map` (`of`: the type of an element or a value), `object` (`ref`: a record kind by name) and `any`. `unknown` says what a field the kind does not name becomes: `strip` (left out, the default), `keep` or `reject`. The words are those of zod's English messages (`Required`, `Expected string, received number`, `Invalid enum value. Expected 'a' | 'b', received 'z'`, `Number must be greater than or equal to 0`, `Expected integer, received float`, `Unrecognized key(s) in object: 'x'`), so a record that was checked by a zod schema is refused with the same reason. `fieldsFormatSchema(schema)` fits the `schema` of `defineFormat`, whose refusal then reads `The <name> is damaged at claims.0.kind: Invalid enum value ....`. Not matched: a custom message, a refinement, a union, and the fields of a zod object that holds an unknown-key rule other than strip, strict or passthrough. Pure.

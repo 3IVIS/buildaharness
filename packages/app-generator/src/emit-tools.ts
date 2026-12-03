@@ -66,7 +66,7 @@ export function toolsFile(d: Pick<AppDesign, 'tools'>, header: string): string {
 
 // -- Chat's held actions: decisions of kind write, shell and email --------------------------------------------------------------------
 
-type ChatDecisionDef = { name: string; def: { operation: 'write' | 'shell' | 'email'; hook?: string; pending_dir?: string; undo_dir?: string; preview?: 'diff' | 'content' } }
+type ChatDecisionDef = { name: string; def: { operation: 'write' | 'shell' | 'email'; hook?: string; pending_dir?: string; undo_dir?: string; preview?: 'diff' | 'content'; result?: { lines_ignore_final_newline?: boolean; status: string; timed_out?: string; duration?: string; no_output?: string; untrusted?: boolean; line: string } } }
 
 /** The design's write, shell and email decisions, in the design's order. */
 export const chatDecisions = (d: Pick<AppDesign, 'decisions'>): ChatDecisionDef[] =>
@@ -100,6 +100,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
     '  fs: FsBackend',
     '  workspace: string',
     ...(shell || email ? ['  hooks: ChatApprovalHooks'] : []),
+    ...(shell?.def.result?.untrusted ? ['  /** Whether the output of a command hides instructions (a model\'s judgement): a flagged output is passed on with a warning in front of it. */', '  injection?: (text: string) => Promise<InjectionDetection>'] : []),
     '  now?: () => Date',
     '}',
     '',
@@ -108,6 +109,27 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
     '',
     'const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? \'\' : \'s\'}`',
     '',
+    ...(shell?.def.result || email?.def.result
+      ? [
+          '/** A line of words with `{name}` places filled in. */',
+          "const fill = (template: string, values: Record<string, string>): string => template.replace(/\\{(\\w+)\\}/g, (_, name: string) => values[name] ?? '')",
+          '',
+        ]
+      : []),
+    ...(shell?.def.result?.duration ? ["const formatDuration = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)", ''] : []),
+    ...(shell?.def.result
+      ? [
+          '/** The words the model reads after a command was carried out, as the design gives them. */',
+          'const SHELL_RESULT = {',
+          `  status: ${str(shell.def.result.status)},`,
+          `  timedOut: ${str(shell.def.result.timed_out ?? '')},`,
+          `  duration: ${str(shell.def.result.duration ?? '')},`,
+          ...(shell.def.result.no_output !== undefined ? [`  noOutput: ${str(shell.def.result.no_output)},`] : []),
+          '}',
+          '',
+        ]
+      : []),
+    ...(email?.def.result ? [`/** The words the model reads after a message was sent. */`, `const EMAIL_RESULT = ${str(email.def.result.line)}`, ''] : []),
   )
   code.block('export function createChatApprovals(ports: ChatApprovalPorts) {', () => {
     code.push('const { fs, workspace } = ports', 'const now = (): string => (ports.now ?? (() => new Date()))().toISOString()')
@@ -149,7 +171,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
         code.push(
           'shell: shellKind(fs, workspace, async (command, cwd) => {',
           '  const before = await workspaceSnapshot(fs, workspace)',
-          `  const execution = await ports.hooks.${shell.def.hook}(command, cwd)`,
+          ...(shell.def.result?.duration ? ['  const startedAt = Date.now()', '  let execution: ShellExecutionResult', '  try {', `    execution = await ports.hooks.${shell.def.hook}(command, cwd)`, '  } finally {', '    ran.durationMs = Date.now() - startedAt', '  }'] : [`  const execution = await ports.hooks.${shell.def.hook}(command, cwd)`]),
           '  try {',
           '    const after = await workspaceSnapshot(fs, workspace)',
           '    ran.shell = shellUndoRecord(command, before, after, now())',
@@ -219,6 +241,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
         'const pending = await approvals.get(id)',
         "if (!pending) return { status: 'gone' }",
         ...(write || shell ? ['delete ran.previous', 'delete ran.shell'] : []),
+        ...(shell?.def.result?.duration ? ['delete ran.durationMs'] : []),
         'const done = await approvals.approve(id, pending.fingerprint)',
         "if (done.status === 'refused' && done.reason === 'unknown') return { status: 'gone' }",
         "if (done.status !== 'applied') return { status: 'failed', error: done.status === 'refused' ? `the action ${done.reason}` : done.error }",
@@ -228,7 +251,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
           code.push(
             'const { path, content } = pending.payload as { path: string; content: string }',
             'await recordUndo(writeUndoRecord(id, path, (ran as { previous?: string | null }).previous, now()))',
-            "const lines = content.length === 0 ? 0 : content.split('\\n').length",
+            write?.def.result?.lines_ignore_final_newline ? "const lines = content === '' ? 0 : content.replace(/\\n$/, '').split('\\n').length" : "const lines = content.length === 0 ? 0 : content.split('\\n').length",
             "return { status: 'applied', operation: 'write', text: `Wrote \"${path}\" (${plural(lines, 'line')}, ${plural(new TextEncoder().encode(content).length, 'byte')}).` }",
           )
         }, '}')
@@ -240,13 +263,21 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
             'const run = done.result as ShellExecutionResult',
             'const shellLog = (ran as { shell?: LogRecord<unknown> }).shell',
             'if (shellLog) await recordUndo({ ...shellLog, extra: { appliedActionId: id, ...shellLog.extra } })',
-            "return { status: 'applied', operation: 'shell', text: `Ran \\`${command}\\` (exit code ${run.exitCode ?? 'n/a'}${run.timedOut ? ', timed out' : ''}):\\n${run.output}` }",
+            ...(shell.def.result
+              ? [
+                  "const timedOut = run.timedOut ? SHELL_RESULT.timedOut : ''",
+                  ...(shell.def.result.duration ? ["const duration = (ran as { durationMs?: number }).durationMs === undefined ? '' : SHELL_RESULT.duration.replace('{time}', formatDuration((ran as { durationMs?: number }).durationMs!))"] : ["const duration = ''"]),
+                  "const statusLine = fill(SHELL_RESULT.status, { command, exit_code: String(run.exitCode ?? 'n/a'), timed_out: timedOut, duration })",
+                  shell.def.result.no_output !== undefined ? 'const output = run.output || SHELL_RESULT.noOutput' : 'const output = run.output',
+                  ...(shell.def.result.untrusted ? ['const body = withInjectionWarning(output, (await ports.injection?.(output)) ?? { flagged: false })', "return { status: 'applied', operation: 'shell', text: `${statusLine}\\n${wrapUntrusted(body)}` }"] : ["return { status: 'applied', operation: 'shell', text: `${statusLine}\\n${output}` }"]),
+                ]
+              : ["return { status: 'applied', operation: 'shell', text: `Ran \\`${command}\\` (exit code ${run.exitCode ?? 'n/a'}${run.timedOut ? ', timed out' : ''}):\\n${run.output}` }"]),
           )
         }, '}')
       }
       if (email) {
         code.block("if (pending.kind === 'email') {", () => {
-          code.push('const { to, subject } = pending.payload as { to: string; subject: string }', "return { status: 'applied', operation: 'email', text: `Sent the email \"${subject}\" to ${to}.` }")
+          code.push('const { to, subject } = pending.payload as { to: string; subject: string }', email.def.result ? "return { status: 'applied', operation: 'email', text: fill(EMAIL_RESULT, { to, subject }) }" : "return { status: 'applied', operation: 'email', text: `Sent the email \"${subject}\" to ${to}.` }")
         }, '}')
       }
       code.push("return { status: 'failed', error: `\"${pending.kind}\" is not a held action` }")
@@ -257,7 +288,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
   code.push('export type ChatApprovals = ReturnType<typeof createChatApprovals>')
   // the closure variable the write kind sets while a write is carried out: what was there before
   let text = code.toString()
-  if (write || shell) text = text.replace('  const kinds = {', "  /** What the action in progress found: the text a write replaced (null: new; undefined: not text), the undo entry of a shell command. */\n  const ran: { previous?: string | null; shell?: LogRecord<unknown> } = {}\n  const kinds = {")
+  if (write || shell) text = text.replace('  const kinds = {', `  /** What the action in progress found: the text a write replaced (null: new; undefined: not text), the undo entry of a shell command${shell?.def.result?.duration ? ', how long it ran' : ''}. */\n  const ran: { previous?: string | null; shell?: LogRecord<unknown>${shell?.def.result?.duration ? '; durationMs?: number' : ''} } = {}\n  const kinds = {`)
   if (write || shell) {
     text += `\n\n/** The undo entry of a write: what was there before (null: the file is new; absent: it was not text and cannot be put back). */
 function writeUndoRecord(actionId: string, path: string, previous: string | null | undefined, at: string): LogRecord<unknown> {
@@ -293,6 +324,7 @@ function shellUndoRecord(command: string, before: WorkspaceSnapshot, after: Work
     ...['assertRealPathInWorkspace', 'chatPendingCodec', 'chatUndoCodec', 'createApprovals', 'diffSnapshots', 'fileLogStore', 'fileStore', 'fileWriteKind', 'formatWriteDiff', 'looksBinary', 'previewContent', 'resolveInWorkspace', 'shellKind', 'workspaceSnapshot'].map((n) => value(RT, n)),
     ...typeNames.map((n) => type(RT, n)),
     type('./loops.js', 'StageCall'),
+    value(RT, 'wrapUntrusted'), value(RT, 'withInjectionWarning'), type(RT, 'InjectionDetection'),
   ])
 }
 
@@ -328,7 +360,7 @@ export function chatApprovalsTestFile(d: Pick<AppDesign, 'decisions' | 'tools'>,
           "expect(await fs.readTextFile('/ws/a.txt')).toBe('one\\ntwo\\n')",
           "expect(JSON.parse((await fs.readTextFile(`/ws/.pending-actions/${held.pendingActionId}.json`))!)).toMatchObject({ kind: 'write', path: 'a.txt', content: 'one\\nTWO\\n' })",
           'const done = await chat.answer(held.pendingActionId, true)',
-          "expect(done).toEqual({ status: 'applied', operation: 'write', text: 'Wrote \"a.txt\" (3 lines, 8 bytes).' })",
+          "expect(done).toEqual({ status: 'applied', operation: 'write', text: 'Wrote \"a.txt\" (${write.def.result?.lines_ignore_final_newline ? 2 : 3} lines, 8 bytes).' })".replace('${write.def.result?.lines_ignore_final_newline ? 2 : 3}', write.def.result?.lines_ignore_final_newline ? '2' : '3'),
           "expect(await fs.readTextFile('/ws/a.txt')).toBe('one\\nTWO\\n')",
           'expect((await chat.undoLog.list()).map((r) => r.kind)).toEqual([\'write\'])',
           "expect(await chat.answer(held.pendingActionId, true)).toEqual({ status: 'gone' })",

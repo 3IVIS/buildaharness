@@ -72,6 +72,11 @@ export interface MailThreadSourceOptions {
    * (`chunkBeforeRender`), as Aielia's catch-up does. `get` is unchanged.
    */
   listWithheld?: boolean
+  /**
+   * With no `folderId`: list the threads of EVERY folder except those of the kinds named, each thread once (in the first listed folder it
+   * is in), under one page token over the merge. Aielia's catch-up reads this way. With a `folderId` it has no effect.
+   */
+  exceptKinds?: readonly ('sent' | 'drafts' | 'trash' | 'junk')[]
 }
 
 /**
@@ -87,9 +92,34 @@ export function mailThreadSource(source: MailSource, options: MailThreadSourceOp
     const { messages } = await source.getThread(thread.id)
     return messages.every((m) => mayReadMessage(source.account, m, folders))
   }
+  /**
+   * Every allowed folder's threads, each once, newest activity first (the order of a mail cache listing all folders), under one page token:
+   * the merge is read whole, so the token is only where in it the next page starts.
+   */
+  const listMerged = async (opts: PageOptions): Promise<Page<Thread>> => {
+    if (!source.account.aieliaMayRead) return { items: [] }
+    const skip = new Set<string>(options.exceptKinds)
+    const { pageToken, limit, ...rest } = opts
+    const byId = new Map<string, Thread>()
+    for (const folder of (await source.listFolders()).filter((f) => !skip.has(f.kind))) {
+      let token: string | undefined
+      do {
+        const page = await source.listThreads(folder.id, { ...rest, ...(token ? { pageToken: token } : {}) })
+        for (const t of page.items) if (!byId.has(t.id)) byId.set(t.id, t)
+        token = page.nextPageToken
+      } while (token)
+    }
+    const merged = [...byId.values()].sort((a, b) => (a.lastMessageAt < b.lastMessageAt ? 1 : a.lastMessageAt > b.lastMessageAt ? -1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    const start = Math.max(0, Number.parseInt(pageToken ?? '0', 10) || 0)
+    const end = limit !== undefined ? start + Math.max(0, Math.floor(limit)) : merged.length
+    const items: Thread[] = []
+    for (const t of merged.slice(start, end)) if (options.listWithheld || (await mayRead(t))) items.push(t)
+    return { items, ...(end < merged.length ? { nextPageToken: String(end) } : {}) }
+  }
   return {
     id: (t) => t.id,
     async list(opts = {}) {
+      if (options.exceptKinds && !options.folderId) return listMerged(opts)
       const folderId = await folderOf()
       if (!folderId || !source.account.aieliaMayRead) return { items: [] }
       const page = await source.listThreads(folderId, opts)

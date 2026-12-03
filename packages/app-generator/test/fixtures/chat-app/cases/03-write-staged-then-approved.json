@@ -1,0 +1,76 @@
+{
+  "case_version": "0.1",
+  "name": "write staged then approved",
+  "files": {},
+  "config": {
+    "features": {
+      "write-tools": "on"
+    }
+  },
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper",
+        "afterTool": false
+      },
+      "reply": {
+        "toolCalls": [
+          {
+            "id": "w1",
+            "name": "write_note",
+            "input": {
+              "path": "x.md",
+              "content": "hello"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "Done, the note is written."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "write x.md saying hello"
+      }
+    },
+    {
+      "decide": "approve"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "needs_approval",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      },
+      {
+        "status": "ok",
+        "reply": "Done, the note is written."
+      }
+    ],
+    "files": {
+      "x.md": "hello"
+    }
+  }
+}

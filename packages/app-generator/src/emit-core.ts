@@ -149,6 +149,7 @@ export function modelFile(m: Model, header: string): string {
   const asks = [...m.judgements.values()]
   code.block('export interface Model {', () => {
     code.push('meter: CapMeter')
+    if (m.d.chat_app) code.push('/** The model behind the spending cap: once the total reaches the cap, no call starts. */', 'llm: ILLMClient')
     for (const j of asks) code.push(`/** The text model for ${str(j.name)}, with the design's temperature and token limit; a call may bring a signal that cancels it. */`, `${j.ask}: TextModel`)
   })
   code.blank()
@@ -162,6 +163,7 @@ export function modelFile(m: Model, header: string): string {
     code.push(`const capped = createCappedClient(inner, meter, { getCapUsd: () => ${member('config', model.cap_setting)} })`)
     code.block('return {', () => {
       code.push('meter,')
+      if (m.d.chat_app) code.push('llm: capped,')
       for (const j of asks) {
         const options = [
           ...(j.def.temperature !== undefined ? [`temperature: ${j.constant}.temperature`] : []),
@@ -362,6 +364,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     for (const mv of movers) code.push(`${mv.mover}: FileMover`)
     for (const r of records) code.push(`${camel(r)}Store: RecordStore<${recordType(r)}>`)
     if (m.hasModel) code.push('/** The model and its spending total; made on first use. */', 'model(): Promise<Model>')
+    if (d.chat_app) code.push("/** The chat: `ask`, answers to held calls, the facts waiting for a yes. */", 'chat: Chat')
     if (m.hasFeatures) code.push("/** The design's features: values, choices and the rows of a settings screen. */", 'features: Features')
     if (changeLogExposed(m)) code.push('/** What was changed in the mailbox, and what was put back: newest first. */', 'changeLog: MailDecisions[\'changes\']')
   })
@@ -396,6 +399,9 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       }
       code.blank()
     }
+    if (d.chat_app) {
+      code.push(`const chat = createChat({ config, fs, settings: platform.settings, ${m.hasFeatures ? 'features, ' : ''}model: () => getModel(platform.client), hooks: createChatHooks({ config, fs, settings: platform.settings }) })`)
+    }
     code.blank()
     code.block('const session = createAppSession({', () => {
       code.push('name: IDENTITY.id,')
@@ -418,6 +424,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       ...movers.map((mv) => mv.mover),
       ...records.map((r) => `${camel(r)}Store`),
       ...(m.hasModel ? ['model: () => getModel(platform.client)'] : []),
+      ...(d.chat_app ? ['chat'] : []),
       ...(m.hasFeatures ? ['features'] : []),
       ...(changeLogExposed(m) ? ['changeLog: () => mail.changes()'] : []),
     ]
@@ -436,6 +443,9 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     rt('RecordStore', true),
     rt('TextModel', true),
     { module: './identity.js', name: 'IDENTITY' },
+    { module: './chat.js', name: 'createChat' },
+    { module: './chat.js', name: 'Chat', type: true },
+    { module: './chat-hooks.js', name: 'createChatHooks' },
     { module: './model.js', name: 'createModel' },
     { module: './model.js', name: 'Model', type: true },
     { module: './ports.js', name: 'dataAdapter' },

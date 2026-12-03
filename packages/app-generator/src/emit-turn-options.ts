@@ -36,6 +36,10 @@ export function coreFor(core: string, turns: Turns): string {
   }
   if (any(turns, hasJudgements)) swap('  facts?: ClassifiedFact[]\n}', '  facts?: ClassifiedFact[]\n  /** The other judgements the classifier answered, by id (see the design\'s `classifier.judgements`). */\n  judgements?: Record<string, unknown>\n}')
   if (any(turns, (t) => t.classifier?.fact_keys === true)) swap('  category?: string\n  containsSecret?: boolean', '  category?: string\n  /** A short stable name for a single-valued attribute: a later value replaces this one. */\n  key?: string\n  containsSecret?: boolean')
+  if (any(turns, (t) => t.classifier?.fact_evidence === true)) swap('  containsSecret?: boolean', "  /** The person's own words the fact rests on. */\n  evidence?: string\n  /** The fact restated with a secret removed (empty when the claim is the secret). */\n  redactedText?: string\n  containsSecret?: boolean")
+  if (any(turns, (t) => t.steering !== undefined)) {
+    swap('  goals?: GoalGraphView\n', '  goals?: GoalGraphView\n  /** The goal this turn\'s work belongs to, when the turn found one. */\n  goalThreadId?: string\n')
+  }
   const input: string[] = []
   if (any(turns, (t) => t.gate?.remember === true)) input.push('  /** The person said yes and asked not to be asked again for this message at this risk. */', '  rememberApproval?: boolean')
   if (any(turns, (t) => t.audit?.rich_inputs === true)) {
@@ -57,6 +61,14 @@ export function coreFor(core: string, turns: Turns): string {
   if (any(turns, (t) => t.guard?.usage === true)) {
     result.push('  /** The usage of every model call of the turn, added up. */', '  usage?: TokenUsage')
     swap('export type LoopRunner = (messages: ChatMessage[], context: { risk?: IntentRiskLevel }) => Promise<TurnLoopResult>', 'export type LoopRunner = (messages: ChatMessage[], context: { risk?: IntentRiskLevel; onUsage?: (usage: TokenUsage) => void }) => Promise<TurnLoopResult>')
+  }
+  if (any(turns, (t) => t.steering !== undefined)) {
+    result.push('  /** The messages sent while the turn ran that it took in as notes, in the order it took them. */', '  absorbed?: string[]')
+    swap('context: { risk?: IntentRiskLevel', 'context: { steering?: SteeringRun; risk?: IntentRiskLevel')
+  }
+  if (any(turns, (t) => t.grounding !== undefined)) {
+    result.push('  /** The reply compared with what the tools returned. */', '  grounding?: GroundingResult')
+    swap('  notice?: string\n  audit?: ReplyAudit\n}\n\n/** A stage the app writes', '  notice?: string\n  audit?: ReplyAudit\n  grounding?: GroundingResult\n}\n\n/** A stage the app writes')
   }
   if (any(turns, (t) => t.guard?.next_steps !== undefined)) result.push('  /** Up to three things the person could ask for next. */', '  nextSteps?: NextStepSuggestion[]')
   if (result.length) swap('  audit?: ReplyAudit\n}\n\n/** What one message is', `  audit?: ReplyAudit\n${result.join('\n')}\n}\n\n/** What one message is`)
@@ -217,7 +229,10 @@ export function guardCode(code: Lines, name: string, turn: DesignTurn): void {
     if (k.history) {
       code.push('/** Where the conversation is kept: loaded at the start of a turn, and every finished exchange is added to it. */', "history?: { load(sessionId: string): Promise<ChatMessage[]>; save(sessionId: string, messages: ChatMessage[]): Promise<void> }")
       if (k.history.semantic) code.push('/** Writes the summary of the part of a long conversation that is folded (nothing or a failure: each message is cut to a preview instead). */', 'summarize?: (older: ChatMessage[]) => Promise<string | null>')
+      if (k.history.summarizer) code.push('/** The model of the summary call (default: the client\'s own). */', 'summaryModel?: () => string | undefined')
+      if (k.history.flush) code.push('/** Called with exactly the messages a fold is about to drop, before they are (the memory\'s flush). A throw never stops the fold. */', 'flush?: (sessionId: string, older: ChatMessage[]) => Promise<unknown>')
     }
+    if (k.review) code.push('/** After a delivered reply: the memory reviewer counts the turn (not awaited; a throw is ignored). */', 'review?: (sessionId: string, result: TurnResult, input: GuardedInput) => void')
     if (k.next_steps) code.push('/** What the next-step proposal is shown besides the turn itself (the goals and the conversation). */', 'nextStepContext?: (sessionId: string, input: GuardedInput) => Promise<NextStepContext>')
     if (k.retry && turn.audit?.rich_inputs) code.push('/** What the correction is given besides the nudge: the record as it is after the flagged turn (what it did and read). */', 'retryInput?: (input: GuardedInput, result: TurnResult) => Promise<Partial<TurnInput>>')
     code.push('/** Called with an error the turn throws, before it is rethrown. */', 'onError?: (err: unknown) => void')
@@ -250,9 +265,11 @@ export function guardCode(code: Lines, name: string, turn: DesignTurn): void {
         if (k.usage) code.push('const spent = createUsageAccumulator()', `const wired: ${N}TurnPorts = { ...ports, onUsage: (u) => { spent.add(u); ports.onUsage?.(u) } }`)
         else code.push(`const wired: ${N}TurnPorts = ports`)
         if (k.history) {
-          const semantic = k.history.semantic ? `ports.features?.featureOn(${str(k.history.semantic)} as never) === true && guardPorts.summarize ? await compactTranscriptSemantic(stored, guardPorts.summarize, ${C}_COMPACTION) : ` : ''
+          const semantic = k.history.semantic ? `ports.features?.featureOn(${str(k.history.semantic)} as never) === true && ${k.history.summarizer ? 'summarize' : 'guardPorts.summarize'} ? await compactTranscriptSemantic(stored, ${k.history.summarizer ? 'summarize' : 'guardPorts.summarize'}, ${C}_COMPACTION) : ` : ''
           code.push(
             'const stored = guardPorts.history ? await guardPorts.history.load(input.sessionId) : (input.history ?? [])',
+            ...(k.history.flush ? [`const about = messagesAboutToBeCompacted(stored, ${C}_COMPACTION)`, 'if (about && guardPorts.flush) {', '  try {', '    await guardPorts.flush(input.sessionId, about)', '  } catch {', '    /* the fold goes on */', '  }', '}'] : []),
+            ...(k.history.summarizer ? ['const summarize = guardPorts.summarize ?? createSemanticSummarizer(ports.llm, () => ({ model: guardPorts.summaryModel?.(), onUsage: wired.onUsage }))'] : []),
             `const folded = ${semantic}compactTranscript(stored, ${C}_COMPACTION)`,
             'if (folded.compacted) await guardPorts.history?.save(input.sessionId, folded.transcript)',
             'const conversation = folded.transcript',
@@ -298,6 +315,7 @@ export function guardCode(code: Lines, name: string, turn: DesignTurn): void {
           })
         }
         if (k.usage) code.push("if (result.status === 'ok') await guardPorts.record?.(input.sessionId, result.usage)")
+        if (k.review) code.push("if (result.status === 'ok') {", '  try {', '    guardPorts.review?.(input.sessionId, result, input)', '  } catch {', '    /* a review never breaks a turn */', '  }', '}')
         code.push('return result')
       }
       if (k.abort) {

@@ -11,11 +11,14 @@ type Layers = NonNullable<AppDesign['harness']>['layers']
 const hookOf = (l: Layers[string]): string => l.hook ?? l.option
 
 /** The stage of a turn that runs the harness: after the reply is made, the turn is run through the layers once and the reports come back. */
-export function harnessStage(code: Lines, id: string): void {
+export function harnessStage(code: Lines, id: string, steering = false, goalSync = false): void {
   code.block(`${prop(id)}: async (s) => {`, () => {
     code.push(
       'if (s.reply === undefined) return proceedTurn()',
-      'await ports.harness.run({ sessionId: s.input.sessionId, objective: s.input.message, reply: s.reply, ...(s.classification ? { risk: s.classification.riskLevel } : {}) })',
+      // the harness polls the steering channel at the end of each of its iterations: that is where a message sent during the turn is judged
+      `${goalSync ? 'const outcome = ' : ''}await ports.harness.run({ sessionId: s.input.sessionId, objective: s.input.message, reply: s.reply, ...(s.classification ? { risk: s.classification.riskLevel } : {})${steering ? ', ...(steer ? { extra: { updateChannel: steer.channel as never } } : {})' : ''} })`,
+      // the run's tasks go onto the goal the turn found: a goal whose tasks all finished is done
+      ...(goalSync ? ["if (s.goalThreadId && outcome.status === 'completed') await ports.goals.syncThread(s.input.sessionId, s.goalThreadId, outcome.result.initResult.taskGraph.tasks as never)"] : []),
       'return proceedTurn()',
     )
   }, '},')
@@ -82,6 +85,7 @@ export function harnessFile(d: Pick<AppDesign, 'harness'>, header: string): stri
     '  hooks: Partial<HarnessHooks>',
     '  /** For a test or a host that wraps the harness. */',
     '  runtime?: HarnessTurnParams[\'runtime\']',
+    ...(h.recovery ? ['  /** A checkpoint failed to resume too often in a row and was dropped: the turn starts fresh. */', '  onDiscarded?: (sessionId: string, failedAttempts: number) => void'] : []),
     '}',
     '',
     '/** What the turn gives a run: whose turn, what was asked, the reply that was made (the run has nothing to do but account for it). */',
@@ -111,20 +115,31 @@ export function harnessFile(d: Pick<AppDesign, 'harness'>, header: string): stri
       '    options: () => harnessOptions(set.featureOn, ports.hooks, input.objective, riskOf(input.risk), input.extra),',
       '    proposer: () => input.reply,',
       '    ...(ports.runtime ? { runtime: ports.runtime } : {}),',
+      ...(h.recovery ? ['    ...(ports.onDiscarded ? { onCheckpointDiscarded: (failedAttempts: number) => ports.onDiscarded!(input.sessionId, failedAttempts) } : {}),'] : []),
       '  })',
       '}',
       '',
       '/** Drops the paused run of a session, so that the next turn starts fresh. */',
       'const discard = (sessionId: string): Promise<void> => discardPausedHarnessRun(stores, sessionId)',
       '',
-      'return { run, discard }',
+      ...(h.recovery
+        ? [
+            '/** What a crash left behind for a session: whether a checkpoint is kept, where the run stood, and how many resumes in a row failed. Changes nothing. */',
+            'const status = (sessionId: string): Promise<HarnessTurnStatus> => harnessTurnStatus(stores, sessionId)',
+            '',
+            '/** Drops a stuck run: its checkpoint and its failed-resume count. Nothing is dropped when nothing is kept. */',
+            'const clear = (sessionId: string) => clearHarnessTurn(stores, sessionId)',
+            '',
+            'return { run, discard, status, clear }',
+          ]
+        : ['return { run, discard }']),
     )
   }, '}')
   code.blank()
   code.push('export type Harness = ReturnType<typeof createHarness>')
   return assemble(header, code.toString(), [
-    value(RT, 'discardPausedHarnessRun'), value(RT, 'harnessOptionsBuilder'), value(RT, 'runHarnessTurn'),
-    type(RT, 'Features'), type(RT, 'HarnessTurnOutcome'), type(RT, 'HarnessTurnParams'), type(RT, 'MemoryAdapter'),
+    value(RT, 'discardPausedHarnessRun'), value(RT, 'harnessOptionsBuilder'), value(RT, 'runHarnessTurn'), value(RT, 'harnessTurnStatus'), value(RT, 'clearHarnessTurn'),
+    type(RT, 'HarnessTurnStatus'), type(RT, 'Features'), type(RT, 'HarnessTurnOutcome'), type(RT, 'HarnessTurnParams'), type(RT, 'MemoryAdapter'),
     value('./features.js', 'loadFeatureSet'), type('./features.js', 'SwitchId'),
   ])
 }
@@ -171,6 +186,20 @@ export function harnessTestFile(d: Pick<AppDesign, 'harness'>, header: string): 
         "expect(await records.get('resume-attempts:s1')).toBeUndefined()",
       )
     }, '})')
+    if (h.recovery) {
+      code.blank()
+      code.block("it('looks at the run a crash left behind without changing it, and drops it on request', async () => {", () => {
+        code.push(
+          'const records = new InMemoryAdapter()',
+          'const harness = createHarness({ records, features: createAppFeatures(createMemorySettingsStore(), {}), hooks })',
+          "expect(await harness.status('s1')).toEqual({ present: false, stepsUsed: undefined, currentNode: undefined, failedResumeAttempts: 0 })",
+          "await records.set('resume-attempts:s1', 1)",
+          "expect((await harness.status('s1')).failedResumeAttempts).toBe(1)",
+          "expect(await harness.clear('s1')).toEqual({ cleared: false })",
+          "expect(await records.get('resume-attempts:s1')).toBeUndefined()",
+        )
+      }, '})')
+    }
   }, '})')
   return assemble(header, code.toString(), [
     value('../src/harness.js', 'createHarness'), value('../src/harness.js', 'harnessOptions'), value('../src/harness.js', 'HARNESS_MAX_STEPS'), value('../src/features.js', 'createAppFeatures'),

@@ -102,28 +102,31 @@ function turnCode(code: Lines, name: string, turn: DesignTurn, memory?: AppDesig
   }, '}')
   code.blank()
   if (turn.classifier) {
-    const keyProp = turn.classifier.fact_keys ? ' key: { type: \'string\' },' : ''
+    const keyProp = (turn.classifier.fact_keys ? ' key: { type: \'string\' },' : '') + (turn.classifier.fact_evidence ? ' evidence: { type: \'string\' }, redactedText: { type: \'string\' },' : '')
     const factsSchema = turn.classifier.facts ? ", statesDurableFacts: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, durable: { type: 'boolean' }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] }, category: { type: 'string' }," + keyProp + " containsSecret: { type: 'boolean' }, looksLikeInstruction: { type: 'boolean' } }, required: ['text', 'durable', 'confidence'] } }" : ''
     classifierDeclarations(code, C, N, turn, has)
     const judged = schemaJudged(C, turn)
     code.push(`const ${C}_INTENTS = ${lit(turn.classifier.intents)} as const`, `const ${C}_SCHEMA = { type: 'object', properties: { intent: { type: 'string', enum: [...${C}_INTENTS] }, riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] }, riskReason: { type: 'string' }, requiresApproval: { type: 'boolean' }${factsSchema}${judged.props} }, required: ['intent', 'riskLevel', 'riskReason', 'requiresApproval'${judged.required}] }`, '')
   }
   code.block(`export interface ${N}TurnPorts {`, () => {
-    if (turn.classifier || turn.audit) code.push('/** The model that classifies the message and audits the reply. */', 'llm: ILLMClient')
+    if (turn.classifier || turn.audit || turn.grounding || turn.steering?.goal_identity) code.push('/** The model that classifies the message, audits and checks the reply, and finds the goal. */', 'llm: ILLMClient')
     if (loops.length) code.push('/** Runs each loop the turn uses (the generated `run<Loop>Loop`, with the app\'s ports). */', `loops: { ${loops.map((l) => `${prop(l)}: LoopRunner`).join('; ')} }`)
     if (has('memory')) code.push(turn.classifier?.facts ? `memory: Pick<Memory, 'render' | 'submit'${turn.classifier.context?.some((n) => n.source === 'known_fact_keys') ? " | 'facts'" : ''}>` : 'memory: Pick<Memory, \'render\'>')
     if (has('plans')) code.push('plans: Pick<Plans, \'status\'>')
-    if (has('goals')) code.push('goals: Pick<Goals, \'view\'>')
+    if (has('goals')) code.push(turn.steering?.goal_identity ? "goals: Pick<Goals, 'view' | 'chooseThread' | 'syncThread'>" : 'goals: Pick<Goals, \'view\'>')
+    if (turn.steering) code.push('/** Messages sent while a turn runs (`createSteering`): each turn takes in what was sent meanwhile. */', "steering?: Pick<Steering, 'begin'>")
     if (has('harness')) code.push('/** Runs the turn through the harness (`createHarness`). */', 'harness: Pick<Harness, \'run\'>')
     if (apps.length) code.push('/** The stages the app writes. */', `stages: { ${apps.map((a) => `${prop(a)}: AppStage`).join('; ')} }`)
     if (featureRefs(turn).length) code.push('features?: { featureOn(id: ' + 'SwitchId' + '): boolean }')
     optionPorts(code, turn)
-    if (turn.audit || turn.classifier) code.push('onUsage?: (usage: TokenUsage) => void')
+    if (turn.audit || turn.classifier || turn.grounding || turn.steering?.goal_identity) code.push('onUsage?: (usage: TokenUsage) => void')
   })
   code.blank()
   code.push(`/** Runs the turn \`${name}\` on one message. Ends with an answer, or at the stage that stopped it to wait. */`)
   code.block(`export function run${N}Turn(input: TurnInput, ports: ${N}TurnPorts): Promise<TurnRun<TurnResult>> {`, () => {
     code.push("const state: TurnState = { input, sources: [] }")
+    // A correction of a reply already delivered takes in nothing: what was sent meanwhile stays queued for the caller.
+    if (turn.steering) code.push('const steer = input.inherited ? undefined : ports.steering?.begin(input.sessionId)')
     code.block('const handlers: TurnStageHandlers<TurnState, TurnResult> = {', () => {
       for (const s of turn.stages) {
         const use = s.use
@@ -147,7 +150,7 @@ function turnCode(code: Lines, name: string, turn: DesignTurn, memory?: AppDesig
               ...(hasJudgements(turn) ? [`    const judged = readJudgements(parsed, ${C}_JUDGEMENTS, { hasActivePlan: state.hasActivePlan, riskLevel: p.riskLevel as string, listed: intentContextCounts(state) })`, '    if (!judged) return null'] : []),
               ...(turn.classifier!.facts
                 ? [
-                    `    const facts: ClassifiedFact[] = Array.isArray(p.statesDurableFacts) ? p.statesDurableFacts.flatMap((f: unknown) => { const x = f as Record<string, unknown>; return typeof x?.text === 'string' && typeof x.durable === 'boolean' && ['high', 'medium', 'low'].includes(x.confidence as string) ? [{ text: x.text, durable: x.durable, confidence: x.confidence as ClassifiedFact['confidence'], ...(typeof x.category === 'string' ? { category: x.category } : {}), ${turn.classifier!.fact_keys ? "...(typeof x.key === 'string' ? { key: x.key } : {}), " : ''}...(typeof x.containsSecret === 'boolean' ? { containsSecret: x.containsSecret } : {}), ...(typeof x.looksLikeInstruction === 'boolean' ? { looksLikeInstruction: x.looksLikeInstruction } : {}) }] : [] }) : []`,
+                    `    const facts: ClassifiedFact[] = Array.isArray(p.statesDurableFacts) ? p.statesDurableFacts.flatMap((f: unknown) => { const x = f as Record<string, unknown>; return typeof x?.text === 'string' && typeof x.durable === 'boolean' && ['high', 'medium', 'low'].includes(x.confidence as string) ? [{ text: x.text, durable: x.durable, confidence: x.confidence as ClassifiedFact['confidence'], ...(typeof x.category === 'string' ? { category: x.category } : {}), ${turn.classifier!.fact_keys ? "...(typeof x.key === 'string' ? { key: x.key } : {}), " : ''}${turn.classifier!.fact_evidence ? "...(typeof x.evidence === 'string' ? { evidence: x.evidence } : {}), ...(typeof x.redactedText === 'string' ? { redactedText: x.redactedText } : {}), " : ''}...(typeof x.containsSecret === 'boolean' ? { containsSecret: x.containsSecret } : {}), ...(typeof x.looksLikeInstruction === 'boolean' ? { looksLikeInstruction: x.looksLikeInstruction } : {}) }] : [] }) : []`,
                     `    return { intent: p.intent as string, riskLevel: p.riskLevel as IntentRiskLevel, riskReason: p.riskReason, requiresApproval: p.requiresApproval, facts${hasJudgements(turn) ? ', judgements: judged' : ''} }`,
                   ]
                 : [`    return { intent: p.intent as string, riskLevel: p.riskLevel as IntentRiskLevel, riskReason: p.riskReason, requiresApproval: p.requiresApproval${hasJudgements(turn) ? ', judgements: judged' : ''} }`]),
@@ -162,10 +165,11 @@ function turnCode(code: Lines, name: string, turn: DesignTurn, memory?: AppDesig
             // The block is read before this message's own facts are kept: what the model is told is what was known when the message came.
             constraintCode(code, turn)
             code.push(turn.system_blocks ? `s.memoryBlock = ${blocksExpression(turn)}` : 's.memoryBlock = (await ports.memory.render()).block')
-            const factKey = turn.classifier?.fact_keys ? '...(f.key !== undefined ? { key: f.key } : {}), ' : ''
+            const factKey = (turn.classifier?.fact_keys ? '...(f.key !== undefined ? { key: f.key } : {}), ' : '') + (turn.classifier?.fact_evidence ? '...(f.evidence !== undefined ? { evidence: f.evidence } : {}), ' : '')
+            const redacted = turn.classifier?.fact_evidence ? ', ...(f.redactedText !== undefined ? { redactedText: f.redactedText } : {})' : ''
             const detailed = memory !== undefined && (memory.record || memory.project_scope || memory.supersession)
-            if (turn.classifier?.facts && detailed) code.push("for (const f of s.classification?.facts ?? []) await ports.memory.submit({ text: f.text, source: 'model_inferred', durable: f.durable, confidence: f.confidence, " + factKey + "...(f.category !== undefined ? { category: f.category } : {}), ...(f.containsSecret !== undefined || f.looksLikeInstruction !== undefined ? { judgement: { ...(f.containsSecret !== undefined ? { containsSecret: f.containsSecret } : {}), ...(f.looksLikeInstruction !== undefined ? { looksLikeInstruction: f.looksLikeInstruction } : {}) } } : {}) }, 'in_turn', `turn:${s.input.sessionId}`)")
-            else if (turn.classifier?.facts) code.push("for (const f of s.classification?.facts ?? []) await ports.memory.submit({ text: f.text, source: 'model_inferred', durable: f.durable, confidence: f.confidence, " + factKey + "...(f.containsSecret !== undefined || f.looksLikeInstruction !== undefined ? { judgement: { ...(f.containsSecret !== undefined ? { containsSecret: f.containsSecret } : {}), ...(f.looksLikeInstruction !== undefined ? { looksLikeInstruction: f.looksLikeInstruction } : {}) } } : {}) })")
+            if (turn.classifier?.facts && detailed) code.push("for (const f of s.classification?.facts ?? []) await ports.memory.submit({ text: f.text, source: 'model_inferred', durable: f.durable, confidence: f.confidence, " + factKey + "...(f.category !== undefined ? { category: f.category } : {}), ...(f.containsSecret !== undefined || f.looksLikeInstruction !== undefined ? { judgement: { ...(f.containsSecret !== undefined ? { containsSecret: f.containsSecret } : {}), ...(f.looksLikeInstruction !== undefined ? { looksLikeInstruction: f.looksLikeInstruction } : {})" + redacted + " } } : {}) }, 'in_turn', `turn:${s.input.sessionId}`)")
+            else if (turn.classifier?.facts) code.push("for (const f of s.classification?.facts ?? []) await ports.memory.submit({ text: f.text, source: 'model_inferred', durable: f.durable, confidence: f.confidence, " + factKey + "...(f.containsSecret !== undefined || f.looksLikeInstruction !== undefined ? { judgement: { ...(f.containsSecret !== undefined ? { containsSecret: f.containsSecret } : {}), ...(f.looksLikeInstruction !== undefined ? { looksLikeInstruction: f.looksLikeInstruction } : {})" + redacted + " } } : {}) })")
             code.push('return proceedTurn()')
           }, '},')
         } else if (use === 'gate') {
@@ -183,12 +187,15 @@ function turnCode(code: Lines, name: string, turn: DesignTurn, memory?: AppDesig
             code.push("const status = await ports.plans.status(s.input.sessionId)", "if (status?.plan.mode === 'awaiting_approval' && status.plan.planApprovalId) return finishTurn({ status: 'needs_plan_approval', planApprovalId: status.plan.planApprovalId, reason: 'A plan is waiting for your yes.' })", 'return proceedTurn()')
           }, '},')
         } else if (use === 'goals') {
-          code.block(`${id}: async (s) => {`, () => code.push('s.goals = await ports.goals.view(s.input.sessionId)', 'return proceedTurn()'), '},')
+          code.block(`${id}: async (s) => {`, () => {
+            if (turn.steering?.goal_identity) code.push('if (!s.input.inherited) s.goalThreadId = (await ports.goals.chooseThread(s.input.sessionId, s.input.message, ports.llm, ports.onUsage)) ?? s.goalThreadId')
+            code.push('s.goals = await ports.goals.view(s.input.sessionId)', 'return proceedTurn()')
+          }, '},')
         } else if (use.startsWith('loop:')) {
           const loop = use.slice(5)
           code.block(`${id}: async (s) => {`, () => {
             code.push(
-              `const result = await ports.loops[${str(loop)}](messagesOf(s), { ...(s.classification ? { risk: s.classification.riskLevel } : {})${turn.guard?.usage ? ', ...(ports.onUsage ? { onUsage: ports.onUsage } : {})' : ''} })`,
+              `const result = await ports.loops[${str(loop)}](messagesOf(s), { ...(s.classification ? { risk: s.classification.riskLevel } : {})${turn.steering ? ', ...(steer ? { steering: steer } : {})' : ''}${turn.guard?.usage ? ', ...(ports.onUsage ? { onUsage: ports.onUsage } : {})' : ''} })`,
               "if (result.kind === 'needs_approval') return finishTurn({ status: 'needs_approval', pendingActionId: result.pendingActionId, reason: result.reason, ...(s.classification ? { classification: s.classification } : {}) })",
               "if (result.kind === 'escalated') return finishTurn({ status: 'escalated', reason: result.reason })",
               's.reply = result.content',
@@ -208,15 +215,25 @@ function turnCode(code: Lines, name: string, turn: DesignTurn, memory?: AppDesig
               'return proceedTurn()',
             )
           }, '},')
+        } else if (use === 'grounding') {
+          code.block(`${id}: async (s) => {`, () => {
+            if (turn.grounding?.feature) code.push(`if (ports.features?.featureOn(${str(turn.grounding.feature)} as never) !== true) return proceedTurn()`)
+            code.push(
+              'if (s.reply === undefined) return proceedTurn()',
+              's.grounding = await checkReplyGrounding({ question: s.input.message, reply: s.reply, sources: s.sources.map((x) => ({ tool: x.tool, target: sourceTarget(x.input), excerpt: x.excerpt })) }, ports.llm, undefined, ports.onUsage)',
+              'return proceedTurn()',
+            )
+          }, '},')
         } else if (use === 'harness') {
-          harnessStage(code, s.id)
+          harnessStage(code, s.id, turn.steering !== undefined, turn.steering?.goal_identity === true)
         } else if (use.startsWith('app:')) {
           code.push(`${id}: (s) => ports.stages[${str(use.slice(4))}](s),`)
         }
       }
-      code.push("respond: async (s) => finishTurn({ status: 'ok', reply: s.reply ?? '', ...(s.notice ? { notice: s.notice } : {}), ...(s.audit ? { audit: s.audit } : {}), ...(s.classification ? { classification: s.classification } : {}) }),")
+      code.push(`respond: async (s) => finishTurn({ status: 'ok', reply: s.reply ?? '', ...(s.notice ? { notice: s.notice } : {}), ...(s.audit ? { audit: s.audit } : {}), ...(s.classification ? { classification: s.classification } : {})${turn.grounding ? ', ...(s.grounding ? { grounding: s.grounding } : {})' : ''}${turn.steering ? ', ...(steer && steer.absorbed().length ? { absorbed: steer.absorbed() } : {})' : ''} }),`)
     }, '}')
-    code.push(`return runTurnStages(${C}_TURN, handlers, state)`)
+    if (turn.steering) code.push('// what the turn did not take in goes back to the inbox, never dropped', `return runTurnStages(${C}_TURN, handlers, state).finally(() => void steer?.end())`)
+    else code.push(`return runTurnStages(${C}_TURN, handlers, state)`)
   })
   code.blank()
   if (hasGuard(turn)) guardCode(code, name, turn)
@@ -232,9 +249,10 @@ export function turnFile(d: Pick<AppDesign, 'turn' | 'features' | 'loops'> & Par
     type(RT, 'ChatMessage'), type(RT, 'GoalGraphView'), type(RT, 'ILLMClient'), type(RT, 'IntentRiskLevel'), type(RT, 'ReplyAudit'), type(RT, 'TokenUsage'), type(RT, 'TurnDesign'), type(RT, 'TurnRun'), type(RT, 'TurnStageHandlers'), type(RT, 'TurnStageOutcome'),
     value(RT, 'evaluateMessageGate'), value(RT, 'canRememberApproval'), value(RT, 'scopeOfMessage'), value(RT, 'checkAmbiguity'), value(RT, 'buildIntentPromptFromNotes'), value(RT, 'readJudgements'), value(RT, 'judgementSchema'), value(RT, 'failSafeJudgements'), value(RT, 'intentContextCounts'),
     value(RT, 'applyConstraintJudgements'), value(RT, 'listBlock'), value(RT, 'flagBlock'), value(RT, 'composeSystemText'), value(RT, 'describeSourcesRead'), value(RT, 'RECALL_POINTER_LINE'), value(RT, 'admitTurn'), value(RT, 'createTurnGuard'), value(RT, 'createRetryBudget'), value(RT, 'mayRetry'),
-    value(RT, 'attemptCorrection'), value(RT, 'auditRetryNudge'), value(RT, 'createUsageAccumulator'), value(RT, 'addUsage'), value(RT, 'proposeTurnNextSteps'), value(RT, 'compactTranscript'), value(RT, 'compactTranscriptSemantic'), type(RT, 'CompactionLimits'),
+    value(RT, 'attemptCorrection'), value(RT, 'auditRetryNudge'), value(RT, 'createUsageAccumulator'), value(RT, 'addUsage'), value(RT, 'proposeTurnNextSteps'), value(RT, 'compactTranscript'), value(RT, 'compactTranscriptSemantic'), value(RT, 'messagesAboutToBeCompacted'), value(RT, 'createSemanticSummarizer'), type(RT, 'CompactionLimits'),
     type(RT, 'IntentContextNote'), type(RT, 'IntentContextState'), type(RT, 'JudgementSpec'), type(RT, 'TurnAdmission'), type(RT, 'TurnGuard'), type(RT, 'ApprovalMemory'), type(RT, 'NextStepContext'), type(RT, 'NextStepSuggestion'),
-    type('./harness.js', 'Harness'), type('./memory.js', 'Memory'), type('./plans.js', 'Plans'), type('./goals.js', 'Goals'), type('./features.js', 'SwitchId'),
+    type('./harness.js', 'Harness'), type('./memory.js', 'Memory'), type('./plans.js', 'Plans'), type('./goals.js', 'Goals'), type('./goals.js', 'Steering'), type('./goals.js', 'SteeringRun'), type('./features.js', 'SwitchId'),
+    value(RT, 'checkReplyGrounding'), value(RT, 'sourceTarget'), type(RT, 'GroundingResult'),
   ])
 }
 
@@ -253,11 +271,11 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
   if (turn.audit) rules.push(`{ when: { system: ${str(turn.audit.audit_prompt)} }, reply: { json: audited } }`, `{ when: { system: ${str(turn.audit.responds_prompt)} }, reply: { json: { respondsToMessage: true } } }`)
   const ports = (over = ''): string =>
     `{ ${[
-      turn.classifier || turn.audit ? 'llm: model' : '',
+      turn.classifier || turn.audit || turn.grounding || turn.steering?.goal_identity ? 'llm: model' : '',
       loops.length && !over.startsWith('loops') ? `loops: { ${loops.map((l) => `${prop(l)}: async (_m, c) => { risks.push(c.risk); return loopResult }`).join(', ')} }` : '',
       has('memory') ? `memory: { render: async () => ({ block: 'Known facts about the user:\\n- Lives in Lisbon', shown: [], droppedCount: 0 }), submit: async (f: unknown) => { submitted.push(f); return { route: 'durable' } }${turn.classifier?.context?.some((n) => n.source === 'known_fact_keys') ? ', facts: async () => []' : ''} } as never` : '',
       has('plans') ? 'plans: { status: async () => planStatus } as never' : '',
-      has('goals') ? "goals: { view: async () => ({ activeThreadId: null, threads: [] }) } as never" : '',
+      has('goals') ? `goals: { view: async () => ({ activeThreadId: null, threads: [] })${turn.steering?.goal_identity ? ', chooseThread: async () => undefined, syncThread: async () => undefined' : ''} } as never` : '',
       has('harness') ? "harness: { run: async () => undefined } as never" : '',
       apps.length ? `stages: { ${apps.map((a) => `${prop(a)}: async () => proceedTurn()`).join(', ')} }` : '',
       featureRefs(turn).length === 0 || over.includes('features:') ? '' : turn.audit?.feature && featureRefs(turn).length === 1 ? 'features: { featureOn: () => true } as never' : `features: { featureOn: (id: string) => id === ${str(turn.audit?.feature ?? '')} } as never`,

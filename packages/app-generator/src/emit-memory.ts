@@ -108,6 +108,78 @@ export function createMemory(ports: MemoryPorts) {
 
 export type Memory = ReturnType<typeof createMemory>`
 
+/** The reviewer's staging, inside the memory: what a proposal may do, written the way Aielia's `stageReviewerOps` does (nothing a person said is retired by a model; a retire waits for a person; an unsupported proposal is kept for the session only). */
+const STAGE = `    /**
+     * Stages the proposals of the post-turn reviewer. Nothing reaches the lasting facts on its own: a retire of a fact a person stated (or of an unknown one) is refused, every
+     * proposal passes the gate, an upsert goes through the write route as writer \`reviewer\`, a retire waits for a person, and a proposal the verifier called unsupported is kept
+     * for the session only. \`durableSnapshot\` is the list the reviewer's \`targetId\`s index. All writes follow the last check for a stop.
+     */
+    async stageReviewerOps(sessionId: string, ops: readonly VerifiedReviewOp[], durableSnapshot: readonly MemoryFact[], signal?: AbortSignal): Promise<StageReviewerResult> {
+      const result: StageReviewerResult = { staged: 0, sessionScoped: 0, refused: 0, aborted: false }
+      if (await ports.isOff?.()) return { ...result, refused: ops.length }
+      const gateOn = flag(MEMORY.writeGate)
+      const turn = \`reviewer:\${sessionId}\`
+      const base = { extractedAt: now(), sourceTurn: turn, source: 'model_inferred', origin: 'user' }
+      const toStage: MemoryFact[] = []
+      const toSession: MemoryFact[] = []
+      const raw = new Map<MemoryFact, MemoryCandidate>()
+      for (const op of ops) {
+        if (op.kind === 'retire') {
+          const target = typeof op.targetId === 'number' ? durableSnapshot[op.targetId] : undefined
+          if (!target || target.source === 'user_asserted') { result.refused++; continue }
+          if (op.verification === 'unsupported') { result.refused++; continue }
+          const proposal = { ...base, text: target.text, durable: true, confidence: 'medium', category: target.category ?? 'other', project: target.project, evidence: op.evidence, judgement: { containsSecret: false, looksLikeInstruction: false } } as MemoryFact
+          const decision = admitCandidate(proposal, gateOn)
+          if (decision.action !== 'admit') { result.refused++; continue }
+          toStage.push({ ...decision.fact, category: decision.fact.category ?? 'other', proposedOp: 'retire', retireTargetId: factId(target), stagedBy: 'reviewer', verification: op.verification })
+          continue
+        }
+        if (op.kind !== 'upsert' || !op.text) continue
+        const candidate = { ...base, text: op.text, durable: true, confidence: 'medium', category: op.category ?? 'other', key: op.key, evidence: op.evidence, judgement: op.judgement } as MemoryFact
+        const decision = admitCandidate(candidate, gateOn)
+        if (decision.action === 'drop') { result.refused++; continue }
+        const fact = decision.fact as MemoryFact
+        if (op.verification === 'unsupported' && decision.action !== 'flag') {
+          const low = { ...fact, durable: false, confidence: 'low' }
+          toSession.push(low)
+          raw.set(low, { ...candidate, durable: false, confidence: 'low' })
+          continue
+        }
+        if (op.verification === 'unsupported') { result.refused++; continue }
+        if (decision.action === 'session') { const sf = { ...fact, durable: false }; toSession.push(sf); raw.set(sf, { ...candidate, durable: false }); continue }
+        const staged = { ...fact, category: fact.category ?? 'other', stagedBy: 'reviewer', verification: op.verification }
+        toStage.push(staged)
+        raw.set(staged, candidate)
+      }
+      if (signal?.aborted) return { ...result, aborted: true }
+      if (await ports.isOff?.()) return { ...result, refused: ops.length }
+      if (toStage.length > 0) {
+        const waiting = await list<MemoryFact>('pending')
+        const lasting = durableSnapshot
+        const fresh = toStage.filter((f) => !waiting.some((p) => p.text === f.text && p.proposedOp === f.proposedOp) && (f.proposedOp === 'retire' || !lasting.some((d) => d.text === f.text)))
+        result.refused += toStage.length - fresh.length
+        const retires = fresh.filter((f) => f.proposedOp === 'retire')
+        if (retires.length > 0) {
+          await ports.store.setSetting(key('pending'), [...waiting, ...retires])
+          result.staged += retires.length
+        }
+        for (const f of fresh.filter((x) => x.proposedOp !== 'retire')) {
+          const { stagedBy, verification } = f
+          const out = await this.submit(raw.get(f) ?? f, 'reviewer', sessionId, { pendingExtras: { stagedBy, verification } })
+          if (out.route === 'pending' || out.route === 'durable') result.staged++
+          else if (out.route === 'session') result.sessionScoped++
+          else result.refused++
+        }
+      }
+      for (const f of toSession) {
+        const out = await this.submit(raw.get(f) ?? f, 'reviewer', sessionId)
+        if (out.route === 'session') result.sessionScoped++
+        else result.refused++
+      }
+      return result
+    },
+`
+
 /** The parts of CORE that change when the design asks for more of a fact (`record`, `project_scope`, `supersession`); a design without them gets CORE as it is. */
 function coreFor(m: NonNullable<AppDesign['memory']>): string {
   let core = CORE
@@ -119,6 +191,12 @@ function coreFor(m: NonNullable<AppDesign['memory']>): string {
   const extra = [...(record?.category ? ['category?: string'] : []), ...(record?.source_turn ? ['sourceTurn?: string'] : [])]
   if (extra.length) swap('export type MemoryFact = MemoryFactShape', `export type MemoryFact = MemoryFactShape & { ${extra.join('; ')} }`)
   if (m.supersession) swap("route: 'durable' | 'pending' | 'session' | 'dropped'", "route: 'durable' | 'pending' | 'session' | 'dropped' | 'duplicate'")
+  if (m.feature) {
+    // The whole memory follows one switch: while it is off nothing is shown to the model and nothing is kept.
+    swap("  const flag = (setting: boolean | string): boolean => (typeof setting === 'string' ? ports.features?.featureOn(setting as never) === true : setting)\n", `  const flag = (setting: boolean | string): boolean => (typeof setting === 'string' ? ports.features?.featureOn(setting as never) === true : setting)\n  const enabled = (): boolean => ports.features?.featureOn(${str(m.feature)} as never) === true\n`)
+    swap("Promise<SubmitOutcome> {\n", "Promise<SubmitOutcome> {\n      if (!enabled()) return { route: 'dropped' }\n")
+    swap('async render(): Promise<RenderedFacts<MemoryFact>> {\n', "async render(): Promise<RenderedFacts<MemoryFact>> {\n      if (!enabled()) return { block: '', shown: [], droppedCount: 0 }\n")
+  }
   if (m.project_scope) swap('  now?: () => Date\n}', '  /** The project the app is in; a fact of the design\'s project category belongs to it. Empty or absent: no project. */\n  project?: () => string\n  now?: () => Date\n}')
   if (record?.origin || record?.source_turn || m.project_scope) {
     const lines = [
@@ -141,7 +219,122 @@ function coreFor(m: NonNullable<AppDesign['memory']>): string {
       if (route === 'durable') await keep(fact, writer, turn)`)
     swap("    const next = facts.map((f) => plan.retired.find((r) => sameFact(r, f)) ?? f)", "    const next = facts.map((f) => plan.retired.find((r) => sameFact(r, f)) ?? f)\n    for (let i = session.length - 1; i >= 0; i--) if (sameKeyAs(fact)(session[i]!)) session.splice(i, 1)")
   }
+  const flush = m.digest?.flush === true
+  const staging = m.reviewer?.staging === true
+  if (flush || staging) {
+    const more = [...(!record?.category ? ['category?: string'] : []), ...(!record?.source_turn ? ['sourceTurn?: string'] : []), ...(staging ? ["proposedOp?: 'retire'", 'retireTargetId?: string', 'stagedBy?: string', 'verification?: string'] : [])]
+    if (more.length) {
+      if (core.includes('export type MemoryFact = MemoryFactShape & { ')) swap('export type MemoryFact = MemoryFactShape & { ', `export type MemoryFact = MemoryFactShape & { ${more.join('; ')}; `)
+      else swap('export type MemoryFact = MemoryFactShape', `export type MemoryFact = MemoryFactShape & { ${more.join('; ')} }`)
+    }
+    swap('export interface MemoryPorts {', `/** How a cross-turn writer submits: the gate forced on (a digest flush), and fields a waiting fact carries (who staged it, what the verifier said). */\nexport interface SubmitOptions {\n  forceGate?: boolean\n  pendingExtras?: Partial<MemoryFact>\n}\n\n${staging ? '/** What a review staged: proposals waiting for a person, proposals kept for the session only, proposals refused, and whether a stop came first. */\nexport interface StageReviewerResult {\n  staged: number\n  sessionScoped: number\n  refused: number\n  aborted: boolean\n}\n\n' : ''}export interface MemoryPorts {`)
+    swap('  now?: () => Date\n}', '  /** Whether a person switched memory writes off: no cross-turn writer writes then. */\n  isOff?: () => Promise<boolean>\n  now?: () => Date\n}')
+    swap("async submit(candidate: MemoryCandidate, writer = 'in_turn', turn = ''): Promise<SubmitOutcome> {", "async submit(candidate: MemoryCandidate, writer = 'in_turn', turn = '', opts: SubmitOptions = {}): Promise<SubmitOutcome> {")
+    swap('admitCandidate(full, flag(MEMORY.writeGate))', 'admitCandidate(full, opts.forceGate === true || flag(MEMORY.writeGate))')
+    const plain = "(await list<MemoryFact>('pending')), fact])"
+    const cat = "(await list<MemoryFact>('pending')), { ...fact, category: fact.category ?? 'other' }])"
+    if (core.includes(plain)) swap(plain, "(await list<MemoryFact>('pending')), { ...fact, ...opts.pendingExtras }])")
+    else swap(cat, "(await list<MemoryFact>('pending')), { ...fact, category: fact.category ?? 'other', ...opts.pendingExtras }])")
+    const readers = [
+      '    /** Facts a person declined, so a writer does not propose them again. */',
+      "    rejected: () => list<MemoryFact>('rejected'),",
+      '    /** Every lasting fact including the retired ones (what a writer checks a candidate against). */',
+      "    allDurable: () => list<MemoryFact>('durable'),",
+    ]
+    swap('    /** The audit log, newest last; empty while the audit log is off. */', `${readers.join('\n')}\n${staging ? STAGE : ''}    /** The audit log, newest last; empty while the audit log is off. */`)
+  }
   return core
+}
+
+/** The writers that act without being asked, over the memory: the session-edge digest, the flush before a fold, and the reviewer every N turns. */
+function writersCode(code: Lines, m: NonNullable<AppDesign['memory']>): void {
+  const digest = m.digest?.session_edge === true
+  const flush = m.digest?.flush === true
+  const staging = m.reviewer?.staging === true
+  code.push('/** What the writers are given besides the memory: the model, where digests are kept, whether a person switched memory writes off, and the features. */')
+  code.block('export interface MemoryWriterPorts {', () => {
+    code.push('llm: ILLMClient', '/** The model to ask for (default: the client\'s own). */', 'model?: () => string | undefined', '/** Where the digests are kept. */', 'adapter: MemoryAdapter', 'features?: MemoryFeaturesLike', 'isOff?: () => Promise<boolean>', 'retentionDays?: () => number')
+    if (staging) code.push('/** The conversation of a session, for the reviewer. */', 'transcript: (sessionId: string) => Promise<ChatMessage[]>', '/** The facts block last shown to the model: stripped from what the reviewer reads, so it cannot review its own words. */', 'injectedBlock: () => string', '/** Whether the verifier call runs (default yes). */', 'verify?: () => boolean')
+  })
+  code.blank()
+  code.push('/** The writers of the design: each is off until its switch is on, and each fails open. */')
+  code.block('export function createMemoryWriters(memory: Memory, ports: MemoryWriterPorts) {', () => {
+    code.push('const layers = (): { digest: boolean; reviewer: boolean } => memoryLayers(ports.features)')
+    if (digest) code.push('const digestDeps = { shorten: shortenMiddle, store: { ...(ports.retentionDays ? { retentionDays: ports.retentionDays } : {}) } }')
+    if (staging) {
+      code.push(
+        'const reviewer = new FactMemoryReviewer<MemoryFact, StageReviewerResult>(',
+        '  { isMemoryOff: async () => (await ports.isOff?.()) === true, getDurableFacts: () => memory.allDurable(), getInjectedBlock: ports.injectedBlock, stageReviewerOps: (sessionId, ops, durable, signal) => memory.stageReviewerOps(sessionId, ops as VerifiedReviewOp[], durable, signal) },',
+        '  ports.llm, () => ports.model?.(), ports.transcript,',
+        `  { every: () => ${m.reviewer!.every ?? 5}, ...(ports.verify ? { verifyEnabled: ports.verify } : {}) },`,
+        ')',
+      )
+    }
+    code.block('return {', () => {
+      if (digest) {
+        code.push(
+          '/** The digest of a finished conversation: one bounded call, skipped without a user message or while memory writes are off, null on any failure (the earlier digest stays). Never touches the lasting facts. */',
+        )
+        code.block('async writeSessionDigest(sessionId: string, transcript: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<SessionDigest | null> {', () => {
+          code.push(
+            'if (!layers().digest) return null',
+            "if (!transcript.some((x) => x.role === 'user')) return null",
+            'if ((await ports.isOff?.()) === true) return null',
+            'try {',
+            '  const written = await writeDigest(ports.adapter, ports.llm, { sessionId, messages: transcript, extractFacts: false }, ports.model?.(), onUsage, digestDeps)',
+            '  return written?.digest ?? null',
+            '} catch {',
+            '  return null',
+            '}',
+          )
+        }, '},')
+        code.push('/** Ends the conversation\'s digest identity, so the next conversation under the same session id gets a digest of its own. Call after `writeSessionDigest`. */', 'endConversation: (sessionId: string): Promise<void> => endConversation(ports.adapter, sessionId),')
+      }
+      if (flush) {
+        code.push('/** With the messages a fold is about to drop: one call extracts candidate facts and a digest delta. The facts are judged with the gate forced on and wait for a person (never kept at once); returns how many were queued. Fails open. */')
+        code.block('async flushBeforeCompaction(sessionId: string, older: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<number> {', () => {
+          code.push(
+            'if (!layers().digest) return 0',
+            '// A summary made by an earlier fold was flushed when it was made.',
+            'const messages = older.filter((x) => !x.content.startsWith(SUMMARY_HEADER))',
+            "if (!messages.some((x) => x.role === 'user')) return 0",
+            'if ((await ports.isOff?.()) === true) return 0',
+            'try {',
+            '  const written = await writeDigest(ports.adapter, ports.llm, { sessionId, messages, extractFacts: true }, ports.model?.(), onUsage, digestDeps)',
+            '  if (!written || written.facts.length === 0) return 0',
+            '  const seen = new Set([...(await memory.pending()), ...(await memory.allDurable()), ...(await memory.rejected())].map((f) => f.text.trim().toLowerCase()))',
+            '  let queued = 0',
+            '  for (const candidate of written.facts) {',
+            '    const decision = admitCandidate(candidate as MemoryFact, true)',
+            "    if (decision.action === 'drop' || decision.action === 'session') continue",
+            '    const text = decision.fact.text.trim()',
+            '    if (!text || seen.has(text.toLowerCase())) continue',
+            '    seen.add(text.toLowerCase())',
+            "    const out = await memory.submit(candidate as MemoryCandidate, 'digest', sessionId, { forceGate: true })",
+            "    if (out.route === 'pending' || out.route === 'durable') queued++",
+            '  }',
+            '  return queued',
+            '} catch {',
+            '  return 0',
+            '}',
+          )
+        }, '},')
+      }
+      if (staging) {
+        code.push('/** After a delivered reply: counts the turn and, every N turns without a memory write, starts a review in the background. Not awaited; the spend is reported to `onUsage`. */')
+        code.block('reviewTurn(sessionId: string, wroteMemory: boolean, onUsage?: (usage: TokenUsage) => void): void {', () => {
+          code.push('if (!layers().reviewer) return', 'if (!reviewer.trigger.noteTurn(sessionId, wroteMemory)) return', 'reviewer.start(sessionId, onUsage)')
+        }, '},')
+        code.push('/** A new turn began: a review in progress is stopped before it writes. */', 'abortReview: (): void => reviewer.abort(),', '/** Resolves when a review in progress has finished. */', 'settled: (): Promise<void> => reviewer.settled(),')
+        code.push('/** The end of a session: one last review, awaited (the transcript is about to go), then the counter is reset. */')
+        code.block('async endSession(sessionId: string, onUsage?: (usage: TokenUsage) => void): Promise<void> {', () => {
+          code.push('if (layers().reviewer) {', '  reviewer.abort()', '  await reviewer.runNow(sessionId, onUsage)', '}', 'reviewer.trigger.reset(sessionId)')
+        }, '},')
+      }
+    }, '}')
+  })
+  code.blank()
+  code.push('export type MemoryWriters = ReturnType<typeof createMemoryWriters>', '')
 }
 
 export function memoryFile(d: Pick<AppDesign, 'memory' | 'features'>, header: string): string {
@@ -166,12 +359,15 @@ export function memoryFile(d: Pick<AppDesign, 'memory' | 'features'>, header: st
   }
   if (m.digest) code.push('/** The store of session digests, written at the end of a conversation when the digest switch is on. */', 'export const createMemoryDigests = (adapter: MemoryAdapter): DigestStore => new DigestStore(adapter)', '')
   if (m.reviewer) code.push(`/** Counts turns and says when the reviewer is due (every ${m.reviewer.every ?? 5} turns without a memory write). */`, `export const createMemoryReviewTrigger = (): FactReviewTrigger => new FactReviewTrigger(() => ${m.reviewer.every ?? 5})`, '')
+  if (m.digest?.session_edge || m.reviewer?.staging) writersCode(code, m)
   return assemble(header, code.toString(), [
     value(RT, 'admitCandidate'), value(RT, 'appendAuditEntries'), value(RT, 'commitDurable'), value(RT, 'factId'), value(RT, 'mergeFacts'), value(RT, 'planSupersession'), value(RT, 'renderFactsBlock'), value(RT, 'resolveMemoryWriteMode'),
     value(RT, 'resolveWriteRoute'), value(RT, 'sameFact'), value(RT, 'sameKeyAs'), value(RT, 'DigestStore'), value(RT, 'FactMemoryReviewer'), { module: RT, name: 'FactReviewTrigger' },
+    value(RT, 'writeDigest'), value(RT, 'endConversation'), value(RT, 'shortenMiddle'), value(RT, 'SUMMARY_HEADER'),
+    type(RT, 'ChatMessage'), type(RT, 'ILLMClient'), type(RT, 'TokenUsage'), type(RT, 'SessionDigest'), type(RT, 'VerifiedReviewOp'),
     type(RT, 'AuditDraftOf'), type(RT, 'AuditEntryOf'), type(RT, 'FactStorePort'), type(RT, 'MemoryAdapter'), type(RT, 'MemoryFactShape'), type(RT, 'MemoryWriteMode'), type(RT, 'RenderedFacts'), type(RT, 'SettingsStore'),
     type('./features.js', 'SwitchId'), type('./features.js', 'ModeId'),
-  ].filter((c) => c.name !== 'FactMemoryReviewer'))
+  ])
 }
 
 export function memoryTestFile(d: Pick<AppDesign, 'memory' | 'features'>, header: string): string {
@@ -179,7 +375,7 @@ export function memoryTestFile(d: Pick<AppDesign, 'memory' | 'features'>, header
   const code = new Lines()
   const gate = m.write_gate
   const audit = m.audit_log
-  const switches = typeof audit === 'string' ? [audit] : []
+  const switches = [...(typeof audit === 'string' ? [audit] : []), ...(m.feature ? [m.feature] : [])]
   const mode = m.write_mode_feature ? (m.write_mode ?? 'staged') : undefined
   code.push(
     `const ON: string[] = ${lit(switches)}`,
@@ -210,7 +406,7 @@ export function memoryTestFile(d: Pick<AppDesign, 'memory' | 'features'>, header
         '  expect(await memory.pending()).toHaveLength(1)',
         '  expect(await memory.confirm(0)).toBe(true)',
         "  expect((await memory.facts()).map((f) => f.text)).toEqual(['Works at a bakery'])",
-        '  await memory.submit({ text: \'Dislikes mornings\', source: \'model_inferred\', durable: true, confidence: \'high\' }, \'digest\')',
+        `  await memory.submit({ text: 'Dislikes mornings', source: 'model_inferred', durable: true, confidence: 'high'${gate === true ? ', judgement: judged' : ''} }, 'digest')`,
         '  expect(await memory.reject(0)).toBe(true)',
         '  expect(await memory.pending()).toHaveLength(0)',
         '}',
@@ -252,6 +448,18 @@ export function memoryTestFile(d: Pick<AppDesign, 'memory' | 'features'>, header
       if (audit !== undefined && audit !== false) code.push('const log = await memory.history()', "expect(log.map((e) => e.op)).toEqual(['add', 'replace'])", "expect(log[1]!.before!.text).toBe('One')")
       else code.push('expect(await memory.history()).toEqual([])')
     }, '})')
+    if (m.feature) {
+      code.blank()
+      code.block(`it(${str(`while the feature "${m.feature}" is off nothing is shown to the model and nothing is kept`)}, async () => {`, () => {
+        code.push(
+          'const off = createMemory({ store: createMemorySettingsStore(), features: { ...stub, featureOn: () => false } as never })',
+          "expect((await off.submit(user('I live in Lisbon'))).route).toBe('dropped')",
+          'expect(await off.facts()).toEqual([])',
+          'expect(await off.pending()).toEqual([])',
+          "expect((await off.render()).block).toBe('')",
+        )
+      }, '})')
+    }
     const rec = m.record
     if (rec?.category || rec?.origin || rec?.source_turn) {
       code.blank()
@@ -307,10 +515,22 @@ export function memoryTestFile(d: Pick<AppDesign, 'memory' | 'features'>, header
         if (m.digest) code.push('expect(createMemoryDigests(new InMemoryAdapter())).toBeInstanceOf(DigestStore)')
         if (m.reviewer) code.push(`const trigger = createMemoryReviewTrigger()`, `for (let i = 1; i < ${m.reviewer.every ?? 5}; i++) expect(trigger.noteTurn('s', false)).toBe(false)`, "expect(trigger.noteTurn('s', false)).toBe(true)")
       }, '})')
+    if (m.digest?.session_edge || m.reviewer?.staging) {
+      code.blank()
+      code.block("it('the writers make no model call while their switches are off', async () => {", () => {
+        code.push(
+          "const llm = { callChat: async function* () { yield '' }, callChatSync: async () => '', callChatStructured: async () => { throw new Error('no model call expected') } } as never",
+          'const writers = createMemoryWriters(createMemory({ store: createMemorySettingsStore(), features }), { llm, adapter: new InMemoryAdapter(), features' + (m.reviewer?.staging ? ", transcript: async () => [], injectedBlock: () => ''" : '') + ' })',
+          ...(m.digest?.session_edge ? ["expect(await writers.writeSessionDigest('s', [{ role: 'user', content: 'hello' }])).toBeNull()"] : []),
+          ...(m.digest?.flush ? ["expect(await writers.flushBeforeCompaction('s', [{ role: 'user', content: 'hello' }])).toBe(0)"] : []),
+          ...(m.reviewer?.staging ? ["writers.reviewTurn('s', false)", 'await writers.settled()', "await writers.endSession('s')"] : []),
+        )
+      }, '})')
+    }
     }
   }, '})')
   const imports = [
-    value('../src/memory.js', 'createMemory'), value('../src/memory.js', 'MEMORY'), value('../src/memory.js', 'memoryLayers'), value('../src/memory.js', 'createMemoryDigests'), value('../src/memory.js', 'createMemoryReviewTrigger'),
+    value('../src/memory.js', 'createMemory'), value('../src/memory.js', 'MEMORY'), value('../src/memory.js', 'memoryLayers'), value('../src/memory.js', 'createMemoryDigests'), value('../src/memory.js', 'createMemoryReviewTrigger'), value('../src/memory.js', 'createMemoryWriters'),
     value('vitest', 'describe'), value('vitest', 'expect'), value('vitest', 'it'), value(RT, 'createMemorySettingsStore'), value(RT, 'InMemoryAdapter'), value(RT, 'DigestStore'),
   ]
   return assemble(header, code.toString(), imports)

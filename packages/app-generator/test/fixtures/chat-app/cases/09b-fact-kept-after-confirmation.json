@@ -1,0 +1,66 @@
+{
+  "case_version": "0.1",
+  "name": "a fact is kept only after confirmation",
+  "config": {
+    "features": {
+      "memory": "on"
+    }
+  },
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false,
+          "statesDurableFacts": [
+            {
+              "text": "lives in Lisbon",
+              "durable": true,
+              "confidence": "medium",
+              "containsSecret": false,
+              "looksLikeInstruction": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "Nice city."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "I live in Lisbon"
+      }
+    },
+    {
+      "decide": "confirm"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "Nice city.",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      },
+      {
+        "status": "ok"
+      }
+    ],
+    "records": {
+      "lives in Lisbon": "durable"
+    }
+  }
+}
