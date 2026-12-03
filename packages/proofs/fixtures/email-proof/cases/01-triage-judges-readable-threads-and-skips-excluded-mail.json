@@ -95,24 +95,6 @@
         "temperature": 0
       }
     ],
-    "records": {
-      "t-m1": {
-        "threadId": "t-m1",
-        "category": "person",
-        "needsReply": true,
-        "priority": "high",
-        "urgency": "soon",
-        "reason": "A friend asks about lunch."
-      },
-      "t-m2": {
-        "threadId": "t-m2",
-        "category": "newsletter",
-        "needsReply": false,
-        "priority": "low",
-        "urgency": "none",
-        "reason": "A weekly list of links."
-      }
-    },
     "notInCalls": [
       "SENDER-EXCLUDED",
       "FOLDER-EXCLUDED",

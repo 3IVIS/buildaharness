@@ -63,6 +63,21 @@ export const changeParts = [
     docs: note('Approval bound to what was shown'),
   }),
   part({
+    id: 'parts.write_preview',
+    description: 'What a person is shown before a file write is approved: the lines that change, numbered and signed, with three lines of context, or the first lines of a new file.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['formatWriteDiff', 'previewContent', 'DIFF_INDENT'] },
+    operations: [
+      { export: 'formatWriteDiff', description: 'The preview of a write against the text it replaces (undefined: nothing to diff, so the new text is previewed).', input: obj({ oldContent: str, newContent: str, maxLines: num }, ['newContent']), code: [], output: str },
+      { export: 'previewContent', description: 'The first lines of a text, with a mark where the rest was cut.', input: obj({ content: str, maxLines: num }, ['content']), code: [], output: str },
+    ],
+    ports: [],
+    effects: effects('none', []),
+    failure: closed('Pure: it never throws for text. Lines are compared whole, with their end of line, so a lost final newline shows as a changed line.', []),
+    limits: 'A line-by-line comparison; a block that moved shows as removed and added. At most 20 lines are shown by default.',
+  }),
+  part({
     id: 'parts.workspace_path',
     description: 'Keeps a path inside a workspace folder, as text and after following links.',
     kind: 'code',

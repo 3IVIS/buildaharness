@@ -4,8 +4,8 @@ import type { DesignJudgement, DesignSetting } from '@buildaharness/flow-spec/de
 import type { ActionCode } from './flow.js'
 import { neededFeatures } from './emit-features.js'
 import type { JudgementInfo, Model, MoveInfo } from './model.js'
-import { MAIL_DECISIONS_IMPORT, MAIL_DECISIONS_LINE, mailApprovalsImport, mailApprovalsKinds, mailApprovalsParam } from './emit-mail-decisions.js'
-import { MAIL_JUDGEMENT_PARTS, mailJudgementImports, mailJudgementSignature, readsMail } from './emit-mail-judgement.js'
+import { MAIL_DECISIONS_IMPORT, changeLogExposed, mailApprovalsImport, mailApprovalsKinds, mailApprovalsParam, mailDecisionsLine } from './emit-mail-decisions.js'
+import { MAIL_JUDGEMENT_PARTS, clockParam, mailJudgementImports, mailJudgementSignature, normalisedLine, pinnedOption, readsMail, recordFieldLines, recordFieldTypes } from './emit-mail-judgement.js'
 import { Lines, camel, importsUsed, longString, member, pascal, prop, str, type ImportCandidate } from './text.js'
 
 const RUNTIME = '@buildaharness/runtime'
@@ -192,10 +192,15 @@ export function modelFile(m: Model, header: string): string {
 
 type Scalar = { type: 'string' | 'boolean' | 'number' | 'integer'; enum?: string[]; maxLength?: number }
 type List = { type: 'array'; items: { properties: Record<string, Scalar>; required?: string[] }; maxItems?: number }
-type Prop = Scalar | List
+type Nested = { type: 'object'; properties: Record<string, Scalar>; required?: string[] }
+type Prop = Scalar | List | Nested
 
 const tsOf = (p: Scalar): string => (p.enum ? p.enum.map(str).join(' | ') : p.type === 'integer' ? 'number' : p.type)
 const zodOf = (p: Prop): string => {
+  if (p.type === 'object') {
+    const required = new Set(p.required ?? [])
+    return `z.object({ ${Object.entries(p.properties).map(([k, q]) => `${prop(k)}: ${zodOf(q)}${required.has(k) ? '' : '.optional()'}`).join(', ')} })`
+  }
   if (p.type === 'array') {
     const required = new Set(p.items.required ?? [])
     const fields = Object.entries(p.items.properties).map(([k, q]) => `${prop(k)}: ${zodOf(q)}${required.has(k) ? '' : '.optional()'}`)
@@ -210,9 +215,26 @@ const itemTs = (p: List): string => {
   const required = new Set(p.items.required ?? [])
   return `{ ${Object.entries(p.items.properties).map(([k, q]) => `${prop(k)}${required.has(k) ? '' : '?'}: ${tsOf(q)}`).join('; ')} }[]`
 }
+/** The type of a nested object as the record keeps it. */
+const nestedTs = (p: Nested): string => {
+  const required = new Set(p.required ?? [])
+  return `{ ${Object.entries(p.properties).map(([k, q]) => `${prop(k)}${required.has(k) ? '' : '?'}: ${tsOf(q)}`).join('; ')} }`
+}
 /** What is kept of one scalar: a free string is cut at 500 unless the design limited its length already. */
 const keepOf = (value: string, p: Scalar): string => (p.type === 'string' && !p.enum && p.maxLength === undefined ? `${value}.slice(0, 500)` : value)
 const cuttable = (p: Scalar): boolean => p.type === 'string' && !p.enum && p.maxLength === undefined
+/** The nested object as the record keeps it: its free strings cut. */
+const keepNested = (value: string, p: Nested): string => {
+  const required = new Set(p.required ?? [])
+  const fields: string[] = []
+  for (const [k, q] of Object.entries(p.properties)) {
+    const v = member('x', k)
+    if (required.has(k)) fields.push(`${prop(k)}: ${keepOf(v, q)}`)
+    else if (cuttable(q)) fields.push(`...(${v} ? { ${prop(k)}: ${v}.slice(0, 500) } : {})`)
+    else fields.push(`...(${v} !== undefined ? { ${prop(k)}: ${v} } : {})`)
+  }
+  return `((x) => ({ ${fields.join(', ')} }))(${value})`
+}
 /** The list as the record keeps it: each element with its free strings cut. */
 const keepList = (value: string, p: List): string => {
   const required = new Set(p.items.required ?? [])
@@ -252,24 +274,28 @@ export function judgementFile(j: JudgementInfo, header: string): string {
   code.blank()
   code.push('/** What is kept for a document. The model\'s words are cut, so a long answer cannot fill the store. */')
   code.block(`export interface ${j.recordType} {`, () => {
-    for (const [key, p] of props) code.push(`${prop(key)}${required.has(key) ? '' : '?'}: ${p.type === 'array' ? itemTs(p) : tsOf(p)}`)
+    for (const [key, p] of props) code.push(`${prop(key)}${required.has(key) ? '' : '?'}: ${p.type === 'array' ? itemTs(p) : p.type === 'object' ? nestedTs(p) : tsOf(p)}`)
+    for (const line of recordFieldTypes(def)) code.push(line)
   })
   code.blank()
   const mail = readsMail(j)
-  code.block(mail ? mailJudgementSignature(j) : `export function ${j.fn}(folder: DocumentFolder): JudgeSpec<DocumentRef, ${j.entryType}, ${j.recordType}> {`, () => {
+  code.block(mail ? mailJudgementSignature(j) : `export function ${j.fn}(folder: DocumentFolder${clockParam(def)}): JudgeSpec<DocumentRef, ${j.entryType}, ${j.recordType}> {`, () => {
     code.block('return {', () => {
       if (mail) code.push(...MAIL_JUDGEMENT_PARTS.slice(0, 2))
       else code.push('// id, basis (a hash of the text, so an edited file is judged again), render (the permission gate, then the wrapped text) and', '// readId (the model is shown the name escaped; its answer is read back to the real name)')
-      code.push(mail ? MAIL_JUDGEMENT_PARTS[2]! : '...documentJudgeParts(folder),', 'system: `${PROMPT}\\n\\n${UNTRUSTED_CONTENT_PROMPT}`,', `listKey: ${j.constant}.listKey,`, `entry: ${j.entryType},`, `entryId: (entry) => ${member('entry', def.id_field)},`)
+      code.push(mail ? MAIL_JUDGEMENT_PARTS[2]! : '...documentJudgeParts(folder),', def.own_untrusted_notice ? 'system: PROMPT,' : 'system: `${PROMPT}\\n\\n${UNTRUSTED_CONTENT_PROMPT}`,', `listKey: ${j.constant}.listKey,`, `entry: ${j.entryType},`, `entryId: (entry) => ${member('entry', def.id_field)},`)
       code.block('toRecord: (entry, item) => ({', () => {
         for (const [key, p] of props) {
           const value = member('entry', key)
           if (key === def.id_field) code.push(`${prop(key)}: item.id,`)
+          else if (def.normalise?.[key]) code.push(normalisedLine(key, value))
+          else if (p.type === 'object') code.push(required.has(key) ? `${prop(key)}: ${keepNested(value, p)},` : `...(${value} !== undefined ? { ${prop(key)}: ${keepNested(value, p)} } : {}),`)
           else if (p.type === 'array') code.push(required.has(key) ? `${prop(key)}: ${keepList(value, p)},` : `...(${value} !== undefined ? { ${prop(key)}: ${keepList(value, p)} } : {}),`)
           else if (required.has(key)) code.push(`${prop(key)}: ${keepOf(value, p)},`)
           else if (cuttable(p)) code.push(`...(${value} ? { ${prop(key)}: ${value}.slice(0, 500) } : {}),`)
           else code.push(`...(${value} !== undefined ? { ${prop(key)}: ${value} } : {}),`)
         }
+        for (const line of recordFieldLines(def)) code.push(line)
       }, '}),')
     })
   })
@@ -337,6 +363,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     for (const r of records) code.push(`${camel(r)}Store: RecordStore<${recordType(r)}>`)
     if (m.hasModel) code.push('/** The model and its spending total; made on first use. */', 'model(): Promise<Model>')
     if (m.hasFeatures) code.push("/** The design's features: values, choices and the rows of a settings screen. */", 'features: Features')
+    if (changeLogExposed(m)) code.push('/** What was changed in the mailbox, and what was put back: newest first. */', 'changeLog: MailDecisions[\'changes\']')
   })
   code.blank()
   const pick = ["'fs'", "'dataDir'", "'settings'", ...(m.hasModel ? ["'client'"] : []), ...(m.usesBytes ? ["'fingerprint'"] : []), ...(m.hasFeatures ? ["'env'"] : []), ...(m.usesMailbox ? ["'mailbox'"] : [])]
@@ -344,9 +371,9 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     if (!(m.usesMailbox && m.ports.size === 0 && !m.hasDecisions)) code.push('const { fs } = platform')
     if (m.hasFeatures) code.push('const features = createAppFeatures(platform.settings, platform.env)')
     if (records.length || movers.length) code.push('const adapter = dataAdapter(platform)')
-    for (const r of records) code.push(`const ${camel(r)}Store = adapterRecordStore<${recordType(r)}>(adapter, ${str(`${r}:`)})`)
+    for (const r of records) code.push(`const ${camel(r)}Store = adapterRecordStore<${recordType(r)}>(adapter, ${str(`${r}:`)}${pinnedOption(m, r)})`)
     for (const mv of movers) code.push(`const ${mv.mover} = ${mv.create}(fs, ${m.ports.get(mv.def.port)!.rootFn}(config), adapter${mv.def.fingerprint === 'bytes' ? ', platform.fingerprint' : ''})`)
-    if (m.mails.size) code.push(MAIL_DECISIONS_LINE)
+    if (m.mails.size) code.push(mailDecisionsLine(m))
     if (m.hasDecisions) code.push(`const approvals = createAppApprovals(fs, ${'`${platform.dataDir}/pending`'}, { ${movers.map((mv) => mv.mover).join(', ')} }${m.mails.size ? ', mail' : ''})`)
     if (m.hasModel) {
       const key = d.model!.key_setting
@@ -392,6 +419,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       ...records.map((r) => `${camel(r)}Store`),
       ...(m.hasModel ? ['model: () => getModel(platform.client)'] : []),
       ...(m.hasFeatures ? ['features'] : []),
+      ...(changeLogExposed(m) ? ['changeLog: () => mail.changes()'] : []),
     ]
     code.push(`return { ${returned.join(', ')} }`)
   })
@@ -415,6 +443,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     { module: './settings.js', name: 'Config', type: true },
     { module: './decisions/approvals.js', name: 'createAppApprovals' },
     MAIL_DECISIONS_IMPORT,
+    mailApprovalsImport,
     { module: './features.js', name: 'createAppFeatures' },
     { module: './features.js', name: 'needing' },
     { module: './mailboxes.js', name: 'connectMailbox' },

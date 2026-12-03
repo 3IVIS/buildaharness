@@ -19,9 +19,11 @@ export interface FeatureDef {
   default?: FeatureValue
   /** A mode's words. */
   choices?: readonly string[]
-  /** A budget's limits, both included. */
+  /** A budget's limits, both included; either may be left out (no lower or no upper limit). */
   min?: number
   max?: number
+  /** A budget: `min` itself is not allowed (with min 0, any positive number). */
+  minExclusive?: boolean
   /** A budget: whole numbers only. */
   integer?: boolean
   /** user: the person using the app may change it. operator: only the environment variable can. */
@@ -33,6 +35,13 @@ export interface FeatureDef {
   locked?: boolean
   /** The variable that pins it. */
   env?: string
+  /**
+   * What a requirement that is off does. Default: the feature reads as its default (and cannot be changed). `requiresWarn`: it keeps its
+   * value and the state says it does nothing while the requirement is off (Aielia's reasoning layers), and it can still be changed.
+   */
+  requiresWarn?: boolean
+  /** A feature with no switch of its own: its value, source and default are those of this switch. */
+  follows?: string
 }
 
 export interface FeatureState {
@@ -52,6 +61,7 @@ export interface FeatureRow extends FeatureState {
   choices?: readonly string[]
   min?: number
   max?: number
+  minExclusive?: boolean
   who: 'user' | 'operator'
   requires: readonly string[]
   caution?: string
@@ -67,6 +77,8 @@ export type FeatureReset = { ok: true; cleared: string[] } | { ok: false; reason
 export interface Features {
   /** Every feature's state, in the order of the definitions. */
   states(): Promise<FeatureState[]>
+  /** One line per switched-on feature of `requiresWarn` that does nothing because a switch it needs is off. */
+  warnings(): Promise<string[]>
   get(id: string): Promise<FeatureState>
   on(id: string): Promise<boolean>
   mode(id: string): Promise<string>
@@ -101,9 +113,18 @@ export function parseFeatureValue(def: FeatureDef, raw: string): { ok: true; val
   return checkBudget(def, n)
 }
 
+/** The limits of a budget in words: "between 1 and 5" when both are given and included, else what is open. */
+function budgetRange(def: FeatureDef): string {
+  const { min, max } = def
+  if (min !== undefined && max !== undefined) return def.minExclusive ? `above ${min} and at most ${max}` : `between ${min} and ${max}`
+  if (min !== undefined) return def.minExclusive ? `above ${min}` : `at least ${min}`
+  return `at most ${max}`
+}
+
 function checkBudget(def: FeatureDef, n: number): { ok: true; value: number } | { ok: false; reason: string } {
   if (def.integer && !Number.isInteger(n)) return { ok: false, reason: `"${def.id}" is a whole number, not ${n}.` }
-  if ((def.min !== undefined && n < def.min) || (def.max !== undefined && n > def.max)) return { ok: false, reason: `"${def.id}" is between ${def.min} and ${def.max}, not ${n}.` }
+  const low = def.min !== undefined && (def.minExclusive ? n <= def.min : n < def.min)
+  if (low || (def.max !== undefined && n > def.max)) return { ok: false, reason: `"${def.id}" is ${budgetRange(def)}, not ${n}.` }
   return { ok: true, value: n }
 }
 
@@ -137,6 +158,11 @@ function assertDefs(defs: readonly FeatureDef[]): void {
     for (const r of d.requires ?? []) {
       if (!seen.has(r)) throw new Error(`The feature "${d.id}" requires "${r}", which is not a feature.`)
     }
+    if (d.follows !== undefined) {
+      const leader = defs.find((x) => x.id === d.follows)
+      if (!leader) throw new Error(`The feature "${d.id}" follows "${d.follows}", which is not a feature.`)
+      if (leader.follows !== undefined) throw new Error(`The feature "${d.id}" follows "${d.follows}", which follows another one itself.`)
+    }
   }
   const state = new Map<string, 1 | 2>()
   const walk = (id: string, trail: string[]): void => {
@@ -164,7 +190,10 @@ export function resolveFeatures(defs: readonly FeatureDef[], persisted: unknown,
     if (known) return known
     const fallback = defaultOf(def)
     let state: FeatureState
-    if (def.locked) {
+    if (def.follows !== undefined) {
+      const lead = resolve(byId.get(def.follows)!)
+      state = { id: def.id, value: lead.value, source: lead.source, locked: false }
+    } else if (def.locked) {
       state = { id: def.id, value: fallback, source: 'default', locked: true, reason: 'Locked: it cannot be changed.' }
     } else {
       const pin = readPin(def, env)
@@ -173,7 +202,9 @@ export function resolveFeatures(defs: readonly FeatureDef[], persisted: unknown,
       else if (own !== undefined) state = { id: def.id, value: own, source: 'user', locked: false, ...(pin?.reason ? { reason: pin.reason } : {}) }
       else state = { id: def.id, value: fallback, source: 'default', locked: false, ...(pin?.reason ? { reason: pin.reason } : {}) }
       const off = (def.requires ?? []).filter((r) => resolve(byId.get(r)!).value !== true)
-      if (off.length && isEngaged(def, state.value)) {
+      if (off.length && def.requiresWarn) {
+        if (state.value === true) state = { ...state, reason: warning(def.id, off) }
+      } else if (off.length && isEngaged(def, state.value)) {
         state = { id: def.id, value: fallback, source: 'default', locked: false, reason: `Needs ${off.map((r) => `"${r}"`).join(' and ')}, which ${off.length === 1 ? 'is' : 'are'} off.` }
       }
     }
@@ -182,6 +213,8 @@ export function resolveFeatures(defs: readonly FeatureDef[], persisted: unknown,
   }
   return defs.map(resolve)
 }
+
+const warning = (id: string, off: readonly string[]): string => `"${id}" is on but does nothing while ${off.map((r) => `"${r}"`).join(' and ')} ${off.length === 1 ? 'is' : 'are'} off.`
 
 const stateOf = (states: readonly FeatureState[], id: string): FeatureState => {
   const s = states.find((x) => x.id === id)
@@ -234,18 +267,24 @@ export function createFeatures(options: FeaturesOptions): Features {
 
   /** Why the person cannot change it now, if so. */
   const whyNot = (def: FeatureDef, all: readonly FeatureState[]): string | undefined => {
+    if (def.follows !== undefined) return `"${def.id}" has no switch of its own; it follows "${def.follows}".`
     if (def.locked) return `"${def.id}" is locked: it cannot be changed.`
     if (def.env && readPin(def, env)?.value !== undefined) return `"${def.id}" is pinned by ${def.env}. Change or remove that variable to change it.`
     if (def.who === 'operator') return `Only the operator can change "${def.id}"${def.env ? `: set ${def.env}` : ''}.`
-    const off = (def.requires ?? []).filter((r) => featureOn(all, r) !== true)
+    const off = def.requiresWarn ? [] : (def.requires ?? []).filter((r) => featureOn(all, r) !== true)
     if (off.length) return `"${def.id}" needs ${off.map((r) => `"${r}"`).join(' and ')} on first.`
     return undefined
   }
 
+  const defaultFor = (def: FeatureDef): FeatureValue => defaultOf(def.follows !== undefined ? byId.get(def.follows)! : def)
   const get = async (id: string): Promise<FeatureState> => stateOf(await states(), id)
 
   return {
     states,
+    async warnings() {
+      const all = await states()
+      return defs.flatMap((d) => (d.requiresWarn ? [stateOf(all, d.id)] : [])).flatMap((s) => (s.reason ? [s.reason] : []))
+    },
     get,
     on: async (id) => featureOn(await states(), id),
     mode: async (id) => featureMode(await states(), id),
@@ -260,10 +299,11 @@ export function createFeatures(options: FeaturesOptions): Features {
           ...state,
           description: def.description,
           kind: def.kind,
-          default: defaultOf(def),
+          default: defaultFor(def),
           ...(def.choices ? { choices: def.choices } : {}),
           ...(def.min !== undefined ? { min: def.min } : {}),
           ...(def.max !== undefined ? { max: def.max } : {}),
+          ...(def.minExclusive ? { minExclusive: true } : {}),
           who: def.who,
           requires: def.requires ?? [],
           ...(def.caution ? { caution: def.caution } : {}),
@@ -294,7 +334,7 @@ export function createFeatures(options: FeaturesOptions): Features {
       await store.setSetting(key, { ...before, [id]: typed })
       const after = resolveFeatures(defs, { ...before, [id]: typed }, env)
       const notes = defs
-        .filter((d) => d.id !== id && (d.requires ?? []).includes(id))
+        .filter((d) => d.id !== id && !d.requiresWarn && (d.requires ?? []).includes(id))
         .filter((d) => stateOf(all, d.id).value !== stateOf(after, d.id).value && stateOf(after, d.id).reason)
         .map((d) => `"${d.id}" now reads as off: it needs "${id}".`)
       return { ok: true, state: stateOf(after, id), notes }

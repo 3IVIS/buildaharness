@@ -31,7 +31,7 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
-import { editProposal, findNearest, wrapUntrusted, type SettingsStore } from '@buildaharness/runtime'
+import { changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted, type SettingsStore } from '@buildaharness/runtime'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
@@ -171,12 +171,6 @@ export interface ResolveReport {
   note: string
 }
 
-/** Where a claim's sentence is now: the occurrence of the quote nearest to where it was, since an edit elsewhere moves it. Unchanged when the quote is gone. */
-function nearestOccurrence(markdown: string, quote: string, was: number): number {
-  const at = findNearest(markdown, quote, was)
-  return at === -1 ? was : at
-}
-
 export class ArticleService {
   private readonly store: ArticleStore
   private readonly now: () => string
@@ -254,25 +248,17 @@ export class ArticleService {
       return `s${n}`
     })
     const oldById = new Map(before.meta.sections.map((s) => [s.id, s]))
-    const changedSectionIds = rec.sections.filter((s) => {
-      const old = oldById.get(s.id)
-      return !old || sectionText(before.markdown, old) !== sectionText(markdown, s)
-    }).map((s) => s.id)
+    const changedSectionIds = changedSectionIdsOf({ markdown: before.markdown, sections: before.meta.sections }, { markdown, sections: rec.sections })
 
     // The article's title is its first top-level heading, so the writer edits it in the text and nowhere else.
     const heading = rec.sections.find((x) => x.level === 1 && x.heading.trim() !== '')?.heading.trim()
     let meta = refreshComments(refreshSuggestions({ ...before.meta, sections: rec.sections, title: heading ?? before.meta.title }, markdown), markdown)
     // A suggested link between sections carries a reason written about the text as it was; once either section changes, that reason may be false, so it goes and the resolver proposes it again if it still holds. Confirmed links stay.
-    const changedIds = new Set(changedSectionIds)
-    meta = { ...meta, links: meta.links.filter((l) => !(l.origin === 'proposed' && l.from.type === 'section' && l.to.type === 'section' && (changedIds.has(l.from.id) || changedIds.has(l.to.id)))) }
+    meta = { ...meta, links: dropStaleProposedLinks(meta.links, changedSectionIds, { originField: 'origin', proposed: 'proposed', sectionType: 'section' }) }
     // A claim whose sentence is no longer in the text and that the writer did not confirm is gone with it, and so is a source attached to it (a chat edit does not extract again, so it would otherwise show text that is no longer there); the next check finds the claims that are there, and the source stays in the list to attach again.
     // Only when no extraction follows: one that does matches a reworded sentence to its old claim, which needs the old claim to be there.
-    const gone = new Set(options.analyze === false ? meta.claims.filter((c) => !c.confirmed && !markdown.includes(c.quote)).map((c) => c.id) : [])
-    meta = {
-      ...meta,
-      claims: meta.claims.filter((c) => !gone.has(c.id)).map((c) => ({ ...c, position: nearestOccurrence(markdown, c.quote, c.position) })),
-      links: meta.links.filter((l) => !gone.has(l.from.id) && !gone.has(l.to.id)),
-    }
+    const followed = followQuotedRecords(meta.claims, markdown, { quoteField: 'quote', positionField: 'position', keptField: 'confirmed' }, { dropGone: options.analyze === false })
+    meta = { ...meta, claims: followed.records, links: dropLinksTo(meta.links, followed.gone) }
     // A rewrite is a natural point to be able to go back to: keep the text as it was.
     const snapshots = isLargeChange(before.markdown, markdown) ? addSnapshot(before.snapshots, createSnapshot('checkpoint', before.markdown, before.meta, this.now(), 'Before a large change')) : before.snapshots
     let bundle: ArticleBundle = { ...before, markdown, meta, snapshots }

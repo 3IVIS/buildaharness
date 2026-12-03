@@ -15,7 +15,8 @@
     "backend_setting": "provider",
     "key_setting": "apiKey",
     "cap_setting": "budgetUsd",
-    "export_model": "gpt-5-mini"
+    "export_model": "gpt-5-mini",
+    "cap": "optional"
   },
   "settings": {
     "mayReadMail": {
@@ -49,9 +50,8 @@
     },
     "budgetUsd": {
       "type": "positive",
-      "default": 0.5,
       "env": "EMAILPROOF_BUDGET_USD",
-      "help": "No model call starts once this much has been spent, in dollars."
+      "help": "No model call starts once this much has been spent, in dollars. Without a value there is no cap."
     }
   },
   "features": [
@@ -142,13 +142,44 @@
           },
           "reason": {
             "type": "string"
+          },
+          "waitingOn": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "address"
+            ],
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
       },
       "batch_size": 20,
       "max_tokens": 1024,
-      "temperature": 0
+      "temperature": 0,
+      "own_untrusted_notice": true,
+      "record_fields": {
+        "triagedAt": {
+          "clock": true
+        },
+        "userOverridden": {
+          "value": false
+        }
+      },
+      "normalise": {
+        "dueDate": "iso_instant"
+      },
+      "pin": {
+        "field": "userOverridden",
+        "equals": true
+      }
     }
   },
   "decisions": {
@@ -165,11 +196,20 @@
       "needs": "approval",
       "port": "inbox"
     },
+    "email_organise": {
+      "part": "parts.mail_change",
+      "operation": "organise",
+      "needs": "approval",
+      "port": "inbox"
+    },
     "email_restore": {
       "part": "parts.mail_change",
       "operation": "restore",
       "needs": "approval",
-      "of": "email_move_to_junk"
+      "of": [
+        "email_move_to_junk",
+        "email_organise"
+      ]
     }
   },
   "actions": {
@@ -436,6 +476,74 @@
         ]
       },
       "decision": "email_restore"
+    },
+    "organise-mail": {
+      "description": "Move, label, archive, mark or star messages, after you approve.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "organise-mail",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "message_ids": {
+              "type": "string"
+            },
+            "change": {
+              "type": "string"
+            },
+            "folder": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "message_ids": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "move",
+                    "label",
+                    "unlabel",
+                    "archive",
+                    "read",
+                    "unread",
+                    "star",
+                    "unstar"
+                  ]
+                },
+                "folder": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message_ids",
+                "change"
+              ]
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "done"
+          }
+        ]
+      },
+      "decision": "email_organise"
     }
   },
   "cases": "cases/"

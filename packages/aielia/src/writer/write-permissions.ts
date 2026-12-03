@@ -49,7 +49,7 @@ export const WRITE_PERMISSION_FEATURES: readonly FeatureDef[] = [
   { id: 'captureChat', description: 'Read each message for reviewer comments, decisions and corrections.', kind: 'switch', default: true, who: 'user' },
   { id: 'autoCheck', description: 'Run the claim check and the effects check on its own after the writer stops typing.', kind: 'switch', default: false, who: 'user', caution: 'It spends your money without being asked.' },
   { id: 'recheckBeforePublish', description: 'Read the web sources again just before publishing and say which changed or could not be reached.', kind: 'switch', default: true, who: 'user' },
-  { id: 'spendCapUsd', description: 'Stop all model calls once this much has been spent, in US dollars. 0 means no cap.', kind: 'budget', default: 0, min: Number.MIN_VALUE, who: 'user' },
+  { id: 'spendCapUsd', description: 'Stop all model calls once this much has been spent, in US dollars. 0 means no cap.', kind: 'budget', default: 0, min: 0, minExclusive: true, who: 'user' },
 ]
 
 /** Features kept next to the permissions under their own key (a new key: nothing stored before is read differently). */

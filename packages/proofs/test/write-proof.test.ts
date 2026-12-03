@@ -18,6 +18,7 @@
 // | design validates; exports refuse it (not supported in a framework)  | equal to the other sections                                           |
 // | stored keys (writer:article:<id>, writer:index, writer:setting:*)   | byte equal                                                            |
 // | article.md, article.meta.json (2-space JSON, key order) after create, edit, reconcile of headings | byte equal                                    |
+// | sections from headings: the shared `text_sections` part, used by Aielia (article-sections.ts) and the generated store | equal (same part, pinned by write-wave7-pins) |
 // | pinned fixture (stored-formats.test.ts): re-saved meta and 2 snapshot files | byte equal to the oracle text                                |
 // | refusals of a damaged or newer file (reason text)                   | equal for: no text, no meta, bad JSON, newer, bad snapshot; damaged keeps the same place, not the same words |
 // | suggestions: propose, accept, edited accept, reject, edit, stale, overlap, shift, from, refusals | equal (results, reasons, stored bytes)       |
@@ -27,12 +28,16 @@
 // | retention: 24 saved + 33 "Autosaved" versions; published kept       | equal (same versions dropped)                                         |
 // | restore behind the default-off feature: refuse, stage, void after a change, approve, off again | equal (fingerprints, reasons, bytes)                  |
 // | permissions: defaults, set, missing field read as default, budget 0 omitted | equal                                                         |
+// | spend cap: 0 refused, any positive number taken, no upper limit (`min_exclusive`, `no_max`) | equal (results, reasons)                      |
 // | serialised per-article queue: same final bytes under concurrent calls; a call on another article does not wait; a read does not wait | equal                 |
 // | DIFFERENCES, pinned below so a change shows (see "differences" at the end)                                                                          |
 // |   damaged permissions record (one field wrong)                       | intentional: Aielia reads the whole record as damaged, the feature part per field |
-// |   spendCapUsd set to 0 / above 1,000,000                             | design gap: a budget needs min and max and a default inside them (Aielia: min of any positive number, no max) |
-// |   old ids wc1 / wx1 migrated on load; source passages in sources/<id>.txt; claims, sources, links, ideas read and re-ordered | design gap: not expressed (listed in the report) |
-// |   history rows carry no `change` summary; no readiness of claims     | design gap: needs the claim and section model (keep-reason (c))      |
+// | old ids wc1 / wx1 migrated on load, references followed, safe to run again (`id_migrations`) | byte equal                                                  |
+// | accept marks the ideas the suggestion carries as used, with their section (`marks_used`) | byte equal                                                   |
+// | source passages in sources/<id>.txt, read back, refused when missing (`passages`)  | byte equal; same reason                                       |
+// | an edit drops claims whose sentence went (not confirmed) with their links, moves the rest, drops proposed section links of a changed section (`follow`) | byte equal |
+// |   claims, sources, links, ideas, brief, style: schema validation when read (a damaged field refuses the text) | design gap: carried as read, not validated (keys of a list are ordered only for the paths the design names) |
+// | history rows: the `change` summary (lines, sections, claims, sources); readiness counts of claims | equal (rows) / equal to computeReadiness |
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -237,7 +242,7 @@ interface Side {
   tick(): void
   create(title: string, text: string): Promise<string>
   update(id: string, text: string): Promise<void>
-  propose(id: string, input: { quote: string; replacement: string; reason: string; by: 'assistant' | 'writer'; model?: string; commentIds?: string[]; sectionIds?: string[]; from?: number }): Promise<Outcome>
+  propose(id: string, input: { quote: string; replacement: string; reason: string; by: 'assistant' | 'writer'; model?: string; ideaIds?: string[]; commentIds?: string[]; sectionIds?: string[]; from?: number }): Promise<Outcome>
   accept(id: string, suggestionId: string, edited?: string): Promise<Outcome>
   reject(id: string, suggestionId: string): Promise<Outcome>
   editSuggestion(id: string, suggestionId: string, replacement: string): Promise<Outcome>
@@ -286,6 +291,7 @@ type AieliaModules = {
   folder: typeof import('../../aielia/src/writer/article-folder.js')
   suggestions: typeof import('../../aielia/src/writer/article-suggestions.js')
   permissions: typeof import('../../aielia/src/writer/write-permissions.js')
+  rules: typeof import('../../aielia/src/writer/article-rules.js')
 }
 
 function aieliaSide(a: AieliaModules, memory: InMemoryAdapter = new InMemoryAdapter()): Side {
@@ -348,7 +354,7 @@ function aieliaSide(a: AieliaModules, memory: InMemoryAdapter = new InMemoryAdap
       await svc.publish(id, label)
     },
     async history(id) {
-      return (await svc.history(id)).map((h) => ({ index: h.index, kind: h.kind, label: h.label, at: h.at, readiness: h.readiness }))
+      return svc.history(id)
     },
     async getVersion(id, index) {
       try {
@@ -509,6 +515,7 @@ beforeAll(async () => {
     folder: await import('../../aielia/src/writer/article-folder.js'),
     suggestions: await import('../../aielia/src/writer/article-suggestions.js'),
     permissions: await import('../../aielia/src/writer/write-permissions.js'),
+    rules: await import('../../aielia/src/writer/article-rules.js'),
   }
   projectDir = join(await mkdtemp(join(tmpdir(), 'bah-write-proof-')), 'project')
   const { files } = await generateFromFile(DESIGN)
@@ -866,9 +873,8 @@ describe.skipIf(problem)('the pinned fixtures of stored-formats.test.ts are the 
       expect(folder['versions/0001.json']).toBe(SNAPSHOT_TEXT('published'))
       expect(folder['versions/0002.json']).toBe(SNAPSHOT_TEXT('checkpoint'))
     }
-    // Aielia also writes the source passage file; the generated store does not know sources (listed in the report)
-    expect(((await a.memory.get('writer:article:a-1a2b3c4d')) as Record<string, string>)['sources/src1.txt']).toBe('a passage')
-    expect(((await g.memory.get('writer:article:a-1a2b3c4d')) as Record<string, string>)['sources/src1.txt']).toBeUndefined()
+    // the source passage is kept in its own file on both sides, out of the metadata
+    for (const side of [a, g]) expect(((await side.memory.get('writer:article:a-1a2b3c4d')) as Record<string, string>)['sources/src1.txt']).toBe('a passage')
   })
 
   it('fields the format does not know are dropped when read, ideas is filled in, and a re-save is the oracle again', async () => {
@@ -930,16 +936,71 @@ describe.skipIf(problem)('differences, pinned so that a change to either side sh
     expect(await g.permissions()).toEqual({ captureChat: false, autoCheck: false, recheckBeforePublish: true })
   })
 
-  it('a spend cap: Aielia refuses 0 and takes any positive number, the design (a budget needs min and max) takes 0 and refuses above 1,000,000', async () => {
-    const a = aieliaSide(aielia)
-    const g = generatedSide(generated)
-    expect(await a.setFeature('spendCapUsd', 0)).toMatchObject({ ok: false })
-    expect(await g.setFeature('spendCapUsd', 0)).toMatchObject({ ok: true, value: 0 })
-    expect(await a.setFeature('spendCapUsd', 5_000_000)).toMatchObject({ ok: true, value: 5_000_000 })
-    expect(await g.setFeature('spendCapUsd', 5_000_000)).toMatchObject({ ok: false })
+  it('a spend cap: 0 is refused and any positive number is taken, above 1,000,000 too, the same words on both sides', async () => {
+    const trail = await same(async (s, step) => {
+      // Aielia reads a record that lacks a field as damaged (see the permissions difference above), so the record is whole first
+      await s.setFeature('captureChat', true)
+      await s.setFeature('autoCheck', false)
+      await step('zero', await s.setFeature('spendCapUsd', 0))
+      await step('tiny', await s.setFeature('spendCapUsd', 0.0001))
+      await step('five million', await s.setFeature('spendCapUsd', 5_000_000))
+      await step('typed zero', await s.setFeature('spendCapUsd', '0'))
+      await step('permissions', await s.permissions())
+    })
+    expect(trail.find(([l]) => l === 'zero')![1]).toMatchObject({ ok: false })
+    expect(trail.find(([l]) => l === 'five million')![1]).toMatchObject({ ok: true, value: 5_000_000 })
   })
 
-  it('an old comment id (wc1) is rewritten to the form that names its article by Aielia on load; the generated store keeps what it read', async () => {
+  it('accepting a suggestion marks the ideas it carries as used, with the section that held its place, the same on both sides', async () => {
+    const trail = await same(async (s, step) => {
+      const id = await s.create('I', '# T\n\n## A\n\nOne two.\n\n## B\n\nThree four.\n')
+      // the ideas are collected by the app (not by the store of texts): put two into the metadata of both stores
+      const key = 'writer:article:' + id
+      const folder = (await s.memory.get(key)) as Record<string, string>
+      const meta = JSON.parse(folder['article.meta.json']!)
+      meta.ideas = [1, 2].map((n) => ({ id: 'id' + n, text: 'idea ' + n, origin: 'writer', state: 'open', createdAt: AT0 }))
+      await s.memory.set(key, { ...folder, 'article.meta.json': JSON.stringify(meta, null, 2) })
+      s.tick()
+      await step('propose', await s.propose(id, { quote: 'Three four.', replacement: 'Three four, five.', reason: 'writes in idea 1', by: 'assistant', model: 'm', ideaIds: ['id1', 'nope'] }))
+      await step('stored', await s.dump())
+      s.tick()
+      await step('accept', await s.accept(id, 'sg1'))
+      await step('stored after accept', await s.dump())
+    })
+    const dumped = trail.find(([l]) => l === 'stored after accept')![1] as Record<string, string>
+    const folder = JSON.parse(dumped['writer:article:a-1']!) as Record<string, string>
+    const after = JSON.parse(folder['article.meta.json']!)
+    expect(after.ideas.map((i: { state: string; usedIn?: string }) => [i.state, i.usedIn])).toEqual([['used', after.sections.find((x: { heading: string }) => x.heading === 'B').id], ['open', undefined]])
+  })
+
+  it('an edit drops the claims whose sentence is gone (unless confirmed) with their links, moves the others, and drops proposed section links of a changed section, the same on both sides', async () => {
+    const claim = (id: string, quote: string, confirmed: boolean): Record<string, unknown> => ({ id, sectionId: 's2', quote, position: 0, kind: 'factual', author: 'model', authorAt: AT0, confirmed, sourceStatus: 'none' })
+    const link = (id: string, from: [string, string], to: [string, string], origin: string): Record<string, unknown> => ({ id, from: { type: from[0], id: from[1] }, to: { type: to[0], id: to[1] }, kind: 'about', origin, at: AT0 })
+    const trail = await same(async (s, step) => {
+      const id = await s.create('F', '# T\n\n## A\n\nAlpha sentence. Keep me.\n\n## B\n\nBeta sentence.\n')
+      const key = 'writer:article:' + id
+      const folder = (await s.memory.get(key)) as Record<string, string>
+      const meta = JSON.parse(folder['article.meta.json']!)
+      meta.claims = [claim('c1', 'Alpha sentence.', false), claim('c2', 'Beta sentence.', false), claim('c3', 'Words long gone.', true), claim('c4', 'Also gone.', false)]
+      meta.links = [link('l1', ['section', 's2'], ['section', 's3'], 'proposed'), link('l2', ['section', 's2'], ['section', 's3'], 'confirmed'), link('l3', ['claim', 'c4'], ['section', 's2'], 'drawn'), link('l4', ['section', 's1'], ['section', 's2'], 'proposed'), link('l5', ['claim', 'c1'], ['source', 'src1'], 'proposed')]
+      await s.memory.set(key, { ...folder, 'article.meta.json': JSON.stringify(meta, null, 2) })
+      await step('seeded', await s.history(id))
+      await s.update(id, '# T\n\n## A\n\nIntro words. Alpha sentence. Keep me.\n\n## B\n\nBeta changed.\n')
+      await step('edited', await s.history(id))
+    })
+    const after = metaAfter(trail, 'edited')
+    expect(after.claims.map((c: { id: string; position: number }) => [c.id, c.position])).toEqual([['c1', 24], ['c3', 0]])
+    expect(after.links.map((l: { id: string }) => l.id)).toEqual(['l2', 'l5'])
+  })
+
+  it('a text whose source has no passage file is refused as incomplete, with the same words', async () => {
+    const a = aielia.folder.loadArticleFolder({ 'article.md': MD, 'article.meta.json': META_TEXT })
+    const g = generated.loadText({ 'article.md': MD, 'article.meta.json': META_TEXT })
+    expect(a).toEqual({ ok: false, reason: 'Stored source passages are missing: sources/src1.txt.' })
+    expect(g).toEqual(a)
+  })
+
+  it('old ids (wc1, wx1) are given the form that names their article on load, and what refers to them follows, the same on both sides', async () => {
     const old = withMeta((m) => {
       ;(m.comments as Array<Record<string, unknown>>)[0]!.id = 'wc1'
       ;(m.corrections as Array<Record<string, unknown>>)[0]!.id = 'wx1'
@@ -950,18 +1011,45 @@ describe.skipIf(problem)('differences, pinned so that a change to either side sh
     const g = generated.loadText(folder)
     if (!a.ok || !g.ok) throw new Error('could not read')
     expect(a.bundle.meta.comments[0]!.id).toBe('wc1@a-1a2b3c4d')
-    expect(g.bundle.meta.comments[0].id).toBe('wc1')
+    expect(g.bundle.meta.comments[0].id).toBe('wc1@a-1a2b3c4d')
+    expect(g.bundle.meta.corrections[0].id).toBe('wx1@a-1a2b3c4d')
+    expect(g.bundle.meta.suggestions[0].commentIds).toEqual(a.bundle.meta.suggestions[0]!.commentIds)
+    expect(generated.serializeText(g.bundle)).toEqual(aielia.folder.serializeArticle(a.bundle))
+    // safe to run again: a text already in the new form is read as it is
+    const again = generated.loadText(generated.serializeText(g.bundle))
+    expect(again.ok && again.bundle.meta.comments[0].id).toBe('wc1@a-1a2b3c4d')
   })
 
-  it('history: Aielia adds what changed since the version before (needs the claim and section model); the generated rows have the fields the design names', async () => {
-    const a = aieliaSide(aielia)
-    const g = generatedSide(generated)
-    for (const s of [a, g]) {
-      const id = await s.create('H', 'one')
-      await s.saveVersion(id, 'v')
+  it('history: every row says what changed since the version before it, and the readiness counts claims, the same on both sides', async () => {
+    const trail = await same(async (s, step) => {
+      const id = await s.create('H', '# Title\n\nOne claim here.\n')
+      await s.saveVersion(id, 'first')
+      await s.update(id, '# Title\n\nOne claim here.\n\n## More\n\nNew words.\n')
+      await s.saveVersion(id, 'second')
+      await step('history', await s.history(id))
+    })
+    const rows = trail.find(([l]) => l === 'history')![1] as Array<{ change: { first: boolean; sections: string[] } }>
+    expect(rows.map((r) => r.change.first)).toEqual([false, true])
+    expect(rows[0]!.change.sections).toContain('More')
+  })
+
+  it('readiness: factual claims with no source, and with a doubtful check, are counted from the stored claims and sources, the same on both sides', async () => {
+    const claim = (id: string, kind: string, sourceStatus: string, check?: object): Record<string, unknown> => ({ id, sectionId: 's1', quote: 'q ' + id, position: 0, kind, author: 'model', authorAt: AT0, confirmed: false, sourceStatus, ...(check ? { check } : {}) })
+    const folder = (extra: Record<string, unknown>): Record<string, string> => ({ ...fixtureFolder(), 'article.meta.json': withMeta((m) => Object.assign(m, extra)) })
+    const meta = {
+      sources: [{ id: 'src1', kind: 'web', passage: 'p', fingerprint: 'f1', trust: 'normal', freshness: 'current' }],
+      claims: [claim('c1', 'factual', 'none'), claim('c2', 'opinion', 'none'), claim('c3', 'factual', 'attached'), claim('c4', 'factual', 'supported'), claim('c5', 'factual', 'supported', { ranAt: AT0, model: 'm', reason: 'r', claimText: 'q c5', sourceFingerprints: { src1: 'f1' } }), claim('c6', 'factual', 'supported', { ranAt: AT0, model: 'm', reason: 'r', claimText: 'q c6', sourceFingerprints: { src1: 'old' } })],
     }
-    const aRaw = await new aielia.service.ArticleService({ store: aielia.store.createMemoryAdapterArticleStore(a.memory), llm: {} as never }).history('a-1')
-    expect(Object.keys(aRaw[0]!)).toContain('change')
-    expect(Object.keys(((await g.history('a-1')) as object[])[0]!)).not.toContain('change')
+    const a = aielia.folder.loadArticleFolder(folder(meta))
+    const g = generated.loadText(folder(meta))
+    if (!a.ok || !g.ok) throw new Error('could not read')
+    const ra = aielia.rules.computeReadiness(a.bundle.meta)
+    expect(ra).toMatchObject({ unsourcedFactualClaims: 1, staleOrUnsupportedClaims: 2 })
+    // the generated store records the counts when it snapshots: save a version of a text that holds these claims
+    const side = generatedSide(generated)
+    await side.memory.set('writer:article:a-1', generated.serializeText(g.bundle))
+    await side.saveVersion('a-1', 'v')
+    const row = ((await side.history('a-1')) as Array<{ readiness: Record<string, number> }>)[0]!
+    expect(row.readiness).toMatchObject({ unsourcedFactualClaims: ra.unsourcedFactualClaims, staleOrUnsupportedClaims: ra.staleOrUnsupportedClaims, openComments: ra.openComments })
   })
 })

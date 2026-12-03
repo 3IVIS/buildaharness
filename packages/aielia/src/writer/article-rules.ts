@@ -1,4 +1,4 @@
-import { checkCurrency, freezeDeep } from '@buildaharness/runtime'
+import { claimReadiness, effectiveClaimStatus, freezeDeep } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Link, Section, Source, SourceStatus } from './article-model.js'
 
 /**
@@ -16,10 +16,7 @@ export type Refusal = { ok: false; reason: string }
  * current stored passages; otherwise the verdict is not shown as supported (not_checked), or stale when a source changed.
  */
 export function effectiveSourceStatus(claim: Claim, sources: readonly Source[]): SourceStatus {
-  const checked: SourceStatus[] = ['supported', 'partly_supported', 'not_supported', 'contradicted']
-  if (!checked.includes(claim.sourceStatus)) return claim.sourceStatus
-  const current = checkCurrency(claim, claim.check, sources)
-  return current === 'current' ? claim.sourceStatus : current
+  return effectiveClaimStatus(claim, sources)
 }
 
 /** Changing a claim's text resets its check result. */
@@ -102,17 +99,10 @@ export interface Readiness {
 
 /** Computed, never stored by hand (D3: warn only). Publishing is allowed regardless; a snapshot records these counts. */
 export function computeReadiness(meta: ArticleMeta): Readiness {
-  let unsourced = 0
-  let bad = 0
-  for (const c of meta.claims) {
-    if (c.kind !== 'factual') continue
-    const status = effectiveSourceStatus(c, meta.sources)
-    if (status === 'none') unsourced++
-    else if (status === 'stale' || status === 'not_supported' || status === 'contradicted' || status === 'partly_supported' || status === 'not_checked') bad++
-  }
+  const claims = claimReadiness(meta.claims, meta.sources)
   return {
-    unsourcedFactualClaims: unsourced,
-    staleOrUnsupportedClaims: bad,
+    unsourcedFactualClaims: claims.unsourced,
+    staleOrUnsupportedClaims: claims.doubtful,
     openComments: meta.comments.filter((c) => c.state === 'open').length,
     sectionsNeedingReview: meta.sections.filter((s) => s.review.state === 'needs_review').length,
   }

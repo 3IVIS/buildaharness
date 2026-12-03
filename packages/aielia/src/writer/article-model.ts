@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { defineFormat } from '@buildaharness/runtime'
+import { defineFormat, migrateIds } from '@buildaharness/runtime'
 import { commentIdOf, correctionIdOf, WriterCommentSchema, WriterCorrectionSchema } from './writer-chat-state.js'
 
 /**
@@ -195,32 +195,12 @@ export function createArticleMeta(id: string, title: string): ArticleMeta {
  * and follows every reference to it. Pure and safe to run again: an id already in the new form is left as it is.
  */
 export function migrateCommentIds(meta: ArticleMeta): ArticleMeta {
-  const renamed = new Map<string, string>()
-  for (const c of meta.comments) if (/^wc\d+$/.test(c.id)) renamed.set(c.id, commentIdOf(meta.id, Number(c.id.slice(2))))
-  // A new id that is already taken (cannot happen with ids made by the app) keeps the old one rather than merging two comments.
-  const taken = new Set(meta.comments.map((c) => c.id))
-  for (const [from, to] of [...renamed]) if (taken.has(to)) renamed.delete(from)
-  if (renamed.size === 0) return meta
-  const to = (id: string): string => renamed.get(id) ?? id
-  return {
-    ...meta,
-    comments: meta.comments.map((c) => ({ ...c, id: to(c.id), conflictsWith: c.conflictsWith.map(to) })),
-    suggestions: meta.suggestions.map((s) => (s.commentIds ? { ...s, commentIds: s.commentIds.map(to) } : s)),
-  }
+  return migrateIds(meta, { list: 'comments', prefix: 'wc', make: (n, id) => commentIdOf(id, n), follow: [{ list: 'comments', field: 'conflictsWith' }, { list: 'suggestions', field: 'commentIds' }] })
 }
 
 /** Gives a stored correction id of the old form (`wx2`) the form that names its article (`wx2@<article id>`). Pure and safe to run again. */
 export function migrateCorrectionIds(meta: ArticleMeta): ArticleMeta {
-  const taken = new Set(meta.corrections.map((c) => c.id))
-  let changed = false
-  const corrections = meta.corrections.map((c) => {
-    if (!/^wx\d+$/.test(c.id)) return c
-    const id = correctionIdOf(meta.id, Number(c.id.slice(2)))
-    if (taken.has(id)) return c
-    taken.add(id); changed = true
-    return { ...c, id }
-  })
-  return changed ? { ...meta, corrections } : meta
+  return migrateIds(meta, { list: 'corrections', prefix: 'wx', make: (n, id) => correctionIdOf(id, n) })
 }
 
 export type LoadResult = { ok: true; meta: ArticleMeta } | { ok: false; reason: string }

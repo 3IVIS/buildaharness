@@ -7,7 +7,7 @@
  * steps that are shared parts. Anything else is refused, never approximated.
  */
 import { AppDesign } from './design-schema.js'
-import type { AppDesign as AppDesignType, DesignDecision, DesignFolderPort, DesignMailboxPort, DesignJudgement, DesignMailDecision, DesignMoveDecision } from './design-schema.js'
+import type { AppDesign as AppDesignType, DesignChatDecision, DesignTurn, DesignDecision, DesignFolderPort, DesignMailboxPort, DesignJudgement, DesignMailDecision, DesignMoveDecision } from './design-schema.js'
 
 export interface DesignIssue {
   /** Where in the design: `actions.review.flow.nodes[2].config.judgement`. */
@@ -68,6 +68,8 @@ const stepTemplates = (part: CataloguePart): Record<string, CodegenEntry> =>
 
 /** The decision template of a part, if it has one. */
 const MAIL_OPERATIONS = ['send', 'organise', 'junk_move', 'restore'] as const
+const CHAT_OPERATIONS = ['write', 'shell', 'email'] as const
+const isChatOperation = (operation: string): boolean => (CHAT_OPERATIONS as readonly string[]).includes(operation)
 const isMailOperation = (operation: string): boolean => (MAIL_OPERATIONS as readonly string[]).includes(operation)
 /** The template for a decision's operation: a mail operation has its own (`decision.mail_<operation>`), every other uses the part's first. */
 const decisionTemplate = (part: CataloguePart, operation = 'move'): CodegenEntry | undefined => {
@@ -265,6 +267,7 @@ class Checker {
     this.plans()
     this.goals()
     this.texts()
+    this.harness()
     this.turns()
     this.commands()
     this.model()
@@ -406,8 +409,30 @@ class Checker {
       if (!layer) continue
       this.featureRef(layer.feature, `memory.${key}.feature`)
       const f = this.d.features?.find((x) => x.id === layer.feature)
-      if (f && f.default === true) this.bad(`memory.${key}.feature`, `"${layer.feature}" is on by default, but the ${key} writes memory without being asked: it must be off by default`)
+      if (f && f.default === true && !layer.ships_on) this.bad(`memory.${key}.feature`, `"${layer.feature}" is on by default, but the ${key} writes memory without being asked: it must be off by default`)
       if (f && f.locked) this.bad(`memory.${key}.feature`, `"${layer.feature}" is locked: a person could never turn the ${key} on`)
+    }
+  }
+
+  private harness(): void {
+    const h = this.d.harness
+    if (!h) return
+    this.partsFor('harness', ['parts.harness_turn', 'parts.harness_options'])
+    this.persistedStore(h.checkpoint.records, 'harness.checkpoint.records', 'the checkpoint of a harness run')
+    if (Object.keys(h.layers).length === 0) this.bad('harness.layers', 'names no layer')
+    const options = new Map<string, string>()
+    for (const [name, layer] of Object.entries(h.layers)) {
+      const at = `harness.layers.${name}`
+      this.featureRef(layer.feature, `${at}.feature`)
+      const other = options.get(`${layer.option}`)
+      if (other) this.bad(`${at}.option`, `"${layer.option}" is already set by the layer "${other}"`)
+      else options.set(layer.option, name)
+      if (layer.shape !== 'hook' && layer.hook) this.bad(`${at}.hook`, `only a \`hook\` layer has a function the app supplies`)
+      if (layer.shape !== 'hook' && !layer.feature) this.bad(`${at}.feature`, `a ${layer.shape} layer sets its option from a switch: name the \`feature\``)
+    }
+    for (const [tname, turn] of Object.entries(this.d.turn ?? {})) {
+      if (!turn.stages.some((s) => s.use === 'harness')) continue
+      if (!turn.stages.some((s) => s.use.startsWith('loop:') || s.use.startsWith('app:'))) this.bad(`turn.${tname}.stages`, 'the harness stage has no stage before it that makes the reply')
     }
   }
 
@@ -431,7 +456,12 @@ class Checker {
   private texts(): void {
     const t = this.d.texts
     if (!t) return
-    this.partsFor('texts', ['parts.versioned_format', 'parts.text_anchor', 'parts.anchored_proposals', 'parts.versions', 'parts.keyed_queue'])
+    this.partsFor('texts', ['parts.versioned_format', 'parts.text_anchor', 'parts.anchored_proposals', 'parts.versions', 'parts.keyed_queue', ...(t.sections ? ['parts.text_sections'] : []), ...(t.id_migrations ? ['parts.id_migration'] : []), ...(t.follow ? ['parts.quoted_records'] : []), ...(t.snapshots.history_change ? ['parts.version_change'] : []), ...(t.snapshots.readiness.some((r) => typeof r.count === 'object' && 'claims' in r.count) ? ['parts.claim_check'] : [])])
+    for (const [i, m] of (t.id_migrations ?? []).entries()) {
+      const at = `texts.id_migrations[${i}]`
+      if (!(m.list in t.format.initial) && !t.format.lists.includes(m.list)) this.bad(`${at}.list`, `"${m.list}" is not a list of the metadata (${t.format.lists.join(', ')})`)
+      for (const [j, f] of (m.follow ?? []).entries()) if (!(f.list in t.format.initial) && !t.format.lists.includes(f.list)) this.bad(`${at}.follow[${j}].list`, `"${f.list}" is not a list of the metadata (${t.format.lists.join(', ')})`)
+    }
     this.persistedStore(t.store, 'texts.store', 'texts')
     for (const [name, other] of [['memory', this.d.memory?.store], ['plans', this.d.plans?.store], ['goals', this.d.goals?.store]] as const) {
       if (other === t.store) this.bad('texts.store', `is also the store of ${name}: give each its own records store`)
@@ -469,6 +499,30 @@ class Checker {
     if (t.keys.meta && !t.keys.meta.includes(t.format.field)) this.bad('texts.keys.meta', `does not list the version field "${t.format.field}"`)
     if (t.sections && !t.keys['meta.sections[]']) this.bad('texts.keys', 'sections come from headings, so the order of "meta.sections[]" is needed')
     for (const key of ['meta.comments[]', 'meta.suggestions[]']) if (!t.keys[key]) this.bad('texts.keys', `needs the order of "${key}"`)
+    const needLists = (at: string, names: string[]): void => {
+      for (const n of names) if (!t.format.lists.includes(n)) this.bad(at, `needs the list "${n}" in format.lists`)
+    }
+    if (t.follow) {
+      const known = (n: string): boolean => t.format.lists.includes(n) || n in t.format.initial || n in (t.format.defaults ?? {})
+      if (t.follow.claims && !known(t.follow.claims.list)) this.bad('texts.follow.claims.list', `"${t.follow.claims.list}" is not a field of the metadata (format.lists, initial or defaults)`)
+      if (t.follow.links && !known(t.follow.links.list)) this.bad('texts.follow.links.list', `"${t.follow.links.list}" is not a field of the metadata (format.lists, initial or defaults)`)
+      if (t.follow.claims && !t.follow.links) this.bad('texts.follow.links', 'a record that goes with its sentence takes its links with it, so the list of links is needed')
+      if (t.follow.links && !t.sections) this.bad('texts.follow.links', 'proposed links between sections follow the sections, so `texts.sections` is needed')
+    }
+    if (t.passages && !t.format.lists.includes(t.passages.list) && !(t.passages.list in t.format.initial)) this.bad('texts.passages.list', `"${t.passages.list}" is not a list of the metadata (${t.format.lists.join(', ')})`)
+    const used = t.suggestions.marks_used
+    if (used) {
+      const known = (n: string): boolean => t.format.lists.includes(n) || n in t.format.initial || n in (t.format.defaults ?? {})
+      if (!known(used.list)) this.bad('texts.suggestions.marks_used.list', `"${used.list}" is not a field of the metadata (format.lists, initial or defaults)`)
+      if (used.section_field && !t.sections) this.bad('texts.suggestions.marks_used.section_field', 'names the section of the suggestion, so `texts.sections` is needed')
+    }
+    t.snapshots.readiness.forEach((r, i) => {
+      if (typeof r.count === 'object' && 'claims' in r.count) needLists(`texts.snapshots.readiness[${i}]`, ['claims', 'sources'])
+    })
+    if (t.snapshots.history_change) {
+      needLists('texts.snapshots.history_change', ['sections', 'claims', 'sources'])
+      if (!t.sections) this.bad('texts.snapshots.history_change', 'reads the sections of each version, so `texts.sections` is needed')
+    }
     for (const r of t.snapshots.readiness) if (!(t.keys['snapshot.readiness'] ?? []).includes(r.key)) this.bad('texts.keys.snapshot.readiness', `does not list "${r.key}", which the readiness counts`)
   }
 
@@ -489,7 +543,7 @@ class Checker {
         ids.add(stage.id)
         if (stage.id === 'respond') this.bad(`${here}.id`, '"respond" is the stage every turn ends with; it is added for you')
         const use = stage.use
-        const builtin: Record<string, string[]> = { classify: [], gate: ['needs_approval'], memory: [], plans: ['needs_plan_approval'], goals: [], audit: [] }
+        const builtin: Record<string, string[]> = { classify: [], gate: ['needs_approval'], memory: [], plans: ['needs_plan_approval'], goals: [], audit: [], harness: [] }
         let pauses: string[] | undefined
         if (use in builtin) {
           pauses = builtin[use]
@@ -500,6 +554,7 @@ class Checker {
           if (use === 'memory' && !this.d.memory) this.bad(`${here}.use`, '"memory" needs the design\'s `memory` section')
           if (use === 'plans' && !this.d.plans) this.bad(`${here}.use`, '"plans" needs the design\'s `plans` section')
           if (use === 'goals' && !this.d.goals) this.bad(`${here}.use`, '"goals" needs the design\'s `goals` section')
+          if (use === 'harness' && !this.d.harness) this.bad(`${here}.use`, '"harness" needs the design\'s `harness` section')
         } else if (use.startsWith('loop:')) {
           const loop = use.slice('loop:'.length)
           if (!this.d.loops?.[loop]) this.bad(`${here}.use`, `"${loop}" is not one of the design's loops`)
@@ -508,7 +563,7 @@ class Checker {
           if (!/^[a-z][a-zA-Z0-9_]*$/.test(use.slice('app:'.length))) this.bad(`${here}.use`, `"${use}" must be app: and a name that starts with a lower-case letter`)
           pauses = undefined // the app's own function may end the turn with any status
         } else {
-          this.bad(`${here}.use`, `"${use}" is not a stage: use classify, gate, loop:<name>, memory, plans, goals, audit or app:<name>`)
+          this.bad(`${here}.use`, `"${use}" is not a stage: use classify, gate, loop:<name>, memory, plans, goals, harness, audit or app:<name>`)
           continue
         }
         uses++
@@ -526,7 +581,89 @@ class Checker {
       if (turn.classifier && new Set(turn.classifier.intents).size !== turn.classifier.intents.length) this.bad(`${at}.classifier.intents`, 'has an intent twice')
       if (turn.classifier?.facts && !this.d.memory) this.bad(`${at}.classifier.facts`, 'the classifier answers facts for the memory to keep, and the design has no `memory` section')
       if (turn.classifier?.facts && !order.includes('memory')) this.bad(`${at}.classifier.facts`, 'has no "memory" stage to keep them: add one after "classify"')
+      this.turnOptions(at, turn, order)
     }
+  }
+
+  /** The classifier's declared judgements and notes, the gate options, the system blocks and the guard of one turn. */
+  private turnOptions(at: string, turn: DesignTurn, order: string[]): void {
+    const c = turn.classifier
+    if (c?.fact_keys && !c.facts) this.bad(`${at}.classifier.fact_keys`, 'the keys belong to the facts: set `facts` too')
+    const reserved = new Set(['intent', 'riskLevel', 'riskReason', 'requiresApproval', 'statesDurableFacts'])
+    const sources = new Set<string>()
+    for (const [i, n] of (c?.context ?? []).entries()) {
+      if (sources.has(n.source)) this.bad(`${at}.classifier.context[${i}].source`, `"${n.source}" is a note of this classifier already`)
+      sources.add(n.source)
+      if (n.source !== 'plan' && (n.active !== undefined || n.inactive !== undefined)) this.bad(`${at}.classifier.context[${i}]`, '`active` and `inactive` belong to a `plan` note')
+      if (n.source === 'plan' && (n.lead !== undefined || n.tail !== undefined)) this.bad(`${at}.classifier.context[${i}]`, '`lead` and `tail` belong to a list note, not to `plan`')
+    }
+    const seen = new Map<string, { kind: string }>()
+    for (const [i, j] of (c?.judgements ?? []).entries()) {
+      const here = `${at}.classifier.judgements[${i}]`
+      if (reserved.has(j.id)) this.bad(`${here}.id`, `"${j.id}" is a field the classifier always answers`)
+      if (seen.has(j.id)) this.bad(`${here}.id`, `"${j.id}" is a judgement of this classifier already`)
+      if ((j.kind === 'choice' || j.kind === 'name') && !j.choices?.length) this.bad(`${here}.choices`, `a ${j.kind} needs its \`choices\``)
+      if (j.kind !== 'choice' && j.kind !== 'name' && j.choices) this.bad(`${here}.choices`, 'only a choice or a name has choices')
+      if (j.kind !== 'indices' && j.of !== undefined) this.bad(`${here}.of`, 'only an `indices` judgement points into a list')
+      if (j.kind === 'indices') {
+        const target = j.of === undefined ? undefined : seen.get(j.of)
+        if (j.of === undefined) this.bad(`${here}.of`, 'an `indices` judgement needs `of`: the list its numbers point into')
+        else if (!(target?.kind === 'strings' || sources.has(j.of))) this.bad(`${here}.of`, `"${j.of}" is not a \`strings\` judgement declared before this one, or a note of the classifier's \`context\``)
+        else if (sources.has(j.of) && j.of === 'plan') this.bad(`${here}.of`, 'the plan note has no list')
+      }
+      if (j.kind !== 'strings' && j.limit !== undefined) this.bad(`${here}.limit`, 'only a `strings` judgement has a limit')
+      for (const key of ['flag', 'unless'] as const) {
+        const ref = j.when?.[key]
+        if (ref !== undefined && !seen.has(ref)) this.bad(`${here}.when.${key}`, `"${ref}" is not a judgement declared before this one`)
+        if (key === 'flag' && ref !== undefined && seen.has(ref) && seen.get(ref)!.kind !== 'flag') this.bad(`${here}.when.flag`, `"${ref}" is not a flag`)
+      }
+      if (j.fallback !== undefined && j.kind !== 'flag' && j.kind !== 'choice') this.bad(`${here}.fallback`, 'only a flag or a choice has a fallback')
+      if (j.kind === 'flag' && typeof j.fallback === 'string') this.bad(`${here}.fallback`, 'a flag\'s fallback is true or false')
+      if (j.kind === 'choice' && typeof j.fallback === 'boolean') this.bad(`${here}.fallback`, 'a choice\'s fallback is a text (the value a failed classification carries)')
+      seen.set(j.id, { kind: j.kind })
+    }
+    const k0 = c?.constraints
+    if (k0) {
+      const kind = (id: string | undefined): string | undefined => (id === undefined ? undefined : seen.get(id)?.kind)
+      if (kind(k0.stated) !== 'strings') this.bad(`${at}.classifier.constraints.stated`, `"${k0.stated}" is not a \`strings\` judgement of the classifier`)
+      if (k0.lasting !== undefined && kind(k0.lasting) !== 'indices') this.bad(`${at}.classifier.constraints.lasting`, `"${k0.lasting}" is not an \`indices\` judgement of the classifier`)
+      if (k0.lifted !== undefined && kind(k0.lifted) !== 'indices') this.bad(`${at}.classifier.constraints.lifted`, `"${k0.lifted}" is not an \`indices\` judgement of the classifier`)
+      if (!order.includes('memory')) this.bad(`${at}.classifier.constraints`, 'has no "memory" stage to keep them: add one after "classify"')
+    }
+    const g = turn.gate
+    if (g) {
+      if (!order.includes('gate')) this.bad(`${at}.gate`, 'has no "gate" stage to apply it')
+      if (g.bulk_reminders !== undefined && seen.get(g.bulk_reminders)?.kind !== 'flag') this.bad(`${at}.gate.bulk_reminders`, `"${g.bulk_reminders}" is not a flag among the classifier's judgements`)
+      this.featureRef(g.ambiguity?.feature, `${at}.gate.ambiguity.feature`)
+      this.onOrFeature(g.skip_permissions, `${at}.gate.skip_permissions`)
+    }
+    if (turn.system_blocks) {
+      const ids = new Set<string>()
+      const uses = new Set<string>()
+      if (!order.includes('memory')) this.bad(`${at}.system_blocks`, 'has no "memory" stage to build them: add one')
+      for (const [i, b] of turn.system_blocks.entries()) {
+        const here = `${at}.system_blocks[${i}]`
+        if (ids.has(b.id)) this.bad(`${here}.id`, `"${b.id}" is a block of this turn already`)
+        ids.add(b.id)
+        if (b.use !== 'reminders' && uses.has(b.use)) this.bad(`${here}.use`, `"${b.use}" is a block of this turn already`)
+        uses.add(b.use)
+        if (b.use === 'facts' && !this.d.memory) this.bad(`${here}.use`, '"facts" needs the design\'s `memory` section')
+        if (b.use === 'memory_state' && b.on === undefined) this.bad(`${here}.on`, 'a memory_state block needs its `on` text')
+        if (b.use !== 'memory_state' && (b.on !== undefined || b.off !== undefined)) this.bad(`${here}`, '`on` and `off` belong to a memory_state block')
+        if (b.use !== 'reminders' && b.limit !== undefined) this.bad(`${here}.limit`, 'only a reminders block has a limit')
+        if (b.use !== 'reminders' && b.use !== 'standing' && (b.lead !== undefined || b.tail !== undefined)) this.bad(`${here}`, '`lead` and `tail` belong to a reminders or standing block')
+        if ((b.use === 'reminders' || b.use === 'standing') && b.lead === undefined) this.bad(`${here}.lead`, `a ${b.use} block needs its \`lead\``)
+      }
+    }
+    const k = turn.guard
+    if (k) {
+      if (k.retry && !turn.audit) this.bad(`${at}.guard.retry`, 'the retry corrects a reply the audit flagged, and the turn has no `audit`')
+      if (k.retry?.initial !== undefined && k.retry.initial > k.retry.max) this.bad(`${at}.guard.retry.initial`, 'is more than `max`')
+      this.featureRef(k.next_steps, `${at}.guard.next_steps`)
+      this.featureRef(k.history?.semantic, `${at}.guard.history.semantic`)
+      if (k.history?.keep_recent !== undefined && k.history.max_messages !== undefined && k.history.keep_recent >= k.history.max_messages) this.bad(`${at}.guard.history.keep_recent`, 'must be fewer than `max_messages`: a fold that keeps as many as it folds at is never short')
+    }
+    if (turn.audit?.rich_inputs && !turn.audit) this.bad(`${at}.audit.rich_inputs`, 'needs the audit')
   }
 
   private commands(): void {
@@ -537,6 +674,7 @@ class Checker {
     if (surfaces.size !== c.surfaces.length) this.bad('commands.surfaces', 'names a surface twice')
     const keys = new Map<string, string>()
     const names = new Set<string>()
+    const handlers = new Map<string, string>()
     c.table.forEach((row, i) => {
       const at = `commands.table[${i}]`
       if (names.has(row.name)) this.bad(`${at}.name`, `"${row.name}" is in the table already`)
@@ -546,6 +684,11 @@ class Checker {
         if (!m || !surfaces.has(m[1]!)) this.bad(`${at}.surfaces`, `${JSON.stringify(row.surfaces)} is not "both" or "<surface>-only" for one of the surfaces (${c.surfaces.join(', ')})`)
         else if (!row.reason) this.bad(`${at}.reason`, `${row.name} is only on ${m[1]}: say why the other surface does not have it`)
       } else if (row.reason) this.bad(`${at}.reason`, 'a command on both surfaces needs no reason')
+      if (row.handler) {
+        const first = handlers.get(row.handler)
+        if (first) this.bad(`${at}.handler`, `"${row.handler}" is the handler of ${first} already: one handler runs one command`)
+        else handlers.set(row.handler, row.name)
+      }
       const key = row.name.split(' ')[0]!
       for (const alias of row.aliases ?? []) {
         const other = keys.get(alias)
@@ -604,13 +747,15 @@ class Checker {
       const at = `features[${i}]`
       if (byId.has(f.id)) this.bad(`${at}.id`, `"${f.id}" is already the id of features[${byId.get(f.id)}]`)
       else byId.set(f.id, i)
-      const only = (field: 'choices' | 'min' | 'max' | 'integer', kind: string): void => {
+      const only = (field: 'choices' | 'min' | 'max' | 'integer' | 'min_exclusive' | 'no_max', kind: string): void => {
         if (f[field] !== undefined && f.kind !== kind) this.bad(`${at}.${field}`, `only a ${kind} has ${field}`)
       }
       only('choices', 'mode')
       only('min', 'budget')
       only('max', 'budget')
       only('integer', 'budget')
+      only('min_exclusive', 'budget')
+      only('no_max', 'budget')
       if (f.kind === 'switch') {
         if (f.default !== undefined && typeof f.default !== 'boolean') this.bad(`${at}.default`, 'a switch default is true or false')
       } else if (f.kind === 'mode') {
@@ -619,18 +764,31 @@ class Checker {
         else if (typeof f.default !== 'string' || (f.choices && !f.choices.includes(f.default))) this.bad(`${at}.default`, `${JSON.stringify(f.default)} is not one of the choices${f.choices ? ` (${f.choices.join(', ')})` : ''}`)
         if (f.choices && new Set(f.choices).size !== f.choices.length) this.bad(`${at}.choices`, 'has a choice twice')
       } else {
-        if (f.min === undefined || f.max === undefined) this.bad(`${at}.${f.min === undefined ? 'min' : 'max'}`, 'a budget needs min and max')
-        else if (f.min > f.max) this.bad(`${at}.min`, `${f.min} is above max (${f.max})`)
+        const open = f.no_max === true
+        if (open && f.max !== undefined) this.bad(`${at}.max`, 'is given, but `no_max` says there is no upper limit')
+        if (f.min === undefined || (f.max === undefined && !open)) this.bad(`${at}.${f.min === undefined ? 'min' : 'max'}`, 'a budget needs min and max')
+        else if (f.max !== undefined && (f.min_exclusive ? f.min >= f.max : f.min > f.max)) this.bad(`${at}.min`, `${f.min} is ${f.min_exclusive ? 'not below' : 'above'} max (${f.max})`)
         if (f.default === undefined) this.bad(`${at}.default`, 'a budget needs a default number')
-        else if (typeof f.default !== 'number' || (f.min !== undefined && f.max !== undefined && (f.default < f.min || f.default > f.max))) this.bad(`${at}.default`, `${JSON.stringify(f.default)} is not a number between min and max`)
+        else if (typeof f.default !== 'number' || (f.min !== undefined && f.default < f.min) || (f.max !== undefined && f.default > f.max)) this.bad(`${at}.default`, `${JSON.stringify(f.default)} is not a number between min and max`)
         else if (f.integer && !Number.isInteger(f.default)) this.bad(`${at}.default`, `${f.default} is not a whole number`)
       }
       if (f.locked) {
         if (f.default === undefined) this.bad(`${at}.default`, 'a locked feature must say its default: it always has that value')
         if (f.env) this.bad(`${at}.env`, 'a locked feature cannot be pinned: nothing can change it')
       }
+      if (f.env_exact && !f.env) this.bad(`${at}.env_exact`, 'says the variable is an existing one, but the feature has no `env`')
+      if (f.follows !== undefined) {
+        const lead = features.find((x) => x.id === f.follows)
+        if (f.follows === f.id) this.bad(`${at}.follows`, `"${f.id}" cannot follow itself`)
+        else if (!lead) this.bad(`${at}.follows`, `"${f.follows}" is not a feature of the design`)
+        else if (lead.kind !== 'switch') this.bad(`${at}.follows`, `"${f.follows}" is a ${lead.kind}: only a switch can be followed`)
+        else if (lead.follows !== undefined) this.bad(`${at}.follows`, `"${f.follows}" follows another feature itself: follow that one`)
+        if (f.kind !== 'switch') this.bad(`${at}.follows`, 'only a switch can follow another switch')
+        for (const field of ['default', 'env', 'requires', 'locked', 'requires_policy'] as const) if (f[field] !== undefined) this.bad(`${at}.${field}`, `a feature that follows another has no ${field} of its own`)
+      }
+      if (f.requires_policy && !f.requires?.length) this.bad(`${at}.requires_policy`, 'says what an off requirement does, but the feature requires nothing')
       if (f.env) {
-        if (!f.env.startsWith(prefix)) this.bad(`${at}.env`, `must start with ${prefix}, the identity's envPrefix`)
+        if (!f.env_exact && !f.env.startsWith(prefix)) this.bad(`${at}.env`, `must start with ${prefix}, the identity's envPrefix (or set \`env_exact\` when it is a variable the app already reads)`)
         const other = envs.get(f.env)
         if (other) this.bad(`${at}.env`, `${f.env} is already the variable of ${other}`)
         else envs.set(f.env, `${at}.env`)
@@ -673,7 +831,7 @@ class Checker {
       if (f.kind !== 'switch' || f.default !== true) return
       for (const id of edges.get(f.id) ?? []) {
         const need = features.find((x) => x.id === id)!
-        if (need.default !== true) this.bad(`features[${i}].default`, `is on, but it requires "${id}", which is off by default`)
+        if (need.default !== true && f.requires_policy !== 'warn') this.bad(`features[${i}].default`, `is on, but it requires "${id}", which is off by default`)
       }
     })
   }
@@ -723,6 +881,7 @@ class Checker {
     if (key && !(key.type === 'string' && key.secret)) this.bad('model.key_setting', `"${m.key_setting}" must be a string setting with secret: true`)
     const cap = setting(m.cap_setting, 'cap_setting')
     if (cap && cap.type !== 'positive') this.bad('model.cap_setting', `"${m.cap_setting}" must be a positive setting: the spending cap in dollars`)
+    if (cap && m.cap === 'optional' && cap.default !== undefined) this.bad('model.cap_setting', `"${m.cap_setting}" has a default but the cap is optional: with a default the cap is always set. Remove the default, or drop \`cap: optional\``)
   }
 
   // -- ports, records, judgements ---------------------------------------------
@@ -762,6 +921,8 @@ class Checker {
         seen.add(e.trim().toLowerCase())
       }
     }
+    if (p.all_folders_except && p.folder) this.bad(`${at}.all_folders_except`, 'reads every folder but some; it cannot also name one `folder`')
+    if (p.all_folders_except && new Set(p.all_folders_except).size !== p.all_folders_except.length) this.bad(`${at}.all_folders_except`, 'a kind is listed twice')
     for (const e of p.exclude_senders ?? []) if (!/^@?[^\s@]+(@[^\s@]+)?$/.test(e)) this.bad(`${at}.exclude_senders`, `"${e}" must be an address or @domain`)
     // a mailbox is not a folder: a decision that names one as its folder is refused where it is checked (folderPort); a judgement may read one (mailboxOf)
   }
@@ -786,12 +947,31 @@ class Checker {
         if (p.maxLength !== undefined && (p.type !== 'string' || p.enum)) this.bad(`${where}.maxLength`, 'a length limit is for a string without `enum`')
       }
       for (const [key, p] of Object.entries(props)) {
+        if (p.type === 'object') {
+          for (const [k, q] of Object.entries(p.properties)) scalar(q, `${at}.entry.properties.${key}.properties.${k}`)
+          for (const r of p.required ?? []) if (!p.properties[r]) this.bad(`${at}.entry.properties.${key}.required`, `"${r}" is not a property`)
+          continue
+        }
         if (p.type !== 'array') {
           scalar(p, `${at}.entry.properties.${key}`)
           continue
         }
         for (const [k, q] of Object.entries(p.items.properties)) scalar(q, `${at}.entry.properties.${key}.items.properties.${k}`)
         for (const r of p.items.required ?? []) if (!p.items.properties[r]) this.bad(`${at}.entry.properties.${key}.items.required`, `"${r}" is not a property`)
+      }
+      if (j.own_untrusted_notice && !j.system.includes('untrusted_external_content')) this.bad(`${at}.own_untrusted_notice`, 'the system text does not mention <untrusted_external_content>, so nothing would tell the model what the tags mean')
+      const fields = j.record_fields ?? {}
+      for (const key of Object.keys(fields)) if (props[key]) this.bad(`${at}.record_fields.${key}`, 'is also a property of the entry: a record field is not in the answer')
+      for (const [key, form] of Object.entries(j.normalise ?? {})) {
+        const p = props[key]
+        if (!p) this.bad(`${at}.normalise.${key}`, `"${key}" is not a property of the entry`)
+        else if (p.type !== 'string' || ('enum' in p && p.enum)) this.bad(`${at}.normalise.${key}`, `${form} is for a string without \`enum\``)
+        else if ((j.entry.required ?? []).includes(key)) this.bad(`${at}.normalise.${key}`, 'must be optional: a value that is not a date is left out of the record')
+      }
+      if (j.pin) {
+        const p = props[j.pin.field] ?? (fields[j.pin.field] ? { type: typeof ('value' in fields[j.pin.field]! ? (fields[j.pin.field] as { value: unknown }).value : 'x') } : undefined)
+        if (!p) this.bad(`${at}.pin.field`, `"${j.pin.field}" is not a property of the entry or a record field`)
+        else if (p.type === 'array' || p.type === 'object') this.bad(`${at}.pin.field`, 'a pin reads a single value, not a list or an object')
       }
       if (!(j.entry.required ?? []).includes(j.id_field)) this.bad(`${at}.entry.required`, `must list "${j.id_field}": an answer that does not say which document it is about is no use`)
     }
@@ -819,6 +999,10 @@ class Checker {
     const decisions = this.d.decisions ?? {}
     for (const [name, dec] of Object.entries(decisions)) {
       const at = `decisions.${name}`
+      if (isChatOperation(dec.operation)) {
+        this.chatDecision(name, dec as DesignChatDecision)
+        continue
+      }
       const part = this.partRef(dec.part, `${at}.part`)
       const template = part && decisionTemplate(part, dec.operation)
       if (part && !template) this.bad(`${at}.part`, `"${part.id}" has no code template as a decision (available: ${this.templateParts('decision').join(', ')})`)
@@ -844,6 +1028,20 @@ class Checker {
     }
   }
 
+  /** A held write, shell command or email (Chat's own approvals): the part must exist, the tools must say which decision holds them. */
+  private chatDecision(name: string, dec: DesignChatDecision): void {
+    const at = `decisions.${name}`
+    const part = this.partRef(dec.part, `${at}.part`)
+    if (part && part.id !== 'parts.approval_kinds') this.bad(`${at}.part`, `a ${dec.operation} decision is written with parts.approval_kinds, not "${part.id}"`)
+    const holds = Object.entries(this.d.tools ?? {}).filter(([, t]) => t.stage?.decision === name)
+    if (holds.length === 0) this.bad(at, `no tool names this decision as its \`stage.decision\`: nothing would put a ${dec.operation} up for approval`)
+    for (const [tool, t] of holds) {
+      const want = dec.operation === 'write' ? 'write' : dec.operation === 'shell' ? 'execute' : 'network'
+      if (dec.operation !== 'email' && t.harness_class !== want) this.bad(`tools.${tool}.harness_class`, `the tool is held by the ${dec.operation} decision "${name}", so it is a "${want}" tool, not "${t.harness_class}"`)
+      if (t.effect !== 'outward') this.bad(`tools.${tool}.effect`, `the tool is held by the ${dec.operation} decision "${name}": it must be an outward tool`)
+    }
+  }
+
   /** What an action that puts up a mail decision takes: the properties by operation (all text), and whether each is required. */
   private static readonly MAIL_INPUTS: Record<string, Record<string, boolean>> = {
     send: { to: true, subject: true, body: true, cc: false, bcc: false, thread_id: false },
@@ -856,9 +1054,13 @@ class Checker {
   private mailDecision(name: string, dec: DesignMailDecision, decisions: Record<string, DesignDecision>): void {
     const at = `decisions.${name}`
     if (dec.operation === 'restore') {
-      const of = decisions[dec.of]
-      if (!of) this.bad(`${at}.of`, `"${dec.of}" is not a decision`)
-      else if (of.operation !== 'organise' && of.operation !== 'junk_move') this.bad(`${at}.of`, `"${dec.of}" is not an organise or junk_move decision: only those have a restore`)
+      const ofs = restoreTargets(dec)
+      if (new Set(ofs).size !== ofs.length) this.bad(`${at}.of`, 'a decision is listed twice')
+      for (const name of ofs) {
+        const of = decisions[name]
+        if (!of) this.bad(`${at}.of`, `"${name}" is not a decision`)
+        else if (of.operation !== 'organise' && of.operation !== 'junk_move') this.bad(`${at}.of`, `"${name}" is not an organise or junk_move decision: only those have a restore`)
+      }
     } else {
       if (!this.mailboxOf(dec.port)) this.bad(`${at}.port`, `"${dec.port}" is not a mailbox port`)
       if (dec.operation === 'send') {
@@ -867,7 +1069,14 @@ class Checker {
         else if (setting.type !== 'boolean') this.bad(`${at}.send_setting`, `"${dec.send_setting}" must be a boolean setting`)
         else if (setting.default === true) this.bad(`${at}.send_setting`, `"${dec.send_setting}" must not default to on: nothing is sent from a mailbox until its owner says so`)
       } else {
-        const restored = Object.values(decisions).some((o) => o.operation === 'restore' && o.of === name)
+        if (dec.operation === 'organise' && dec.apply_without_asking) {
+          const id = dec.apply_without_asking.feature
+          this.featureRef(id, `${at}.apply_without_asking.feature`)
+          const f = this.d.features?.find((x) => x.id === id)
+          if (f && f.default === true) this.bad(`${at}.apply_without_asking.feature`, `"${id}" is on by default: changes would skip their approval until the owner turned it off`)
+          if (f && f.locked) this.bad(`${at}.apply_without_asking.feature`, `"${id}" is locked: a person could never turn it on`)
+        }
+        const restored = Object.values(decisions).some((o) => o.operation === 'restore' && restoreTargets(o).includes(name))
         if (!restored && !dec.irreversible) this.bad(at, 'this changes mail and nothing puts it back. Add a restore decision with `of`, or say `irreversible: true`.')
       }
     }
@@ -1298,9 +1507,20 @@ class Checker {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
     if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
-    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['turn', this.d.turn], ['commands', this.d.commands], ['texts', this.d.texts]]
+    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['texts', this.d.texts]]
     for (const [name, value] of sections) {
       if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
+    }
+    for (const [name, j] of Object.entries(this.d.judgements ?? {})) {
+      for (const key of ['own_untrusted_notice', 'record_fields', 'normalise', 'pin'] as const) if (j[key] !== undefined) this.bad(`judgements.${name}.${key}`, 'exports do not carry this: it is for the generated project')
+      for (const [k, p] of Object.entries(j.entry.properties)) if (p.type === 'object') this.bad(`judgements.${name}.entry.properties.${k}`, 'exports do not carry a nested object in an answer: use scalars and lists')
+    }
+    if (this.d.model?.cap === 'optional') this.bad('model.cap', 'exports always carry their spending cap setting: an optional cap is for the generated project')
+    for (const [name, p] of Object.entries(this.d.ports ?? {})) if (p.kind === 'mailbox' && p.all_folders_except) this.bad(`ports.${name}.all_folders_except`, 'exports do not read mail')
+    for (const [name, dec] of Object.entries(this.d.decisions ?? {})) {
+      if (isChatOperation(dec.operation)) this.bad(`decisions.${name}`, `exports do not carry a ${dec.operation} decision: it is Chat's own held action, with a hook the app supplies`)
+      if (dec.operation === 'organise' && dec.apply_without_asking) this.bad(`decisions.${name}.apply_without_asking`, 'exports do not carry features or decisions that skip approval')
+      if (dec.operation === 'restore' && (dec.undo || dec.change_log)) this.bad(`decisions.${name}`, 'exports do not carry an immediate restore or an exposed change log')
     }
     if (this.d.features) this.bad('features', 'exports do not carry features: an exported flow has no settings of its own to switch them with. Remove `features` (and `needs_features`) to export, or use the generated project')
     if (Object.keys(this.d.app_steps ?? {}).length) this.bad('app_steps', 'exports refuse a hand-written step: an export is made from the design alone, and would lack it')
@@ -1319,6 +1539,9 @@ class Checker {
     }
   }
 }
+
+/** The decisions a restore puts back: one name or several. */
+const restoreTargets = (dec: { of: string | string[] }): string[] => (Array.isArray(dec.of) ? dec.of : [dec.of])
 
 /** JSON-schema types agree when they share a name; an integer is a number. An undeclared type agrees with anything. */
 function typesAgree(a: unknown, b: unknown): boolean {

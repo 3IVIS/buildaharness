@@ -102,6 +102,7 @@ export function buildModel(d: AppDesign): Model {
   const undos = new Map<string, DesignUndoDecision>()
   const mails = new Map<string, DesignMailDecision>()
   for (const [name, dec] of Object.entries(d.decisions ?? {})) {
+    if (dec.operation === 'write' || dec.operation === 'shell' || dec.operation === 'email') continue // Chat's held actions: src/chat-approvals.ts
     if (dec.operation !== 'move' && dec.operation !== 'undo') {
       mails.set(name, dec)
       continue

@@ -29,7 +29,18 @@ export interface MailDecisionsOptions {
   /** Most messages one request may change (default and limit 200). */
   ceiling?: number
   now?: () => string
+  /**
+   * The words of a change that was applied. Default `assistantAppliedText`, Aielia's: "mail_move changed 6 message(s) (action act-1). The user
+   * can undo it." Pass another to word it differently; `plainAppliedText` is the earlier "Changed 6 message(s): move to fld-junk.".
+   */
+  appliedText?: (applied: { change: EmailChange; count: number; actionId: string }) => string
 }
+
+/** The tool of Aielia's that makes a change (a move to the archive folder reads as a move). */
+const ASSISTANT_TOOL: Record<EmailChange['type'], string> = { move: 'mail_move', label: 'mail_label', read: 'mail_mark_read', flag: 'mail_flag' }
+export const assistantAppliedText = (a: { change: EmailChange; count: number; actionId: string }): string =>
+  `${ASSISTANT_TOOL[a.change.type]} changed ${a.count} message(s) (action ${a.actionId}). The user can undo it.`
+export const plainAppliedText = (a: { change: EmailChange; count: number }): string => `Changed ${a.count} message(s): ${describeChange(a.change)}.`
 
 export type MailOrganiseChange = 'move' | 'label' | 'unlabel' | 'archive' | 'read' | 'unread' | 'star' | 'unstar'
 export type MailStageResult = { staged: true; count: number } | { staged: false; reason: string }
@@ -75,7 +86,7 @@ export function createMailDecisions(host: MailDecisionsHost, options: MailDecisi
       pending.delete(id)
       try {
         const a = await applyChange(open().ctx, p.change, p.messageIds, { confirmed: true })
-        return a ? { status: 'applied', text: `Changed ${a.entries.length} message(s): ${describeChange(p.change)}.`, actionId: a.id } : { status: 'unchanged', text: 'Nothing needed to change.' }
+        return a ? { status: 'applied', text: (options.appliedText ?? assistantAppliedText)({ change: p.change, count: a.entries.length, actionId: a.id }), actionId: a.id } : { status: 'unchanged', text: 'Nothing needed to change.' }
       } catch (e) {
         if (e instanceof EmailActionError && e.action) return { status: 'partial', text: e.message, actionId: e.action.id }
         throw e

@@ -1,4 +1,4 @@
-import { acceptProposal, proposeReplacement, refreshProposals, rejectProposal, type ProposalMessages } from '@buildaharness/runtime'
+import { acceptProposal, markItemsUsed, proposeReplacement, refreshProposals, rejectProposal, sectionAt, type ProposalMessages } from '@buildaharness/runtime'
 import type { ArticleMeta, Suggestion } from './article-model.js'
 
 /**
@@ -42,8 +42,8 @@ export function acceptSuggestion(meta: ArticleMeta, markdown: string, id: string
   const r = acceptProposal(meta.suggestions, markdown, id, edited, MESSAGES)
   if (!r.ok) return { ok: false, reason: r.reason }
   const { accepted: s, at } = r
-  const sectionId = [...meta.sections].filter((sec) => at >= sec.span.start && at < sec.span.end).sort((a, b) => b.span.start - a.span.start)[0]?.id
-  const ideas = (meta.ideas ?? []).map((i) => (s.ideaIds?.includes(i.id) ? { ...i, state: 'used' as const, usedIn: sectionId ?? i.usedIn } : i))
+  const sectionId = sectionAt(meta.sections, at)?.id
+  const ideas = markItemsUsed(meta.ideas ?? [], s.ideaIds, { stateField: 'state', state: 'used', whereField: 'usedIn', where: sectionId })
   // What the suggestion was written to fix is closed by the writer accepting it: comments are addressed, sections are no longer flagged.
   const comments = meta.comments.map((c) => (s.commentIds?.includes(c.id) && c.state === 'open' ? { ...c, state: 'addressed' as const, suggestionId: s.id } : c))
   const sections = meta.sections.map((sec) => (s.sectionIds?.includes(sec.id) && sec.review.state === 'needs_review' ? { ...sec, review: { state: 'clean' as const, setBy: 'writer' as const } } : sec))

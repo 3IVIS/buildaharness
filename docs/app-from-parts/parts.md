@@ -49,7 +49,8 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; a classifier judges a message's scope and urgency in one model call (an unusable answer queues the message instead of switching tasks, and a correction to the task in flight is always immediate), and its answer is what the steering function takes; when a goal is done, or a turn ends, one model call proposes up to three next steps, each with a confidence that decides whether it is kept, asked about or only shown, built from a bounded summary of the earlier conversation, the steps taken and every other goal. Whether suggestions are on is the app's flag. |
 | [`parts.harness_options`](#partsharness_options) | code / wiring | Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness's layer reports and the supervisor's lines are forwarded as layer-activity events to the app's one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects. |
 | [`parts.harness_turn`](#partsharness_turn) | code / step | Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result. |
-| [`parts.intent_classifier`](#partsintent_classifier) | code / step | Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. |
+| [`parts.id_migration`](#partsid_migration) | code / wiring | Giving stored ids of an old form the new form inside one format version: a list's ids that are a prefix and a number (`wc3`, which repeated from text to text) become the form that names their text (`wc3@<text id>`), and every field that refers to them follows. Safe to run again: an id already in the new form stays, a new id that is already taken keeps the old one, and a record with nothing to rename comes back as it was. Meant for the settle step of the versioned format part. |
+| [`parts.intent_classifier`](#partsintent_classifier) | code / step | Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. A design can also declare the other judgements of the answer as data (flags, choices, string lists, index lists, a name from a list, a task list, each with the conditions under which it counts) and the notes that tell the classifier what the session already holds (a plan is active, constraints in force, keys of stored facts); the part builds the schema, reads the answer by one set of rules and gives the careful answer on failure. |
 | [`parts.job`](#partsjob) | code / wiring | Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended. |
 | [`parts.json_config_store`](#partsjson_config_store) | code / wiring | Settings kept in one JSON file: merged on save, written whole and owner-only. |
 | [`parts.judge_batch`](#partsjudge_batch) | code / step | Judges many items, one model call per batch, writing a record per answered item. Running again skips what is already judged. |
@@ -83,6 +84,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.plan_question`](#partsplan_question) | code / wiring | Questions about a plan answered from what it recorded: whether a message that only asks about the plan is routed to the recorded state (off, only while a step has failed, or always), whether a stuck plan (a failed step that was not skipped) is set aside for a message that does not continue it, the prompt text for each case (the recorded state with progress and failed reasons, a nudge to ask about the failed step, a note that the plan stopped), and the tasks a run should see (a failed step back to pending, its description carrying why it was rejected). Pure; reading the setting is the app's. |
 | [`parts.plans`](#partsplans) | code / wiring | Durable plans of a session, over a record type the app passes in (it must carry templateName, successCriteria, tasks, mode, executingOnPlan, planApprovalId and updatedAt; any other field is kept). The store keeps the record in memory with an optional mirror of JSON files and a text view, the mirror winning on load. The state machine is drafting, awaiting approval (a fresh approval id), active, done (every task complete) and abandoned; a run folds task statuses and notes into the record; one task can be cancelled (complete and flagged, so dependents run) or reworded; progress is a percent that ignores cancelled tasks, a position and the next pending task. |
 | [`parts.provider_setup`](#partsprovider_setup) | code / wiring | Provider and API-key setup: clean a pasted key, check its shape offline (empty, spaces, another provider's key, too short), ask the provider whether it is accepted, and decide whether the app has the credentials its backend needs or must ask a visitor for a key. |
+| [`parts.quoted_records`](#partsquoted_records) | code / wiring | Records that quote the text (a claim: the sentence it is about, and where it was) and the links between records, following an edit of the text without a model. A record whose quote is gone and that a person did not confirm goes with its sentence, and so do the links that end at it; the others find their quote again nearest where it was (unchanged when it is nowhere). A proposed link between two sections goes when either section changed, because its reason was written about the text as it was; confirmed or drawn links stay. |
 | [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
 | [`parts.reply_audit`](#partsreply_audit) | code / step | Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it. |
 | [`parts.report_file`](#partsreport_file) | code / step | One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename. |
@@ -97,14 +99,16 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.text_anchor`](#partstext_anchor) | code / wiring | Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor. |
 | [`parts.text_comments`](#partstext_comments) | code / wiring | Comments on text: the person highlights a phrase or clicks in a sentence and types. The comment keeps the quoted text; when the text changes it is found again by that quote, and when the text is gone the comment is kept and marked outdated, never dropped. The comment record is the app's: the part is told how to build one. |
 | [`parts.text_edit_buffer`](#partstext_edit_buffer) | code / helper | How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view. |
+| [`parts.text_sections`](#partstext_sections) | code / wiring | Sections of a text from its headings. When the text changes, a section keeps its id when its heading is unchanged, or when it is the one heading renamed in an otherwise unchanged outline; anything less certain gets a new id, and a section that matches nothing is reported as removed, never dropped silently. A kept section keeps its purpose and review; parents are the nearest earlier heading with a lower level; the title of a text is its first top-level heading. The section that holds a position, and marking material as used in it, are here too. |
 | [`parts.text_selection`](#partstext_selection) | code / wiring | Growing a selection by units of writing (a sentence, the paragraph, the section a heading holds, the whole article) and the unit a selection already is; and when to save a version while the person types: a sentence was finished, a heading line was completed, or the person began changing a different sentence. What a heading is comes in as a parser (default: Markdown headings outside fenced code). |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
 | [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_gate`](#partstool_gate) | code / wiring | Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call. |
 | [`parts.tool_loop`](#partstool_loop) | code / step | The generic half of a tool-using turn: ask the model, gate each proposed call, run it, record the outcome, feed it back, and stop with a final answer, a pause for approval or an escalation. Nudges once on an empty reply, never shows leaked tool-call syntax, streams the final answer, and makes one tool-less summary call when the steps run out. |
-| [`parts.turn_guard`](#partsturn_guard) | code / wiring | What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn. |
-| [`parts.turn_sequencer`](#partsturn_sequencer) | code / wiring | The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn. |
+| [`parts.turn_guard`](#partsturn_guard) | code / wiring | What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn. Before the turn runs, the gate on a message: an unknown or high risk, or a request for several reminders at once, waits for a person; "don't ask again" covers only that exact message at that risk and is kept in memory only; an unclear request is asked about first (one bounded model call that fails open). |
+| [`parts.turn_sequencer`](#partsturn_sequencer) | code / wiring | The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn, and puts together the system text of a turn from the app's instructions and short blocks that depend on the moment (a heading with one line per item, a block that follows a state, nothing when a block has nothing to say), and folds a long conversation (the oldest messages into one summary, the latest few kept whole, by the app's own summarizer or by a free preview of each). |
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
+| [`parts.version_change`](#partsversion_change) | code / wiring | What changed between two versions of a text, read from the words and the metadata of each: lines added and removed, the headings of the sections whose text changed, how many claims changed their shown status and how many sources were added, changed or removed. Short enough for one line of a history; the first version has nothing to compare with. No model. |
 | [`parts.versioned_format`](#partsversioned_format) | code / wiring | A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again. |
 | [`parts.versions`](#partsversions) | code / wiring | Saved versions of a text (snapshots): add one under retention rules (a kind of snapshot and how many of the newest to keep; published ones are kept for ever), restore an older one after saving the present state first, rename, and the line, word and display diffs between texts. Restoring may wait for an approval (a feature, off by default) that shows the version and is bound to the text it will replace. |
 | [`parts.view_state`](#partsview_state) | code / helper | State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the shape React and Ink take) that tells its listeners on every `set`, and the classing of a block of captured output as error, plan, assistant, tool or system from the prefixes the app gives. |
@@ -115,6 +119,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.work_progress`](#partswork_progress) | code / helper | What to show while a job runs: a checklist, the running time and the newest results. |
 | [`parts.workspace_path`](#partsworkspace_path) | code / helper | Keeps a path inside a workspace folder, as text and after following links. |
 | [`parts.wrap_untrusted`](#partswrap_untrusted) | code / helper | Marks outside text as data for a model: tags around it, tags inside it neutralised, and a warning in front of flagged text. |
+| [`parts.write_preview`](#partswrite_preview) | code / helper | What a person is shown before a file write is approved: the lines that change, numbered and signed, with three lines of context, or the first lines of a new file. |
 
 ## parts.activity_log
 
@@ -586,7 +591,7 @@ await log.undo((await log.latestUndoable())!.actionId)
 
 Checking a claim against the passages stored for it: one bounded model question, a verdict (supported, partly supported, not supported, contradicted) with a reason, and what the verdict ran on (the claim text and each passage's fingerprint) so a later reader can refuse a verdict that no longer applies. A check that could not run is never a pass, and a claim backed only by the person's own say-so is never fully supported. Passages are shown to the model wrapped as untrusted.
 
-- **Import:** `@buildaharness/runtime`: `checkSupport`, `claimCheckInput`, `checkCurrency`, `SUPPORT_VERDICTS`
+- **Import:** `@buildaharness/runtime`: `checkSupport`, `claimCheckInput`, `checkCurrency`, `effectiveClaimStatus`, `claimReadiness`, `SUPPORT_VERDICTS`
 - **Types:** `SupportVerdict`, `CheckSource`, `ClaimCheckResult`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. A model that fails or gives no usable verdict is a not_checked result with a reason; nothing throws. Statuses: `not_checked`, `no_sources`.
@@ -598,10 +603,15 @@ Checking a claim against the passages stored for it: one bounded model question,
 | `checkSupport` | Ask the model whether the passages back the claim, and read its answer without trusting it: an unusable one is not checked. | claim: string, context: string | status: "checked" \| "not_checked" \| "no_sources", verdict?: "supported" \| "partly_supported" \| "not_supported" \| "contradicted", reason?: string, fingerprints?: any |
 | `claimCheckInput` | What the model is shown: the claim, its context and each source with the passage wrapped as untrusted. | claim: string, context: string | none |
 | `checkCurrency` | Whether a stored check still applies: current, not checked (no record or the claim changed) or stale (a source changed or went). | claim: object | string |
+| `effectiveClaimStatus` | What a claim's source status may be shown as: a stored verdict counts only while its check is current; otherwise it reads as not checked or stale. | claim: object | string |
+| `claimReadiness` | The two counts a version records about its claims: factual claims with no source, and factual claims whose shown status is a doubt (stale, not supported, contradicted, partly supported, never checked). | claims: array | unsourced: number, doubtful: number |
 
 ### Usage note
 
 `checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
+
+
+`effectiveClaimStatus(claim, sources)` is what a claim's source status may be shown as (a stored verdict counts only while `checkCurrency` says `current`). `claimReadiness(claims, sources)` is `{ unsourced, doubtful }`: factual claims with no source, and factual claims whose shown status is stale, not supported, contradicted, partly supported or never checked.
 
 ## parts.claude_cli_client
 
@@ -1227,7 +1237,7 @@ Feature switches of an app: on/off switches, modes with named choices and bounde
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the user's feature choices under one settings key
 - **Ports it needs:** `store` (SettingsStore, required): Where the user's choices are kept.
 - **Failure:** reports. set and reset return ok false with a reason for an unknown feature, a locked, pinned or operator feature, a missing requirement or a value that does not fit. A pin that is not clearly on or off holds a switch off. Definitions that repeat an id, require what does not exist or require each other in a circle throw when built. A store that fails throws. Throws: `Error`.
-- **Limits:** It decides what each feature is; what a feature does is the app's code, which asks featureOn, featureMode or featureBudget. Exports to a framework do not carry features.
+- **Limits:** A feature can say `requiresWarn` (an off requirement leaves its value and is reported by `warnings`, as Aielia's reasoning layers do) or `follows` another switch (it has no switch of its own). It decides what each feature is; what a feature does is the app's code, which asks featureOn, featureMode or featureBudget. Exports to a framework do not carry features.
 - **Generated by the app generator as:** `wiring.features` (wiring, `createFeatures`). A part with no template cannot be used in a design.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
@@ -1235,6 +1245,7 @@ Feature switches of an app: on/off switches, modes with named choices and bounde
 |---|---|---|---|
 | `createFeatures` | The features of an app over its settings store. | key?: string, env?: object | Features |
 | `createFeatures` | Every feature's state, in order. |  | array |
+| `createFeatures` | One line per switched-on feature of `requiresWarn` that does nothing because a switch it needs is off. |  | array |
 | `createFeatures` | One feature's state. | id: string | id: string, value: any, source: "pinned" \| "user" \| "default", locked: boolean, reason?: string |
 | `createFeatures` | Whether a switch is on. | id: string | boolean |
 | `createFeatures` | The choice a mode is at. | id: string | string |
@@ -1581,12 +1592,31 @@ if (outcome.status === 'paused') keep(outcome.checkpoint)   // the next call res
 - `options` stays the app's: the part adds `runId`, `experienceStore`, the proposer, and `onCheckpoint`/`onLayerActivity`/`onVerification`, which keep what they are given and then call the same hooks of `options`. It makes no model call itself.
 - `discardPausedHarnessRun({ checkpointStore, memory }, sessionId)` drops a paused run.
 
+## parts.id_migration
+
+Giving stored ids of an old form the new form inside one format version: a list's ids that are a prefix and a number (`wc3`, which repeated from text to text) become the form that names their text (`wc3@<text id>`), and every field that refers to them follows. Safe to run again: an id already in the new form stays, a new id that is already taken keeps the old one, and a record with nothing to rename comes back as it was. Meant for the settle step of the versioned format part.
+
+- **Import:** `@buildaharness/runtime`: `migrateIds`
+- **Types:** `IdMigrationRule`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: an id that cannot be renamed safely is kept.
+- **Limits:** Ids of one list at a time; run it once for each list. It does not reorder anything.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `migrateIds` | The metadata with the ids of one list given the new form, and the fields that hold them rewritten to follow. | meta: any | none |
+
+### Usage note
+
+`migrateIds(meta, { list, prefix, make, follow? })` gives the ids of one list kept in an old form (`wc3`: the prefix and a number) the new form `make(n, meta.id)` (`wc3@a-1a2b`), and rewrites the fields that hold them (`follow: [{ list: 'suggestions', field: 'commentIds' }]`). It is a `settle` step of `defineFormat`: the format version does not change. Safe to run again: an id already in the new form stays, a new id that is already taken keeps the old one, and when nothing is renamed the same object comes back. Pure.
+
 ## parts.intent_classifier
 
-Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph.
+Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. A design can also declare the other judgements of the answer as data (flags, choices, string lists, index lists, a name from a list, a task list, each with the conditions under which it counts) and the notes that tell the classifier what the session already holds (a plan is active, constraints in force, keys of stored facts); the part builds the schema, reads the answer by one set of rules and gives the careful answer on failure.
 
-- **Import:** `@buildaharness/runtime`: `classifyIntent`, `failSafeRisk`, `buildIntentPrompt`, `toTaskRiskLevel`, `readIndexList`, `readTrimmedStrings`, `readOneOf`, `hasDependencyCycle`, `sanitizeTaskDependencies`
-- **Types:** `IntentRequest`, `IntentRiskLevel`, `TaskRiskLevel`
+- **Import:** `@buildaharness/runtime`: `classifyIntent`, `failSafeRisk`, `buildIntentPrompt`, `toTaskRiskLevel`, `readIndexList`, `readTrimmedStrings`, `readOneOf`, `hasDependencyCycle`, `sanitizeTaskDependencies`, `judgementSchema`, `failSafeJudgements`, `readJudgements`, `intentContextCounts`, `renderIntentContext`, `buildIntentPromptFromNotes`, `mergeStandingConstraints`, `applyConstraintJudgements`, `MAX_STANDING_CONSTRAINTS`
+- **Types:** `IntentRequest`, `IntentRiskLevel`, `TaskRiskLevel`, `JudgementSpec`, `JudgementWhen`, `JudgementContext`, `IntentContextNote`, `IntentContextState`
 - **Model calls:** 1. **Approval:** none. **Effects:** none
 - **Ports it needs:** `client` (ILLMClient, required): The model; its callChatStructured gets the schema.
 - **Failure:** reports. Never throws for a model or reading failure: the app's safe answer is returned. A stop (an aborted signal) throws TurnAbortedError. Throws: `TurnAbortedError`.
@@ -2595,6 +2625,28 @@ isKeyMissing(requiresOwnKey(env, 'VITE_REQUIRE_KEY'), isDesktop, hasKey)
 - **Effects:** `testApiKey` makes one GET (10 s limit) through the `fetch` given.
 - **Failure:** `testApiKey` never throws: no answer is `unverified`, 401 and 403 are `invalid`, other statuses `unverified`.
 
+## parts.quoted_records
+
+Records that quote the text (a claim: the sentence it is about, and where it was) and the links between records, following an edit of the text without a model. A record whose quote is gone and that a person did not confirm goes with its sentence, and so do the links that end at it; the others find their quote again nearest where it was (unchanged when it is nowhere). A proposed link between two sections goes when either section changed, because its reason was written about the text as it was; confirmed or drawn links stay.
+
+- **Import:** `@buildaharness/runtime`: `followQuotedRecords`, `dropLinksTo`, `dropStaleProposedLinks`, `nearestOccurrence`
+- **Types:** `QuotedRule`, `LinkEnd`, `FollowResult`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a quote that is nowhere is a dropped or an unmoved record in the result.
+- **Limits:** Records are found again by their exact quote. Finding the records in a text is a model step and stays in the app.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `followQuotedRecords` | The records after an edit: those whose quote is gone and that are not kept are dropped (and their ids reported), the rest have their position moved to the occurrence of the quote nearest where it was. | records: array, markdown: string | records: array, gone: array<string> |
+| `dropLinksTo` | The links that do not end at any of the ids. | links: array, ids: array<string> | array |
+| `dropStaleProposedLinks` | The links without the proposed ones between two sections of which one changed. | links: array, changedSectionIds: array<string> | array |
+| `nearestOccurrence` | Where a quote is now: the occurrence nearest where it was, or where it was when it is nowhere. | markdown: string, quote: string, was: number | number |
+
+### Usage note
+
+`followQuotedRecords(records, markdown, { quoteField, positionField, keptField? }, { dropGone? })` follows records that quote the text (a claim) through an edit with no model: a record whose quote is no longer in the text and that is not kept (`keptField` true) goes with its sentence (its id is in `gone`), and the others get their position moved to the occurrence of the quote nearest where it was (unchanged when it is nowhere). `dropLinksTo(links, ids)` takes out the links that end at a dropped record. `dropStaleProposedLinks(links, changedSectionIds, { originField, proposed, sectionType })` takes out the proposed links between two sections of which one changed; confirmed and drawn links stay. `changedSectionIds` (text sections) says which sections changed. Pure.
+
 ## parts.record_store
 
 Record stores for batch judgement: in memory, or over a memory adapter.
@@ -2637,7 +2689,7 @@ const r = await judgeBatch(threads, {
 
 Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it.
 
-- **Import:** `@buildaharness/runtime`: `auditReply`, `replyAuditNotice`, `auditRetryNudge`, `createActionRecordFormat`, `ReplyAuditError`, `CLEAN_AUDIT`, `NON_ANSWER_CHECK_MAX_CHARS`, `AUDIT_NUDGE_PREFIX`
+- **Import:** `@buildaharness/runtime`: `auditReply`, `replyAuditNotice`, `auditRetryNudge`, `createActionRecordFormat`, `ReplyAuditError`, `CLEAN_AUDIT`, `NON_ANSWER_CHECK_MAX_CHARS`, `AUDIT_NUDGE_PREFIX`, `sourceTarget`, `describeSourcesRead`
 - **Types:** `ReplyAudit`, `ReplyAuditInput`, `ReplyAuditPrompts`, `ActionRecordFormat`
 - **Model calls:** 2-3. **Approval:** none. **Effects:** none
 - **Ports it needs:** `llmClient` (ILLMClient, required): The model.; `prompts` (ReplyAuditPrompts, required): The two prompts, the app's wording of what a good reply is.
@@ -2981,6 +3033,30 @@ computeViewportStart(prevStart, row, rows.length, maxRows)
 - **Rule:** wrapping is by character; a wrap boundary puts the cursor at the start of the next row, a real line end keeps it. Home and End work on the logical line.
 - **Effects:** none.
 
+## parts.text_sections
+
+Sections of a text from its headings. When the text changes, a section keeps its id when its heading is unchanged, or when it is the one heading renamed in an otherwise unchanged outline; anything less certain gets a new id, and a section that matches nothing is reported as removed, never dropped silently. A kept section keeps its purpose and review; parents are the nearest earlier heading with a lower level; the title of a text is its first top-level heading. The section that holds a position, and marking material as used in it, are here too.
+
+- **Import:** `@buildaharness/runtime`: `reconcileHeadingSections`, `nextSectionId`, `titleFromSections`, `sectionAt`, `markItemsUsed`, `changedSectionIds`
+- **Types:** `HeadingSection`, `ReconcileSectionsResult`, `ReconcileSectionsOptions`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: an uncertain match is a new id and a removed section in the result.
+- **Limits:** Structure only: it reads headings, not meaning. Two or more changed headings at once are not paired.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `reconcileHeadingSections` | The sections of the text now, matched to the earlier ones; with the ids kept (and the old heading of a renamed one), the ids created and the earlier sections that no longer match. | previous: array, markdown: string | sections: array, kept: array, created: array<string>, removed: array |
+| `nextSectionId` | A new section id: s followed by the first number above the count of taken ids that is not taken. | taken: array<string> | string |
+| `titleFromSections` | The first top-level heading that has words in it, trimmed, or nothing. | sections: array<object> | string |
+| `sectionAt` | The section that holds a position of the text: the one with the latest start among those whose span contains it, or nothing. | sections: array, position: number | none |
+| `markItemsUsed` | Marks the items whose id is listed as used (the material a suggestion wrote in): a state field is set, and a field says the section it went into, or keeps what it had. | items: array, ids?: array<string> | array |
+| `changedSectionIds` | The ids of the sections that are new, or whose text differs from the one they had before. | before: any, after: any | array |
+
+### Usage note
+
+`reconcileHeadingSections(previous, markdown, { freshReview, newId?, headingsOf? })` gives the sections of a text from its headings, matched to the earlier ones: a section keeps its id when its heading and level are unchanged, or when it is the one heading renamed in an otherwise unchanged outline (two or more changes are not paired). It returns `{ sections, kept, created, removed }`; `removed` are earlier sections that matched nothing, reported, never dropped silently. A kept section keeps its `purpose` and `review`; a new one gets `freshReview`; `parentId` is the nearest earlier heading of a lower level. `nextSectionId(taken)` (s1, s2 ...) is the default id. `titleFromSections(sections)` is the first top-level heading with words in it. `sectionAt(sections, position)` is the section that holds a position (the latest start wins, so a subsection over its parent). `markItemsUsed(items, ids, { stateField, state, whereField?, where? })` marks the listed items as used and says which section they went into, keeping what they had when there is none. Pure.
+
 ## parts.text_selection
 
 Growing a selection by units of writing (a sentence, the paragraph, the section a heading holds, the whole article) and the unit a selection already is; and when to save a version while the person types: a sentence was finished, a heading line was completed, or the person began changing a different sentence. What a heading is comes in as a parser (default: Markdown headings outside fenced code).
@@ -3116,10 +3192,10 @@ const saved = await persistPausedLoop(out.result, { store, key: (id) => `loop-pe
 
 ## parts.turn_guard
 
-What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn.
+What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn. Before the turn runs, the gate on a message: an unknown or high risk, or a request for several reminders at once, waits for a person; "don't ask again" covers only that exact message at that risk and is kept in memory only; an unclear request is asked about first (one bounded model call that fails open).
 
-- **Import:** `@buildaharness/runtime`: `admitTurn`, `TurnGuard`, `createTurnGuard`, `createRetryBudget`, `mayRetry`, `attemptCorrection`, `sumUsage`, `STOPPED_TURN_GRACE_MS`
-- **Types:** `TurnAdmission`, `TurnGuardHandlers`, `StartTurnWork`, `RetryBudget`, `CorrectionHooks`
+- **Import:** `@buildaharness/runtime`: `admitTurn`, `TurnGuard`, `createTurnGuard`, `createRetryBudget`, `mayRetry`, `attemptCorrection`, `sumUsage`, `STOPPED_TURN_GRACE_MS`, `evaluateMessageGate`, `canRememberApproval`, `scopeOfMessage`, `ApprovalMemory`, `checkAmbiguity`, `AMBIGUITY_CONTEXT_TURNS`
+- **Types:** `MessageGateDecision`, `ApprovalScope`, `AmbiguityCheck`, `TurnAdmission`, `TurnGuardHandlers`, `StartTurnWork`, `RetryBudget`, `CorrectionHooks`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. A stop ends the turn with the app's stopped result; any other error of the turn is reported to the app's hook and rethrown unchanged. A failed correction never replaces the delivered answer. Throws: `TurnAbortedError`.
 - **Limits:** The ceiling's figures, what the turn does, what a correction says, which findings ask for another try, and what is logged or traced for a stop or an error are the app's; the part orders the waiting, racing and counting only. One turn at a time per guard. Exports to a framework do not carry it (support is missing).
@@ -3153,10 +3229,10 @@ const result = await guard.run(signal, async (start) => {
 
 ## parts.turn_sequencer
 
-The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn.
+The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn, and puts together the system text of a turn from the app's instructions and short blocks that depend on the moment (a heading with one line per item, a block that follows a state, nothing when a block has nothing to say), and folds a long conversation (the oldest messages into one summary, the latest few kept whole, by the app's own summarizer or by a free preview of each).
 
-- **Import:** `@buildaharness/runtime`: `runTurnStages`, `checkTurn`, `turnPauses`, `proceedTurn`, `finishTurn`, `addUsage`, `createUsageAccumulator`, `TurnSequencerError`
-- **Types:** `TurnDesign`, `TurnStageSpec`, `TurnStageOutcome`, `TurnStageHandlers`, `TurnRun`, `UsageAccumulator`
+- **Import:** `@buildaharness/runtime`: `runTurnStages`, `checkTurn`, `turnPauses`, `proceedTurn`, `finishTurn`, `addUsage`, `createUsageAccumulator`, `TurnSequencerError`, `listBlock`, `flagBlock`, `composeSystemText`, `DEFAULT_COMPACTION`, `SUMMARY_HEADER`, `compactTranscript`, `compactTranscriptSemantic`, `messagesAboutToBeCompacted`
+- **Types:** `CompactionLimits`, `CompactionResult`, `TurnDesign`, `TurnStageSpec`, `TurnStageOutcome`, `TurnStageHandlers`, `TurnRun`, `UsageAccumulator`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. A design that does not match its functions, or a turn no stage finishes, throws TurnSequencerError before or after the stages; an error of a stage is rethrown unchanged. Throws: `TurnSequencerError`.
 - **Limits:** The stages and their working state are the app's; the part runs them in order and does nothing else (no tracing, no abort check between stages, no retry). Clean-up that must run on an error belongs inside the stage. Exports to a framework do not carry it (support is missing).
@@ -3193,6 +3269,27 @@ Remembers which URLs the user typed, for a host that lets only those be fetched.
 | `createUrlProvenance` | The memory. |  |  |
 | `createUrlProvenance` | Note the URLs of the user's text. | userText: string |  |
 | `createUrlProvenance` | Did the user type it? | url: string | boolean |
+
+## parts.version_change
+
+What changed between two versions of a text, read from the words and the metadata of each: lines added and removed, the headings of the sections whose text changed, how many claims changed their shown status and how many sources were added, changed or removed. Short enough for one line of a history; the first version has nothing to compare with. No model.
+
+- **Import:** `@buildaharness/runtime`: `summarizeVersionChange`, `compareClaimStatuses`, `compareSources`
+- **Types:** `VersionChangeSide`, `VersionChangeSummary`, `ClaimStatusChange`, `SourceChange`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: two versions in, a summary out.
+- **Limits:** Sections are matched by heading, so a renamed section reads as one removed and one added. Claims are matched by their quote.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `summarizeVersionChange` | The change from one version to the next as counts and the headings of changed sections; the first version (no `from`) is marked first. | from?: any, to: any | first: boolean, added: number, removed: number, sections: array<string>, claims: number, sources: number |
+| `compareClaimStatuses` | The factual claims whose shown status changed, appeared or went, by their quote. | from: any, to: any | array |
+| `compareSources` | The sources added, changed (another fingerprint) or removed, by id. | from: any, to: any | array |
+
+### Usage note
+
+`summarizeVersionChange(from, to)` is what changed since the version before, short enough for one history line: `{ first, added, removed, sections, claims, sources }` (lines added and removed, headings of sections whose text changed, claims whose shown status changed, sources added, changed or removed). `from` is undefined for the first version. `compareClaimStatuses` and `compareSources` give the lists the counts come from. Sections are matched by heading, claims by their quote, sources by id. Pure; no model.
 
 ## parts.versioned_format
 
@@ -3463,3 +3560,18 @@ if (input.ok) prompt.push(input.text)   // already wrapped
 ```
 
 A refused item is never rendered and yields no text. A gate or renderer that throws propagates. The gate is synchronous: load stored settings first. The part guards only what goes through it; an app that wants a single choke point enforces that itself (Aielia Email does, with a source-scan test).
+
+## parts.write_preview
+
+What a person is shown before a file write is approved: the lines that change, numbered and signed, with three lines of context, or the first lines of a new file.
+
+- **Import:** `@buildaharness/runtime`: `formatWriteDiff`, `previewContent`, `DIFF_INDENT`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** closed. Pure: it never throws for text. Lines are compared whole, with their end of line, so a lost final newline shows as a changed line.
+- **Limits:** A line-by-line comparison; a block that moved shows as removed and added. At most 20 lines are shown by default.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `formatWriteDiff` | The preview of a write against the text it replaces (undefined: nothing to diff, so the new text is previewed). | oldContent?: string, newContent: string, maxLines?: number | string |
+| `previewContent` | The first lines of a text, with a mark where the rest was cut. | content: string, maxLines?: number | string |

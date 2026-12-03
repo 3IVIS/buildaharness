@@ -108,6 +108,42 @@ export function createMemory(ports: MemoryPorts) {
 
 export type Memory = ReturnType<typeof createMemory>`
 
+/** The parts of CORE that change when the design asks for more of a fact (`record`, `project_scope`, `supersession`); a design without them gets CORE as it is. */
+function coreFor(m: NonNullable<AppDesign['memory']>): string {
+  let core = CORE
+  const swap = (from: string, to: string): void => {
+    if (!core.includes(from)) throw new Error(`memory core changed: ${from.slice(0, 60)}`)
+    core = core.replace(from, to)
+  }
+  const record = m.record
+  const extra = [...(record?.category ? ['category?: string'] : []), ...(record?.source_turn ? ['sourceTurn?: string'] : [])]
+  if (extra.length) swap('export type MemoryFact = MemoryFactShape', `export type MemoryFact = MemoryFactShape & { ${extra.join('; ')} }`)
+  if (m.supersession) swap("route: 'durable' | 'pending' | 'session' | 'dropped'", "route: 'durable' | 'pending' | 'session' | 'dropped' | 'duplicate'")
+  if (m.project_scope) swap('  now?: () => Date\n}', '  /** The project the app is in; a fact of the design\'s project category belongs to it. Empty or absent: no project. */\n  project?: () => string\n  now?: () => Date\n}')
+  if (record?.origin || record?.source_turn || m.project_scope) {
+    const lines = [
+      ...(record?.origin ? ["if (full.origin === undefined) full.origin = 'user'"] : []),
+      ...(record?.source_turn ? ["if (full.sourceTurn === undefined && turn) full.sourceTurn = turn"] : []),
+    ]
+    swap("const full = { extractedAt: now(), ...candidate } as MemoryFact\n", `const full = { extractedAt: now(), ...candidate } as MemoryFact\n      ${lines.join('\n      ')}${lines.length ? '\n' : ''}`)
+  }
+  if (m.project_scope) {
+    swap('      const fact = admitted.fact\n', `      const project = ports.project?.() ?? ''\n      const fact = admitted.fact.category === MEMORY.projectCategory && project ? { ...admitted.fact, project } : admitted.fact\n`)
+    swap('const facts = mergeFacts(await list<MemoryFact>(\'durable\'), session)', 'const project = ports.project?.() ?? \'\'\n      const facts = mergeFacts(await list<MemoryFact>(\'durable\'), session).filter((f) => f.project === undefined || f.project === project)')
+  }
+  if (record?.category) swap("await ports.store.setSetting(key('pending'), [...(await list<MemoryFact>('pending')), fact])", "await ports.store.setSetting(key('pending'), [...(await list<MemoryFact>('pending')), { ...fact, category: fact.category ?? 'other' }])")
+  if (m.supersession) {
+    swap("      if (route === 'durable') await keep(fact, writer, turn)", `      if (route !== 'pending' && writer === 'in_turn' && fact.key) {
+        // Restating a live value of the same key and project keeps it once.
+        const same = sameKeyAs(fact)
+        if ([...(await list<MemoryFact>('durable')), ...session].some((f) => !f.retiredAt && same(f) && f.text === fact.text)) return { route: 'duplicate', fact }
+      }
+      if (route === 'durable') await keep(fact, writer, turn)`)
+    swap("    const next = facts.map((f) => plan.retired.find((r) => sameFact(r, f)) ?? f)", "    const next = facts.map((f) => plan.retired.find((r) => sameFact(r, f)) ?? f)\n    for (let i = session.length - 1; i >= 0; i--) if (sameKeyAs(fact)(session[i]!)) session.splice(i, 1)")
+  }
+  return core
+}
+
 export function memoryFile(d: Pick<AppDesign, 'memory' | 'features'>, header: string): string {
   const m = d.memory!
   const code = new Lines()
@@ -116,11 +152,11 @@ export function memoryFile(d: Pick<AppDesign, 'memory' | 'features'>, header: st
   const on = (v: boolean | string | undefined): string => (typeof v === 'string' ? str(v) : String(v ?? false))
   code.push(`/** What the design says about memory: ${oneLine('where it is kept, who may write a lasting fact, the gate, the budget and the audit log')}. */`)
   code.block('export const MEMORY = {', () => {
-    code.push(`store: ${str(m.store)},`, `writeMode: ${str(m.write_mode ?? 'staged')} as MemoryWriteMode,`, `writeModeFeature: ${m.write_mode_feature ? str(m.write_mode_feature) : 'undefined'} as string | undefined,`, `writeGate: ${on(m.write_gate)} as boolean | string,`, `budgetChars: ${m.budget_chars ?? 4000},`, `auditLog: ${on(m.audit_log)} as boolean | string,`)
+    code.push(`store: ${str(m.store)},`, `writeMode: ${str(m.write_mode ?? 'staged')} as MemoryWriteMode,`, `writeModeFeature: ${m.write_mode_feature ? str(m.write_mode_feature) : 'undefined'} as string | undefined,`, `writeGate: ${on(m.write_gate)} as boolean | string,`, `budgetChars: ${m.budget_chars ?? 4000},`, `auditLog: ${on(m.audit_log)} as boolean | string,`, ...(m.project_scope ? [`projectCategory: ${str(m.project_scope.category)},`] : []))
   }, '}')
   code.blank()
   code.push('/** Only what memory reads of the features. */', 'interface MemoryFeaturesLike {', `  featureOn(id: ${hasSwitch ? 'SwitchId' : 'never'}): boolean`, `  featureMode(id: ${hasMode ? 'ModeId' : 'never'}): string`, '}', '')
-  code.push(CORE, '')
+  code.push(coreFor(m), '')
   if (m.digest || m.reviewer) {
     code.push('/** The layers that write memory without being asked, and whether their switches are on. Off unless a person turned them on. */')
     code.block('export function memoryLayers(features?: MemoryFeaturesLike): { digest: boolean; reviewer: boolean } {', () => {
@@ -216,6 +252,54 @@ export function memoryTestFile(d: Pick<AppDesign, 'memory' | 'features'>, header
       if (audit !== undefined && audit !== false) code.push('const log = await memory.history()', "expect(log.map((e) => e.op)).toEqual(['add', 'replace'])", "expect(log[1]!.before!.text).toBe('One')")
       else code.push('expect(await memory.history()).toEqual([])')
     }, '})')
+    const rec = m.record
+    if (rec?.category || rec?.origin || rec?.source_turn) {
+      code.blank()
+      code.block("it('a fact carries the fields the design asks for', async () => {", () => {
+        code.push(
+          'const memory = createMemory({ store: createMemorySettingsStore(), features })',
+          `await memory.submit(user('Lives in Lisbon', { category: 'location' }), 'in_turn', 'turn:s1')`,
+          'const [fact] = await memory.facts()',
+          ...(rec.category ? ["expect(fact!.category).toBe('location')"] : []),
+          ...(rec.origin ? ["expect(fact!.origin).toBe('user')"] : []),
+          ...(rec.source_turn ? ["expect(fact!.sourceTurn).toBe('turn:s1')"] : []),
+          ...(rec.category ? ["await memory.submit({ text: 'Maybe a vegetarian', source: 'model_inferred', durable: true, confidence: 'medium', judgement: judged })", "expect((await memory.pending())[0]!.category).toBe('other')"] : []),
+        )
+      }, '})')
+    }
+    if (m.project_scope) {
+      const cat = str(m.project_scope.category)
+      code.blank()
+      code.block("it('a fact of the project category belongs to the current project, and the model is shown only the global facts and those of the current project', async () => {", () => {
+        code.push(
+          "let project = 'alpha'",
+          'const memory = createMemory({ store: createMemorySettingsStore(), features, project: () => project })',
+          `await memory.submit(user('Uses the alpha stack', { category: ${cat} }))`,
+          "await memory.submit(user('Lives in Lisbon', { category: 'location' }))",
+          "expect((await memory.facts()).map((f) => [f.text, f.project])).toEqual([['Uses the alpha stack', 'alpha'], ['Lives in Lisbon', undefined]])",
+          "expect((await memory.render()).block).toContain('alpha stack')",
+          "project = 'beta'",
+          "const other = (await memory.render()).block",
+          "expect(other).toContain('Lisbon')",
+          "expect(other).not.toContain('alpha stack')",
+        )
+      }, '})')
+    }
+    if (m.supersession) {
+      code.blank()
+      code.block("it('in a turn, restating a live value of a key is kept once, and a value that waits for a person retires nothing', async () => {", () => {
+        code.push(
+          'const memory = createMemory({ store: createMemorySettingsStore(), features })',
+          "const stated = (text: string, confidence: 'high' | 'medium') => ({ text, source: 'model_inferred' as const, durable: true, confidence, key: 'home', judgement: judged })",
+          "expect((await memory.submit(stated('Lives in Lisbon', 'high'))).route).toBe(" + (m.write_mode === 'user_only' && !m.write_mode_feature ? "'pending'" : "'durable'") + ")",
+          "if ((await memory.facts()).length === 1) {",
+          "  expect((await memory.submit(stated('Lives in Lisbon', 'high'))).route).toBe('duplicate')",
+          "  expect((await memory.submit(stated('Lives in Porto', 'medium'))).route).toBe('pending')",
+          "  expect((await memory.facts()).map((f) => f.text)).toEqual(['Lives in Lisbon'])",
+          "}",
+        )
+      }, '})')
+    }
     if (m.digest || m.reviewer) {
       code.blank()
       code.block("it('the digest and the reviewer are off until their switches are on', () => {", () => {

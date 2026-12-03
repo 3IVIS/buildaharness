@@ -17,6 +17,8 @@ import { planFiles } from './emit-plans.js'
 import { goalFiles } from './emit-goals.js'
 import { textsFiles } from './emit-write.js'
 import { turnFiles } from './emit-turn.js'
+import { chatApprovalFiles } from './emit-tools.js'
+import { harnessFiles } from './emit-harness.js'
 import { commandFiles } from './emit-commands.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
 import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vitestConfig } from './emit-project.js'
@@ -141,6 +143,8 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (mailboxPorts(d).length) add('src/mailboxes.ts', mailboxesFile(d, header))
   if (Object.keys(d.tools ?? {}).length) add('src/tools.ts', toolsFile(d, header))
   for (const f of loopFiles(d, header)) add(f.path, f.content)
+  for (const f of chatApprovalFiles(d, header)) add(f.path, f.content)
+  for (const f of harnessFiles(d, header)) add(f.path, f.content)
   for (const f of memoryFiles(d, header)) add(f.path, f.content)
   for (const f of planFiles(d, header)) add(f.path, f.content)
   for (const f of goalFiles(d, header)) add(f.path, f.content)

@@ -71,6 +71,14 @@
               "pattern": "^[a-z][a-zA-Z0-9_]*$",
               "description": "The positive setting that is the spending cap in dollars. Every app that calls a model has one."
             },
+            "cap": {
+              "type": "string",
+              "enum": [
+                "required",
+                "optional"
+              ],
+              "description": "`optional`: the setting has no default and no call is limited until its owner sets one. Default `required` (the setting is always there; a default is usual). Refused by exports."
+            },
             "export_model": {
               "type": "string",
               "minLength": 1,
@@ -199,6 +207,14 @@
                 "type": "number",
                 "description": "A budget only."
               },
+              "min_exclusive": {
+                "type": "boolean",
+                "description": "A budget only: a person cannot set `min` itself (`min` 0 with this: any positive number). The default may still be `min`: it then means \"not set\"."
+              },
+              "no_max": {
+                "type": "boolean",
+                "description": "A budget only: there is no upper limit, and `max` is left out."
+              },
               "integer": {
                 "type": "boolean",
                 "description": "A budget only: a whole number."
@@ -231,7 +247,24 @@
               "env": {
                 "type": "string",
                 "pattern": "^[A-Z][A-Z0-9_]*$",
-                "description": "The environment variable that pins it; starts with the identity's envPrefix."
+                "description": "The environment variable that pins it; starts with the identity's envPrefix unless `env_exact` is true."
+              },
+              "env_exact": {
+                "type": "boolean",
+                "description": "`env` is the name of a variable the app already reads (such as HARNESS_TRAJECTORY_SUPERVISOR) and does not carry the identity's envPrefix."
+              },
+              "requires_policy": {
+                "type": "string",
+                "enum": [
+                  "hold",
+                  "warn"
+                ],
+                "description": "What an off requirement does. `hold` (default): the feature reads as its default and cannot be changed. `warn`: it keeps its value, the listing says it does nothing, and it can still be changed."
+              },
+              "follows": {
+                "type": "string",
+                "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                "description": "A feature with no switch of its own: it is on exactly when this switch is. It has no default, env, requires or lock."
               }
             },
             "required": [
@@ -536,12 +569,54 @@
               ],
               "description": "Record every change with its pre-image, for undo. Default off."
             },
+            "record": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "boolean",
+                  "description": "A fact keeps the category the classifier gave it; one that waits for a person gets `other` when it has none."
+                },
+                "origin": {
+                  "type": "boolean",
+                  "description": "A fact has an `origin`: `user` unless the writer says otherwise."
+                },
+                "source_turn": {
+                  "type": "boolean",
+                  "description": "A fact has `sourceTurn`: the turn it was stated in (`turn:<session>`), given by the writer."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Fields a stored fact carries besides the shared core's (Aielia's `category`, `origin`, `sourceTurn`)."
+            },
+            "project_scope": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "category"
+              ],
+              "additionalProperties": false,
+              "description": "Facts of this category belong to the project the app is in (`ports.project()`), and only those of the current project and the global ones are shown to the model."
+            },
+            "supersession": {
+              "type": "string",
+              "const": "in_turn",
+              "description": "A fact the turn states with a key: restating a live value of the same key and project is kept once, a fact that waits for a person retires nothing, and a replaced value is also removed from the session's own list."
+            },
             "digest": {
               "type": "object",
               "properties": {
                 "feature": {
                   "type": "string",
                   "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                },
+                "ships_on": {
+                  "type": "boolean",
+                  "description": "The owner decided it ships on (Aielia's episodic digest): the switch may be on by default."
                 }
               },
               "required": [
@@ -561,6 +636,10 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 100
+                },
+                "ships_on": {
+                  "type": "boolean",
+                  "description": "The owner decided it ships on: the switch may be on by default."
                 }
               },
               "required": [
@@ -622,6 +701,84 @@
           "additionalProperties": false,
           "description": "The goal tree."
         },
+        "harness": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "checkpoint": {
+              "type": "object",
+              "properties": {
+                "records": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                  "description": "A `records` store with `persist: true` for the run's checkpoint and its resume attempts."
+                }
+              },
+              "required": [
+                "records"
+              ],
+              "additionalProperties": false
+            },
+            "max_steps": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Default 15."
+            },
+            "layers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "option": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9]*$"
+                  },
+                  "shape": {
+                    "type": "string",
+                    "enum": [
+                      "hook",
+                      "skip",
+                      "enable"
+                    ]
+                  },
+                  "feature": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                    "description": "The switch that decides it. Without one the layer is always wired."
+                  },
+                  "hook": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "For a `hook`: the name the app supplies the function under. Default: the option's name."
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "option",
+                  "shape"
+                ],
+                "additionalProperties": false
+              },
+              "propertyNames": {
+                "pattern": "^[a-z][a-zA-Z0-9_]*$"
+              },
+              "description": "The layers, by name, in the order their options are assembled."
+            }
+          },
+          "required": [
+            "checkpoint",
+            "layers"
+          ],
+          "additionalProperties": false,
+          "description": "The harness a turn runs through: the layers, the switches that wire them, the checkpoint."
+        },
         "turn": {
           "type": "object",
           "additionalProperties": {
@@ -651,6 +808,181 @@
                   "facts": {
                     "type": "boolean",
                     "description": "The answer also carries the lasting facts the message states (`statesDurableFacts`); the `memory` stage keeps them through the memory write route. Needs the design's `memory`."
+                  },
+                  "fact_keys": {
+                    "type": "boolean",
+                    "description": "Each fact may carry a `key`, a short stable name for a single-valued attribute, so a later value replaces it. Needs `facts`."
+                  },
+                  "judgements": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                          "description": "The key in the answer. It is kept in the classification under the same name."
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "flag",
+                            "choice",
+                            "strings",
+                            "indices",
+                            "name",
+                            "tasks"
+                          ],
+                          "description": "flag: true or false. choice: one of `choices`. strings: a short list of texts (`limit`). indices: 1-based numbers into the list named by `of`. name: one of `choices`, or none. tasks: an ordered list of sub-tasks with ids, dependencies and a risk each."
+                        },
+                        "help": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "What the model is told the field is (its description in the answer schema)."
+                        },
+                        "required": {
+                          "type": "boolean",
+                          "description": "An answer without a usable value makes the whole classification unusable (the careful answer is used)."
+                        },
+                        "optional": {
+                          "type": "boolean",
+                          "description": "The field is left out of the classification when it does not apply, instead of being false or empty."
+                        },
+                        "when": {
+                          "type": "object",
+                          "properties": {
+                            "plan": {
+                              "type": "boolean",
+                              "description": "`true`: only while a plan is active; `false`: only while none is."
+                            },
+                            "low_risk": {
+                              "type": "boolean",
+                              "description": "Only when the risk level is LOW."
+                            },
+                            "flag": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                              "description": "Only when this other judgement (a flag declared before this one) is true."
+                            },
+                            "unless": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                              "description": "Only when this other judgement (declared before this one) is false, empty or absent."
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "choices": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "minItems": 1,
+                          "description": "`choice` and `name`: the allowed values."
+                        },
+                        "fallback": {
+                          "type": [
+                            "boolean",
+                            "string"
+                          ],
+                          "description": "`flag`: the value when the answer has none (default false). `choice`: the value for an unusable answer (default the first choice)."
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 50,
+                          "description": "`strings`: the most items kept. Default 10."
+                        },
+                        "of": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                          "description": "`indices`: a `strings` judgement declared before this one, or a context list (`standing_constraints`, `known_fact_keys`), that the numbers point into."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 40,
+                    "description": "The other fields of the answer, read by one set of rules (see `parts.intent_classifier`)."
+                  },
+                  "context": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                        },
+                        "source": {
+                          "type": "string",
+                          "enum": [
+                            "plan",
+                            "standing_constraints",
+                            "known_fact_keys"
+                          ],
+                          "description": "plan: whether a plan is active. standing_constraints: the rules the person gave earlier, numbered. known_fact_keys: stored facts as `key: text`."
+                        },
+                        "active": {
+                          "type": "string",
+                          "description": "`plan`: the text while a plan is active."
+                        },
+                        "inactive": {
+                          "type": "string",
+                          "description": "`plan`: the text while none is."
+                        },
+                        "lead": {
+                          "type": "string",
+                          "description": "A list: the words before the items (put the line breaks in it)."
+                        },
+                        "tail": {
+                          "type": "string",
+                          "description": "A list: the words after the items."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "source"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 6,
+                    "description": "Notes added to the prompt after its system text, in this order: the first is the context line, the others follow it."
+                  },
+                  "constraints": {
+                    "type": "object",
+                    "properties": {
+                      "stated": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "The `strings` judgement that lists the rules the message states."
+                      },
+                      "lasting": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "The `indices` judgement (into `stated`) that marks the rules meant to outlast this answer. Without it every stated rule lasts."
+                      },
+                      "lifted": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "The `indices` judgement (into the `standing_constraints` note) that marks the rules the message lifts."
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "description": "The most rules kept. Default 8."
+                      }
+                    },
+                    "required": [
+                      "stated"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Rules the person states are kept for the rest of the session (the app's `constraints` port holds them) and shown to the model as standing instructions."
                   }
                 },
                 "required": [
@@ -676,12 +1008,225 @@
                     "type": "string",
                     "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
                     "description": "A switch that turns the audit on. Without it the audit always runs."
+                  },
+                  "rich_inputs": {
+                    "type": "boolean",
+                    "description": "The audit is also given what each write changed, what earlier turns did and read, and the output of recent commands (the app gives them), and a read source is named `tool: target`."
                   }
                 },
                 "required": [
                   "audit_prompt",
                   "responds_prompt"
                 ],
+                "additionalProperties": false
+              },
+              "gate": {
+                "type": "object",
+                "properties": {
+                  "bulk_reminders": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The classifier judgement (a flag) that says the message asks for several reminders at once; such a message waits for a person like a high risk one."
+                  },
+                  "ambiguity": {
+                    "type": "object",
+                    "properties": {
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "What the check is asked: does the request fully determine what to do? It answers `ambiguous` and one `question`."
+                      },
+                      "feature": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                        "description": "A switch that also turns the check on for a medium or high risk request that is not held. Without it only a held message is checked."
+                      },
+                      "context_turns": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 20,
+                        "description": "How many of the latest turns the check sees. Default 4."
+                      }
+                    },
+                    "required": [
+                      "prompt"
+                    ],
+                    "additionalProperties": false,
+                    "description": "An unclear request is answered with one question before it is held or run."
+                  },
+                  "skip_permissions": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      }
+                    ],
+                    "description": "Let every message through the gate: true reads the app's `skipPermissions` port, a feature id reads that switch."
+                  },
+                  "remember": {
+                    "type": "boolean",
+                    "description": "\"Don't ask again\": a yes given with `rememberApproval` covers the same message at the same risk level for the rest of the session, never an unknown risk. Held in memory only."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "system_blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "use": {
+                      "type": "string",
+                      "enum": [
+                        "facts",
+                        "recall",
+                        "reminders",
+                        "memory_state",
+                        "writer",
+                        "standing"
+                      ],
+                      "description": "facts: the block of what is known about the person. recall: the pointer to earlier sessions (when the app says digests exist). reminders: the reminders that exist (`lead`, one `- item` line each, last `limit`). memory_state: says what memory is doing (`on` / `off`). writer: a block the app gives (a writing task's state). standing: the rules the person gave (`lead`, `tail`)."
+                    },
+                    "lead": {
+                      "type": "string",
+                      "description": "`reminders` and `standing`: the words before the items, line breaks included."
+                    },
+                    "tail": {
+                      "type": "string",
+                      "description": "`reminders` and `standing`: the words after the items."
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 200,
+                      "description": "`reminders`: the most items shown (the last ones)."
+                    },
+                    "on": {
+                      "type": "string",
+                      "description": "`memory_state`: the text while memory writes are on."
+                    },
+                    "off": {
+                      "type": "string",
+                      "description": "`memory_state`: the text while they are off."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "use"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 12,
+                "description": "The pieces of the text the model is told besides the loop's own instructions, in order; the `memory` stage builds them."
+              },
+              "guard": {
+                "type": "object",
+                "properties": {
+                  "before": {
+                    "type": "boolean",
+                    "description": "Ask the app whether the turn may start (`admit` port, the spend ceiling). A turn that only continues one that passed is not asked."
+                  },
+                  "abort": {
+                    "type": "boolean",
+                    "description": "The turn can be stopped with a signal; a stopped turn ends with the status `cancelled` and its model calls are refused."
+                  },
+                  "usage": {
+                    "type": "boolean",
+                    "description": "The usage of every model call of the turn is added up, put on the result, and handed to the app's `record` port after a finished turn."
+                  },
+                  "retry": {
+                    "type": "object",
+                    "properties": {
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 5,
+                        "description": "The tries to correct one message's reply."
+                      },
+                      "initial": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5,
+                        "description": "The tries left before the first message. Default `max`."
+                      },
+                      "again": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "claimsUnrecordedWork",
+                            "promisesWorkNotDone",
+                            "unverifiedOutsideFacts",
+                            "contradictsCommandOutput",
+                            "contradictsRecordedWork",
+                            "leaksSelfCorrection",
+                            "nonAnswer"
+                          ]
+                        },
+                        "description": "The findings for which the reply to a correction may itself be corrected again."
+                      }
+                    },
+                    "required": [
+                      "max"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A reply the audit flags is corrected once by running the turn again with a nudge, carrying the classification over. Needs the turn's `audit`."
+                  },
+                  "next_steps": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                    "description": "A switch that adds up to three proposed next steps (one bounded model call) to a finished turn."
+                  },
+                  "history": {
+                    "type": "object",
+                    "properties": {
+                      "max_messages": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 10000,
+                        "description": "The conversation is folded once it has more messages than this. Default 40."
+                      },
+                      "max_chars": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 10000000,
+                        "description": "Or more characters than this. Default 20000."
+                      },
+                      "keep_recent": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000,
+                        "description": "The latest messages that stay whole when it is folded. Default 10."
+                      },
+                      "preview_chars": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 10000,
+                        "description": "The characters kept of each older message when it is folded without a summarizer. Default 200."
+                      },
+                      "max_summary_chars": {
+                        "type": "integer",
+                        "minimum": 100,
+                        "maximum": 1000000,
+                        "description": "The most characters of the summary; the oldest lines go first. Default 8000."
+                      },
+                      "semantic": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                        "description": "A switch that has the app's `summarize` port write the summary of the folded part instead of cutting each message to a preview."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "The conversation is loaded from and kept in the app's `history` port: each finished exchange is added, and a long conversation is folded (the oldest messages into one summary, the latest few kept whole)."
+                  }
+                },
                 "additionalProperties": false
               },
               "stages": {
@@ -770,6 +1315,11 @@
                     "type": "string",
                     "minLength": 1,
                     "description": "Required unless `surfaces` is `both`: why the other surface does not have it."
+                  },
+                  "handler": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The name of the function the app supplies to run the command (it gets the words after the command). The generated `runCommand` calls it."
                   }
                 },
                 "required": [
@@ -1090,6 +1640,38 @@
               ],
               "additionalProperties": false
             },
+            "passages": {
+              "type": "object",
+              "properties": {
+                "list": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The list of sources (`sources`)."
+                },
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The field of a source that holds its stored passage (`passage`): it is kept in a file of its own, out of the metadata."
+                },
+                "file": {
+                  "type": "string",
+                  "pattern": "\\{id\\}",
+                  "description": "The file of one passage (`sources/{id}.txt`)."
+                },
+                "needs_file_when": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A source that has this field (`fingerprint`) must have its file, or the text is refused as incomplete."
+                }
+              },
+              "required": [
+                "list",
+                "field",
+                "file"
+              ],
+              "additionalProperties": false,
+              "description": "Stored passages of sources are kept one to a file, next to the text and the metadata."
+            },
             "keys": {
               "type": "object",
               "additionalProperties": {
@@ -1115,6 +1697,76 @@
               ],
               "additionalProperties": false,
               "description": "Headings of the text define sections, kept in `meta.sections` with the ids they had."
+            },
+            "follow": {
+              "type": "object",
+              "properties": {
+                "claims": {
+                  "type": "object",
+                  "properties": {
+                    "list": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The list of records that quote the text (`claims`)."
+                    },
+                    "quote_field": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "position_field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Where the quote was: it is found again nearest there."
+                    },
+                    "kept_field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "A record with this field true is never dropped with its sentence."
+                    }
+                  },
+                  "required": [
+                    "list",
+                    "quote_field",
+                    "position_field"
+                  ],
+                  "additionalProperties": false,
+                  "description": "When the words change, a record whose quote is gone (and that is not kept) goes with its sentence, and the others find their quote again (`parts.quoted_records`)."
+                },
+                "links": {
+                  "type": "object",
+                  "properties": {
+                    "list": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The list of links (`links`); each has `from` and `to` ends of `{ type, id }`."
+                    },
+                    "origin_field": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "proposed": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The origin of a link the assistant proposed."
+                    },
+                    "section_type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The end type of a section (`section`)."
+                    }
+                  },
+                  "required": [
+                    "list",
+                    "origin_field",
+                    "proposed",
+                    "section_type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Links that end at a dropped record go with it; a proposed link between two sections goes when either section changed."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Records and links kept with the text, followed when it changes without a model."
             },
             "comments": {
               "type": "object",
@@ -1147,6 +1799,65 @@
               ],
               "additionalProperties": false
             },
+            "id_migrations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "list": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The list in the metadata whose items carry the ids (`comments`)."
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Ids of the old form are this and a number (`wc1`)."
+                  },
+                  "id": {
+                    "type": "string",
+                    "allOf": [
+                      {
+                        "pattern": "\\{n\\}"
+                      },
+                      {
+                        "pattern": "\\{id\\}"
+                      }
+                    ],
+                    "description": "The new form, from the number and the id of the text (`wc{n}@{id}`)."
+                  },
+                  "follow": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "list": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "field": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "list",
+                        "field"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "Fields that hold ids of this list and are rewritten to follow: `{ list: \"suggestions\", field: \"commentIds\" }`."
+                  }
+                },
+                "required": [
+                  "list",
+                  "prefix",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Ids kept in an old form are given the new form when a text is read, inside the same format version (`parts.id_migration`). Safe to run again."
+            },
             "suggestions": {
               "type": "object",
               "properties": {
@@ -1158,6 +1869,43 @@
                   "type": "string",
                   "minLength": 1,
                   "description": "\"suggestion\""
+                },
+                "marks_used": {
+                  "type": "object",
+                  "properties": {
+                    "list": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The list of material a suggestion may write in (`ideas`)."
+                    },
+                    "ids_field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The field of a suggestion that lists the ids of that material (`ideaIds`)."
+                    },
+                    "state_field": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "state": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What accepting sets the state field to (`used`)."
+                    },
+                    "section_field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The field that says which section it went into (`usedIn`): the section that held the place of the suggestion. Needs `texts.sections`."
+                    }
+                  },
+                  "required": [
+                    "list",
+                    "ids_field",
+                    "state_field",
+                    "state"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Accepting a suggestion marks the material it carries as used (`parts.text_sections`)."
                 }
               },
               "required": [
@@ -1273,6 +2021,22 @@
                               "equals"
                             ],
                             "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "claims": {
+                                "type": "string",
+                                "enum": [
+                                  "unsourced",
+                                  "doubtful"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "claims"
+                            ],
+                            "additionalProperties": false
                           }
                         ]
                       }
@@ -1283,7 +2047,11 @@
                     ],
                     "additionalProperties": false
                   },
-                  "description": "The counts a snapshot records, in order: a number that is always 0 (what this app does not track), or how many of a list have a field equal to a value (`in`: `comments`, `where`: `state`)."
+                  "description": "The counts a snapshot records, in order: a number that is always 0 (what this app does not track), how many of a list have a field equal to a value (`in`: `comments`, `where`: `state`), or a count over the claims (`claims`: `unsourced` factual claims with no source, `doubtful` factual claims that are stale, not supported, contradicted, partly supported or never checked; uses the lists `claims` and `sources`, with `parts.claim_check`)."
+                },
+                "history_change": {
+                  "type": "boolean",
+                  "description": "Each row of the history says what changed since the version before it: lines added and removed, the sections whose text changed, and how many claims and sources changed (`parts.version_change`; needs the lists `sections`, `claims` and `sources`)."
                 },
                 "restore_feature": {
                   "type": "string",
@@ -1532,6 +2300,20 @@
                     "minLength": 1,
                     "description": "The folder judged by default. Default: the inbox."
                   },
+                  "all_folders_except": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "sent",
+                        "drafts",
+                        "trash",
+                        "junk"
+                      ]
+                    },
+                    "minItems": 1,
+                    "description": "Read every folder except those of these kinds, instead of one `folder`. A thread in two folders is listed once. Refused by exports."
+                  },
                   "window_days": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -1583,7 +2365,11 @@
               "system": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The instructions. The generator adds the text that says what outside-content tags mean."
+                "description": "The instructions. The generator adds the text that says what outside-content tags mean, unless `own_untrusted_notice` is true."
+              },
+              "own_untrusted_notice": {
+                "type": "boolean",
+                "description": "The `system` text already says what the `<untrusted_external_content>` tags mean, so the generator adds nothing after it. Refused by exports."
               },
               "source": {
                 "type": "object",
@@ -1743,6 +2529,73 @@
                             "items"
                           ],
                           "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "object"
+                            },
+                            "properties": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "string",
+                                      "boolean",
+                                      "number",
+                                      "integer"
+                                    ]
+                                  },
+                                  "enum": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "minItems": 1
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "maxLength": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "description": "The most characters a string may have. A longer one makes the whole entry unusable: it is dropped like any bad entry, not cut."
+                                  }
+                                },
+                                "required": [
+                                  "type"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "propertyNames": {
+                                "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                              }
+                            },
+                            "required": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                              }
+                            },
+                            "additionalProperties": {
+                              "type": "boolean",
+                              "const": false
+                            },
+                            "description": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "properties"
+                          ],
+                          "additionalProperties": false
                         }
                       ]
                     },
@@ -1786,6 +2639,79 @@
                 "type": "number",
                 "minimum": 0,
                 "maximum": 2
+              },
+              "record_fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "clock": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "clock"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "propertyNames": {
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                },
+                "description": "Fields the record has besides the answer: the time the answer was kept (`clock`) or a fixed `value`. Never in the answer entry. Refused by exports."
+              },
+              "normalise": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "const": "iso_instant"
+                },
+                "propertyNames": {
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                },
+                "description": "Answer fields kept in one form. `iso_instant`: an optional string read as a date and kept as a full ISO time; one that is not a date is left out of the record. Refused by exports."
+              },
+              "pin": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                  },
+                  "equals": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  }
+                },
+                "required": [
+                  "field",
+                  "equals"
+                ],
+                "additionalProperties": false,
+                "description": "A stored record whose `field` equals this is a person's decision: no run, not even `again`, overwrites it. Refused by exports."
               }
             },
             "required": [
@@ -2011,6 +2937,20 @@
                     "maximum": 200,
                     "description": "The most messages one request may change (at most 200)."
                   },
+                  "apply_without_asking": {
+                    "type": "object",
+                    "properties": {
+                      "feature": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      }
+                    },
+                    "required": [
+                      "feature"
+                    ],
+                    "additionalProperties": false,
+                    "description": "While this feature is on, a single change is applied at once (still logged and restorable) instead of waiting for approval; a bulk change still asks. Refused by exports."
+                  },
                   "irreversible": {
                     "type": "boolean",
                     "description": "Say so when no restore decision follows this one."
@@ -2079,9 +3019,31 @@
                     "const": "approval"
                   },
                   "of": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                        },
+                        "minItems": 1
+                      }
+                    ],
+                    "description": "The organise or junk_move decision this puts back (or a list of them: one restore for several). It restores the newest change of this session not yet undone, or the one asked for."
+                  },
+                  "undo": {
                     "type": "string",
-                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
-                    "description": "The organise or junk_move decision this puts back. It restores the newest change of this session not yet undone, or the one asked for."
+                    "const": "immediate",
+                    "description": "Put back at once, without asking: the person asked for it. Default: an approval. Refused by exports."
+                  },
+                  "change_log": {
+                    "type": "string",
+                    "const": "exposed",
+                    "description": "The app gives the change log (what was changed, and what was put back) to its host. Refused by exports."
                   }
                 },
                 "required": [
@@ -2089,6 +3051,113 @@
                   "operation",
                   "needs",
                   "of"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "write"
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "pending_dir": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Where held actions are kept, relative to the workspace. Default `.pending-actions`."
+                  },
+                  "undo_dir": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Where the undo entries are kept, relative to the workspace. Default `.undo-log`."
+                  },
+                  "preview": {
+                    "type": "string",
+                    "enum": [
+                      "diff",
+                      "content"
+                    ],
+                    "description": "`diff` (default): an existing file is shown as a diff of the lines that change. `content`: the new text."
+                  }
+                },
+                "required": [
+                  "part",
+                  "operation",
+                  "needs"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "shell"
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "hook": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The function the app supplies to run the command: `(command, cwd) => { output, exitCode, timedOut }`."
+                  },
+                  "pending_dir": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "part",
+                  "operation",
+                  "needs",
+                  "hook"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "email"
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "hook": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The function the app supplies to send the message: `({ to, subject, body, cc?, bcc? }) => result`."
+                  },
+                  "pending_dir": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "part",
+                  "operation",
+                  "needs",
+                  "hook"
                 ],
                 "additionalProperties": false
               }

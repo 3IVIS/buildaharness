@@ -73,8 +73,11 @@ describe('judgeBatchFrom over a mailbox', () => {
     const parts = mailJudgeParts(items)
     const all = (await items.mail.listThreads('inbox')).items
     const hidden = all.find((t) => t.id === 't-hidden')!
-    expect(await parts.render(hidden)).toEqual({ skip: 'not_readable' })
-    expect(await parts.render((await items.mail.listThreads('private')).items[0]!)).toEqual({ skip: 'not_readable' })
+    expect(await parts.render(hidden)).toEqual({ skip: 'excluded' })
+    expect(await parts.render((await items.mail.listThreads('private')).items[0]!)).toEqual({ skip: 'excluded' })
+    const old = mailJudgeParts(items, { layout: 'thread' })
+    expect(await old.render(hidden)).toEqual({ skip: 'not_readable' })
+    expect(await old.render((await items.mail.listThreads('private')).items[0]!)).toEqual({ skip: 'not_readable' })
   })
 
   it('running again judges only a thread that changed', async () => {
@@ -100,5 +103,38 @@ describe('judgeBatchFrom over documents', () => {
     const viaSource = await judgeBatchFrom(documentItemSource(folder), spec, { store: memoryRecordStore(), ask })
     const viaList = await judgeBatch((await documentItemSource(folder).list()).items, spec, { store: memoryRecordStore(), ask })
     expect(viaSource).toEqual(viaList)
+  })
+})
+
+describe('the layout and the chunking Aielia has', () => {
+  const many = (n: number, hiddenFrom: number): MailThreadItems => {
+    const box = createMemoryMailbox({
+      account, folders,
+      messages: Array.from({ length: n }, (_, i) => msg(`m${String(i).padStart(2, '0')}`, i >= hiddenFrom && i < hiddenFrom + 4 ? 'x@blocked.example' : 'a@x.example', `body ${i}`)),
+    })
+    const mail = mailSourceOf(box)
+    return { ...mailThreadSource(mail, { listWithheld: true }), mail }
+  }
+  const spec = (items: MailThreadItems) => ({ ...mailSpec(items) })
+
+  it('chunkBeforeRender cuts the listing into chunks of the batch size and then drops the withheld: 16 asked, then 4', async () => {
+    const items = many(24, 16) // listing order is whatever the source gives; hide 4 inside the first 20
+    const sizes: number[] = []
+    const ask = async (_s: string, user: string) => (sizes.push(user.split('\n\n=====\n\n').length), '{}')
+    await judgeBatchFrom(items, spec(items), { store: memoryRecordStore(), ask, chunkBeforeRender: true })
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(20)
+    expect(sizes.length).toBe(2)
+    const plain: number[] = []
+    await judgeBatchFrom(items, spec(items), { store: memoryRecordStore(), ask: async (_s, u) => (plain.push(u.split('\n\n=====\n\n').length), '{}') })
+    expect(plain).toEqual([20])
+  })
+
+  it('a chunk whose threads are all withheld is not asked', async () => {
+    const items = many(24, 0) // the first four listed are hidden: ids sorted by the source, chunk 1 is 20 long
+    const calls: number[] = []
+    await judgeBatchFrom(items, { ...spec(items), render: async (t) => (t.id < 'z' && Number(t.id.slice(3)) < 20 ? { skip: 'excluded' } : { text: t.id }) }, {
+      store: memoryRecordStore(), ask: async (_s, u) => (calls.push(u.split('\n\n=====\n\n').length), '{}'), chunkBeforeRender: true,
+    })
+    expect(calls).toEqual([4])
   })
 })

@@ -24,6 +24,27 @@ export function helpLines(surface: Surface): string[] {
   return rows.map((r) => \`  \${r.usage.padEnd(width)}  \${r.description}\`)
 }`
 
+const HANDLER_HELPERS = `export type CommandHandlerName = (typeof COMMAND_HANDLER_NAMES)[keyof typeof COMMAND_HANDLER_NAMES]
+
+/** What a handler is given: the words after the command, and the matched row. It answers the lines to show, or nothing. */
+export type CommandHandler = (args: string, match: CommandMatch<Surface>) => Promise<readonly string[] | void> | readonly string[] | void
+
+/** The functions the app supplies: one for every handler the table names. */
+export type CommandHandlers = Record<CommandHandlerName, CommandHandler>
+
+/** What typing a line did: it is no command, it is a command with no handler (the surface's own), or the handler ran and these are its lines. */
+export type CommandRun = { status: 'none' } | { status: 'unhandled'; command: string } | { status: 'ran'; command: string; handler: string; lines: readonly string[] }
+
+/** Finds the command a typed line runs for a surface and calls the handler its row names. */
+export async function runCommand(line: string, surface: Surface, handlers: CommandHandlers): Promise<CommandRun> {
+  const match = parseCommand(line, surface)
+  if (!match) return { status: 'none' }
+  const handler = (COMMAND_HANDLER_NAMES as Readonly<Record<string, CommandHandlerName | undefined>>)[match.row.name]
+  if (!handler) return { status: 'unhandled', command: match.row.name }
+  const lines = await handlers[handler](match.args, match)
+  return { status: 'ran', command: match.row.name, handler, lines: lines ?? [] }
+}`
+
 const FIRST_RUN_HELPERS = `const providerOf = (id: string): Provider => {
   const provider = PROVIDERS.find((p) => p.id === id)
   if (!provider) throw new Error(\`"\${id}" is not one of the providers (\${PROVIDERS.map((p) => p.id).join(', ')})\`)
@@ -56,6 +77,13 @@ export function commandsFile(d: Pick<AppDesign, 'commands'>, header: string): st
   }, ']')
   code.blank()
   code.push(COMMAND_HELPERS, '')
+  const handled = c.table.filter((r) => r.handler)
+  if (handled.length) {
+    code.push('/** The handler each command names. The app supplies the functions (`CommandHandlers`); the generated code finds the command and calls the one it names. */')
+    code.block('export const COMMAND_HANDLER_NAMES = {', () => handled.forEach((r) => code.push(`${str(r.name)}: ${str(r.handler!)},`)), '} as const')
+    code.blank()
+    code.push(HANDLER_HELPERS, '')
+  }
   if (c.providers) {
     code.push('/** A provider as the first run and the key check read it: the key test is optional. */', 'export type Provider = FirstRunProvider & Omit<KeyProvider, \'test\'> & { test?: KeyProvider[\'test\'] }', '')
     code.push('/** The providers a person may bring a key for: how their keys look, how to get one, and a free request that checks it. */')
@@ -100,6 +128,7 @@ export function commandsTestFile(d: Pick<AppDesign, 'commands'>, header: string)
   const c = d.commands!
   const code = new Lines()
   const only = c.table.filter((r) => r.surfaces !== 'both')
+  const handled = c.table.filter((r) => r.handler)
   code.block("describe('commands', () => {", () => {
     code.block("it('the table is sound, and every command is on the surfaces it says', () => {", () => {
       code.push(
@@ -128,6 +157,22 @@ export function commandsTestFile(d: Pick<AppDesign, 'commands'>, header: string)
       code.push("expect(parseCommand('hello there')).toBeUndefined()", "expect(parseCommand('/no-such-command')).toBeUndefined()")
       if (only[0]) code.push(`expect(parseCommand(${str(only[0].name)}, ${str(c.surfaces.find((s) => s !== only[0]!.surfaces.replace(/-only$/, '')) ?? c.surfaces[0]!)})).${c.surfaces.length > 1 ? 'toBeUndefined()' : 'toBeDefined()'}`)
     }, '})')
+    if (handled.length) {
+      const h = handled[0]!
+      code.blank()
+      code.block("it('a command runs the handler its row names, with the words after it; a command with no handler and a plain message are left to the surface', async () => {", () => {
+        code.push(
+          'const calls: [string, string][] = []',
+          `const handlers = Object.fromEntries(Object.values(COMMAND_HANDLER_NAMES).map((name) => [name, async (args: string) => { calls.push([name, args]); return [\`ran \${name}\`] }])) as unknown as CommandHandlers`,
+          `const surface = ${str(h.surfaces === 'both' ? c.surfaces[0]! : h.surfaces.replace(/-only$/, ''))}`,
+          `expect(await runCommand(${str(`${h.name} some words`)}, surface, handlers)).toEqual({ status: 'ran', command: ${str(h.name)}, handler: ${str(h.handler!)}, lines: [${str(`ran ${h.handler!}`)}] })`,
+          `expect(calls).toEqual([[${str(h.handler!)}, 'some words']])`,
+          "expect(await runCommand('hello there', surface, handlers)).toEqual({ status: 'none' })",
+        )
+        const bare = c.table.find((r) => !r.handler && (r.surfaces === 'both' || r.surfaces === `${h.surfaces === 'both' ? c.surfaces[0]! : h.surfaces.replace(/-only$/, '')}-only`))
+        if (bare) code.push(`expect(await runCommand(${str(bare.name)}, surface, handlers)).toEqual({ status: 'unhandled', command: ${str(bare.name)} })`)
+      }, '})')
+    }
     if (c.providers) {
       const p = c.providers[0]!
       const good = `${p.key_prefix}${'abcdefgh.'.repeat(3) + 'ij'}`
@@ -182,8 +227,8 @@ export function commandsTestFile(d: Pick<AppDesign, 'commands'>, header: string)
       }, '})')
     }
   }, '})')
-  const names = ['COMMANDS', 'SURFACES', 'commandProblems', 'commandsOf', 'dispatchKeys', 'helpLines', 'parseCommand', 'checkKey', 'testKey', 'runFirstRunFlow', 'CONSENT_VERSION', 'gateConsent']
-  return assemble(header, code.toString(), [...names.map((n) => value('../src/commands.js', n)), value('vitest', 'describe'), value('vitest', 'expect'), value('vitest', 'it')])
+  const names = [...(handled.length ? ['COMMAND_HANDLER_NAMES', 'runCommand'] : []), 'COMMANDS', 'SURFACES', 'commandProblems', 'commandsOf', 'dispatchKeys', 'helpLines', 'parseCommand', 'checkKey', 'testKey', 'runFirstRunFlow', 'CONSENT_VERSION', 'gateConsent']
+  return assemble(header, code.toString(), [...names.map((n) => value('../src/commands.js', n)), value('vitest', 'describe'), value('vitest', 'expect'), value('vitest', 'it'), type('../src/commands.js', 'CommandHandlers')])
 }
 
 /** The files of a design's commands; none for a design without. */

@@ -484,9 +484,27 @@ Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drop
 `checkSupport({ claim, context, sources }, ask, { ownKinds })` asks one question with the passages wrapped as untrusted (`claimCheckInput`) and reads the answer: `checked` with the verdict, the reason and the fingerprints it ran on, `not_checked` for a model that failed or gave no usable verdict, `no_sources` when no source has text. A claim backed only by `ownKinds` sources reads `partly_supported`. `checkCurrency(claim, check, sources)` is `current`, `not_checked` (no record, or the claim text changed) or `stale` (a source changed, went or is unreachable). The prompt, the model and the call type are the app's, inside `ask`.
 
 
+`effectiveClaimStatus(claim, sources)` is what a claim's source status may be shown as (a stored verdict counts only while `checkCurrency` says `current`). `claimReadiness(claims, sources)` is `{ unsourced, doubtful }`: factual claims with no source, and factual claims whose shown status is stale, not supported, contradicted, partly supported or never checked.
+
+## Version change
+
+`summarizeVersionChange(from, to)` is what changed since the version before, short enough for one history line: `{ first, added, removed, sections, claims, sources }` (lines added and removed, headings of sections whose text changed, claims whose shown status changed, sources added, changed or removed). `from` is undefined for the first version. `compareClaimStatuses` and `compareSources` give the lists the counts come from. Sections are matched by heading, claims by their quote, sources by id. Pure; no model.
+
 ## Text selection
 
 `expandSelection(text, range, { wholeArticle, headingsOf })` is the next larger unit around a selection (sentence, paragraph, section, article); `unitOfSelection` is the unit a selection is. `autosaveStep(prev, next, lastSentenceStart, { headingsOf })` says when to save a version while the writer types (`after` a finished sentence or heading, `before` when the writer leaves a sentence). `headingsOf` defaults to `parseHeadings` (ATX headings outside fenced code, with a lead section); an app with other headings passes its own. Pure.
+
+## Text sections
+
+`reconcileHeadingSections(previous, markdown, { freshReview, newId?, headingsOf? })` gives the sections of a text from its headings, matched to the earlier ones: a section keeps its id when its heading and level are unchanged, or when it is the one heading renamed in an otherwise unchanged outline (two or more changes are not paired). It returns `{ sections, kept, created, removed }`; `removed` are earlier sections that matched nothing, reported, never dropped silently. A kept section keeps its `purpose` and `review`; a new one gets `freshReview`; `parentId` is the nearest earlier heading of a lower level. `nextSectionId(taken)` (s1, s2 ...) is the default id. `titleFromSections(sections)` is the first top-level heading with words in it. `sectionAt(sections, position)` is the section that holds a position (the latest start wins, so a subsection over its parent). `markItemsUsed(items, ids, { stateField, state, whereField?, where? })` marks the listed items as used and says which section they went into, keeping what they had when there is none. Pure.
+
+## Id migration
+
+`migrateIds(meta, { list, prefix, make, follow? })` gives the ids of one list kept in an old form (`wc3`: the prefix and a number) the new form `make(n, meta.id)` (`wc3@a-1a2b`), and rewrites the fields that hold them (`follow: [{ list: 'suggestions', field: 'commentIds' }]`). It is a `settle` step of `defineFormat`: the format version does not change. Safe to run again: an id already in the new form stays, a new id that is already taken keeps the old one, and when nothing is renamed the same object comes back. Pure.
+
+## Quoted records
+
+`followQuotedRecords(records, markdown, { quoteField, positionField, keptField? }, { dropGone? })` follows records that quote the text (a claim) through an edit with no model: a record whose quote is no longer in the text and that is not kept (`keptField` true) goes with its sentence (its id is in `gone`), and the others get their position moved to the occurrence of the quote nearest where it was (unchanged when it is nowhere). `dropLinksTo(links, ids)` takes out the links that end at a dropped record. `dropStaleProposedLinks(links, changedSectionIds, { originField, proposed, sectionType })` takes out the proposed links between two sections of which one changed; confirmed and drawn links stay. `changedSectionIds` (text sections) says which sections changed. Pure.
 
 ## Text comments
 

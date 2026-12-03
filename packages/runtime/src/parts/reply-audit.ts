@@ -262,3 +262,13 @@ export function createActionRecordFormat(marker: string): ActionRecordFormat {
     },
   }
 }
+
+/** What a read source names: the file or directory for a file tool, the query or address for a web tool. */
+export function sourceTarget(input: Record<string, unknown>): string {
+  return String(input.path ?? input.query ?? input.url)
+}
+
+/** The sources a turn read as the audit is shown them: `tool: target`, one per source. */
+export function describeSourcesRead(sources: readonly { tool: string; input: Record<string, unknown> }[]): string[] {
+  return sources.map((s) => `${s.tool}: ${sourceTarget(s.input)}`)
+}

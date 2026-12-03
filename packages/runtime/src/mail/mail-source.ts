@@ -66,6 +66,12 @@ export function mailWriterOf(provider: EmailProvider, permissions: () => Account
 export interface MailThreadSourceOptions {
   /** The folder whose threads are listed. Default: the inbox. */
   folderId?: string
+  /**
+   * List the threads the privacy gate would refuse too (default false). They still reach no model: `mailJudgeParts.render` checks the gate for
+   * every message again and skips them. This is for a judgement that cuts the listing into chunks BEFORE the withheld are dropped
+   * (`chunkBeforeRender`), as Aielia's catch-up does. `get` is unchanged.
+   */
+  listWithheld?: boolean
 }
 
 /**
@@ -88,7 +94,7 @@ export function mailThreadSource(source: MailSource, options: MailThreadSourceOp
       if (!folderId || !source.account.aieliaMayRead) return { items: [] }
       const page = await source.listThreads(folderId, opts)
       const items: Thread[] = []
-      for (const t of page.items) if (await mayRead(t)) items.push(t)
+      for (const t of page.items) if (options.listWithheld || (await mayRead(t))) items.push(t)
       return { items, ...(page.nextPageToken ? { nextPageToken: page.nextPageToken } : {}) }
     },
     async get(id) {

@@ -183,4 +183,12 @@ describe('createFeatures', () => {
     expect(() => createFeatures({ defs: [{ id: 'a', description: '', kind: 'switch', who: 'user', requires: ['b'] }], store: createMemorySettingsStore() })).toThrow(/"b"/)
     expect(() => createFeatures({ defs: [{ id: 'a', description: '', kind: 'switch', who: 'user', requires: ['b'] }, { id: 'b', description: '', kind: 'switch', who: 'user', requires: ['a'] }], store: createMemorySettingsStore() })).toThrow(/circle/)
   })
+
+  it('a budget with a lower limit that is not allowed and no upper limit: any positive number', () => {
+    const cap: FeatureDef = { id: 'cap', description: 'cap', kind: 'budget', default: 0, min: 0, minExclusive: true, who: 'user' }
+    expect(parseFeatureValue(cap, '0')).toMatchObject({ ok: false, reason: '"cap" is above 0, not 0.' })
+    expect(parseFeatureValue(cap, '0.0001')).toEqual({ ok: true, value: 0.0001 })
+    expect(parseFeatureValue(cap, '5000000')).toEqual({ ok: true, value: 5000000 })
+    expect(parseFeatureValue({ ...cap, minExclusive: false, min: 2 }, '1')).toMatchObject({ reason: '"cap" is at least 2, not 1.' })
+  })
 })

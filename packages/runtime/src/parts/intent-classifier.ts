@@ -120,3 +120,202 @@ export function sanitizeTaskDependencies<T extends { id: string; depends_on: str
   })
   return hasDependencyCycle(cleaned) ? cleaned.map((t, i) => ({ ...t, depends_on: i === 0 ? [] : [cleaned[i - 1]!.id] })) : cleaned
 }
+
+// -- declared judgements and the notes that tell the classifier about the session ----------------------------------------------------
+// A classifier answers more than a risk level: whether the message is a trivial question, asks for a reminder, names sub-tasks, matches a plan
+// template, asks about the plan, states or lifts a constraint, and so on. A design lists these fields as data (`JudgementSpec`); this part builds
+// the answer schema from the list, reads the answer by the same rules every time (a flag that does not apply is false, a bad choice is the
+// fallback, a list is trimmed and capped, an index list is bounded, a malformed task is dropped) and gives the careful answer when the call fails.
+
+/** When a judgement counts. Every given condition must hold; otherwise the judgement reads as its not-applicable value (false, an empty list, nothing). */
+export interface JudgementWhen {
+  /** `true`: only while a plan is active; `false`: only while none is. */
+  plan?: boolean
+  /** Only when the risk level is LOW. */
+  low_risk?: boolean
+  /** Only when this other flag (by id) is true. */
+  flag?: string
+  /** Only when this other judgement (by id) is false, empty or absent. */
+  unless?: string
+}
+
+export interface JudgementSpec {
+  id: string
+  kind: 'flag' | 'choice' | 'strings' | 'indices' | 'name' | 'tasks'
+  /** What the model is told this field is (carried in the schema as its description). */
+  help?: string
+  /** An answer without a usable value makes the whole classification unusable. */
+  required?: boolean
+  /** The field is left out of the result when it does not apply, instead of being false or empty. */
+  optional?: boolean
+  when?: JudgementWhen
+  /** `choice`: the allowed values; `name`: the allowed names (the answer may also be null). */
+  choices?: string[]
+  /** `flag`: the value when the answer has none (default false); `choice`: the value for an unusable answer. */
+  fallback?: boolean | string
+  /** `strings`: the most items kept. */
+  limit?: number
+  /** `indices`: the list the numbers point into, a `strings` judgement (its answered length) or a note's list (the length it showed). */
+  of?: string
+}
+
+/** What a judgement is read against. */
+export interface JudgementContext {
+  hasActivePlan: boolean
+  riskLevel: string
+  /** How many items each list shown to the classifier had (`standing_constraints`, `known_fact_keys`). */
+  listed?: Record<string, number>
+}
+
+const TASK_ANSWER = {
+  type: 'object',
+  properties: { id: { type: 'string' }, description: { type: 'string' }, depends_on: { type: 'array', items: { type: 'string' } }, riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] } },
+  required: ['id', 'description', 'depends_on', 'riskLevel'],
+}
+
+/** The `properties` and `required` of the answer schema for the declared judgements. */
+export function judgementSchema(specs: readonly JudgementSpec[]): { properties: Record<string, unknown>; required: string[] } {
+  const properties: Record<string, unknown> = {}
+  for (const s of specs) {
+    const described = s.help ? { description: s.help } : {}
+    if (s.kind === 'flag') properties[s.id] = { type: 'boolean', ...described }
+    else if (s.kind === 'choice') properties[s.id] = { type: 'string', enum: [...(s.choices ?? [])], ...described }
+    else if (s.kind === 'strings') properties[s.id] = { type: 'array', items: { type: 'string' }, ...described }
+    else if (s.kind === 'indices') properties[s.id] = { type: 'array', items: { type: 'integer' }, ...described }
+    else if (s.kind === 'name') properties[s.id] = { type: ['string', 'null'], enum: [...(s.choices ?? []), null], ...described }
+    else properties[s.id] = { type: 'array', items: TASK_ANSWER, ...described }
+  }
+  return { properties, required: specs.filter((s) => s.required).map((s) => s.id) }
+}
+
+/** The judgements of a failed classification: the careful side of each (a flag its fallback, a choice its fallback, lists empty, a name nothing). */
+export function failSafeJudgements(specs: readonly JudgementSpec[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const s of specs) {
+    if (s.optional) continue
+    if (s.kind === 'flag') out[s.id] = typeof s.fallback === 'boolean' ? s.fallback : false
+    else if (s.kind === 'choice') out[s.id] = s.fallback ?? s.choices?.[0] ?? ''
+    else if (s.kind === 'strings' || s.kind === 'indices') out[s.id] = []
+    else out[s.id] = null
+  }
+  return out
+}
+
+const isTaskAnswer = (value: unknown): value is { id: string; description: string; depends_on: string[]; riskLevel: TaskRiskLevel } => {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  return typeof v.id === 'string' && typeof v.description === 'string' && (v.riskLevel === 'LOW' || v.riskLevel === 'MEDIUM' || v.riskLevel === 'HIGH') && Array.isArray(v.depends_on) && v.depends_on.every((d) => typeof d === 'string')
+}
+
+const truthy = (value: unknown): boolean => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== false)
+
+/**
+ * The judgements of one parsed answer, in the order declared (a later one may depend on an earlier one), or `null` when a required one is
+ * missing or of the wrong kind. A malformed optional field degrades to its not-applicable value and never discards the rest.
+ */
+export function readJudgements(parsed: unknown, specs: readonly JudgementSpec[], context: JudgementContext): Record<string, unknown> | null {
+  const raw = (parsed ?? {}) as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const s of specs) {
+    const value = raw[s.id]
+    if (s.required) {
+      const ok = s.kind === 'flag' ? typeof value === 'boolean' : s.kind === 'name' ? value === null || typeof value === 'string' : s.kind === 'choice' ? typeof value === 'string' : true
+      if (!ok) return null
+    }
+    const w = s.when
+    const applies = !w || ((w.plan === undefined || w.plan === context.hasActivePlan) && (!w.low_risk || context.riskLevel === 'LOW') && (w.flag === undefined || out[w.flag] === true) && (w.unless === undefined || !truthy(out[w.unless])))
+    if (s.kind === 'flag') {
+      if (s.optional) {
+        if (applies && typeof value === 'boolean') out[s.id] = value
+      } else out[s.id] = applies && (typeof value === 'boolean' ? value : typeof s.fallback === 'boolean' ? s.fallback : false)
+    } else if (s.kind === 'choice') out[s.id] = readOneOf(value, (s.choices ?? []) as readonly string[], typeof s.fallback === 'string' ? s.fallback : (s.choices?.[0] ?? ''))
+    else if (s.kind === 'strings') out[s.id] = applies ? readTrimmedStrings(value, s.limit ?? 10) : []
+    else if (s.kind === 'indices') {
+      const bound = s.of === undefined ? 0 : Array.isArray(out[s.of]) ? (out[s.of] as unknown[]).length : (context.listed?.[s.of] ?? 0)
+      if (s.optional) {
+        if (applies && Array.isArray(value)) out[s.id] = readIndexList(value, bound)
+      } else out[s.id] = readIndexList(value, bound)
+    } else if (s.kind === 'name') out[s.id] = applies && typeof value === 'string' && (s.choices ?? []).includes(value) ? value : null
+    else {
+      const tasks = Array.isArray(value) ? value.filter(isTaskAnswer) : []
+      const clean = tasks.length > 1 ? sanitizeTaskDependencies(tasks) : null
+      out[s.id] = clean && clean.length > 1 ? clean : null
+    }
+  }
+  return out
+}
+
+/**
+ * One note that tells the classifier something about the session. `plan` says whether a plan is active (`active` / `inactive` text); the lists
+ * show what the session already holds so the answer can point at it: `standing_constraints` (numbered, so a message can lift one by number) and
+ * `known_fact_keys` (`key: text`, so a new value of the same attribute reuses the key). An empty list gives no note. `lead` and `tail` are
+ * the app's own words before and after the list.
+ */
+export interface IntentContextNote {
+  id: string
+  source: 'plan' | 'standing_constraints' | 'known_fact_keys'
+  active?: string
+  inactive?: string
+  lead?: string
+  tail?: string
+}
+
+/** What the notes are rendered from. */
+export interface IntentContextState {
+  hasActivePlan: boolean
+  standingConstraints?: readonly string[]
+  knownFactKeys?: readonly { key: string; text: string }[]
+}
+
+/** How many items each list note shows: what an `indices` judgement is bounded by. */
+export function intentContextCounts(state: IntentContextState): Record<string, number> {
+  return { standing_constraints: state.standingConstraints?.length ?? 0, known_fact_keys: state.knownFactKeys?.length ?? 0 }
+}
+
+/** The text of each note, in order (an empty string for a note with nothing to show). */
+export function renderIntentContext(notes: readonly IntentContextNote[], state: IntentContextState): string[] {
+  return notes.map((n) => {
+    if (n.source === 'plan') return (state.hasActivePlan ? n.active : n.inactive) ?? ''
+    const items = n.source === 'standing_constraints' ? (state.standingConstraints ?? []).map((c, i) => `${i + 1}. ${c}`) : (state.knownFactKeys ?? []).map((k) => `- ${k.key}: ${k.text}`)
+    return items.length === 0 ? '' : `${n.lead ?? ''}${items.join('\n')}${n.tail ?? ''}`
+  })
+}
+
+/** The whole prompt: the system text, then the notes in the shape `buildIntentPrompt` gives (the first note is the context line). */
+export function buildIntentPromptFromNotes(system: string, notes: readonly IntentContextNote[], state: IntentContextState): string {
+  const [context = '', ...rest] = renderIntentContext(notes, state)
+  return buildIntentPrompt(system, context, ...rest)
+}
+
+// -- standing constraints ------------------------------------------------------------------------------------------------------------
+// A rule the person states ("do not use tabs", "keep it under 100 words") can govern the rest of the session. The classifier says which rules
+// the message states, which of them are meant to last and which earlier rules it lifts (by the number it was shown); these functions keep the list.
+
+/** The most standing constraints kept; the oldest drop first. */
+export const MAX_STANDING_CONSTRAINTS = 8
+
+/** The list plus the new ones: trimmed, without repeats (compared in lower case; a restated one moves to the end), the newest last, at most `max`. */
+export function mergeStandingConstraints(existing: readonly string[], incoming: readonly string[], max: number = MAX_STANDING_CONSTRAINTS): string[] {
+  const merged: string[] = []
+  for (const raw of [...existing, ...incoming]) {
+    const text = typeof raw === 'string' ? raw.trim() : ''
+    if (!text) continue
+    const at = merged.findIndex((c) => c.toLowerCase() === text.toLowerCase())
+    if (at >= 0) merged.splice(at, 1)
+    merged.push(text)
+  }
+  return merged.slice(-max)
+}
+
+/**
+ * The list after one message: first the rules it lifts (1-based positions in the list as it was shown), then the rules it states that are meant
+ * to last (`lasting`, 1-based positions in `stated`; absent means every stated rule lasts). Lifting goes first so a rule restated in the same
+ * message survives. `null` when nothing changed, so a caller writes only on a change.
+ */
+export function applyConstraintJudgements(current: readonly string[], judged: { stated?: readonly string[]; lasting?: readonly number[]; lifted?: readonly number[] }, max: number = MAX_STANDING_CONSTRAINTS): string[] | null {
+  let next = [...current]
+  if (judged.lifted && judged.lifted.length > 0) next = next.filter((_, i) => !judged.lifted!.includes(i + 1))
+  const stated = judged.stated ?? []
+  if (stated.length > 0) next = mergeStandingConstraints(next, judged.lasting ? stated.filter((_, i) => judged.lasting!.includes(i + 1)) : stated, max)
+  return next.length === current.length && next.every((c, i) => c === current[i]) ? null : next
+}

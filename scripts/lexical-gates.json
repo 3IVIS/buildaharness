@@ -688,6 +688,16 @@
       "class": "A"
     },
     {
+      "id": "id-migration-old-shape",
+      "file": "packages/runtime/src/parts/id-migration.ts",
+      "line": 24,
+      "decides": "recognises a stored record id of the old shape (a prefix followed by digits) so it can be renamed",
+      "inputs": null,
+      "batch": null,
+      "rationale": "identifier syntax of stored records, not natural language; nothing about the meaning of any text is decided",
+      "class": "A"
+    },
+    {
       "id": "mail-imap-transport-errors",
       "file": "packages/aielia/src/email/providers/tauri-imap-transport.ts",
       "line": 22,
@@ -774,6 +784,7 @@
     "packages/runtime/src/mail/providers/imap-mime.ts": 3,
     "packages/runtime/src/mail/providers/imap-wire.ts": 1,
     "packages/runtime/src/parts/redact.ts": 2,
+    "packages/runtime/src/parts/id-migration.ts": 1,
     "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2,
     "packages/aielia/src/email/imap-sign-in.ts": 1,
     "packages/runtime/src/mail/mail-senders.ts": 1,

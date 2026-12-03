@@ -16,15 +16,20 @@ function config(d: AppDesign): string {
     files: t.files,
     keys: t.keys,
     sectionsFromHeadings: t.sections !== undefined,
+    idMigrations: (t.id_migrations ?? []).map((m) => ({ list: m.list, prefix: m.prefix, id: m.id, follow: m.follow ?? [] })),
+    passages: t.passages ? { list: t.passages.list, field: t.passages.field, file: t.passages.file, ...(t.passages.needs_file_when !== undefined ? { needsFileWhen: t.passages.needs_file_when } : {}) } : null,
+    follow: t.follow ? { ...(t.follow.claims ? { claims: { list: t.follow.claims.list, quoteField: t.follow.claims.quote_field, positionField: t.follow.claims.position_field, ...(t.follow.claims.kept_field !== undefined ? { keptField: t.follow.claims.kept_field } : {}) } } : {}), ...(t.follow.links ? { links: { list: t.follow.links.list, originField: t.follow.links.origin_field, proposed: t.follow.links.proposed, sectionType: t.follow.links.section_type } } : {}) } : null,
     commentIdTemplate: t.comments.id,
     commentOrigin: t.comments.origin,
     suggestionIdPrefix: t.suggestions.id_prefix,
     suggestionNoun: t.suggestions.noun,
+    marksUsed: t.suggestions.marks_used ? { list: t.suggestions.marks_used.list, idsField: t.suggestions.marks_used.ids_field, stateField: t.suggestions.marks_used.state_field, state: t.suggestions.marks_used.state, ...(t.suggestions.marks_used.section_field !== undefined ? { sectionField: t.suggestions.marks_used.section_field } : {}) } : null,
     snapshots: {
       kinds: t.snapshots.kinds,
       retention: t.snapshots.retention.map((r) => ({ kind: r.kind, ...(r.label !== undefined ? { label: r.label } : {}), ...(r.not_label !== undefined ? { notLabel: r.not_label } : {}), max: r.max })),
       labels: { saved: t.snapshots.labels.saved, beforeLargeChange: t.snapshots.labels.before_large_change, beforeAccept: t.snapshots.labels.before_accept, beforeRestore: t.snapshots.labels.before_restore },
       readiness: t.snapshots.readiness,
+      historyChange: t.snapshots.history_change === true,
       restoreFeature: t.snapshots.restore_feature,
       publishedStatus: t.snapshots.published_status,
       keepOnRestore: t.snapshots.keep_on_restore,
@@ -44,15 +49,20 @@ export interface TextsConfig {
   files: { text: string; meta: string; versions: string }
   keys: Record<string, string[]>
   sectionsFromHeadings: boolean
+  idMigrations: { list: string; prefix: string; id: string; follow: { list: string; field: string }[] }[]
+  passages: { list: string; field: string; file: string; needsFileWhen?: string } | null
+  follow: { claims?: { list: string; quoteField: string; positionField: string; keptField?: string }; links?: { list: string; originField: string; proposed: string; sectionType: string } } | null
   commentIdTemplate: string
   commentOrigin: string
   suggestionIdPrefix: string
   suggestionNoun: string
+  marksUsed: { list: string; idsField: string; stateField: string; state: string; sectionField?: string } | null
   snapshots: {
     kinds: string[]
     retention: { kind: string; label?: string; notLabel?: string; max: number }[]
     labels: { saved: string; beforeLargeChange: string; beforeAccept: string; beforeRestore: string }
-    readiness: { key: string; count: 0 | { in: string; where: string; equals: string } }[]
+    readiness: { key: string; count: 0 | { in: string; where: string; equals: string } | { claims: 'unsourced' | 'doubtful' } }[]
+    historyChange: boolean
     restoreFeature: string
     publishedStatus: string
     keepOnRestore: string[]
@@ -103,6 +113,7 @@ export interface TextSuggestion {
   sectionIds?: string[]
   state: ProposalState
   createdAt: string
+  [key: string]: unknown
 }
 
 /** What a text keeps besides its words. The fields the design's keys do not name (claims, sources, links, ideas ...) are carried as they were read. */
@@ -193,6 +204,8 @@ const metaFormat = defineFormat<TextMeta>({
       return { success: true as const, data: ordered(work, 'meta') as TextMeta }
     },
   },
+  // ids of an old form are given the new one when a text is read, inside the same format version (\`parts.id_migration\`)
+  settle: TEXTS.idMigrations.map((m) => (meta: TextMeta): TextMeta => migrateIds(meta, { list: m.list, prefix: m.prefix, make: (n, id) => fill(m.id, { n, id }), follow: m.follow })),
   keepUnknown: false,
   olderWithoutStep: 'accept',
 })
@@ -201,9 +214,24 @@ const versionPath = (n: number): string => fill(TEXTS.files.versions, { n: Strin
 const versionParts = TEXTS.files.versions.split('{n}')
 const isVersionPath = (path: string): boolean => path.startsWith(versionParts[0] ?? '') && path.endsWith(versionParts[1] ?? '')
 
+const passagePath = (id: string): string => fill((TEXTS.passages as { file: string }).file, { id })
+
 /** The files of a text. */
 export function serializeText(bundle: TextBundle): TextFolder {
-  const folder: TextFolder = { [TEXTS.files.text]: bundle.markdown, [TEXTS.files.meta]: JSON.stringify(bundle.meta, null, 2) }
+  const folder: TextFolder = { [TEXTS.files.text]: bundle.markdown }
+  let meta = bundle.meta
+  const passages = TEXTS.passages
+  if (passages) {
+    // a stored passage is kept in a file of its own, out of the metadata
+    const sources = (Array.isArray(meta[passages.list]) ? meta[passages.list] : []) as Record<string, unknown>[]
+    const lean = sources.map((s) => {
+      if (s[passages.field] !== undefined) folder[passagePath(String(s['id']))] = s[passages.field] as string
+      const { [passages.field]: _passage, ...rest } = s
+      return rest
+    })
+    meta = { ...meta, [passages.list]: lean }
+  }
+  folder[TEXTS.files.meta] = JSON.stringify(meta, null, 2)
   bundle.snapshots.forEach((snapshot, i) => {
     folder[versionPath(i + 1)] = JSON.stringify(snapshot)
   })
@@ -223,6 +251,23 @@ export function loadText(folder: TextFolder): TextLoad {
   }
   const read = metaFormat.read(raw)
   if (!read.ok) return { ok: false, reason: read.reason }
+  let meta = read.value
+  const passages = TEXTS.passages
+  if (passages) {
+    // every source that had a passage when saved must have its file: a missing one is reported, not skipped
+    const missing: string[] = []
+    const sources = ((Array.isArray(meta[passages.list]) ? meta[passages.list] : []) as Record<string, unknown>[]).map((s) => {
+      if (passages.needsFileWhen === undefined || s[passages.needsFileWhen] === undefined) return s
+      const passage = folder[passagePath(String(s['id']))]
+      if (typeof passage !== 'string') {
+        missing.push(passagePath(String(s['id'])))
+        return s
+      }
+      return { ...s, [passages.field]: passage }
+    })
+    if (missing.length > 0) return { ok: false, reason: 'Stored source passages are missing: ' + missing.join(', ') + '.' }
+    meta = { ...meta, [passages.list]: sources }
+  }
   const snapshots: TextSnapshot[] = []
   for (const path of Object.keys(folder).filter(isVersionPath).sort()) {
     let parsed: unknown
@@ -237,7 +282,7 @@ export function loadText(folder: TextFolder): TextLoad {
     if (!inner.ok) return { ok: false, reason: path + ': ' + inner.reason }
     snapshots.push(orderedSnapshot(s, inner.value))
   }
-  return { ok: true, bundle: { markdown: folder[TEXTS.files.text] as string, meta: read.value, snapshots } }
+  return { ok: true, bundle: { markdown: folder[TEXTS.files.text] as string, meta, snapshots } }
 }
 
 export interface TextRef {
@@ -296,81 +341,27 @@ export function createTextStore(memory: MemoryAdapter): TextStore {
 
 // -- sections: the headings of the text -------------------------------------------------------------------------------------
 
-interface Heading {
-  heading: string
-  level: number
-  start: number
-  end: number
-}
-
-/** ATX headings outside fenced code; text before the first heading becomes a level-0 section when it is not blank. */
-function parseHeadings(markdown: string): Heading[] {
-  const found: Heading[] = []
-  let offset = 0
-  let fence: string | null = null
-  for (const line of markdown.split('\n')) {
-    const fenceMatch = /^\s{0,3}(\x60{3,}|~{3,})/.exec(line)
-    if (fenceMatch) {
-      const mark = (fenceMatch[1] as string)[0] as string
-      if (fence === null) fence = mark
-      else if (mark === fence) fence = null
-    } else if (fence === null) {
-      const h = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line)
-      if (h) found.push({ heading: (h[2] as string).trim(), level: (h[1] as string).length, start: offset, end: markdown.length })
-    }
-    offset += line.length + 1
-  }
-  for (let i = 0; i < found.length; i++) (found[i] as Heading).end = i + 1 < found.length ? (found[i + 1] as Heading).start : markdown.length
-  const firstStart = found[0]?.start ?? markdown.length
-  if (markdown.slice(0, firstStart).trim()) found.unshift({ heading: '', level: 0, start: 0, end: firstStart })
-  return found
-}
-
-/** The sections of a text now, keeping the id of a section whose heading is unchanged, or the one heading that was renamed in an otherwise unchanged outline. */
+/** The sections of a text now (the shared \`reconcileHeadingSections\` part): an id is kept for a heading that is unchanged, or the one heading that was renamed. */
 function sectionsOf(previous: readonly TextSection[], markdown: string): TextSection[] {
   if (!TEXTS.sectionsFromHeadings) return previous as TextSection[]
-  const parsed = parseHeadings(markdown)
-  const taken = new Set(previous.map((s) => s.id))
-  const assigned: (TextSection | undefined)[] = new Array<TextSection | undefined>(parsed.length).fill(undefined)
-  const used = new Set<string>()
-  parsed.forEach((p, i) => {
-    const hit = previous.find((s) => !used.has(s.id) && s.heading === p.heading && s.level === p.level)
-    if (hit) {
-      assigned[i] = hit
-      used.add(hit.id)
-    }
-  })
-  const freeNew = parsed.map((_, i) => i).filter((i) => !assigned[i])
-  const freeOld = previous.filter((s) => !used.has(s.id)).sort((a, b) => a.order - b.order)
-  if (freeNew.length === 1 && freeOld.length === 1) {
-    assigned[freeNew[0] as number] = freeOld[0]
-    used.add((freeOld[0] as TextSection).id)
-  }
-  const sections: TextSection[] = parsed.map((p, i) => {
-    const prev = assigned[i]
-    let id: string
-    if (prev) id = prev.id
-    else {
-      let n = taken.size + 1
-      while (taken.has('s' + n)) n++
-      id = 's' + n
-      taken.add(id)
-    }
-    return { id, heading: p.heading, level: p.level, order: i, purpose: prev?.purpose, span: { start: p.start, end: p.end }, review: prev?.review ?? { state: 'clean' } }
-  })
-  sections.forEach((s, i) => {
-    for (let j = i - 1; j >= 0; j--) {
-      const above = sections[j] as TextSection
-      if (above.level < s.level && above.level > 0) {
-        s.parentId = above.id
-        break
-      }
-    }
-  })
-  return sections
+  return reconcileHeadingSections<TextSection>(previous, markdown, { freshReview: { state: 'clean' } }).sections
 }
 
-const titleOf = (sections: readonly TextSection[]): string | undefined => (TEXTS.sectionsFromHeadings ? sections.find((x) => x.level === 1 && x.heading.trim() !== '')?.heading.trim() : undefined)
+/** The records that quote the text and the links follow the words (the shared \`parts.quoted_records\`): no model. */
+function followText(meta: TextMeta, changedSections: readonly string[], markdown: string): TextMeta {
+  const f = TEXTS.follow
+  if (!f) return meta
+  let out = meta
+  const linksOf = (m: TextMeta): never => (Array.isArray(m[f.links?.list ?? '']) ? m[f.links?.list ?? ''] : []) as never
+  if (f.links) out = { ...out, [f.links.list]: dropStaleProposedLinks(linksOf(out), changedSections, { originField: f.links.originField, proposed: f.links.proposed, sectionType: f.links.sectionType }) }
+  if (f.claims) {
+    const followed = followQuotedRecords((Array.isArray(out[f.claims.list]) ? out[f.claims.list] : []) as { id: string }[], markdown, { quoteField: f.claims.quoteField, positionField: f.claims.positionField, keptField: f.claims.keptField })
+    out = { ...out, [f.claims.list]: followed.records, ...(f.links ? { [f.links.list]: dropLinksTo(linksOf(out), followed.gone) } : {}) }
+  }
+  return out
+}
+
+const titleOf = (sections: readonly TextSection[]): string | undefined => (TEXTS.sectionsFromHeadings ? titleFromSections(sections) : undefined)
 
 // -- snapshots ---------------------------------------------------------------------------------------------------------
 
@@ -381,7 +372,10 @@ function readinessOf(meta: TextMeta): Record<string, number> {
   const out: Record<string, number> = {}
   for (const r of TEXTS.snapshots.readiness) {
     if (r.count === 0) out[r.key] = 0
-    else {
+    else if ('claims' in r.count) {
+      const counts = claimReadiness((meta['claims'] ?? []) as never, (meta['sources'] ?? []) as never)
+      out[r.key] = r.count.claims === 'unsourced' ? counts.unsourced : counts.doubtful
+    } else {
       const list = meta[r.count.in]
       const where = r.count.where
       const equals = r.count.equals
@@ -447,6 +441,8 @@ export interface ProposeInput {
   reason: string
   by: string
   model?: string
+  /** Ids of the material (the design's marks_used) the suggestion writes in. */
+  ideaIds?: string[]
   commentIds?: string[]
   sectionIds?: string[]
   /** Look for the quote from here on, so the first of several equal passages is not always the one meant. */
@@ -459,6 +455,8 @@ export interface HistoryRow {
   label?: string
   at: string
   readiness: Record<string, number>
+  /** What changed since the version before (only when the design says so). */
+  change?: VersionChangeSummary
 }
 
 /** What a restore shows a person to approve: the version and a fingerprint bound to it and to the text it will replace. */
@@ -486,7 +484,8 @@ export function createTexts(ports: TextsPorts) {
   async function setText(id: string, markdown: string): Promise<TextBundle> {
     const before = await need(id)
     const sections = sectionsOf(before.meta.sections, markdown)
-    const meta = refreshComments(refreshSuggestions({ ...before.meta, sections, title: titleOf(sections) ?? before.meta.title }, markdown), markdown)
+    const changed = TEXTS.sectionsFromHeadings ? changedSectionIds({ markdown: before.markdown, sections: before.meta.sections }, { markdown, sections }) : []
+    const meta = followText(refreshComments(refreshSuggestions({ ...before.meta, sections, title: titleOf(sections) ?? before.meta.title }, markdown), markdown), changed, markdown)
     const snapshots = isLargeChange(before.markdown, markdown) ? addSnapshot(before.snapshots, snapshotOf(SAVED, before.markdown, before.meta, now(), TEXTS.snapshots.labels.beforeLargeChange), retention()) : before.snapshots
     const bundle: TextBundle = { ...before, markdown, meta, snapshots }
     await store.save(id, bundle)
@@ -533,6 +532,7 @@ export function createTexts(ports: TextsPorts) {
           reason: input.reason,
           proposedBy: input.by,
           ...(input.model ? { model: input.model } : {}),
+          ...(TEXTS.marksUsed && input.ideaIds && input.ideaIds.length > 0 ? { [TEXTS.marksUsed.idsField]: input.ideaIds } : {}),
           ...(input.commentIds && input.commentIds.length > 0 ? { commentIds: input.commentIds } : {}),
           ...(input.sectionIds && input.sectionIds.length > 0 ? { sectionIds: input.sectionIds } : {}),
           state: 'pending',
@@ -553,7 +553,12 @@ export function createTexts(ports: TextsPorts) {
       // what the suggestion was written to fix is closed by accepting it
       const comments = b.meta.comments.map((c) => (s.commentIds?.includes(c.id) && c.state === 'open' ? { ...c, state: 'addressed', suggestionId: s.id } : c))
       const sections = b.meta.sections.map((sec) => (s.sectionIds?.includes(sec.id) && sec.review.state === 'needs_review' ? { ...sec, review: { state: 'clean', setBy: 'writer' } } : sec))
-      const meta: TextMeta = { ...b.meta, suggestions: r.list, comments, sections }
+      // the material the suggestion wrote in is marked used, with the section that held its place
+      const used = TEXTS.marksUsed
+      const written = used
+        ? { [used.list]: markItemsUsed((b.meta[used.list] ?? []) as { id: string }[], s[used.idsField] as string[] | undefined, { stateField: used.stateField, state: used.state, ...(used.sectionField ? { whereField: used.sectionField, where: sectionAt(b.meta.sections, r.at)?.id } : {}) }) }
+        : {}
+      const meta: TextMeta = { ...b.meta, suggestions: r.list, ...written, comments, sections }
       const snapshots = addSnapshot(b.snapshots, snapshotOf(SAVED, b.markdown, b.meta, now(), TEXTS.snapshots.labels.beforeAccept), retention())
       await store.save(id, { ...b, meta, snapshots })
       return { ok: true, bundle: await setText(id, r.text) }
@@ -611,7 +616,16 @@ export function createTexts(ports: TextsPorts) {
     /** Every version, newest first. */
     async history(id: string): Promise<HistoryRow[]> {
       const b = await need(id)
-      return b.snapshots.map((s, index) => ({ index, kind: s.kind, label: s.label, at: s.at, readiness: s.readiness })).reverse()
+      return b.snapshots
+        .map((s, index) => ({
+          index,
+          kind: s.kind,
+          label: s.label,
+          at: s.at,
+          readiness: s.readiness,
+          ...(TEXTS.snapshots.historyChange ? { change: summarizeVersionChange(index === 0 ? undefined : (b.snapshots[index - 1] as unknown as VersionChangeSide), s as unknown as VersionChangeSide) } : {}),
+        }))
+        .reverse()
     },
 
     async getVersion(id: string, index: number): Promise<TextSnapshot> {
@@ -689,10 +703,10 @@ export function textsFile(d: AppDesign, header: string): string {
   // the generated code writes a backtick-free, ${}-free body; the two doc comments above escape nothing
   const body = code.replace(/\\`/g, '`')
   return assemble(header, body, [
-    value(RT, 'addSnapshot'), value(RT, 'createFeatures'), value(RT, 'defineFormat'), value(RT, 'editProposal'), value(RT, 'freezeDeep'), value(RT, 'acceptProposal'),
-    value(RT, 'isLargeChange'), value(RT, 'proposeReplacement'), value(RT, 'refreshAnchors'), value(RT, 'refreshProposals'), value(RT, 'rejectProposal'), value(RT, 'relabelSnapshot'),
-    value(RT, 'restoreApproved'), value(RT, 'restoreVersion'), value(RT, 'serializeByKey'), value(RT, 'stageRestore'), value(RT, 'textUnitAt'),
-    type(RT, 'MemoryAdapter'), type(RT, 'SettingsStore'), type(RT, 'Features'), type(RT, 'FeatureDef'), type(RT, 'ProposalMessages'), type(RT, 'ProposalState'), type(RT, 'RetentionRule'), type(RT, 'StagedRestore'),
+    value(RT, 'addSnapshot'), value(RT, 'changedSectionIds'), value(RT, 'dropLinksTo'), value(RT, 'dropStaleProposedLinks'), value(RT, 'followQuotedRecords'), value(RT, 'claimReadiness'), value(RT, 'summarizeVersionChange'), value(RT, 'createFeatures'), value(RT, 'defineFormat'), value(RT, 'editProposal'), value(RT, 'freezeDeep'), value(RT, 'acceptProposal'),
+    value(RT, 'isLargeChange'), value(RT, 'markItemsUsed'), value(RT, 'sectionAt'), value(RT, 'migrateIds'), value(RT, 'proposeReplacement'), value(RT, 'reconcileHeadingSections'), value(RT, 'refreshAnchors'), value(RT, 'refreshProposals'), value(RT, 'rejectProposal'), value(RT, 'relabelSnapshot'),
+    value(RT, 'restoreApproved'), value(RT, 'restoreVersion'), value(RT, 'serializeByKey'), value(RT, 'stageRestore'), value(RT, 'textUnitAt'), value(RT, 'titleFromSections'),
+    type(RT, 'MemoryAdapter'), type(RT, 'SettingsStore'), type(RT, 'Features'), type(RT, 'FeatureDef'), type(RT, 'ProposalMessages'), type(RT, 'ProposalState'), type(RT, 'RetentionRule'), type(RT, 'StagedRestore'), type(RT, 'VersionChangeSide'), type(RT, 'VersionChangeSummary'),
     value('./features.js', 'FEATURES'),
   ])
 }

@@ -17,12 +17,15 @@ const literal = (f: DesignFeature): string => {
   if (f.choices) parts.push(`choices: [${f.choices.map(str).join(', ')}]`)
   if (f.min !== undefined) parts.push(`min: ${f.min}`)
   if (f.max !== undefined) parts.push(`max: ${f.max}`)
+  if (f.min_exclusive) parts.push('minExclusive: true')
   if (f.integer) parts.push('integer: true')
   parts.push(`who: ${str(f.who)}`)
   if (f.requires?.length) parts.push(`requires: [${f.requires.map(str).join(', ')}]`)
   if (f.caution) parts.push(`caution: ${str(f.caution)}`)
   if (f.locked) parts.push('locked: true')
   if (f.env) parts.push(`env: ${str(f.env)}`)
+  if (f.requires_policy === 'warn') parts.push('requiresWarn: true')
+  if (f.follows) parts.push(`follows: ${str(f.follows)}`)
   return `{ ${parts.join(', ')} },`
 }
 
@@ -129,12 +132,16 @@ export function featuresReadme(m: Model, actions: ActionCode[]): string[] {
   lines.push('```', 'node dist/main.js features list', 'node dist/main.js features on <id>', 'node dist/main.js features off <id>', 'node dist/main.js features set <id> <value>', 'node dist/main.js features reset [id]', '```', '')
   lines.push(row(['feature', 'kind', 'default', 'who', 'environment variable', 'needs', 'what it is']), row(['---', '---', '---', '---', '---', '---', '---']))
   for (const f of m.features) {
-    const kind = f.kind === 'mode' ? `mode: ${(f.choices ?? []).join(' / ')}` : f.kind === 'budget' ? `number ${f.min} to ${f.max}${f.integer ? ', whole' : ''}` : 'switch'
+    const kind = f.kind === 'mode' ? `mode: ${(f.choices ?? []).join(' / ')}` : f.kind === 'budget' ? `${f.max === undefined ? `number above ${f.min}` : `number ${f.min} to ${f.max}`}${f.integer ? ', whole' : ''}` : 'switch'
     const fallback = f.default === undefined ? 'off' : typeof f.default === 'boolean' ? (f.default ? 'on' : 'off') : String(f.default)
     lines.push(row([`\`${f.id}\`${f.locked ? ' (locked)' : ''}`, kind, fallback, f.who === 'operator' ? 'operator' : 'user', f.env ? `\`${f.env}\`` : '', (f.requires ?? []).map((r) => `\`${r}\``).join(', '), `${f.description}${f.caution ? ` Caution: ${f.caution}` : ''}`]))
   }
   lines.push('')
   lines.push('An operator feature can be changed only through its environment variable; a locked one never. A feature that needs another switch cannot be turned on while that one is off. A choice is saved in the app\'s settings store (`~/.buildaharness/' + m.d.identity.id + '/data/settings.json`), under the key `features`.', '')
+  const warns = m.features.filter((f) => f.requires_policy === 'warn')
+  if (warns.length) lines.push(`A feature that says \`requires_policy: warn\` (${warns.map((f) => `\`${f.id}\``).join(', ')}) keeps its value while a switch it needs is off, and the listing says it does nothing.`, '')
+  const followers = m.features.filter((f) => f.follows)
+  if (followers.length) lines.push(`A feature that follows another (${followers.map((f) => `\`${f.id}\` follows \`${f.follows}\``).join(', ')}) has no switch of its own: it is on exactly when that one is.`, '')
   const gated = actions.filter((a) => neededFeatures(m, a.name).length)
   if (gated.length) {
     lines.push('Actions that need a feature refuse, with the reason, while it is off:', '')
@@ -147,12 +154,13 @@ export function featuresReadme(m: Model, actions: ActionCode[]): string[] {
 
 // -- generated tests -----------------------------------------------------------------------------------------------------------
 
-const plain = (f: DesignFeature): boolean => f.who === 'user' && !f.locked && !f.requires?.length
+const plain = (f: DesignFeature): boolean => f.who === 'user' && !f.locked && !f.requires?.length && !f.follows
 const defaultOf = (f: DesignFeature): string | number | boolean => (f.default !== undefined ? f.default : f.kind === 'switch' ? false : (f.choices?.[0] ?? f.min ?? 0))
 /** A value, as typed, that differs from the feature's default. */
 const otherValue = (f: DesignFeature): string => {
   if (f.kind === 'switch') return defaultOf(f) === true ? 'off' : 'on'
   if (f.kind === 'mode') return f.choices!.find((c) => c !== defaultOf(f)) ?? f.choices![0]!
+  if (f.max === undefined) return String(Number(defaultOf(f)) + 1)
   return String(defaultOf(f) === f.max ? f.min : f.max)
 }
 
@@ -162,8 +170,8 @@ export function featuresCliTests(m: Model): string[] {
   const all = m.features
   const free = all.find((f) => plain(f) && !f.env)
   const locked = all.find((f) => f.locked)
-  const pinned = all.find((f) => f.env && !f.locked && f.kind === 'switch' && !f.requires?.length)
-  const needing = all.find((f) => f.kind === 'switch' && f.who === 'user' && !f.locked && !f.env && defaultOf(f) !== true && f.requires?.length === 1 && all.find((r) => r.id === f.requires![0])!.kind === 'switch' && plain(all.find((r) => r.id === f.requires![0])!) && !all.find((r) => r.id === f.requires![0])!.env && defaultOf(all.find((r) => r.id === f.requires![0])!) !== true)
+  const pinned = all.find((f) => f.env && !f.locked && f.kind === 'switch' && !f.requires?.length && !f.follows)
+  const needing = all.find((f) => f.kind === 'switch' && f.who === 'user' && !f.locked && !f.follows && f.requires_policy !== 'warn' && !f.env && defaultOf(f) !== true && f.requires?.length === 1 && all.find((r) => r.id === f.requires![0])!.kind === 'switch' && plain(all.find((r) => r.id === f.requires![0])!) && !all.find((r) => r.id === f.requires![0])!.env && defaultOf(all.find((r) => r.id === f.requires![0])!) !== true)
   out.push('', "  it('lists the features, and refuses what the design does not let a person change', async () => {")
   out.push('    const list = await cli([' + "'features', 'list'" + '])', '    expect(list.code).toBe(0)')
   for (const f of all) out.push(`    expect(list.out).toContain(${str(f.id)})`)
@@ -191,7 +199,7 @@ export function featuresCliTests(m: Model): string[] {
       ...(defaultOf(pinned) === true ? [] : [`    expect((await cli(['features', 'list'], { ${prop(pinned.env!)}: 'maybe' })).out).toMatch(/${pinned.id.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\s+off\\s+\\(pinned;/)`]),
     )
   }
-  const operator = all.find((f) => f.who === 'operator' && !f.locked)
+  const operator = all.find((f) => f.who === 'operator' && !f.locked && !f.follows)
   if (operator) {
     out.push(`    const operator = await cli(['features', 'set', ${str(operator.id)}, ${str(otherValue(operator))}])`, '    expect(operator.code).toBe(2)', `    expect(operator.out).toContain(${str(operator.env ?? '')})`)
   }

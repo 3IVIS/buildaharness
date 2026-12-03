@@ -4,7 +4,8 @@
 // racing and counting. Browser-safe: no node imports.
 import { raceAbort, TurnAbortedError, type AbortGate } from '../stop'
 import { addUsage } from './turn-sequencer'
-import type { TokenUsage } from '../llm-client'
+import { askModel } from './ask-model'
+import type { ChatMessage, ILLMClient, TokenUsage } from '../llm-client'
 
 /** The answer of a ceiling check: the turn may start, or it may not and why. */
 export interface TurnAdmission {
@@ -142,4 +143,95 @@ export function sumUsage(parts: (TokenUsage | undefined)[]): TokenUsage | undefi
 /** A guard for one app's turns; `graceMs` is how long a turn waits for stopped work (default `STOPPED_TURN_GRACE_MS`). */
 export function createTurnGuard(graceMs: number = STOPPED_TURN_GRACE_MS): TurnGuard {
   return new TurnGuard(graceMs)
+}
+
+// -- the gate on a message, before anything runs ------------------------------------------------------------------------------------
+// A message that is risky enough waits for a person's yes. The decision is made from the risk level and a few flags, never from the model's own
+// word that approval is needed; a failed classification (unknown risk) waits too. "Don't ask again" covers only the exact thing a person said yes
+// to, is kept in memory only, and is never offered for a risk that could not be assessed. An unclear request is asked about before it is held.
+
+export type MessageGateDecision = 'ALLOW' | 'REQUIRE_APPROVAL'
+
+/** Whether a message waits for a person: an unknown or high risk does, so does a request for several reminders at once. */
+export function evaluateMessageGate(input: { riskLevel: string; isBulkReminderRequest?: boolean }): { decision: MessageGateDecision; reason: string } {
+  if (input.riskLevel === 'UNKNOWN') return { decision: 'REQUIRE_APPROVAL', reason: 'risk classification failed (fail-safe UNKNOWN): requiring approval rather than assuming safety' }
+  if (input.riskLevel === 'HIGH') return { decision: 'REQUIRE_APPROVAL', reason: 'message-level risk classified HIGH' }
+  if (input.isBulkReminderRequest === true) return { decision: 'REQUIRE_APPROVAL', reason: 'request looks like more than one reminder created in a single turn' }
+  return { decision: 'ALLOW', reason: 'no message-level signal requires approval' }
+}
+
+/** Whether "don't ask again" may cover this gate: not when the request could not be assessed at all. */
+export function canRememberApproval(riskLevel: string | undefined): boolean {
+  return riskLevel !== undefined && riskLevel !== 'UNKNOWN'
+}
+
+/** What one "yes, don't ask again" covers. */
+export interface ApprovalScope {
+  kind: string
+  target: string
+}
+
+/** The scope of a message-level gate: this exact message (trimmed, case folded) at this risk level; none for an empty message. */
+export function scopeOfMessage(riskLevel: string, message: string): ApprovalScope | undefined {
+  const text = message.trim().toLowerCase()
+  return text ? { kind: 'message', target: JSON.stringify([riskLevel, text]) } : undefined
+}
+
+/** The "don't ask again" answers given so far, held in memory only. */
+export class ApprovalMemory {
+  private readonly scopes = new Set<string>()
+  private static key(scope: ApprovalScope): string {
+    return `${scope.kind}\u0000${scope.target}`
+  }
+  remember(scope: ApprovalScope | undefined): void {
+    if (scope) this.scopes.add(ApprovalMemory.key(scope))
+  }
+  covers(scope: ApprovalScope | undefined): boolean {
+    return scope !== undefined && this.scopes.has(ApprovalMemory.key(scope))
+  }
+  clear(): void {
+    this.scopes.clear()
+  }
+  get size(): number {
+    return this.scopes.size
+  }
+}
+
+/** The answer of the check for an unclear request: whether it is, and the one question to ask when it is. */
+export interface AmbiguityCheck {
+  ambiguous: boolean
+  question: string
+}
+
+const AMBIGUITY_SCHEMA = { type: 'object', properties: { ambiguous: { type: 'boolean' }, question: { type: 'string' } }, required: ['ambiguous', 'question'], additionalProperties: false }
+
+/** The latest turns of the conversation that the check is shown. */
+export const AMBIGUITY_CONTEXT_TURNS = 4
+
+/**
+ * One bounded model call: does the request fully determine what to do? `prompt` is the app's wording of that question. It fails open (not
+ * ambiguous): holding a request for approval stays the safety net, so a failed check never blocks a clear request. A verdict of "ambiguous"
+ * with no question cannot be acted on and counts as not ambiguous.
+ */
+export async function checkAmbiguity(params: { client: ILLMClient; prompt: string; message: string; recent?: readonly ChatMessage[]; contextTurns?: number; model?: string; onUsage?: (usage: TokenUsage) => void }): Promise<AmbiguityCheck> {
+  const notAmbiguous: AmbiguityCheck = { ambiguous: false, question: '' }
+  const context = (params.recent ?? [])
+    .slice(-(params.contextTurns ?? AMBIGUITY_CONTEXT_TURNS))
+    .map((m) => `${m.role}: ${typeof m.content === 'string' ? m.content : ''}`)
+    .join('\n')
+  return askModel<AmbiguityCheck>({
+    client: params.client,
+    system: params.prompt,
+    input: `${context ? `Recent conversation:\n${context}\n\n` : ''}Current request:\n${params.message}`,
+    schema: AMBIGUITY_SCHEMA,
+    model: params.model,
+    onUsage: params.onUsage,
+    read: (parsed) => {
+      const p = parsed as { ambiguous?: unknown; question?: unknown } | null
+      if (typeof p?.ambiguous !== 'boolean') return undefined
+      const question = typeof p.question === 'string' ? p.question.trim() : ''
+      return p.ambiguous && question === '' ? notAmbiguous : { ambiguous: p.ambiguous, question }
+    },
+    onUnusable: { failOpen: () => notAmbiguous },
+  })
 }

@@ -55,6 +55,20 @@ describe('features in a design', () => {
     expectIssue(check((d) => (d.features[1].min = 1)), 'features[1].min', 'only a budget')
   })
 
+  it('a budget may leave its upper limit open, and may refuse its lower limit itself', () => {
+    const open = (d: any): void => {
+      delete d.features[3].max
+      d.features[3].no_max = true
+    }
+    expect(check(open)).toEqual([])
+    expectIssue(check((d) => { open(d); d.features[3].max = 9 }), 'features[3].max', 'no_max')
+    expectIssue(check((d) => (d.features[1].no_max = true)), 'features[1].no_max', 'only a budget')
+    expectIssue(check((d) => (d.features[1].min_exclusive = true)), 'features[1].min_exclusive', 'only a budget')
+    // the default may be the lower limit itself: it then means "not set"
+    expect(check((d) => { d.features[3].min_exclusive = true; d.features[3].default = d.features[3].min })).toEqual([])
+    expectIssue(check((d) => { d.features[3].min_exclusive = true; d.features[3].max = d.features[3].min }), 'features[3].min', 'not below max')
+  })
+
   it('refuse a locked feature without a default, or one that is pinned or has a requirement', () => {
     expectIssue(check((d) => delete d.features[4].default), 'features[4].default', 'locked')
     expectIssue(check((d) => (d.features[4].env = 'DOCTRIAGE_X')), 'features[4].env', 'locked')

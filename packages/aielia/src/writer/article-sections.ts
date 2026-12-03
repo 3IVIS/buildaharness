@@ -1,4 +1,4 @@
-import { parseHeadings } from '@buildaharness/runtime'
+import { parseHeadings, reconcileHeadingSections } from '@buildaharness/runtime'
 import type { Section } from './article-model.js'
 
 /**
@@ -21,63 +21,7 @@ export interface ReconcileResult {
   removed: Section[]
 }
 
+/** The reconcile is the shared `reconcileHeadingSections` part; this gives it Aielia's section type and its clean starting review. */
 export function reconcileSections(previous: readonly Section[], markdown: string, newId: (taken: ReadonlySet<string>) => string): ReconcileResult {
-  const parsed = parseSections(markdown)
-  const taken = new Set(previous.map((s) => s.id))
-  const assigned: (Section | undefined)[] = new Array(parsed.length).fill(undefined)
-  const used = new Set<string>()
-
-  // 1. same heading and level, in order
-  parsed.forEach((p, i) => {
-    const hit = previous.find((s) => !used.has(s.id) && s.heading === p.heading && s.level === p.level)
-    if (hit) {
-      assigned[i] = hit
-      used.add(hit.id)
-    }
-  })
-  // 2. exactly one unmatched new heading and one unmatched old section: the one heading that was renamed. Two or more is a guess, so none is paired.
-  const freeNew = parsed.map((_, i) => i).filter((i) => !assigned[i])
-  const freeOld = previous.filter((s) => !used.has(s.id)).sort((a, b) => a.order - b.order)
-  const renamed = new Map<number, string>()
-  if (freeNew.length === 1 && freeOld.length === 1) {
-    freeNew.forEach((i, k) => {
-      assigned[i] = freeOld[k]
-      used.add(freeOld[k].id)
-      renamed.set(i, freeOld[k].heading)
-    })
-  }
-
-  const kept: ReconcileResult['kept'] = []
-  const created: string[] = []
-  const sections: Section[] = parsed.map((p, i) => {
-    const prev = assigned[i]
-    let id: string
-    if (prev) {
-      id = prev.id
-      kept.push(renamed.has(i) ? { id, renamedFrom: renamed.get(i) } : { id })
-    } else {
-      id = newId(taken)
-      taken.add(id)
-      created.push(id)
-    }
-    return {
-      id,
-      heading: p.heading,
-      level: p.level,
-      order: i,
-      purpose: prev?.purpose,
-      span: { start: p.start, end: p.end },
-      review: prev?.review ?? { state: 'clean' },
-    }
-  })
-  // parents: the nearest earlier section with a lower level
-  sections.forEach((s, i) => {
-    for (let j = i - 1; j >= 0; j--) {
-      if (sections[j].level < s.level && sections[j].level > 0) {
-        s.parentId = sections[j].id
-        break
-      }
-    }
-  })
-  return { sections, kept, created, removed: previous.filter((s) => !used.has(s.id)) }
+  return reconcileHeadingSections<Section>(previous, markdown, { newId, freshReview: { state: 'clean' } })
 }

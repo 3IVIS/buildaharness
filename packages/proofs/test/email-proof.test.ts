@@ -11,67 +11,82 @@
 // | aspect                                                         | result                                                                                               |
 // |----------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
 // | the project typechecks, builds, passes its own 7 cases         | SAME                                                                                                 |
-// | triage prompt text (design `system`)                           | SAME text; generated appends the generic outside-content paragraph after it (D1, generator, 1 line)  |
+// | triage prompt text (design `system`)                           | SAME text and nothing appended since wave 8 (D1 closed: judgement `own_untrusted_notice`)             |
 // | threads asked about, batch sizes and order (20 per call)       | SAME when nothing is withheld (20 + 5); with threads withheld DIFFERENT batching (D11, runtime)      |
 // | what a request shows of a thread (subject, sender, date, body) | SAME facts; layout differs: one wrapper per thread vs per message, no To line/names/each message's   |
-// |                                                                | own subject (D2, runtime)                                                                            |
+// |                                                                | own subject (D2, runtime): CLOSED in wave 8, the request text is now identical                       |
 // | privacy: excluded sender, domain and folder never reach model  | SAME (same threads withheld, text in no request); exclusions are design options, not account fields  |
 // | read setting off: no model call, no record                     | SAME                                                                                                 |
 // | records of the shared fields                                   | SAME (threadId, category, needsReply, priority, urgency, reason)                                     |
-// | records: triagedAt, userOverridden, waitingOn, dueDate form    | DIFFERENT (D3 design: no clock/constant fields, no nested object, no date normalising)               |
+// | records: triagedAt, userOverridden, waitingOn, dueDate form    | SAME since wave 8 (D3 closed): whole record equal, incl. triagedAt, userOverridden, waitingOn, dueDate|
 // | answer for a thread that was not asked about                   | SAME (the entry is ignored, no record)                                                               |
 // | running again judges nothing new                               | SAME                                                                                                 |
 // | a new message arrives in a judged thread                       | DIFFERENT, intended: generated judges it again (shared part keeps a basis); hand-written never does  |
 // | a failed model call                                            | SAME (no record written, same number of calls)                                                       |
-// | a record the person corrected, then "again"                    | DIFFERENT (D4 design: no way to pin a corrected record): generated overwrites it                     |
-// | which folders catch-up reads                                   | DIFFERENT (D5 design: one folder per mailbox port; hand-written reads all but sent/drafts/trash/junk)|
+// | a record the person corrected, then "again"                    | SAME since wave 8 (D4 closed: judgement `pin`): the corrected record survives "again"                 |
+// | which folders catch-up reads                                   | DIFFERENT, runtime R1 open (D5): design `all_folders_except` and generator done, need `exceptKinds`  |
 // | junk-move approval: summary, details, choices, reversible      | SAME                                                                                                 |
 // | junk-move approval fingerprint                                 | SAME (decision names chosen as Aielia's approval kinds: email_move_to_junk, email_send)              |
 // | approval id                                                    | DIFFERENT, intended: a random id each time on both sides                                             |
 // | junk-move applied: messages in the junk folder, status, action | SAME                                                                                                 |
-// | junk-move applied: the words of the result                     | DIFFERENT (D12, runtime): "mail_move changed 6 message(s) (action act-1). The user can undo it."     |
-// |                                                                | vs "Changed 6 message(s): move to fld-junk."                                                         |
-// | stored change-log record                                       | NOT COMPARED (D6: the generated app keeps its log inside the decisions, not readable); restore is the |
+// | junk-move applied: the words of the result                     | SAME since wave 8 (D12 closed): "mail_move changed 6 message(s) (action act-1). The user can undo it."|
+// | stored change-log record                                       | NOT COMPARED (D6: design `change_log: exposed` + generator done, need runtime R4 `changes()`); restore is the |
 // |                                                                | proxy: SAME messages put back in the same folders                                                    |
-// | restore asks for a yes                                         | DIFFERENT (D7 design: `restore` must be an approval; hand-written undo applies at once)              |
+// | restore asks for a yes                                         | DIFFERENT, runtime R2 open (D7): design `undo: immediate` and generator done, need `immediateRestore`|
 // | send approval: summary, details, warnings, fingerprint         | SAME (with thread_id and bcc declared as action inputs)                                              |
 // | send with the switch off                                       | SAME (refused, nothing in Sent)                                                                      |
 // | send with the switch on                                        | SAME (the message in Sent has the same recipients, subject and text)                                 |
-// | feature organise-without-asking                                | SAME default (off); D8 design: no decision can consume it, so it changes nothing                     |
-// | spend cap optional                                             | DIFFERENT (D9 design: the cap setting is required and always set, default 0.5)                      |
+// | feature organise-without-asking                                | SAME default (off); D8: design `apply_without_asking` + generator done, need runtime R3 to consume it |
+// | spend cap optional                                             | SAME since wave 8 (D9 closed: `model.cap: optional`, no default, no cap until the owner sets one)     |
 //
 // Differences, by kind (design gap = the design language cannot say it; generator = a fault or choice in the generator; intended = both are right):
-// D1 generator: `emit-core.ts` line 263 appends `UNTRUSTED_CONTENT_PROMPT` after "\n\n"; Aielia ends its prompt with `MAIL_UNTRUSTED_PROMPT`.
-//    The design text here already holds the mail wording, so the generated system text is Aielia's plus one generic paragraph. Fix: for a mailbox
-//    judgement use no appended paragraph (or `MAIL_UNTRUSTED_PROMPT`); one line in emit-core.ts, outside the files this item may edit.
+// D1 generator: CLOSED (wave 8): the design says `own_untrusted_notice: true` on the judgement when its `system` text already carries the
+//    outside-content wording (the validator wants the `<untrusted_external_content>` tag in it); the generator then appends nothing.
 // D2 runtime: `mailJudgeParts.render` (runtime/src/mail/mail-judge.ts) shows `Thread: <id>`, `Subject`, then `From`/`Date`/body per message,
 //    all inside one wrapper; Aielia shows `Thread "<id>" (N message(s), oldest first):` and each message through `buildMailModelInput` (its own
-//    wrapper, From with the name, To, Date, Subject, body), at most 5 messages, newest last. The facts are the same, except that the subject of
-//    each message after the first is not shown by the generated request (only the thread's); the layout differs.
-// D3 design: the record is the answer entry. A design cannot add a clock field (`triagedAt`), a constant (`userOverridden: false`), a nested
-//    object in the answer (`waitingOn: {address, name?}`: an entry holds scalars and lists of flat objects) or normalise a date.
-// D4 design: no way to say "a stored record with this field is the person's: skip it" (`adapterRecordStore` takes `pinned`; the design has no key for it).
-// D5 design: a mailbox port names one `folder`; catch-up in Aielia reads every folder except sent, drafts, trash and junk.
-// D6 generator: `createAppMailDecisions` keeps the change log in memory inside the decisions; the app does not expose it.
-// D7 design: `restore` is a decision and a decision `needs: approval`; Aielia's undo is applied at once because the person asked for it.
-// D8 design: no decision or action takes a feature (`needs_features` only blocks an action from running), so "apply a single change without
-//    asking" cannot be said; the design therefore has no `organise` decision either (see D10).
+//    wrapper, From with the name, To, Date, Subject, body), at most 5 messages, newest last. CLOSED (wave 8): `mailJudgeParts` now has the
+//    `layout: 'messages'` default, which is Aielia's text; the old one stays as `layout: 'thread'`. Pinned in packages/proofs/test/mail-wording-pins.test.ts.
+// D3 design: CLOSED (wave 8): judgement `record_fields` (`{clock: true}` or `{value}`), `normalise` (`iso_instant`) and a nested flat object in the
+//    entry (`waitingOn: {address, name?}`). The clock is a parameter of the judgement function (default the real time). The project's own case
+//    01 no longer lists the records exactly, since `triagedAt` is the real time there; this proof compares the records instead.
+// D4 design: CLOSED (wave 8): judgement `pin: {field, equals}` becomes `adapterRecordStore(..., { pinned })`.
+// D5 design: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R1): mailbox port `all_folders_except: [sent|drafts|trash|junk]` makes `mailboxes.ts` pass
+//    `exceptKinds` to `mailThreadSource`, which has no such option yet. Not in the proof fixture until it has (the generated project would not
+//    typecheck). Text pinned in packages/app-generator/test/mail-gaps.test.ts.
+// D6 generator: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R4): restore `change_log: exposed` makes the app expose `changeLog()`
+//    (`mail.changes()`, which `MailDecisions` does not have yet). Persisting the log is not designed (needs a runtime store option).
+// D7 design: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R2): restore `undo: immediate` passes `immediateRestore: true` and the restore action
+//    reports `applied` (a result `{ applied: true, count }` of `MailDecisions.restore`, not there yet).
+// D8 design: DESIGN AND GENERATOR DONE, RUNTIME OPEN (R3): organise `apply_without_asking: {feature}` passes `applyWithoutAsking: () =>
+//    features.on(id)` to `createMailDecisions`. The proof design now has the `organise` decision (action `organise-mail`, approval as before).
 //    Other limits met writing the design: the send action's `thread_id` and `bcc` had to be declared as inputs for the approval to match; the
 //    judgement's record cannot hold the model's `reason` as "one sentence" (a length limit only), so the entry has none.
-// D9 design: `model.cap_setting` is a required positive setting; Aielia's `spendCapUsd` is optional (absent means no cap).
+// D9 design: CLOSED (wave 8): `model.cap: 'optional'` (the setting has no default; the validator refuses a default). It is refused by exports.
 // D11 runtime: `runCatchUp` cuts the listing into chunks of 20 and only then drops the threads the privacy gate withholds (16 asked, then 4);
 //    `judgeBatchFrom` lists only readable threads and batches those (one call of 20 here). Same threads asked, fewer calls: intended.
-// D12 runtime: `createMailDecisions` (mail-decisions.ts) words the applied result for a person; `confirmPending` (organise-tools.ts) for a model.
-//    Status, action id and the moved messages are the same.
-// D10 design: `restore.of` names one decision, and the validator wants a restore for every changing decision, so a design can have one of
-//    organise and junk_move with an undo, not both (Aielia has both under one undo).
+//    Runtime side DONE (wave 8): `judgeBatchFrom(..., { chunkBeforeRender: true })` plus `mailThreadSource(source, { listWithheld: true })` give
+//    Aielia's 16 + 4 (pinned in mail-wording-pins.test.ts). STILL OPEN in the generator: emit-mailbox.ts must pass `listWithheld: true` to
+//    `mailThreadSource` and flow.ts must pass `chunkBeforeRender: true` to `judgeBatchFrom` for a mail judgement; then flip the D11 assertion below.
+// D12 runtime: CLOSED (wave 8): `createMailDecisions` now words the applied result as Aielia does (`assistantAppliedText`); the option
+//    `appliedText` replaces it (`plainAppliedText` is the earlier wording). A move to the archive folder reads `mail_move` (the tool name
+//    cannot be told from the change alone).
+// D10 design: CLOSED (wave 8): `restore.of` may be a list; one restore covers organise and junk_move, as Aielia's one undo does.
+//
+// Runtime changes the generator now waits for (list for the runtime owner; names are what the generated code uses):
+// R1 `mailThreadSource(source, { folderId?, exceptKinds?: readonly ('sent'|'drafts'|'trash'|'junk')[] })`: with `exceptKinds` and no `folderId`,
+//    list the threads of every folder whose kind is not named, each thread once, one page token over the merge.
+// R2 `createMailDecisions(..., { immediateRestore?: boolean })` and `MailStageResult` gaining `{ applied: true; count: number }`: `restore()` puts
+//    the newest unrestored (or the named) change back at once and returns it; today it only stages.
+// R3 `createMailDecisions(..., { applyWithoutAsking?: () => Promise<boolean> })`: while true, `organise` for ONE message applies at once (logged,
+//    restorable) and returns `{ applied: true, count: 1 }`; bulk and changes proposed after reading outside mail still stage.
+// R4 `MailDecisions.changes(): Promise<MailAction[]>` (the change log, newest first: `log.list()`).
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { UNTRUSTED_CONTENT_PROMPT, createApprovals, createAppSession, createMemorySettingsStore, memoryStore } from '@buildaharness/runtime'
+import { createApprovals, createAppSession, createMemorySettingsStore, memoryStore } from '@buildaharness/runtime'
 import { fakeFs, scriptedModel } from '@buildaharness/runtime/testkit'
 import { GuardedProvider } from '@buildaharness/runtime/mail'
 import { generateFromFile, writeProject } from '../../app-generator/src/index.js'
@@ -257,7 +272,7 @@ describe('the generated project', () => {
 
   it.skipIf(problem)('says its triage prompt in the words Aielia uses, with the decisions named as Aielia names its approval kinds', () => {
     expect(design.judgements.triage.system).toBe(TRIAGE_SYSTEM_PROMPT)
-    expect(Object.keys(design.decisions)).toEqual(['email_send', 'email_move_to_junk', 'email_restore'])
+    expect(Object.keys(design.decisions)).toEqual(['email_send', 'email_move_to_junk', 'email_organise', 'email_restore'])
     expect(design.ports.inbox.exclude_senders).toEqual(SENDER_EXCLUDED)
     expect(design.ports.inbox.exclude_folders).toEqual(FOLDER_EXCLUDED)
   })
@@ -276,8 +291,8 @@ describe('triage and catch-up on the same mailbox and answers', () => {
     // D1
     for (const [i, c] of x.hwCalls.entries()) {
       expect(c.system).toBe(TRIAGE_SYSTEM_PROMPT)
-      expect(g[i]!.system.startsWith(c.system)).toBe(true)
-      expect(g[i]!.system.slice(c.system.length)).toBe(`\n\n${UNTRUSTED_CONTENT_PROMPT}`)
+      // D1 closed (wave 8): the design says `own_untrusted_notice`, so the generator adds no paragraph
+      expect(g[i]!.system).toBe(c.system)
     }
     // D2: every fact a hand-written request shows of a thread is in the generated one
     const msgs = x.s.mailbox.messages
@@ -293,8 +308,8 @@ describe('triage and catch-up on the same mailbox and answers', () => {
           expect(c.user).toContain(m.subject)
         }
       }
-      expect(g[i]!.user).not.toBe(c.user)
-      expect(g[i]!.user).not.toContain('(1 message(s), oldest first)')
+      // D2 closed (wave 8): the generated request is the same text, byte for byte
+      expect(g[i]!.user).toBe(c.user)
       expect(c.user).toContain('(1 message(s), oldest first)')
     }
     // the options the design gives the call
@@ -346,7 +361,15 @@ describe('triage and catch-up on the same mailbox and answers', () => {
   it.skipIf(problem)('writes the same shared fields; differs in triagedAt, userOverridden, waitingOn and the form of dueDate (D3); an unasked answer writes nothing on both', async () => {
     const x = sides({ extra: [GHOST] })
     await runHw(x)
-    const result = await runGen(x)
+    // the generated clock field reads the real time unless told otherwise: fix it to the hand-written side's time
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(NOW))
+    let result: any
+    try {
+      result = await runGen(x)
+    } finally {
+      vi.useRealTimers()
+    }
     const hw = await hwRecords(x)
     const g = await genRecords(x)
     const ids = Object.keys(hw)
@@ -355,16 +378,17 @@ describe('triage and catch-up on the same mailbox and answers', () => {
       expect(pick(g[id]), id).toEqual(pick(hw[id]))
       expect(hw[id].userOverridden).toBe(false)
       expect(hw[id].triagedAt).toBe(NOW)
-      expect('userOverridden' in g[id] || 'triagedAt' in g[id]).toBe(false)
+      // D3 closed (wave 8): the whole record is the same, field for field
+      expect(g[id], id).toEqual(hw[id])
     }
     const withWaiting = ids.filter((id) => hw[id].waitingOn)
     const withDue = ids.filter((id) => hw[id].dueDate)
     expect(withWaiting.length).toBeGreaterThan(0)
     expect(withDue.length).toBeGreaterThan(0)
-    for (const id of withWaiting) expect(g[id].waitingOn).toBeUndefined()
+    for (const id of withWaiting) expect(g[id].waitingOn).toEqual(hw[id].waitingOn)
     for (const id of withDue) {
       expect(hw[id].dueDate).toBe('2026-11-25T00:00:00.000Z')
-      expect(g[id].dueDate).toBe('2026-11-25')
+      expect(g[id].dueDate).toBe('2026-11-25T00:00:00.000Z')
     }
     expect(hw.ghost).toBeUndefined()
     expect(g.ghost).toBeUndefined()
@@ -421,11 +445,12 @@ describe('triage and catch-up on the same mailbox and answers', () => {
     const wanted = first.priority === 'low' ? 'high' : 'low'
     await overrideTriage(inner(x.hw).store, id, { priority: wanted }, () => NOW)
     const stored = await x.app.triageStore.get(id)
-    await x.app.triageStore.put(id, { ...stored.record, priority: wanted }, stored.basis)
+    await x.app.triageStore.put(id, { ...stored.record, priority: wanted, userOverridden: true }, stored.basis)
     await runHw(x, true)
     await runGen(x, { again: true })
     expect((await hwRecords(x))[id].priority).toBe(wanted)
-    expect((await genRecords(x))[id].priority).toBe(first.priority)
+    // D4 closed (wave 8): the design's `pin` leaves the corrected record alone
+    expect((await genRecords(x))[id].priority).toBe(wanted)
   })
 
   it.skipIf(problem)('reads one folder where Aielia reads every folder but sent, drafts, trash and junk (D5)', async () => {
@@ -479,8 +504,9 @@ describe('the junk move, approved, then put back', () => {
     expect(genDone.status).toBe('done')
     // the wording of the result differs (D12 runtime: mail-decisions.ts words it for a person, organise-tools.ts for a model); the facts are the same
     expect({ status: genDone.result.status, actionId: genDone.result.actionId }).toEqual({ status: hwDone.status, actionId: hwDone.actionId })
+    // D12 closed (wave 8): the same words ("mail_move changed 6 message(s) (action act-1). The user can undo it.")
     expect(hwDone.text).toContain(`changed ${ids.length} message(s)`)
-    expect(genDone.result.text).toBe(`Changed ${ids.length} message(s): move to fld-junk.`)
+    expect(genDone.result.text).toBe(hwDone.text)
     expect(genDone.result.moved).toEqual(ids)
     const moved = await folderOf(x.hwBoxes.provider, ids)
     expect(await folderOf(x.provider, ids)).toEqual(moved)
@@ -498,6 +524,32 @@ describe('the junk move, approved, then put back', () => {
     expect(back.result.restored.sort()).toEqual([...ids].sort())
     expect(await folderOf(x.hwBoxes.provider, ids)).toEqual(original)
     expect(await folderOf(x.provider, ids)).toEqual(original)
+  })
+
+  it.skipIf(problem)('one restore decision covers both an organise change and a junk move (D10 closed in wave 8)', async () => {
+    expect(design.decisions.email_restore.of).toEqual(['email_move_to_junk', 'email_organise'])
+    const { x, genDecision, ids } = await junkSides()
+    const one = x.s.mailbox.messages.map((m) => m.id).find((id) => !ids.includes(id))!
+    // junk move approved
+    await x.app.session.resolve(genDecision.id, { choice: 'approve', fingerprint: genDecision.fingerprint }).done
+    // organise: star one other message, approved
+    const job = x.app.session.start('organise-mail', { message_ids: one, change: 'star' })
+    const events: any[] = []
+    job.subscribe((e: any) => events.push(e))
+    expect(await job.done).toMatchObject({ status: 'done', result: { staged: true, count: 1 } })
+    const organise = events.find((e) => e.kind === 'decision').request
+    await x.app.session.resolve(organise.id, { choice: 'approve', fingerprint: organise.fingerprint }).done
+    expect((await x.provider.getMessage(one)).flags.starred).toBe(true)
+    // the same restore puts back the newest of them (the star), then the junk move
+    for (const check of [async () => expect((await x.provider.getMessage(one)).flags.starred).toBe(false), async () => expect((await x.provider.getMessage(ids[0]!)).folderIds).not.toEqual(['fld-junk'])]) {
+      const restore = x.app.session.start('restore-mail', {})
+      const ev: any[] = []
+      restore.subscribe((e: any) => ev.push(e))
+      expect(await restore.done).toMatchObject({ status: 'done', result: { staged: true } })
+      const d = ev.find((e) => e.kind === 'decision').request
+      await x.app.session.resolve(d.id, { choice: 'approve', fingerprint: d.fingerprint }).done
+      await check()
+    }
   })
 
   it.skipIf(problem)('moves nothing when the person declines', async () => {
@@ -604,7 +656,8 @@ describe('features and the spend cap', () => {
 
   it.skipIf(problem)('the generated app always has a spend cap; Aielia has none until the owner sets one (D9)', () => {
     const { config } = gen.settings.resolve({})
-    expect(config.budgetUsd).toBe(0.5)
+    // D9 closed (wave 8): `model.cap: optional`, the setting has no default
+    expect(config.budgetUsd).toBeUndefined()
     expect(DEFAULT_MAIL_PERMISSIONS).not.toHaveProperty('spendCapUsd')
   })
 })

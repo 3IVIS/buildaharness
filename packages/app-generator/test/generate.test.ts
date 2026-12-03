@@ -95,6 +95,15 @@ describe('what the generator writes', () => {
     expect(paths).toContain('src/actions/list.ts')
   })
 
+  it('generates a design that has no action: no command to start from, no crash', () => {
+    const d = listOnlyDesign()
+    d.actions = {}
+    const files = generateProject(d, { cases: [] })
+    const cli = files.find((f) => f.path === 'test/cli.test.ts')!.content
+    expect(cli).toContain('shows help')
+    expect(cli).not.toContain('--no-such-option')
+  })
+
   it('names nothing twice and writes each file once', () => {
     const paths = generate(kitchenSinkDesign(), []).map((f) => f.path)
     expect(new Set(paths).size).toBe(paths.length)

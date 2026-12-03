@@ -81,6 +81,12 @@ export interface JudgeOptions<I, R> {
   concurrency?: number
   /** Judge items that already have a record too (pinned ones are still left alone). */
   again?: boolean
+  /**
+   * Cut the items still to judge into chunks of `batchSize` BEFORE they are rendered, then drop what a chunk's render skips (a withheld thread):
+   * a chunk that loses some items is asked with fewer, and a chunk that loses all is not asked (20 listed, 4 withheld: one call of 16).
+   * Default off: the readable items are batched together (the same items asked, fewer calls when some are withheld).
+   */
+  chunkBeforeRender?: boolean
   /** Asked before each batch: true sends no further batch. */
   shouldStop?: () => boolean
   signal?: AbortSignal
@@ -171,8 +177,10 @@ export async function judgedRecords<I, R>(
 
 export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I, E, R>, o: JudgeOptions<I, R>): Promise<JudgeResult<R>> {
   const out: JudgeResult<R> = { status: 'complete', written: [], settled: [], alreadyDone: [], skipped: [], unanswered: [], failed: [], notAsked: [], failedCalls: 0 }
-  interface Ready { item: I; id: string; text: string; basis?: string }
+  interface Ready { item: I; id: string; text: string; basis?: string; chunk: number }
   const ready: Ready[] = []
+  const listSize = sizeOf(o.batchSize)
+  let listed = 0
 
   for (const item of items) {
     const id = spec.id(item)
@@ -197,14 +205,23 @@ export async function judgeBatch<I, E, R>(items: readonly I[], spec: JudgeSpec<I
       out.settled.push(id)
       continue
     }
+    const chunk = o.chunkBeforeRender ? Math.floor(listed++ / listSize) : 0
     const rendered = await spec.render(item)
     if ('skip' in rendered) out.skipped.push({ id, reason: rendered.skip })
-    else ready.push({ item, id, text: rendered.text, ...(basis !== undefined ? { basis } : {}) })
+    else ready.push({ item, id, text: rendered.text, chunk, ...(basis !== undefined ? { basis } : {}) })
   }
 
   const size = sizeOf(o.batchSize)
   const batches: Ready[][] = []
-  for (let i = 0; i < ready.length; i += size) batches.push(ready.slice(i, i + size))
+  if (o.chunkBeforeRender) {
+    // `ready` is in listing order, so each chunk's items are next to each other
+    for (let i = 0; i < ready.length; ) {
+      let j = i
+      while (j < ready.length && ready[j]!.chunk === ready[i]!.chunk) j++
+      batches.push(ready.slice(i, j))
+      i = j
+    }
+  } else for (let i = 0; i < ready.length; i += size) batches.push(ready.slice(i, i + size))
   const taken = new Set<number>()
   const finished = new Set<number>()
   let capped = false

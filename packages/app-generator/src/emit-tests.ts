@@ -161,7 +161,8 @@ export function cliTestFile(m: Model, actions: ActionCode[], header: string): st
   const rootSetting = [...m.ports.values()][0]?.port.root_setting
   const secret = Object.entries(d.settings).find(([, s]) => s.secret)
   const positive = Object.entries(d.settings).find(([, s]) => s.type === 'positive')
-  const first = actions[0]!.name
+  // a design may have no actions at all (a library of stores and parts): the checks that start from an action are left out
+  const first = actions[0]?.name
   const code = new Lines()
   code.push(
     "describe('the command line', () => {",
@@ -197,13 +198,11 @@ export function cliTestFile(m: Model, actions: ActionCode[], header: string): st
     "  it('shows help, the version and a clear error for what it does not know', async () => {",
     ...actions.map((a) => `    expect((await cli(['--help'])).out).toContain(${str(a.name)})`),
     `    expect(await cli(['--version'])).toEqual({ code: 0, out: ${str(`${d.identity.version}\n`)} })`,
-    `    const bad = await cli([${str(first)}, '--no-such-option'])`,
-    '    expect(bad.code).toBe(2)',
-    "    expect(bad.out).toContain('Unknown option')",
+    ...(first !== undefined ? [`    const bad = await cli([${str(first)}, '--no-such-option'])`, '    expect(bad.code).toBe(2)', "    expect(bad.out).toContain('Unknown option')"] : []),
     '    expect((await cli([])).code).toBe(2)',
     '  })',
   )
-  if (rootSetting) {
+  if (rootSetting && first !== undefined) {
     code.push(
       '',
       "  it('says what is missing before it does anything', async () => {",

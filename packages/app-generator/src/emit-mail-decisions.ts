@@ -36,6 +36,12 @@ const operationName = (m: Pick<Model, 'mails'>, operation: DesignMailDecision['o
 /** src/decisions/mail.ts: the decisions of the design, made from the shared parts over the host's mailbox. */
 export function mailDecisionsFile(m: Model, header: string): string {
   const port = mailDecisionPort(m)
+  const unasked = unaskedFeature(m)
+  const immediate = restoreDecision(m)?.undo === 'immediate'
+  const extras = [
+    ...(unasked ? [`applyWithoutAsking: () => features.on(${str(unasked)})`] : []),
+    ...(immediate ? ['immediateRestore: true'] : []),
+  ]
   const send = [...m.mails.values()].find((dec) => dec.operation === 'send')
   const organise = [...m.mails.values()].find((dec) => dec.operation === 'organise')
   const junk = [...m.mails.values()].find((dec) => dec.operation === 'junk_move')
@@ -46,11 +52,11 @@ export function mailDecisionsFile(m: Model, header: string): string {
   })
   const code = new Lines()
   code.push('/**', ' * What changes or sends mail, from the design\'s decisions. Each is put up for a person and applied only on their yes. Sending also needs the', ' * owner\'s switch (the setting the design names), which is off until they turn it on; the provider is the host\'s, asked for when first needed.', ' */')
-  code.block('export function createAppMailDecisions(host: MailboxHost | undefined, config: Config): MailDecisions {', () => {
+  code.block(`export function createAppMailDecisions(host: MailboxHost | undefined, config: Config${unasked ? ', features: Features' : ''}): MailDecisions {`, () => {
     code.block('return createMailDecisions({', () => {
       code.push(`provider: () => { if (!host) throw new AppActionError(${str(`No mailbox is connected (${port ?? 'mailbox'}).`)}); return host.provider(${str(port ?? '')}, MAILBOXES[${str(port ?? '')}].route) },`)
       code.push(`permissions: () => ({ move: true, send: ${send ? `${member('config', send.send_setting)} === true` : 'false'}, delete: false }),`)
-    }, `}, { names: { ${names.join(', ')} }${send?.delay_seconds ? `, delaySeconds: ${send.delay_seconds}` : ''}${ceilings.length ? `, ceiling: ${Math.min(...ceilings)}` : ''} })`)
+    }, `}, { names: { ${names.join(', ')} }${send?.delay_seconds ? `, delaySeconds: ${send.delay_seconds}` : ''}${ceilings.length ? `, ceiling: ${Math.min(...ceilings)}` : ''}${extras.length ? `, ${extras.join(', ')}` : ''} })`)
   })
   const candidates: ImportCandidate[] = [
     { module: MAIL, name: 'createMailDecisions' },
@@ -59,6 +65,7 @@ export function mailDecisionsFile(m: Model, header: string): string {
     { module: '../mailboxes.js', name: 'MAILBOXES' },
     { module: '../mailboxes.js', name: 'MailboxHost', type: true },
     { module: '../settings.js', name: 'Config', type: true },
+    { module: '@buildaharness/runtime', name: 'Features', type: true },
   ]
   return `${header}\n\n${importsUsed(code.toString(), candidates).render()}\n\n${code.toString()}\n`
 }
@@ -68,7 +75,18 @@ export const mailApprovalsParam = (m: Pick<Model, 'mails'>): string => (m.mails.
 export const mailApprovalsKinds = (m: Pick<Model, 'mails'>): string[] => (m.mails.size ? ['...mail.kinds,'] : [])
 export const mailApprovalsImport: ImportCandidate = { module: MAIL, name: 'MailDecisions', type: true }
 export const MAIL_DECISIONS_IMPORT: ImportCandidate = { module: './decisions/mail.js', name: 'createAppMailDecisions' }
-export const MAIL_DECISIONS_LINE = 'const mail = createAppMailDecisions(platform.mailbox, config)'
+/** The feature that lets a single organise change apply without asking, if the design says so. */
+const unaskedFeature = (m: Pick<Model, 'mails'>): string | undefined => {
+  for (const dec of m.mails.values()) if (dec.operation === 'organise' && dec.apply_without_asking) return dec.apply_without_asking.feature
+  return undefined
+}
+const restoreDecision = (m: Pick<Model, 'mails'>): Extract<DesignMailDecision, { operation: 'restore' }> | undefined => {
+  for (const dec of m.mails.values()) if (dec.operation === 'restore') return dec
+  return undefined
+}
+/** The app gives its change log to the host (restore `change_log: exposed`). */
+export const changeLogExposed = (m: Pick<Model, 'mails'>): boolean => restoreDecision(m)?.change_log === 'exposed'
+export const mailDecisionsLine = (m: Pick<Model, 'mails'>): string => `const mail = createAppMailDecisions(platform.mailbox, config${unaskedFeature(m) ? ', features' : ''})`
 
 type Scalar = { type?: string; enum?: string[]; description?: string }
 
@@ -91,7 +109,8 @@ export function compileMailDecisionAction(m: Model, name: string, action: Design
   code.block(`export interface ${Pascal}Deps {`, () => code.push('/** The mail decisions of the app. */', 'mail: MailDecisions'))
   code.blank()
   code.push(`/** What the action gives back: whether decision ${str(decisionName)} is waiting for a person. Nothing has changed or gone yet. */`)
-  code.block(`export interface ${Pascal}Result {`, () => code.push('staged: boolean', 'count?: number', 'reason?: string'))
+  const immediate = dec.operation === 'restore' && dec.undo === 'immediate'
+  code.block(`export interface ${Pascal}Result {`, () => code.push('staged: boolean', ...(immediate ? ['/** Put back at once: nothing waits for a yes. */', 'applied?: boolean'] : []), 'count?: number', 'reason?: string'))
   code.blank()
   if (action.description) code.push(`/** ${oneLine(action.description)} */`)
   const get = (k: string): string => member('input', k)
@@ -107,6 +126,7 @@ export function compileMailDecisionAction(m: Model, name: string, action: Design
       code.block('async run(input, ctx) {', () => {
         code.push(`// decision ${str(decisionName)} (${dec.operation}): put it up for a person. Nothing leaves or changes before they approve.`)
         code.push(`const r = await ${call[dec.operation]}`)
+        if (immediate) code.push("if ('applied' in r) return { staged: false, applied: true, count: r.count }")
         code.push('return r.staged ? { staged: true, count: r.count } : { staged: false, reason: r.reason }')
       }, '},')
     })
@@ -118,6 +138,7 @@ export function compileMailDecisionAction(m: Model, name: string, action: Design
   ]
   const returns: ReturnedKey[] = [
     { key: 'staged', ts: 'boolean', role: 'customOutput', optional: false },
+    ...(immediate ? [{ key: 'applied', ts: 'boolean', role: 'customOutput', optional: true } satisfies ReturnedKey] : []),
     { key: 'count', ts: 'number', role: 'customOutput', optional: true },
     { key: 'reason', ts: 'string', role: 'customOutput', optional: true },
   ]

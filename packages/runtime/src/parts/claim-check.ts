@@ -75,3 +75,32 @@ export function checkCurrency(
   }
   return 'current'
 }
+
+/** What a claim's source status may be shown as: a stored verdict counts only while `checkCurrency` says the check is current; else it reads as that (not_checked or stale). */
+export function effectiveClaimStatus<S extends string>(
+  claim: { quote: string; sourceStatus: S; check?: { claimText: string; sourceFingerprints: Record<string, string> } },
+  sources: readonly { id: string; fingerprint?: string; freshness?: string }[],
+): S | 'not_checked' | 'stale' {
+  if (!(SUPPORT_VERDICTS as readonly string[]).includes(claim.sourceStatus)) return claim.sourceStatus
+  const current = checkCurrency(claim, claim.check, sources)
+  return current === 'current' ? claim.sourceStatus : current
+}
+
+/**
+ * The two counts a version records about its claims: factual claims with no source (`unsourced`) and factual claims whose shown status is a
+ * doubt: stale, not supported, contradicted, partly supported or never checked (`doubtful`). Only claims of kind `factual` count.
+ */
+export function claimReadiness(
+  claims: readonly { quote: string; kind: string; sourceStatus: string; check?: { claimText: string; sourceFingerprints: Record<string, string> } }[],
+  sources: readonly { id: string; fingerprint?: string; freshness?: string }[],
+): { unsourced: number; doubtful: number } {
+  let unsourced = 0
+  let doubtful = 0
+  for (const c of claims) {
+    if (c.kind !== 'factual') continue
+    const status = effectiveClaimStatus(c, sources)
+    if (status === 'none') unsourced++
+    else if (status === 'stale' || status === 'not_supported' || status === 'contradicted' || status === 'partly_supported' || status === 'not_checked') doubtful++
+  }
+  return { unsourced, doubtful }
+}

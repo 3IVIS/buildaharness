@@ -3994,6 +3994,8 @@
           "checkSupport",
           "claimCheckInput",
           "checkCurrency",
+          "effectiveClaimStatus",
+          "claimReadiness",
           "SUPPORT_VERDICTS"
         ],
         "types": [
@@ -4138,6 +4140,81 @@
               "current",
               "not_checked",
               "stale"
+            ]
+          }
+        },
+        {
+          "export": "effectiveClaimStatus",
+          "description": "What a claim's source status may be shown as: a stored verdict counts only while its check is current; otherwise it reads as not checked or stale.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "claim": {
+                "type": "object",
+                "properties": {
+                  "quote": {
+                    "type": "string"
+                  },
+                  "sourceStatus": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "quote",
+                  "sourceStatus"
+                ]
+              }
+            },
+            "required": [
+              "claim"
+            ]
+          },
+          "code": [
+            {
+              "name": "sources",
+              "description": "The sources now.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "claimReadiness",
+          "description": "The two counts a version records about its claims: factual claims with no source, and factual claims whose shown status is a doubt (stale, not supported, contradicted, partly supported, never checked).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "claims": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "claims"
+            ]
+          },
+          "code": [
+            {
+              "name": "sources",
+              "description": "The sources now.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "unsourced": {
+                "type": "number"
+              },
+              "doubtful": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "unsourced",
+              "doubtful"
             ]
           }
         }
@@ -9202,6 +9279,22 @@
         },
         {
           "export": "createFeatures",
+          "method": "warnings",
+          "description": "One line per switched-on feature of `requiresWarn` that does nothing because a switch it needs is off.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "createFeatures",
           "method": "get",
           "description": "One feature's state.",
           "input": {
@@ -9699,7 +9792,7 @@
           ]
         }
       ],
-      "limits": "It decides what each feature is; what a feature does is the app's code, which asks featureOn, featureMode or featureBudget. Exports to a framework do not carry features.",
+      "limits": "A feature can say `requiresWarn` (an off requirement leaves its value and is reported by `warnings`, as Aielia's reasoning layers do) or `follows` another switch (it has no switch of its own). It decides what each feature is; what a feature does is the app's code, which asks featureOn, featureMode or featureBudget. Exports to a framework do not carry features.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Feature switches"
@@ -16207,6 +16300,71 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.id_migration",
+      "description": "Giving stored ids of an old form the new form inside one format version: a list's ids that are a prefix and a number (`wc3`, which repeated from text to text) become the form that names their text (`wc3@<text id>`), and every field that refers to them follows. Safe to run again: an id already in the new form stays, a new id that is already taken keeps the old one, and a record with nothing to rename comes back as it was. Meant for the settle step of the versioned format part.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "migrateIds"
+        ],
+        "types": [
+          "IdMigrationRule"
+        ]
+      },
+      "operations": [
+        {
+          "export": "migrateIds",
+          "description": "The metadata with the ids of one list given the new form, and the fields that hold them rewritten to follow.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "meta": {}
+            },
+            "required": [
+              "meta"
+            ]
+          },
+          "code": [
+            {
+              "name": "rule",
+              "description": "The list, the old prefix, how the new id is made from the number and the text id, and the fields that refer to the ids.",
+              "required": true,
+              "type": "IdMigrationRule"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: an id that cannot be renamed safely is kept.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Ids of one list at a time; run it once for each list. It does not reorder anything.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Id migration"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "client",
@@ -16229,7 +16387,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.intent_classifier",
-      "description": "Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph.",
+      "description": "Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. A design can also declare the other judgements of the answer as data (flags, choices, string lists, index lists, a name from a list, a task list, each with the conditions under which it counts) and the notes that tell the classifier what the session already holds (a plan is active, constraints in force, keys of stored facts); the part builds the schema, reads the answer by one set of rules and gives the careful answer on failure.",
       "kind": "code",
       "role": "step",
       "implementation": {
@@ -16243,12 +16401,26 @@
           "readTrimmedStrings",
           "readOneOf",
           "hasDependencyCycle",
-          "sanitizeTaskDependencies"
+          "sanitizeTaskDependencies",
+          "judgementSchema",
+          "failSafeJudgements",
+          "readJudgements",
+          "intentContextCounts",
+          "renderIntentContext",
+          "buildIntentPromptFromNotes",
+          "mergeStandingConstraints",
+          "applyConstraintJudgements",
+          "MAX_STANDING_CONSTRAINTS"
         ],
         "types": [
           "IntentRequest",
           "IntentRiskLevel",
-          "TaskRiskLevel"
+          "TaskRiskLevel",
+          "JudgementSpec",
+          "JudgementWhen",
+          "JudgementContext",
+          "IntentContextNote",
+          "IntentContextState"
         ]
       },
       "operations": [
@@ -22285,6 +22457,196 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.quoted_records",
+      "description": "Records that quote the text (a claim: the sentence it is about, and where it was) and the links between records, following an edit of the text without a model. A record whose quote is gone and that a person did not confirm goes with its sentence, and so do the links that end at it; the others find their quote again nearest where it was (unchanged when it is nowhere). A proposed link between two sections goes when either section changed, because its reason was written about the text as it was; confirmed or drawn links stay.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "followQuotedRecords",
+          "dropLinksTo",
+          "dropStaleProposedLinks",
+          "nearestOccurrence"
+        ],
+        "types": [
+          "QuotedRule",
+          "LinkEnd",
+          "FollowResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "followQuotedRecords",
+          "description": "The records after an edit: those whose quote is gone and that are not kept are dropped (and their ids reported), the rest have their position moved to the occurrence of the quote nearest where it was.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "records": {
+                "type": "array",
+                "items": {}
+              },
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "records",
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "rule",
+              "description": "The names of the quote, position and kept fields.",
+              "required": true,
+              "type": "QuotedRule"
+            },
+            {
+              "name": "options",
+              "description": "dropGone: false keeps every record.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "records": {
+                "type": "array",
+                "items": {}
+              },
+              "gone": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "records",
+              "gone"
+            ]
+          },
+          "returns": "FollowResult"
+        },
+        {
+          "export": "dropLinksTo",
+          "description": "The links that do not end at any of the ids.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "links": {
+                "type": "array",
+                "items": {}
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "links",
+              "ids"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "dropStaleProposedLinks",
+          "description": "The links without the proposed ones between two sections of which one changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "links": {
+                "type": "array",
+                "items": {}
+              },
+              "changedSectionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "links",
+              "changedSectionIds"
+            ]
+          },
+          "code": [
+            {
+              "name": "rule",
+              "description": "The origin field, the value that means proposed and the end type of a section.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "nearestOccurrence",
+          "description": "Where a quote is now: the occurrence nearest where it was, or where it was when it is nowhere.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              },
+              "was": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "markdown",
+              "quote",
+              "was"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a quote that is nowhere is a dropped or an unmoved record in the result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Records are found again by their exact quote. Finding the records in a text is a model step and stays in the app.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Quoted records"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "adapter",
@@ -22418,7 +22780,9 @@
           "ReplyAuditError",
           "CLEAN_AUDIT",
           "NON_ANSWER_CHECK_MAX_CHARS",
-          "AUDIT_NUDGE_PREFIX"
+          "AUDIT_NUDGE_PREFIX",
+          "sourceTarget",
+          "describeSourcesRead"
         ],
         "types": [
           "ReplyAudit",
@@ -25361,6 +25725,247 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.text_sections",
+      "description": "Sections of a text from its headings. When the text changes, a section keeps its id when its heading is unchanged, or when it is the one heading renamed in an otherwise unchanged outline; anything less certain gets a new id, and a section that matches nothing is reported as removed, never dropped silently. A kept section keeps its purpose and review; parents are the nearest earlier heading with a lower level; the title of a text is its first top-level heading. The section that holds a position, and marking material as used in it, are here too.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "reconcileHeadingSections",
+          "nextSectionId",
+          "titleFromSections",
+          "sectionAt",
+          "markItemsUsed",
+          "changedSectionIds"
+        ],
+        "types": [
+          "HeadingSection",
+          "ReconcileSectionsResult",
+          "ReconcileSectionsOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "reconcileHeadingSections",
+          "description": "The sections of the text now, matched to the earlier ones; with the ids kept (and the old heading of a renamed one), the ids created and the earlier sections that no longer match.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "previous": {
+                "type": "array",
+                "items": {}
+              },
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "previous",
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "The review a new section starts with (`freshReview`), how a new id is made (`newId`, default s1, s2 ...) and what a heading is (`headingsOf`).",
+              "required": true,
+              "type": "ReconcileSectionsOptions"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "array",
+                "items": {}
+              },
+              "kept": {
+                "type": "array",
+                "items": {}
+              },
+              "created": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "removed": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "sections",
+              "kept",
+              "created",
+              "removed"
+            ]
+          },
+          "returns": "ReconcileSectionsResult"
+        },
+        {
+          "export": "nextSectionId",
+          "description": "A new section id: s followed by the first number above the count of taken ids that is not taken.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "taken": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "taken"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "titleFromSections",
+          "description": "The first top-level heading that has words in it, trimmed, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "heading": {
+                      "type": "string"
+                    },
+                    "level": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "heading",
+                    "level"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "sections"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "sectionAt",
+          "description": "The section that holds a position of the text: the one with the latest start among those whose span contains it, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "array",
+                "items": {}
+              },
+              "position": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "sections",
+              "position"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "markItemsUsed",
+          "description": "Marks the items whose id is listed as used (the material a suggestion wrote in): a state field is set, and a field says the section it went into, or keeps what it had.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {}
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [
+            {
+              "name": "rule",
+              "description": "The state field and the value it is set to, the field for the section and the section id.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "changedSectionIds",
+          "description": "The ids of the sections that are new, or whose text differs from the one they had before.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "before": {},
+              "after": {}
+            },
+            "required": [
+              "before",
+              "after"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: an uncertain match is a new id and a removed section in the result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Structure only: it reads headings, not meaning. Two or more changed headings at once are not paired.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text sections"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.text_selection",
       "description": "Growing a selection by units of writing (a sentence, the paragraph, the section a heading holds, the whole article) and the unit a selection already is; and when to save a version while the person types: a sentence was finished, a heading line was completed, or the person began changing a different sentence. What a heading is comes in as a parser (default: Markdown headings outside fenced code).",
       "kind": "code",
@@ -26345,7 +26950,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.turn_guard",
-      "description": "What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn.",
+      "description": "What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn. Before the turn runs, the gate on a message: an unknown or high risk, or a request for several reminders at once, waits for a person; \"don't ask again\" covers only that exact message at that risk and is kept in memory only; an unclear request is asked about first (one bounded model call that fails open).",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -26358,9 +26963,18 @@
           "mayRetry",
           "attemptCorrection",
           "sumUsage",
-          "STOPPED_TURN_GRACE_MS"
+          "STOPPED_TURN_GRACE_MS",
+          "evaluateMessageGate",
+          "canRememberApproval",
+          "scopeOfMessage",
+          "ApprovalMemory",
+          "checkAmbiguity",
+          "AMBIGUITY_CONTEXT_TURNS"
         ],
         "types": [
+          "MessageGateDecision",
+          "ApprovalScope",
+          "AmbiguityCheck",
           "TurnAdmission",
           "TurnGuardHandlers",
           "StartTurnWork",
@@ -26562,7 +27176,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.turn_sequencer",
-      "description": "The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn.",
+      "description": "The order of one turn as data: a list of stages that run in order, each a function of the turn's working state that lets the next stage run or finishes the turn with its result (the early returns of a long turn function), with the statuses where a stage may stop to wait for a person. The design is checked first (every stage has a function and the reverse, ids are unique). An error goes out unchanged; a turn no stage finishes is an error. Also adds the usage of every model call of a turn, and puts together the system text of a turn from the app's instructions and short blocks that depend on the moment (a heading with one line per item, a block that follows a state, nothing when a block has nothing to say), and folds a long conversation (the oldest messages into one summary, the latest few kept whole, by the app's own summarizer or by a free preview of each).",
       "kind": "code",
       "role": "wiring",
       "implementation": {
@@ -26575,9 +27189,19 @@
           "finishTurn",
           "addUsage",
           "createUsageAccumulator",
-          "TurnSequencerError"
+          "TurnSequencerError",
+          "listBlock",
+          "flagBlock",
+          "composeSystemText",
+          "DEFAULT_COMPACTION",
+          "SUMMARY_HEADER",
+          "compactTranscript",
+          "compactTranscriptSemantic",
+          "messagesAboutToBeCompacted"
         ],
         "types": [
+          "CompactionLimits",
+          "CompactionResult",
           "TurnDesign",
           "TurnStageSpec",
           "TurnStageOutcome",
@@ -26906,6 +27530,184 @@
         "description": "No failure of its own.",
         "statuses": [],
         "throws": []
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.version_change",
+      "description": "What changed between two versions of a text, read from the words and the metadata of each: lines added and removed, the headings of the sections whose text changed, how many claims changed their shown status and how many sources were added, changed or removed. Short enough for one line of a history; the first version has nothing to compare with. No model.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "summarizeVersionChange",
+          "compareClaimStatuses",
+          "compareSources"
+        ],
+        "types": [
+          "VersionChangeSide",
+          "VersionChangeSummary",
+          "ClaimStatusChange",
+          "SourceChange"
+        ]
+      },
+      "operations": [
+        {
+          "export": "summarizeVersionChange",
+          "description": "The change from one version to the next as counts and the headings of changed sections; the first version (no `from`) is marked first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {},
+              "to": {}
+            },
+            "required": [
+              "to"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "boolean"
+              },
+              "added": {
+                "type": "number"
+              },
+              "removed": {
+                "type": "number"
+              },
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "claims": {
+                "type": "number"
+              },
+              "sources": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "first",
+              "added",
+              "removed",
+              "sections",
+              "claims",
+              "sources"
+            ]
+          },
+          "returns": "VersionChangeSummary"
+        },
+        {
+          "export": "compareClaimStatuses",
+          "description": "The factual claims whose shown status changed, appeared or went, by their quote.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {},
+              "to": {}
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "quote": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "quote",
+                "from",
+                "to"
+              ]
+            }
+          }
+        },
+        {
+          "export": "compareSources",
+          "description": "The sources added, changed (another fingerprint) or removed, by id.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {},
+              "to": {}
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "removed",
+                    "changed"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "change"
+              ]
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: two versions in, a summary out.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Sections are matched by heading, so a renamed section reads as one removed and one added. Claims are matched by their quote.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Version change"
       }
     },
     {
@@ -28780,6 +29582,91 @@
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Untrusted content"
       }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.write_preview",
+      "description": "What a person is shown before a file write is approved: the lines that change, numbered and signed, with three lines of context, or the first lines of a new file.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "formatWriteDiff",
+          "previewContent",
+          "DIFF_INDENT"
+        ]
+      },
+      "operations": [
+        {
+          "export": "formatWriteDiff",
+          "description": "The preview of a write against the text it replaces (undefined: nothing to diff, so the new text is previewed).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "oldContent": {
+                "type": "string"
+              },
+              "newContent": {
+                "type": "string"
+              },
+              "maxLines": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "newContent"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "previewContent",
+          "description": "The first lines of a text, with a mark where the rest was cut.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "maxLines": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "content"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Pure: it never throws for text. Lines are compared whole, with their end of line, so a lost final newline shows as a changed line.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "A line-by-line comparison; a block that moved shows as removed and added. At most 20 lines are shown by default."
     }
   ]
 }
