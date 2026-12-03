@@ -41,11 +41,11 @@ function make(overrides: { turnFacts?: (text: string) => Fact[]; off?: () => boo
     commitDurable: async (tx, next, drafts: Draft = []) => {
       durableWrites.push(next)
       tx.put(keys.durable, next)
-      if (drafts.length > 0) tx.put(keys.audit, appendAuditEntries(await tx.list(keys.audit), drafts, { at: clock(), keep: 500, watermark: 0 }))
+      if (drafts.length > 0) tx.put(keys.audit, appendAuditEntries((await tx.list(keys.audit)) as never[], drafts, { at: clock(), keep: 500, watermark: 0 }))
     },
     appendAudit: async (drafts, tx) => {
       if (!tx || drafts.length === 0) return
-      tx.put(keys.audit, appendAuditEntries(await tx.list(keys.audit), drafts, { at: clock(), keep: 500, watermark: 0 }))
+      tx.put(keys.audit, appendAuditEntries((await tx.list(keys.audit)) as never[], drafts, { at: clock(), keep: 500, watermark: 0 }))
     },
     emitEvents: async (drafts) => { events.push(...drafts.map((d, i) => ({ ...d, seq: i, at: clock() }))) },
     migrate: (f) => f,

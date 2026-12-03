@@ -58,7 +58,7 @@ describe('plan stage routing', () => {
     const base = { planActive: false, planShaped: true, sessionId: 's', threadId: 't', onEntered: () => undefined, draft: async () => 'drafted' }
     for (const off of [{ enabled: false }, { enabled: true, planActive: true }, { enabled: true, planShaped: false }]) {
       const s = session()
-      expect(await routePlanAutoEntry({ enabled: true, ...base, ...off, session: s })).toBeUndefined()
+      expect(await routePlanAutoEntry({ ...base, ...off, session: s })).toBeUndefined()
       expect(s.calls).toEqual([])
     }
     const s = session()
