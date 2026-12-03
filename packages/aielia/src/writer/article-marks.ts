@@ -1,4 +1,4 @@
-import { sentenceAround } from '@buildaharness/runtime'
+import { sentenceAround, sentenceMarks, type MarkInput, type MarkTone } from '@buildaharness/runtime'
 import type { ArticleMeta } from './article-model.js'
 import { effectiveSourceStatus } from './article-rules.js'
 import { currentLookup } from './article-verify.js'
@@ -12,7 +12,7 @@ import { currentLookup } from './article-verify.js'
  * out of date, partly or not backed, or searched for and not found). bad (red): a source says the opposite.
  */
 
-export type MarkTone = 'ok' | 'tried' | 'look' | 'bad'
+export type { MarkTone } from '@buildaharness/runtime'
 
 export interface ClaimMark {
   /** The sentence the tint covers. */
@@ -24,30 +24,16 @@ export interface ClaimMark {
   status: string
 }
 
-const WORSE: Record<MarkTone, number> = { ok: 0, tried: 1, look: 2, bad: 3 }
-
 export { sentenceAround }
 
 export function claimMarks(meta: ArticleMeta, markdown: string): ClaimMark[] {
-  const marks: ClaimMark[] = []
-  for (const c of [...meta.claims].filter((x) => x.kind === 'factual').sort((a, b) => a.position - b.position)) {
-    const end = c.position + c.quote.length
-    if (c.quote.length === 0 || markdown.slice(c.position, end) !== c.quote) continue
+  const items: MarkInput[] = [...meta.claims].filter((x) => x.kind === 'factual').map((c) => {
     const status = effectiveSourceStatus(c, meta.sources)
     // A claim that was searched for and not backed has its own status; it still needs a source, so it is orange, not red.
     const searchedNone = status === 'none' && currentLookup(c)?.outcome !== undefined && currentLookup(c)?.outcome !== 'unavailable'
     // 'tried': looked for and nothing found. Still unbacked, but not the same as a claim nobody has looked at.
     const tone: MarkTone = status === 'contradicted' ? 'bad' : status === 'supported' && !c.needsRecheck ? 'ok' : searchedNone ? 'tried' : 'look'
-    const shown = searchedNone ? 'none_found' : status
-    const sentence = sentenceAround(markdown, c.position, end)
-    const prev = marks[marks.length - 1]
-    if (prev && sentence.start < prev.end) {
-      // Same sentence as the mark before: one tint, in the worse tone.
-      prev.end = Math.max(prev.end, sentence.end)
-      if (WORSE[tone] > WORSE[prev.tone]) { prev.tone = tone; prev.status = shown }
-      continue
-    }
-    marks.push({ start: sentence.start, end: sentence.end, claimId: c.id, tone, status: shown })
-  }
-  return marks
+    return { id: c.id, position: c.position, quote: c.quote, tone, status: searchedNone ? 'none_found' : status }
+  })
+  return sentenceMarks(markdown, items, sentenceAround)
 }

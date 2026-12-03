@@ -1,24 +1,25 @@
 import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySequenceEntry, ExperienceStoreData, ExternalContradictionInput } from '@buildaharness/harness'
 import {
-  admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, factLine, mergeFacts, mergeTurnFacts,
-  sameFact, factId, isUnconfirmed, sameKeyAs, planSupersession, appendAuditEntries as coreAppendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten as coreWithholdForgotten,
-  knownFactKeys, proposalSignature, planUndoEntry, planProposalApplication, candidateFromStatedFact, decisionEvent as coreDecisionEvent, stampEvents, appendToEventLog,
+  admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, factLine, mergeTurnFacts,
+  appendAuditEntries as coreAppendAuditEntries, withholdForgotten as coreWithholdForgotten,
+  knownFactKeys, candidateFromStatedFact, stampEvents, appendToEventLog,
+  FactMemoryService,
   type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
 } from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient, TokenUsage, ChatMessage } from '@buildaharness/runtime'
 import { explicitEnvOverride } from './layer-policy-wiring.js'
-import { extractFactsFromTurn, migrateFact, withoutBlankKey, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
-import { checkForContradictions, semanticContradictionEnabled, type BeliefCandidate, type Corroboration } from './contradiction-checker.js'
+import { extractFactsFromTurn, migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
+import { checkForContradictions, semanticContradictionEnabled, type Corroboration } from './contradiction-checker.js'
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
 import { SUMMARY_HEADER } from './transcript-compaction.js'
-import type { StatedFact, FactCategory, FactConfidence } from './turn-intent-classifier.js'
-import { eventFromAudit, factKey, filterEvents, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type EventSink, type EventFilter, type MemoryEvent, type MemoryEventDraft, type ReasonCode } from './memory-events.js'
+import type { StatedFact, FactCategory, } from './turn-intent-classifier.js'
+import { eventFromAudit, filterEvents, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type EventSink, type EventFilter, type MemoryEvent, type MemoryEventDraft } from './memory-events.js'
 import { KeyValueFactRepository, FactTransaction, type FactRepository } from './fact-repository.js'
 import { withMemoryWriteLock } from './memory-write-lock.js'
-import { DEFAULT_MEMORY_WRITE_MODE, resolveWriteRoute, type MemoryWriteMode, type CrossTurnWriter } from './memory-governance.js'
+import { DEFAULT_MEMORY_WRITE_MODE, type MemoryWriteMode, type CrossTurnWriter } from './memory-governance.js'
 import {
   memoryConsolidationEnabled, memoryRetentionDays, proposeConsolidationOps, findArchiveCandidates,
-  type ConsolidationProposal, type ConsolidationState, type ConsolidationInput,
+  type ConsolidationProposal,
 } from './memory-consolidation.js'
 import type { VerifiedReviewOp } from './memory-reviewer.js'
 import {
@@ -332,18 +333,9 @@ export function buildTurnFacts(sessionId: string, userMessage: string, statedFac
   return mergeTurnFacts(lexicalFacts, llmFacts)
 }
 
-function toBeliefCandidates(facts: UserFact[], prefix: string): BeliefCandidate[] {
-  return facts.map((f, i) => ({ id: `${prefix}-${i}`, statement: f.text }))
-}
-
 /** One memory operation: its pending writes, and the events to hand to the sinks once those writes have landed. */
 class MemoryTransaction extends FactTransaction {
   readonly events: MemoryEvent[] = []
-}
-
-/** The same pending-queue entry, found again after the queue may have changed. */
-function samePending(a: PendingFact, b: PendingFact): boolean {
-  return sameFact(a, b) && a.proposedOp === b.proposedOp && a.retireTargetId === b.retireTargetId
 }
 
 /**
@@ -375,10 +367,47 @@ export class MemoryService {
     private readonly clock: () => string = () => new Date().toISOString(),
   ) {
     this.repo = new KeyValueFactRepository(memory)
+    this.core = this.makeCore()
+  }
+
+  /** The orchestration (record, stage, consolidate, confirm, undo, forget, load, usage) is the shared part; this class keeps the app's own types, stores, flags and the single durable commit point. */
+  private readonly core: FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction>
+
+  private makeCore(): FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction> {
+    return new FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction>({
+      repo: this.repo,
+      raw: this.memory,
+      keys: { durable: DURABLE_FACTS_KEY, pending: PENDING_CONFIRMATION_KEY, rejected: REJECTED_FACTS_KEY, retired: RETIRED_FACTS_KEY, archive: ARCHIVED_FACTS_KEY, audit: AUDIT_LOG_KEY, proposals: CONSOLIDATION_PROPOSALS_KEY, consolidationState: CONSOLIDATION_STATE_KEY },
+      sessionKey: (sessionId) => `facts:${sessionId}`,
+      clock: () => this.clock(),
+      currentProject: () => this.currentProject(),
+      writeMode: () => this.writeMode(),
+      budgetChars: () => this.memoryBudgetChars(),
+      factCap: FACT_CAP,
+      flags: {
+        budgetedRender: () => memoryBudgetedRenderEnabled(),
+        writeGate: () => memoryWriteGateEnabled(),
+        auditLog: () => memoryAuditLogEnabled(),
+        consolidation: () => memoryConsolidationEnabled(),
+        semanticContradiction: () => semanticContradictionEnabled(),
+      },
+      isMemoryOff: () => this.isMemoryOff(),
+      transaction: (task) => this.transaction(task),
+      commitDurable: (repo, next, drafts) => this.commitDurable(repo, next, drafts as AuditDraft[] | undefined),
+      appendAudit: (drafts, repo) => this.appendAudit(drafts as AuditDraft[], repo),
+      emitEvents: (drafts, repo) => this.emitEvents(drafts, repo),
+      migrate: migrateFact,
+      inKnowledge: (f) => isKnowledgeTier(tierForFact(f)),
+      render: { tierOf: tierForFact, tierPriority: TIER_PRIORITY },
+      buildTurnFacts: (sessionId, userMessage, stated) => buildTurnFacts(sessionId, userMessage, stated, true, this.clock),
+      checkContradictions: (fresh, existing, onUsage, uncertain, rejected) => checkForContradictions(fresh, existing, this.llmClient, this.model(), onUsage, uncertain, rejected),
+      proposeConsolidation: (input, onUsage) => proposeConsolidationOps(input, this.llmClient, this.model(), onUsage),
+      retentionDays: () => memoryRetentionDays(),
+      archiveCandidates: (durable, nowMs, days) => findArchiveCandidates(durable, nowMs, days),
+    })
   }
 
   private consolidator?: MemoryConsolidator
-  private lastInjection?: MemoryInjection
 
   /** `/memory off` state — M3/M4/M5 writers must call this before any write or LLM spend. */
   async isMemoryOff(): Promise<boolean> {
@@ -423,62 +452,22 @@ export class MemoryService {
     return this.consolidator({ submit: (w, f, s) => this.submitCandidate(w, f, s), sessionId })
   }
 
-  /**
-   * M6 extension point for M3 (digest), M4 (reviewer) and M5 (consolidation) writers: the ONE way a
-   * cross-turn candidate enters memory. It applies, in order: `/memory off`, the M2 gate
-   * (`admitCandidate`: redaction, injection flag, fail-closed judgement, non-user origin), then the
-   * governance route for `memoryWriteMode` (`resolveWriteRoute`), and writes through the same
-   * single durable commit point / pending queue / audit log as every other writer. Add-only: removal
-   * and retirement stay with the user or a staged proposal.
-   */
+  /** The ONE way a cross-turn candidate enters memory (the rule is the shared part's): `/memory off`, the gate, then the governance route; add-only. */
   async submitCandidate(writer: CrossTurnWriter, candidate: UserFact, sessionId: string, opts: { pendingExtras?: Partial<PendingFact>; forceGate?: boolean } = {}): Promise<{ route: 'durable' | 'pending' | 'session' | 'dropped' | 'blocked'; fact?: UserFact }> {
-    return this.transaction((repo) => this.submitInTransaction(repo, writer, candidate, sessionId, opts))
+    return this.core.submitCandidate(writer, candidate, sessionId, opts)
   }
 
-  private async submitInTransaction(repo: MemoryTransaction, writer: CrossTurnWriter, candidate: UserFact, sessionId: string, opts: { pendingExtras?: Partial<PendingFact>; forceGate?: boolean } = {}): Promise<{ route: 'durable' | 'pending' | 'session' | 'dropped' | 'blocked'; fact?: UserFact }> {
-    if (await this.isMemoryOff()) return { route: 'blocked' }
-    const decision = admitCandidate(candidate, opts.forceGate === true || memoryWriteGateEnabled())
-    if (decision.action === 'drop') return { route: 'dropped' }
-    const fact = decision.fact
-    const route = decision.action === 'flag' ? 'pending' : decision.action === 'session' ? 'session' : resolveWriteRoute(this.writeMode(), writer, fact)
-    if (route === 'durable') {
-      const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-      // A keyed candidate replaces the live entry with the same key (M1 supersession), exactly as the in-turn and confirm paths do.
-      const priors = fact.key && memoryBudgetedRenderEnabled() ? durable.filter(sameKeyAs(fact)) : []
-      if (priors.length > 0) {
-        if (priors.some((p) => p.text === fact.text)) return { route, fact }
-        const plan = planSupersession<UserFact>({ fact, priorLive: priors, retiredAt: this.clock(), writer, turn: sessionId, dedupe: false, isStored: () => true, indexOf: (p) => durable.indexOf(p) })
-        const retired = (await repo.list<UserFact>(RETIRED_FACTS_KEY))
-        repo.put(RETIRED_FACTS_KEY, [...retired, ...plan.retired])
-        await this.commitDurable(repo, [...durable.filter((f) => !priors.includes(f)), plan.replacement], plan.audits)
-        return { route, fact: plan.replacement }
-      }
-      await this.commitDurable(repo, [...durable, fact], [{ op: 'add', factId: factId(fact), after: fact, store: 'durable', writer, turn: sessionId }])
-    } else if (route === 'pending') {
-      const pending = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-      const queued: PendingFact = { ...fact, category: fact.category ?? 'other', ...opts.pendingExtras }
-      repo.put(PENDING_CONFIRMATION_KEY, [...pending, queued])
-      await this.appendAudit([{ op: 'add', factId: factId(fact), after: queued, store: 'pending', writer, turn: sessionId }], repo)
-    } else {
-      const session = (await repo.list<UserFact>(`facts:${sessionId}`)).map(migrateFact)
-      repo.put(`facts:${sessionId}`, [...session, { ...fact, durable: false }])
-      await this.emitEvents([{ ...this.decisionEvent('decline', 'inferred_low_conf_session_only', fact, sessionId), decidedBy: writer === 'digest' ? 'classifier' : writer }], repo)
-    }
-    return { route, fact }
-  }
-
-  /** Facts rendered since the last flush, keyed by `text|extractedAt`; written lazily so loadFacts() stays read-only (M1). */
-  private pendingInjections = new Map<string, number>()
   /** Number of in-scope facts the last budgeted render could not show — `/memory` says "N facts not shown this turn". */
-  lastDroppedCount = 0
-  /** The facts block most recently rendered into a prompt; excluded verbatim from candidate extraction (M2 feedback-loop prevention). */
-  private lastInjectedBlock = ''
+  get lastDroppedCount(): number { return this.core.lastDroppedCount }
+  set lastDroppedCount(n: number) { this.core.lastDroppedCount = n }
   private digestStoreInstance?: DigestStore
   /** Incremented whenever recordFacts() or stageReviewerOps() changes any memory store; the M4 trigger compares it before and after a turn. */
-  writeCount = 0
+  get writeCount(): number { return this.core.writeCount }
+  set writeCount(n: number) { this.core.writeCount = n }
+  private get lastInjection(): MemoryInjection | undefined { return this.core.lastInjection }
 
   /** The facts block most recently injected into a prompt (what the M4 reviewer must strip from its input). */
-  getInjectedBlock(): string { return this.lastInjectedBlock }
+  getInjectedBlock(): string { return this.core.lastInjectedBlock }
 
   /**
    * Keys of the live durable facts, with their text, for the classifier prompt (M1 key stability:
@@ -495,114 +484,12 @@ export class MemoryService {
     return (await this.repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
   }
 
-  /**
-   * M4: stages the post-turn reviewer's operations. Per decision D1 nothing here reaches durable memory: surviving ops
-   * wait in the pending queue with their evidence (shown by `/memory`). Plain-code gates, no language judgement:
-   * a `retire` of a `user_asserted` fact (or of an unknown target) is refused; every op passes `admitCandidate()`;
-   * an op the verifier called unsupported is kept session-scoped only. All writes happen after the abort check, in one
-   * batch per store, so an abort leaves no partial write. `durableSnapshot` is the list the reviewer's `targetId`s index.
-   */
+
+  /** Stages the post-turn reviewer's operations (the rules are the shared part's): nothing reaches durable memory except through the governance route. */
   async stageReviewerOps(sessionId: string, ops: readonly VerifiedReviewOp[], durableSnapshot: readonly UserFact[], signal?: AbortSignal): Promise<StageReviewerResult> {
-    const result: StageReviewerResult = { staged: 0, sessionScoped: 0, refused: 0, aborted: false }
-    // M6: `/memory off` stops every writer, including this one.
-    if (await this.isMemoryOff()) return { ...result, refused: ops.length }
-    const gateOn = memoryWriteGateEnabled()
-    const project = this.currentProject()
-    const turn = `reviewer:${sessionId}`
-    const now = this.clock()
-    const toStage: PendingFact[] = []
-    const toSession: UserFact[] = []
-    // submitCandidate re-runs the (pure) gate itself, so it is handed the raw candidate with its judgement still attached, not the already-admitted fact.
-    const raw = new Map<PendingFact | UserFact, UserFact>()
-    const base = { extractedAt: now, sourceTurn: turn, source: 'model_inferred' as const, origin: 'user' as const }
-    for (const op of ops) {
-      if (op.kind === 'retire') {
-        const target = typeof op.targetId === 'number' ? durableSnapshot[op.targetId] : undefined
-        // Plain structure, not language: the user's own words are never retired by a model's say-so.
-        if (!target || target.source === 'user_asserted') { result.refused++; continue }
-        if (op.verification === 'unsupported') { result.refused++; continue }
-        const proposal: UserFact = { ...base, text: target.text, durable: true, confidence: 'medium', category: target.category ?? 'other', project: target.project, evidence: op.evidence, judgement: { containsSecret: false, looksLikeInstruction: false } }
-        const decision = admitCandidate(proposal, gateOn)
-        if (decision.action !== 'admit') { result.refused++; continue }
-        toStage.push({ ...decision.fact, category: decision.fact.category ?? 'other', proposedOp: 'retire', retireTargetId: factId(target), stagedBy: 'reviewer', verification: op.verification })
-        continue
-      }
-      if (op.kind !== 'upsert' || !op.text) continue
-      const candidate: UserFact = { ...base, text: op.text, durable: true, confidence: 'medium', category: op.category ?? 'other', key: op.key, evidence: op.evidence, judgement: op.judgement }
-      const decision = admitCandidate(candidate, gateOn)
-      if (decision.action === 'drop') { result.refused++; continue }
-      const withProject = (f: UserFact): UserFact => (f.category === 'project' && project ? { ...f, project } : f)
-      const fact: UserFact = withProject(decision.fact)
-      // Unsupported (or flagged-then-unsupported) never enters the queue; a flagged one is queued marked so the user sees it.
-      if (op.verification === 'unsupported' && decision.action !== 'flag') {
-        const lowFact = { ...fact, durable: false, confidence: 'low' as const }
-        toSession.push(lowFact)
-        raw.set(lowFact, withProject({ ...candidate, durable: false, confidence: 'low' }))
-        continue
-      }
-      if (op.verification === 'unsupported') { result.refused++; continue }
-      if (decision.action === 'session') { const sf = { ...fact, durable: false }; toSession.push(sf); raw.set(sf, withProject({ ...candidate, durable: false })); continue }
-      const staged: PendingFact = { ...fact, category: fact.category ?? 'other', stagedBy: 'reviewer', verification: op.verification }
-      toStage.push(staged)
-      raw.set(staged, withProject(candidate))
-    }
-    if (signal?.aborted) return { ...result, aborted: true }
-
-    // One transaction for the whole batch: it lands entire or, on a failure or an abort, not at all.
-    const refusedBeforeStaging = result.refused
-    const outcome = await this.transactionUnlessAborted(signal, async (repo) => {
-      if (await this.isMemoryOff()) return { ...result, refused: ops.length }
-      if (toStage.length > 0) {
-        const pending = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-        const durable = durableSnapshot
-        const fresh = toStage.filter((f) => !pending.some((p) => p.text === f.text && p.proposedOp === f.proposedOp) && (f.proposedOp === 'retire' || !durable.some((d) => d.text === f.text)))
-        result.refused += toStage.length - fresh.length
-        // A retire proposal is never an add: it is always queued for the user (nothing is auto-deleted), whatever the write mode.
-        const retires = fresh.filter((f) => f.proposedOp === 'retire')
-        if (retires.length > 0) {
-          repo.put(PENDING_CONFIRMATION_KEY, [...pending, ...retires])
-          await this.appendAudit(retires.map((f) => ({ op: 'add' as const, factId: factId(f), after: f, store: 'pending' as const, writer: 'reviewer', turn })), repo)
-          result.staged += retires.length
-        }
-        // M6: upserts enter through submitCandidate, so `memoryWriteMode` and the gate decide the route (staged/user_only: pending queue).
-        for (const f of fresh.filter((x) => x.proposedOp !== 'retire')) {
-          const { stagedBy, verification } = f
-          const out = await this.submitInTransaction(repo, 'reviewer', raw.get(f) ?? f, sessionId, { pendingExtras: { stagedBy, verification } })
-          if (out.route === 'pending' || out.route === 'durable') result.staged++
-          else if (out.route === 'session') result.sessionScoped++
-          else result.refused++
-        }
-      }
-      if (toSession.length > 0) {
-        for (const f of toSession) {
-          const out = await this.submitInTransaction(repo, 'reviewer', raw.get(f) ?? f, sessionId)
-          if (out.route === 'session') result.sessionScoped++
-          else if (out.route === 'blocked' || out.route === 'dropped') result.refused++
-          else result.staged++
-        }
-      }
-      return result
-    })
-    if (outcome === undefined) return { staged: 0, sessionScoped: 0, refused: refusedBeforeStaging, aborted: true }
-    if (outcome.staged + outcome.sessionScoped > 0) this.writeCount++
-    return outcome
+    return this.core.stageReviewerOps(sessionId, ops, durableSnapshot, signal)
   }
 
-  /** `transaction()` that stores nothing and resolves `undefined` when `signal` fires at any point before the commit. */
-  private async transactionUnlessAborted<T>(signal: AbortSignal | undefined, task: (repo: MemoryTransaction) => Promise<T>): Promise<T | undefined> {
-    const abort = new Error('memory write aborted')
-    try {
-      return await this.transaction(async (repo) => {
-        if (signal?.aborted) throw abort
-        const result = await task(repo)
-        if (signal?.aborted) throw abort
-        return result
-      })
-    } catch (err) {
-      if (err === abort) return undefined
-      throw err
-    }
-  }
 
   /**
    * M2: the ONLY place `DURABLE_FACTS_KEY` is written. Every add, replace, retire, remove, confirm
@@ -648,10 +535,6 @@ export class MemoryService {
     return filterEvents(log, filter).slice(-limit)
   }
 
-  /** A decision that wrote nothing (a promotion declined, a duplicate, a contradiction found) still leaves an event. */
-  private decisionEvent(kind: MemoryEventDraft['kind'], reason: ReasonCode, fact: UserFact, turn: string, extra: Partial<MemoryEventDraft> = {}): MemoryEventDraft {
-    return coreDecisionEvent(kind, reason, fact, turn, extra)
-  }
 
   private async appendAuditEntries(drafts: AuditDraft[], repo: MemoryTransaction): Promise<void> {
     const log = (await repo.list<AuditEntry>(AUDIT_LOG_KEY))
@@ -667,114 +550,21 @@ export class MemoryService {
     return log.slice(-limit)
   }
 
-  /**
-   * `/memory undo <seq>` — restores the pre-image of one audit entry exactly (and removes what that
-   * entry added), then appends an `undo` entry. An entry can be undone once. Returns a message for
-   * the caller, or undefined when the seq is unknown.
-   */
+  /** `/memory undo <seq>` — restores the pre-image of one audit entry exactly, then appends an `undo` entry (the rule is the shared part's). */
   async undoAudit(seq: number, sessionId = 'undo'): Promise<{ ok: boolean; message: string }> {
-    return this.transaction((repo) => this.undoInTransaction(repo, seq, sessionId))
+    return this.core.undoAudit(seq, sessionId)
   }
 
-  private async undoInTransaction(repo: MemoryTransaction, seq: number, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    const log = (await repo.list<AuditEntry>(AUDIT_LOG_KEY))
-    const checked = checkUndoable<UserFact, AuditOp>(log, seq)
-    if ('message' in checked) return { ok: false, message: checked.message }
-    const entry = checked.entry
-    if (!entry.group) {
-      await this.undoEntry(repo, entry, sessionId)
-      return { ok: true, message: `Undid #${seq} (${entry.op}): ${(entry.before ?? entry.after)?.text ?? entry.factId}` }
-    }
-    // M5: a consolidation change is several entries; undo reverts all of them, newest first, so the store comes back exactly.
-    const members = undoGroupMembers<UserFact, AuditOp>(log, entry.group)
-    for (const m of members) await this.undoEntry(repo, m, sessionId)
-    return { ok: true, message: `Undid #${seq} and ${members.length - 1} related change(s) (${entry.group}).` }
-  }
-
-  private async undoEntry(repo: MemoryTransaction, entry: AuditEntry, sessionId: string): Promise<void> {
-    const keys = { durable: DURABLE_FACTS_KEY, pending: PENDING_CONFIRMATION_KEY, archive: ARCHIVED_FACTS_KEY, retired: RETIRED_FACTS_KEY, rejected: REJECTED_FACTS_KEY } as const
-    // What each store's undo changes is the shared `planUndoEntry`; this applies it to this app's keys.
-    const plan = await planUndoEntry<UserFact>(entry, (store) => repo.list<UserFact>(keys[store]), migrateFact, async (text) => (await repo.list<RejectedFact>(REJECTED_FACTS_KEY)).filter((r) => r.text !== text))
-    for (const w of plan.writes) {
-      if (w.value === null) repo.remove(keys[w.store])
-      else repo.put(keys[w.store], w.value)
-    }
-    const draft: AuditDraft = { op: 'undo', factId: entry.factId, before: entry.after, after: entry.before, store: entry.store, writer: 'undo', turn: sessionId, undoes: entry.seq }
-    if (entry.store === 'durable') await this.commitDurable(repo, plan.nextDurable, [draft])
-    else await this.appendAudit([draft], repo)
-  }
-
-  /**
-   * Durable + session facts for `sessionId`, plus the ready-to-splice system-prompt block — see
-   * runTurn's former factsBlock. `facts` is the full inventory, unfiltered by project — `/memory`
-   * (getMemorySummary) needs to show and let the user forget a fact regardless of which project is
-   * currently active. `factsBlock` — what the model actually sees this turn — filters to
-   * global-or-current-project only, so an unrelated project's facts don't leak into context (see
-   * UserFact.project's doc comment).
-   */
+  /** Durable + session facts for `sessionId`, plus the ready-to-splice system-prompt block (see the shared part's `loadFacts`). */
   async loadFacts(sessionId: string, opts: { record?: boolean } = {}): Promise<{ facts: UserFact[]; factsBlock: string; knownFactKeys: { key: string; text: string }[] }> {
-    // `record: false` (M6) is for read-only views (/memory, status): looking at memory must not count as the model having seen it, nor replace what the last turn injected.
-    const record = opts.record !== false
-    const sessionFacts = (await this.repo.list<UserFact>(`facts:${sessionId}`)).map(migrateFact)
-    const durableFacts = (await this.repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-    const facts = mergeFacts(durableFacts, sessionFacts)
-    // Computed here, from the read above, so the turn needs no extra await for the classifier's key context.
-    const knownFactKeys = knownKeysOf(durableFacts)
-    const project = this.currentProject()
-    const inScope = facts.filter((f) => f.project === undefined || f.project === project)
-    if (memoryBudgetedRenderEnabled()) {
-      const rendered = renderFactsBlock(inScope, this.memoryBudgetChars())
-      if (!record) return { facts, factsBlock: rendered.block, knownFactKeys }
-      this.lastDroppedCount = rendered.droppedCount
-      this.lastInjectedBlock = rendered.block
-      this.lastInjection = { facts: rendered.shown.map((f) => ({ text: f.text, unconfirmed: isUnconfirmed(f) })), notShown: rendered.droppedCount }
-      for (const f of rendered.shown) {
-        const id = `${f.text}|${f.extractedAt}`
-        this.pendingInjections.set(id, (this.pendingInjections.get(id) ?? 0) + 1)
-      }
-      return { facts, factsBlock: rendered.block, knownFactKeys }
-    }
-    const shown = inScope.slice(-FACT_CAP)
-    const factsBlock = inScope.length > 0
-      ? `\nKnown facts about the user:\n${shown.map(factLine).join('\n')}`
-      : ''
-    if (record) {
-      this.lastInjectedBlock = factsBlock
-      this.lastInjection = { facts: shown.map((f) => ({ text: f.text, unconfirmed: isUnconfirmed(f) })), notShown: inScope.length - shown.length }
-    }
-    return { facts, factsBlock, knownFactKeys }
+    return this.core.loadFacts(sessionId, opts)
   }
 
-  /**
-   * `/memory forget <n>` — removes the nth entry (1-based in `/memory`'s "Facts I know" display,
-   * 0-based here) from whichever store(s) it actually lives in. `index` is over the same merged,
-   * durable-first ordering `loadFacts()`/`getMemorySummary()` already produce, so the number a user
-   * sees in `/memory` is the number they pass here — no separate "durable index" vs "session index"
-   * to track. A fact that's both durable and session-scoped under an identical restated text (see
-   * mergeFacts's dedup) is removed from both stores by `sameFact` identity, not just the copy that
-   * happened to win the display dedup. Returns undefined for an out-of-range index (the caller's
-   * `/memory` view is stale — nothing to forget).
-   */
+  /** `/memory forget <n>` — removes the nth entry (over `loadFacts()`'s durable-first order) from whichever store(s) hold it; `erase` also scrubs the audit log. */
   async forgetFact(index: number, sessionId: string, erase = false): Promise<UserFact | undefined> {
-    return this.transaction((repo) => this.forgetInTransaction(repo, index, sessionId, erase))
+    return this.core.forgetFact(index, sessionId, erase)
   }
 
-  private async forgetInTransaction(repo: MemoryTransaction, index: number, sessionId: string, erase: boolean): Promise<UserFact | undefined> {
-    const sessionFacts = (await repo.list<UserFact>(`facts:${sessionId}`)).map(migrateFact)
-    const durableFacts = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-    const merged = mergeFacts(durableFacts, sessionFacts)
-    if (index < 0 || index >= merged.length) return undefined
-    const fact = merged[index]
-    const remainingDurable = durableFacts.filter((f) => !sameFact(f, fact))
-    const remainingSession = sessionFacts.filter((f) => !sameFact(f, fact))
-    if (remainingDurable.length !== durableFacts.length) {
-      await this.commitDurable(repo, remainingDurable, [{ op: 'remove', factId: factId(fact), before: fact, index: durableFacts.findIndex((f) => sameFact(f, fact)), store: 'durable', writer: 'forget', turn: sessionId }])
-    }
-    if (remainingSession.length !== sessionFacts.length) repo.put(`facts:${sessionId}`, remainingSession)
-    // `erase`: also drop the fact's text from the audit log, so `/memory history` and `/memory undo` can no longer bring it back.
-    if (erase) await this.eraseFromAuditLog(fact, repo)
-    return fact
-  }
 
   /**
    * reminderStore is cross-session durable (clearSession() never touches it, same tier as
@@ -795,364 +585,23 @@ export class MemoryService {
     return { activeReminders, remindersBlock }
   }
 
-  /**
-   * Captures this turn's durable/session facts into the session's fact store. A no-op when
-   * neither pass finds anything. Facts routed to durable by `resolveWriteRoute()` (memory-governance.ts; see its doc
-   * comment for the current three-way policy) are ALSO appended to DURABLE_FACTS_KEY, a store
-   * clearSession() never touches, so they survive /new instead of vanishing with the rest of the
-   * session's facts. A `model_inferred` fact at `durable: true, confidence: 'medium'` is queued
-   * to PENDING_CONFIRMATION_KEY instead (Phase 3) — never auto-promoted, never dropped.
-   *
-   * Phase 2: the free lexical pass (`extractFactsFromTurn`) and `classifyTurnIntent`'s
-   * `statesDurableFacts` (the `StatedFact[]` list this method's `statedFacts` param carries) are
-   * **both always considered**, merged via `mergeTurnFacts()`. The lexical pass keeps running
-   * unconditionally so a classifier outage (an empty `statedFacts` list, per
-   * `failSafeClassification`) still degrades to "regex only," never to "no facts at all."
-   *
-   * Phase 3: every write this function performs passes through the entry-time consistency check
-   * first — this turn's new facts are checked, in one batched `checkForContradictions` call, both
-   * against Knowledge (durable + session facts already in the Knowledge tier — see
-   * `tierForFact`/`isKnowledgeTier`) and against the session's current medium/low-confidence
-   * `model_inferred` facts (the "uncertain pool"), plus REJECTED_FACTS_KEY (so a restated,
-   * previously-rejected guess is recognized rather than treated as brand new). A contradiction
-   * against the uncertain pool is a retraction: the retracted fact is removed from the session
-   * store and PENDING_CONFIRMATION_KEY and recorded into REJECTED_FACTS_KEY instead. A
-   * corroboration against the uncertain pool upgrades that fact's confidence in place
-   * (low→medium queues it to PENDING_CONFIRMATION_KEY; medium→high promotes it to
-   * DURABLE_FACTS_KEY) — corroboration is deliberately the one read-modify-write path in this
-   * function; every other write is append-only. A corroboration against REJECTED_FACTS_KEY
-   * re-queues the fact to PENDING_CONFIRMATION_KEY tagged `previouslyRejected`.
-   *
-   * **Ordering constraint on callers**: this must run, and its `contradictions` must be folded
-   * into whatever contradiction notice the turn returns, BEFORE that notice is finalized — see
-   * response-service.ts's three result-builders and assistant-session.ts's
-   * `dedupedContradictionNotice`. Left uncalled, this phase's entry-time findings would be
-   * computed but never surfaced in the turn's own reply.
-   */
+  /** Captures this turn's facts (see the shared part's `recordFacts`: entry-time consistency check, retraction, corroboration, keyed supersession). Callers must fold the returned contradictions into the turn's notice before it is finalized. */
   async recordFacts(
     sessionId: string,
     userMessage: string,
     statedFacts: StatedFact[],
     onUsage?: (usage: TokenUsage) => void,
   ): Promise<RecordFactsResult> {
-    // Only a fact classified `category: 'project'` gets scoped — everything else (identity,
-    // health, preference, ...) is inherently about the user, not a codebase, and stays global
-    // regardless of which project is active. An empty currentProject() (no workspace/override
-    // resolved — see the constructor's default) leaves the fact unscoped rather than tagging it
-    // with a meaningless empty string.
-    // M6 `/memory off`: no writes of any kind (not even usage counters) for this install.
-    if (await this.isMemoryOff()) return { contradictions: [], corroborations: [] }
-    const project = this.currentProject()
-    const gateOn = memoryWriteGateEnabled()
-    const mode = this.writeMode()
-    const flaggedForPending: UserFact[] = []
-    const newFacts: UserFact[] = []
-    for (const candidate of buildTurnFacts(sessionId, gateOn ? excludeInjectedBlock(userMessage, this.lastInjectedBlock) : userMessage, statedFacts, true, this.clock)) {
-      const decision = admitCandidate(candidate, gateOn)
-      if (decision.action === 'drop') continue
-      const f = decision.fact.category === 'project' && project ? { ...decision.fact, project } : decision.fact
-      if (decision.action === 'flag') flaggedForPending.push(f)
-      else newFacts.push(f)
-    }
-    // A no-op turn (neither pass found anything) must stay a true no-op — no store touched at
-    // all, not even an empty-array write — matching every reader that treats an absent key the
-    // same as an empty one, and the "records nothing" test's expectation that the key itself
-    // stays unset until a fact is actually captured.
-    if (memoryBudgetedRenderEnabled()) await this.flushInjectionUsage(sessionId)
-    if (newFacts.length === 0 && flaggedForPending.length === 0) return { contradictions: [], corroborations: [] }
-
-    // The pools the contradiction check compares against come from this first read; the stores that get
-    // written are re-read after the (slow) model call below, so a write another path (the post-turn reviewer,
-    // /memory confirm) made in the meantime is not overwritten by this call's stale copy.
-    let sessionFacts = (await this.repo.list<UserFact>(`facts:${sessionId}`)).map(migrateFact)
-    let durableFacts = (await this.repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-    let pendingFacts = (await this.repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-    let rejectedFacts = (await this.repo.list<RejectedFact>(REJECTED_FACTS_KEY))
-    // newFacts.length > 0 (guaranteed above) always changes sessionFacts; the other three stores
-    // only get an actual write when something below touches them — an untouched store must stay
-    // untouched (not overwritten with an equivalent-but-freshly-serialized empty/unchanged array),
-    // same "absent key stays absent" contract the no-op early-return above already establishes.
-    let durableChanged = false
-    let pendingChanged = false
-    let rejectedChanged = false
-    const audits: AuditDraft[] = []
-    const auditPending: AuditDraft[] = []
-    const declines: MemoryEventDraft[] = []
-    const turn = sessionId
-
-    const uncertainPool = sessionFacts
-      .filter((f) => f.source === 'model_inferred' && (f.confidence === 'medium' || f.confidence === 'low'))
-      .slice(-FACT_CAP)
-    const knowledgePool = mergeFacts(durableFacts, sessionFacts).filter((f) => isKnowledgeTier(tierForFact(f))).slice(-FACT_CAP)
-    const rejectedPool = rejectedFacts.slice(-FACT_CAP)
-
-    const newBeliefs = toBeliefCandidates(newFacts, 'new')
-    const existingBeliefs = toBeliefCandidates(knowledgePool, 'existing')
-    const uncertainBeliefs = toBeliefCandidates(uncertainPool, 'uncertain')
-    const rejectedBeliefs = rejectedPool.map((f, i) => ({ id: `rejected-${i}`, statement: f.text }))
-
-    // AUDIT_SEMANTIC_CONTRADICTION gates this call site too (it used to gate only the harness-bridge
-    // hook, so the `contradictionOff` arm still made this same LLM call every turn). Unset ⇒ enabled.
-    const { contradictions, corroborations } = semanticContradictionEnabled()
-      ? await checkForContradictions(newBeliefs, existingBeliefs, this.llmClient, this.model(), onUsage, uncertainBeliefs, rejectedBeliefs)
-      : { contradictions: [], corroborations: [] }
-
-    const written = await this.transaction(async (repo) => {
-      // Checked again: `/memory off` may have been typed while the model call above was running.
-      if (await this.isMemoryOff()) return false
-      sessionFacts = (await repo.list<UserFact>(`facts:${sessionId}`)).map(migrateFact)
-      durableFacts = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-      pendingFacts = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-      rejectedFacts = (await repo.list<RejectedFact>(REJECTED_FACTS_KEY))
-
-      const uncertainIdIndex = new Map(uncertainBeliefs.map((b, i) => [b.id, i]))
-      const rejectedIdIndex = new Map(rejectedBeliefs.map((b, i) => [b.id, i]))
-
-      // A contradiction is an event whether or not anything is retracted: the new statement and the stored one it conflicts with.
-      for (const c of contradictions) {
-        const subject = c.beliefIds.map((id) => (id.startsWith('new-') ? newFacts[Number(id.slice(4))] : undefined)).find((f) => f !== undefined)
-        if (!subject) continue
-        const priors = c.beliefIds.flatMap((id) => (id.startsWith('existing-') && knowledgePool[Number(id.slice(9))] ? [knowledgePool[Number(id.slice(9))]] : []))
-        declines.push(this.decisionEvent('contradict', 'conflicts_with_fact', subject, turn, { sources: [{ type: 'user_message', ref: subject.sourceTurn }, ...priors.map((p) => ({ type: 'prior_fact' as const, ref: factKey(p) }))] }))
-      }
-
-      // Retraction: a contradiction naming an uncertain-pool id retracts that fact — same output
-      // shape as any other contradiction, distinguished only by which pool the matched id came
-      // from (resolved here via uncertainIdIndex, not by the checker itself).
-      const retracted = new Set<UserFact>()
-      for (const c of contradictions) {
-        for (const id of c.beliefIds) {
-          const idx = uncertainIdIndex.get(id)
-          if (idx !== undefined) retracted.add(uncertainPool[idx])
-        }
-      }
-      for (const fact of retracted) {
-        sessionFacts = sessionFacts.filter((f) => !sameFact(f, fact))
-        pendingFacts = pendingFacts.filter((f) => !sameFact(f, fact))
-        rejectedFacts = [...rejectedFacts, { text: fact.text, rejectedAt: this.clock(), rejectionSource: 'auto_retracted' }]
-        pendingChanged = true
-        rejectedChanged = true
-        auditPending.push({ op: 'reject', factId: factId(fact), before: fact, store: 'pending', writer: 'recordFacts:retract', turn })
-      }
-
-      // Corroboration: upgrade an uncertain-pool fact's confidence in place (low→medium queues
-      // it; medium→high promotes it), or re-queue a REJECTED_FACTS_KEY match as previouslyRejected.
-      for (const cor of corroborations) {
-        const uIdx = uncertainIdIndex.get(cor.existingId)
-        if (uIdx !== undefined) {
-          const target = uncertainPool[uIdx]
-          if (retracted.has(target)) continue // same turn can't both retract and corroborate the same fact
-          const next: FactConfidence | undefined = target.confidence === 'low' ? 'medium' : target.confidence === 'medium' ? 'high' : undefined
-          if (!next) continue
-          // user_only: corroboration never lifts a guess past "waiting for the user" — it stays queued as medium.
-          if (next === 'high' && resolveWriteRoute(mode, 'in_turn', { ...target, confidence: 'high' }) === 'pending') continue
-          const upgraded: UserFact = { ...target, confidence: next }
-          sessionFacts = sessionFacts.map((f) => (sameFact(f, target) ? upgraded : f))
-          pendingFacts = pendingFacts.filter((f) => !sameFact(f, target))
-          if (next === 'medium') {
-            pendingFacts = [...pendingFacts, { ...upgraded, category: upgraded.category ?? 'other' }]
-            pendingChanged = true
-          } else if (next === 'high' && resolveWriteRoute(mode, 'in_turn', upgraded) === 'durable') {
-            durableFacts = [...durableFacts, upgraded]
-            durableChanged = true
-            pendingChanged = true
-            audits.push({ op: 'add', factId: factId(upgraded), after: upgraded, store: 'durable', writer: 'recordFacts:corroborate', turn })
-          }
-          continue
-        }
-        const rIdx = rejectedIdIndex.get(cor.existingId)
-        if (rIdx !== undefined) {
-          const restated = rejectedPool[rIdx]
-          rejectedFacts = rejectedFacts.filter((f) => !(f.text === restated.text && f.rejectedAt === restated.rejectedAt))
-          pendingFacts = [
-            ...pendingFacts,
-            {
-              text: restated.text,
-              extractedAt: this.clock(),
-              sourceTurn: `turn:${sessionId}`,
-              source: 'model_inferred',
-              durable: true,
-              confidence: 'medium',
-              category: 'other',
-              previouslyRejected: true,
-            },
-          ]
-          rejectedChanged = true
-          pendingChanged = true
-        }
-      }
-
-      const retiredNow: UserFact[] = []
-      // M8: audit entries record the position the pre-image held in the durable list at the start of this call, so undo restores order exactly (same rule as the Python twin).
-      const durableAtStart = [...durableFacts]
-      const indexAtStart = (f: UserFact): number => durableAtStart.findIndex((d) => sameFact(d, f))
-      for (let fact of newFacts) {
-        const route = resolveWriteRoute(mode, 'in_turn', fact)
-        // A candidate that must wait for the user (pending route) never retires what is already stored: the old value stays live until the user confirms the new one.
-        if (memoryBudgetedRenderEnabled() && fact.key && route !== 'pending') {
-          const sameKey = sameKeyAs(fact)
-          const priorLive = [...durableFacts, ...sessionFacts].filter(sameKey)
-          // Restating the same value is a no-op, not a new entry.
-          if (priorLive.some((f) => f.text === fact.text)) { declines.push(this.decisionEvent('decline', 'duplicate', fact, turn)); continue }
-          // Only a candidate that is itself headed for the durable store may replace anything: a session-only
-          // (non-durable or low-confidence) guess must never destroy a durable entry with the same key.
-          if (priorLive.length > 0 && route === 'durable') {
-            const plan = planSupersession<UserFact>({ fact, priorLive, retiredAt: this.clock(), writer: 'recordFacts:supersede', turn, dedupe: true, isStored: (old) => durableFacts.some((d) => sameFact(d, old)), indexOf: indexAtStart })
-            retiredNow.push(...plan.retired)
-            audits.push(...plan.audits)
-            if (durableFacts.some(sameKey)) { durableFacts = durableFacts.filter((f) => !sameKey(f)); durableChanged = true }
-            sessionFacts = sessionFacts.filter((f) => !sameKey(f))
-            fact = { ...fact, supersedes: priorLive[priorLive.length - 1].text }
-          }
-        }
-        // A high-confidence candidate held back by user_only is shown to the model as unconfirmed, like any other pending guess.
-        sessionFacts = [...sessionFacts, route === 'pending' && fact.confidence === 'high' ? { ...fact, confidence: 'medium' } : fact]
-        if (route === 'session' && fact.source === 'model_inferred') declines.push(this.decisionEvent('decline', 'inferred_low_conf_session_only', fact, turn))
-        if (route === 'durable') {
-          durableFacts = [...durableFacts, fact]
-          durableChanged = true
-          if (!audits.some((a) => a.op === 'replace' && a.after && sameFact(a.after, fact))) {
-            audits.push({ op: 'add', factId: factId(fact), after: fact, store: 'durable', writer: 'recordFacts', turn })
-          }
-        } else if (route === 'pending') {
-          const queued = { ...fact, ...(fact.confidence === 'high' ? { confidence: 'medium' as const } : {}), category: fact.category ?? 'other' }
-          pendingFacts = [...pendingFacts, queued]
-          pendingChanged = true
-          auditPending.push({ op: 'add', factId: factId(fact), after: queued, store: 'pending', writer: 'recordFacts', turn })
-        }
-      }
-      // M2: an instruction-shaped candidate is never auto-promoted and never enters the session
-      // store (so it can't render); it waits in the pending queue, marked, for the user to see.
-      for (const fact of flaggedForPending) {
-        const queued = { ...fact, category: fact.category ?? 'other' }
-        pendingFacts = [...pendingFacts, queued]
-        pendingChanged = true
-        auditPending.push({ op: 'add', factId: factId(fact), after: queued, store: 'pending', writer: 'recordFacts:flagged', turn })
-      }
-
-      if (retiredNow.length > 0) {
-        const retired = (await repo.list<UserFact>(RETIRED_FACTS_KEY))
-        repo.put(RETIRED_FACTS_KEY, [...retired, ...retiredNow])
-      }
-      repo.put(`facts:${sessionId}`, sessionFacts)
-      if (durableChanged) await this.commitDurable(repo, durableFacts, audits)
-      if (pendingChanged) repo.put(PENDING_CONFIRMATION_KEY, pendingFacts)
-      if (rejectedChanged) repo.put(REJECTED_FACTS_KEY, rejectedFacts)
-      await this.appendAudit(auditPending, repo)
-      await this.emitEvents(declines, repo)
-      return true
-    })
-    if (written) this.writeCount++
-
-    return { contradictions, corroborations }
+    return this.core.recordFacts(sessionId, userMessage, statedFacts, onUsage)
   }
 
-  private consolidating = false
-
-  /**
-   * M5: proposes consolidation and archive changes; applies NOTHING (D1: staged). Work is for the
-   * stores as the previous session left them: callers run it at session start or `/new`, or on the
-   * manual `/memory consolidate` (`manual` forces the model pass).
-   *
-   * Cost gate, deterministic and before any model call: the model pass runs only when the audit log
-   * has entries newer than `memory:consolidation-state.lastSeq` or the curated (durable) store is
-   * over the character budget, and there are at least two live facts; otherwise zero model calls.
-   * Archive proposals use no model: only M1's usage timestamps and the retention window. A failed
-   * or unusable model call changes nothing (the watermark does not move, so the next run retries).
-   * Requires the audit log: a change that cannot be undone is never proposed.
-   */
+  /** Proposes consolidation and archive changes; applies NOTHING (staged). See the shared part's `runConsolidation` for the cost gate. */
   async runConsolidation(
     opts: { manual?: boolean; onUsage?: (usage: TokenUsage) => void } = {},
   ): Promise<{ status: 'disabled' | 'needs_audit_log' | 'busy' | 'skipped' | 'ran' | 'failed'; proposed: number; modelCalls: number; projectedChars?: number; usedChars?: number }> {
-    if (!memoryConsolidationEnabled()) return { status: 'disabled', proposed: 0, modelCalls: 0 }
-    if (!memoryAuditLogEnabled()) return { status: 'needs_audit_log', proposed: 0, modelCalls: 0 }
-    // M6: `/memory off` stops consolidation before any model call or staging write.
-    if (await this.isMemoryOff()) return { status: 'disabled', proposed: 0, modelCalls: 0 }
-    if (this.consolidating) return { status: 'busy', proposed: 0, modelCalls: 0 }
-    this.consolidating = true
-    try {
-      const durable = (await this.repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact).filter((f) => !f.retiredAt)
-      const state = ((await this.memory.get(CONSOLIDATION_STATE_KEY)) as ConsolidationState | undefined) ?? { lastSeq: 0 }
-      const log = (await this.repo.list<AuditEntry>(AUDIT_LOG_KEY))
-      // Changes made by consolidation itself (and their undos) are not new information to consolidate.
-      const diff = log.filter((e) => e.seq > state.lastSeq && e.op !== 'undo' && !e.writer.startsWith('consolidation'))
-      const budget = this.memoryBudgetChars()
-      const usedChars = renderFactsBlock(durable, Number.MAX_SAFE_INTEGER).block.length
-      const existing = (await this.repo.list<ConsolidationProposal>(CONSOLIDATION_PROPOSALS_KEY))
-      const dismissed = new Set(state.dismissed ?? [])
-      let nextNo = state.nextProposalNo ?? 1
-      const now = this.clock()
-      const staged: ConsolidationProposal[] = []
-      const claimed = new Set(existing.flatMap((p) => p.factIds))
-      const byId = new Map(durable.map((f) => [factId(f), f]))
-      const stage = (kind: ConsolidationProposal['kind'], ids: string[], reason: string, extra: { text?: string; by?: string } = {}): void => {
-        if (ids.some((id) => claimed.has(id))) return
-        if (dismissed.has(proposalSignature(kind, ids, extra.text))) return
-        ids.forEach((id) => claimed.add(id))
-        staged.push({ id: `c${nextNo++}`, kind, factIds: ids, reason, createdAt: now, touchesUserAsserted: ids.some((id) => byId.get(id)?.source === 'user_asserted'), ...extra })
-      }
-
-      let modelCalls = 0
-      let newWatermark = state.lastSeq
-      const gateOpen = (opts.manual === true || diff.length > 0 || usedChars > budget) && durable.length >= 2
-      let failed = false
-      if (gateOpen) {
-        modelCalls = 1
-        const refs = durable.map((f, i) => ({ ref: `f${i + 1}`, f }))
-        const input: ConsolidationInput = {
-          facts: refs.map(({ ref, f }) => ({ ref, text: f.text, source: f.source, ...(f.key ? { key: f.key } : {}), ...(f.injectedCount ? { injectedCount: f.injectedCount } : {}), ...(f.lastInjectedAt ? { lastInjectedAt: f.lastInjectedAt } : {}) })),
-          recentChanges: diff.map((e) => ({ op: e.op, text: (e.after ?? e.before)?.text ?? e.factId })),
-          budget: { usedChars, budgetChars: budget },
-        }
-        const ops = await proposeConsolidationOps(input, this.llmClient, this.model(), opts.onUsage)
-        if (ops === undefined) failed = true
-        else {
-          const refToFact = new Map(refs.map(({ ref, f }) => [ref, f]))
-          for (const op of ops) {
-            const sources = op.refs.map((r) => refToFact.get(r)!)
-            // Plain-code structural check (no language understanding needed): merging across projects would leak scope.
-            if (op.kind === 'merge' && new Set(sources.map((f) => f.project ?? '')).size > 1) continue
-            const extra = op.kind === 'supersede' ? { by: factId(refToFact.get(op.by!)!) } : { text: op.text }
-            stage(op.kind, sources.map(factId), op.reason, extra)
-          }
-          newWatermark = log.length > 0 ? log[log.length - 1].seq : state.lastSeq
-        }
-      }
-
-      // Staged forgetting: zero model calls, and only when usage tracking exists (otherwise "never injected" would be true of everything).
-      if (!failed && memoryBudgetedRenderEnabled()) {
-        const days = memoryRetentionDays()
-        for (const f of findArchiveCandidates(durable, Date.now(), days)) {
-          stage('archive', [factId(f)], `Not placed in a prompt (nor stated) for over ${days} days. "In the prompt" is weaker than "used".`)
-        }
-      }
-      if (failed) return { status: 'failed', proposed: 0, modelCalls }
-      if (gateOpen || staged.length > 0) {
-        await this.transaction(async (repo) => {
-          // Re-read: proposals may have been accepted or dismissed while the model call was running.
-          const current = await repo.list<ConsolidationProposal>(CONSOLIDATION_PROPOSALS_KEY)
-          const latest = ((await this.memory.get(CONSOLIDATION_STATE_KEY)) as ConsolidationState | undefined) ?? { lastSeq: 0 }
-          const taken = new Set(current.flatMap((p) => p.factIds))
-          const refused = new Set(latest.dismissed ?? [])
-          let no = latest.nextProposalNo ?? 1
-          const fresh = staged
-            .filter((p) => !p.factIds.some((id) => taken.has(id)) && !refused.has(proposalSignature(p.kind, p.factIds, p.text)))
-            .map((p) => ({ ...p, id: `c${no++}` }))
-          staged.splice(0, staged.length, ...fresh)
-          if (fresh.length > 0) repo.put(CONSOLIDATION_PROPOSALS_KEY, [...current, ...fresh])
-          repo.put(CONSOLIDATION_STATE_KEY, { ...latest, lastSeq: newWatermark, at: now, nextProposalNo: no })
-        })
-      }
-      const savedChars = (p: ConsolidationProposal): number => {
-        const src = p.factIds.reduce((n, id) => n + (byId.get(id) ? factLine(byId.get(id)!).length + 1 : 0), 0)
-        return p.kind === 'archive' || p.kind === 'supersede' ? src : src - (p.text ? p.text.length + 3 : 0)
-      }
-      const projectedChars = usedChars - staged.reduce((n, p) => n + savedChars(p), 0)
-      return { status: gateOpen || staged.length > 0 ? 'ran' : 'skipped', proposed: staged.length, modelCalls, projectedChars, usedChars }
-    } finally {
-      this.consolidating = false
-    }
+    return this.core.runConsolidation(opts)
   }
+
 
   async getConsolidationProposals(): Promise<ConsolidationProposal[]> {
     return (await this.repo.list<ConsolidationProposal>(CONSOLIDATION_PROPOSALS_KEY))
@@ -1165,228 +614,39 @@ export class MemoryService {
 
   /** `/memory consolidate dismiss <n>`: drops the proposal and remembers its signature so it is not raised again. */
   async dismissProposal(index: number): Promise<ConsolidationProposal | undefined> {
-    return this.transaction(async (repo) => {
-      const proposals = await repo.list<ConsolidationProposal>(CONSOLIDATION_PROPOSALS_KEY)
-      if (index < 0 || index >= proposals.length) return undefined
-      const p = proposals[index]
-      repo.put(CONSOLIDATION_PROPOSALS_KEY, proposals.filter((_, i) => i !== index))
-      const state = ((await this.memory.get(CONSOLIDATION_STATE_KEY)) as ConsolidationState | undefined) ?? { lastSeq: 0 }
-      repo.put(CONSOLIDATION_STATE_KEY, { ...state, dismissed: [...(state.dismissed ?? []), proposalSignature(p.kind, p.factIds, p.text)] })
-      return p
-    })
+    return this.core.dismissProposal(index)
   }
 
-  /**
-   * `/memory consolidate accept <n>`: the user's explicit yes. Applies one staged proposal to the
-   * durable store through `commitDurable` as one audit group (`/memory undo <seq>` reverts all of it,
-   * restoring the store and its order exactly). Merged/superseded originals go to the retired store,
-   * archived ones to the archive store; nothing is deleted. Refuses without the audit log, and treats
-   * a proposal whose facts changed since it was staged as stale.
-   */
+  /** `/memory consolidate accept <n>`: the user's explicit yes; applies one staged proposal as one audit group (undo reverts it all). */
   async acceptProposal(index: number, sessionId = 'memory'): Promise<{ ok: boolean; message: string }> {
-    return this.transaction((repo) => this.acceptInTransaction(repo, index, sessionId))
-  }
-
-  private async acceptInTransaction(repo: MemoryTransaction, index: number, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    if (!memoryConsolidationEnabled()) return { ok: false, message: 'Memory consolidation is off (AUDIT_MEMORY_CONSOLIDATION).' }
-    if (await this.isMemoryOff()) return { ok: false, message: 'Memory writes are off (/memory on to resume); nothing was changed.' }
-    if (!memoryAuditLogEnabled()) return { ok: false, message: 'Refusing: consolidation changes must be undoable, and the audit log is off (AUDIT_MEMORY_AUDIT_LOG).' }
-    const proposals = await repo.list<ConsolidationProposal>(CONSOLIDATION_PROPOSALS_KEY)
-    if (index < 0 || index >= proposals.length) return { ok: false, message: `No proposal #${index + 1}.` }
-    const p = proposals[index]
-    const rest = proposals.filter((_, i) => i !== index)
-    const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-    const sources = p.factIds.map((id) => durable.find((f) => factId(f) === id))
-    if (sources.some((s) => !s)) {
-      repo.put(CONSOLIDATION_PROPOSALS_KEY, rest)
-      return { ok: false, message: `Proposal #${index + 1} is stale (a fact it touches has changed); dropped.` }
-    }
-    const facts = sources as UserFact[]
-    // What accepting changes (merged text, group, positions, what is retired or archived) is the shared `planProposalApplication`; the write gate is this app's.
-    const applied = planProposalApplication<UserFact>(p, durable, facts, { retiredAt: this.clock(), turn: sessionId, admit: (candidate) => admitCandidate(candidate, memoryWriteGateEnabled()) })
-    if (!applied.ok) return { ok: false, message: applied.message }
-    const { next, drafts, retiredNow, archivedNow, group } = applied
-    if (retiredNow.length > 0) repo.put(RETIRED_FACTS_KEY, [...(await repo.list<UserFact>(RETIRED_FACTS_KEY)), ...retiredNow])
-    if (archivedNow.length > 0) repo.put(ARCHIVED_FACTS_KEY, [...(await repo.list<UserFact>(ARCHIVED_FACTS_KEY)), ...archivedNow])
-    await this.commitDurable(repo, next, drafts)
-    repo.put(CONSOLIDATION_PROPOSALS_KEY, rest)
-    return { ok: true, message: `Applied ${p.kind} proposal (${p.factIds.length} fact${p.factIds.length === 1 ? '' : 's'}) as ${group}; /memory history shows its entries and /memory undo <seq> reverts them all.` }
+    return this.core.acceptProposal(index, sessionId)
   }
 
   /** `/memory archive restore <n>`: puts an archived entry back among the live facts (audited; undoable). */
   async restoreArchivedFact(listIndex: number, sessionId = 'memory'): Promise<UserFact | undefined> {
-    // `listIndex` is a position in `listArchive()`; only the set-aside head of that list is restorable (a replaced entry's newer value would conflict).
-    return this.transaction(async (repo) => {
-    const archive = await repo.list<UserFact>(ARCHIVED_FACTS_KEY)
-      const index = listIndex
-      if (index < 0 || index >= archive.length) return undefined
-      const archived = archive[index]
-      const { retiredAt: _r, ...live } = archived
-      const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-      repo.put(ARCHIVED_FACTS_KEY, archive.filter((_, i) => i !== index))
-      await this.commitDurable(repo, [...durable, live], [{ op: 'restore', factId: factId(archived), before: archived, after: live, store: 'durable', writer: 'archive:restore', turn: sessionId }])
-      return live
-    })
+    return this.core.restoreArchivedFact(listIndex, sessionId)
   }
 
-  /** Writes the batched `injectedCount`/`lastInjectedAt` updates collected by budgeted renders, to whichever store(s) hold each fact. A no-op (no writes) when nothing was rendered. */
-  private async flushInjectionUsage(sessionId: string): Promise<void> {
-    if (this.pendingInjections.size === 0) return
-    const pending = this.pendingInjections
-    this.pendingInjections = new Map()
-    try {
-      await this.transaction((repo) => this.flushInjectionCounts(repo, sessionId, pending))
-    } catch (err) {
-      // Nothing was stored: keep the counts for the next flush.
-      for (const [id, n] of pending) this.pendingInjections.set(id, (this.pendingInjections.get(id) ?? 0) + n)
-      throw err
-    }
-  }
-
-  private async flushInjectionCounts(repo: MemoryTransaction, sessionId: string, pending: ReadonlyMap<string, number>): Promise<void> {
-    const now = this.clock()
-    const apply = (facts: UserFact[]): { facts: UserFact[]; changed: boolean } => {
-      let changed = false
-      const out = facts.map((f) => {
-        const n = pending.get(`${f.text}|${f.extractedAt}`)
-        if (!n) return f
-        changed = true
-        return { ...f, injectedCount: (f.injectedCount ?? 0) + n, lastInjectedAt: now }
-      })
-      return { facts: out, changed }
-    }
-    const session = apply((await repo.list<UserFact>(`facts:${sessionId}`)).map(migrateFact))
-    if (session.changed) repo.put(`facts:${sessionId}`, session.facts)
-    const durable = apply((await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact))
-    if (durable.changed) await this.commitDurable(repo, durable.facts)
-  }
-
-  /**
-   * `/memory confirm <n>` — promotes the nth (1-based in `/memory`'s display, 0-based here) entry
-   * in PENDING_CONFIRMATION_KEY to DURABLE_FACTS_KEY. Runs the same promotion-time check as
-   * corroboration's medium→high path: entering DURABLE_FACTS_KEY is itself a store-write, checked
-   * against current Knowledge at the moment of promotion rather than deferred to the next turn's
-   * re-seed. A conflict is advisory only — the confirm still succeeds regardless, matching every
-   * other contradiction check in this codebase (never gates belief admission); the conflict is
-   * returned as `conflictNotice` for the caller to surface. Returns undefined for an out-of-range
-   * index (the caller's `/memory` view is stale — nothing to confirm).
-   */
+  /** `/memory confirm <n>` — promotes the nth pending entry to durable memory; the promotion-time contradiction check is advisory only. */
   async confirmPendingFact(index: number, onUsage?: (usage: TokenUsage) => void): Promise<PendingConfirmationOutcome | undefined> {
-    const pending = (await this.repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-    if (index < 0 || index >= pending.length) return undefined
-    return this.confirmPending(pending[index], onUsage)
+    return this.core.confirmPendingFact(index, onUsage)
   }
 
-  /** `/memory reject <n>` — removes the nth pending entry and records it into REJECTED_FACTS_KEY with `rejectionSource: 'user_explicit'`. Returns undefined for an out-of-range index. */
+  /** `/memory reject <n>` — removes the nth pending entry and records it as rejected (`user_explicit`). */
   async rejectPendingFact(index: number): Promise<PendingFact | undefined> {
-    return this.transaction(async (repo) => {
-      const pending = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-      if (index < 0 || index >= pending.length) return undefined
-      const fact = pending[index]
-      repo.put(PENDING_CONFIRMATION_KEY, pending.filter((_, i) => i !== index))
-      await this.rejectFacts(repo, [fact], 'user_explicit')
-      return fact
-    })
+    return this.core.rejectPendingFact(index)
   }
 
-  /** `/memory confirm <category>` — bulk-confirms every pending entry in one category, useful once a topic accumulates several related guesses the user would naturally want to resolve together. Runs the promotion-time check per fact (still one call per fact — matches confirmPendingFact's own guarantee, not batched across facts since each is an independent store-write with its own conflict outcome). Each fact moves on its own, so a failure partway leaves the rest still pending. */
+  /** `/memory confirm <category>` — bulk-confirms every pending entry in one category (one check per fact; each moves on its own). */
   async confirmPendingCategory(category: FactCategory, onUsage?: (usage: TokenUsage) => void): Promise<PendingConfirmationOutcome[]> {
-    const pending = (await this.repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-    const outcomes: PendingConfirmationOutcome[] = []
-    for (const fact of pending.filter((f) => f.category === category)) {
-      const outcome = await this.confirmPending(fact, onUsage)
-      if (outcome) outcomes.push(outcome)
-    }
-    return outcomes
+    return this.core.confirmPendingCategory(category, onUsage)
   }
 
   /** `/memory reject <category>` — bulk-rejects every pending entry in one category. */
   async rejectPendingCategory(category: FactCategory): Promise<PendingFact[]> {
-    return this.transaction(async (repo) => {
-      const pending = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-      const toReject = pending.filter((f) => f.category === category)
-      repo.put(PENDING_CONFIRMATION_KEY, pending.filter((f) => f.category !== category))
-      await this.rejectFacts(repo, toReject, 'user_explicit')
-      return toReject
-    })
+    return this.core.rejectPendingCategory(category)
   }
 
-  private async rejectFacts(repo: MemoryTransaction, facts: PendingFact[], rejectionSource: RejectedFact['rejectionSource']): Promise<void> {
-    if (facts.length === 0) return
-    const rejected = (await repo.list<RejectedFact>(REJECTED_FACTS_KEY))
-    const rejectedAt = this.clock()
-    repo.put(REJECTED_FACTS_KEY, [...rejected, ...facts.map((f) => ({ text: f.text, rejectedAt, rejectionSource }))])
-    await this.appendAudit(facts.map((f) => ({ op: 'reject' as const, factId: factId(f), before: f, store: 'pending' as const, writer: `reject:${rejectionSource}`, turn: 'memory' })), repo)
-  }
-
-  /**
-   * Moves one pending entry into memory. The model call runs first, while the entry is still queued; removing it and
-   * storing it are then one transaction, so a failure leaves it pending. Undefined when it is no longer queued
-   * (confirmed or rejected in the meantime).
-   */
-  private async confirmPending(fact: PendingFact, onUsage?: (usage: TokenUsage) => void): Promise<PendingConfirmationOutcome | undefined> {
-    const durable = (await this.repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-    const knowledgePool = durable.filter((f) => isKnowledgeTier(tierForFact(f))).slice(-FACT_CAP)
-    const { contradictions } = semanticContradictionEnabled()
-      ? await checkForContradictions(
-          [{ id: 'confirm-0', statement: fact.text }],
-          toBeliefCandidates(knowledgePool, 'existing'),
-          this.llmClient,
-          this.model(),
-          onUsage,
-        )
-      : { contradictions: [] }
-    return this.transaction(async (repo) => {
-      const queue = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-      const at = queue.findIndex((p) => samePending(p, fact))
-      if (at < 0) return undefined
-      repo.put(PENDING_CONFIRMATION_KEY, queue.filter((_, i) => i !== at))
-      return this.promoteConfirmedFact(repo, queue[at], contradictions[0]?.description)
-    })
-  }
-
-  private async promoteConfirmedFact(repo: MemoryTransaction, fact: PendingFact, conflict: string | undefined): Promise<PendingConfirmationOutcome> {
-    const durableFacts = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-    // Phase 4: re-sourced to `externally_verified` (a user confirmation is exactly that source's
-    // definition) rather than just bumping confidence to 'high' — tierForFact()'s model_inferred
-    // branch additionally requires `durable: true`, which a fact queued via the low-confidence
-    // corroboration path (see the `for (const cor of corroborations)` loop above) isn't guaranteed
-    // to carry. Re-sourcing guarantees Knowledge-tier membership on the next turn's re-seed
-    // regardless of that bit, with no special case needed in tierForFact() itself. `confidence` is
-    // cleared to `undefined` to match that field's own contract (no gradient for
-    // `externally_verified`/`user_asserted`/`observed`).
-    const { flagged: _flagged, proposedOp, retireTargetId, stagedBy: _stagedBy, verification: _verification, ...unflagged } = fact
-    if (proposedOp === 'retire') {
-      // A confirmed retire proposal removes the target (into the retired store) and adds nothing.
-      const target = durableFacts.find((f) => factId(f) === retireTargetId)
-      if (target) {
-        const retired = (await repo.list<UserFact>(RETIRED_FACTS_KEY))
-        repo.put(RETIRED_FACTS_KEY, [...retired, { ...target, retiredAt: this.clock() }])
-        await this.commitDurable(repo, durableFacts.filter((f) => f !== target), [{ op: 'retire', factId: factId(target), before: target, index: durableFacts.indexOf(target), store: 'durable', writer: 'confirm:reviewer-retire', turn: 'memory' }])
-      }
-      // The target is gone (already retired or removed since the proposal was staged): nothing happened, so say so rather than report a clean confirm.
-      const vanished = target ? undefined : 'The fact this proposal would have retired no longer exists, so nothing was changed.'
-      return { fact: { ...unflagged, source: 'externally_verified', confidence: undefined }, conflictNotice: vanished ?? conflict }
-    }
-    const confirmed: UserFact = { ...withoutBlankKey(unflagged), source: 'externally_verified', confidence: undefined }
-    // M4: a confirmed keyed upsert replaces the live entry with the same key (M1 supersession), keeping the old one in the retired store.
-    let nextDurable = [...durableFacts]
-    const extraAudits: AuditDraft[] = []
-    if (confirmed.key && memoryBudgetedRenderEnabled()) {
-      const sameKey = (f: UserFact): boolean => f.key === confirmed.key && (f.project ?? '') === (confirmed.project ?? '')
-      const priors = durableFacts.filter(sameKey)
-      if (priors.length > 0) {
-        const retiredAt = this.clock()
-        const retired = (await repo.list<UserFact>(RETIRED_FACTS_KEY))
-        repo.put(RETIRED_FACTS_KEY, [...retired, ...priors.map((p) => ({ ...p, retiredAt }))])
-        nextDurable = durableFacts.filter((f) => !sameKey(f))
-        for (const p of priors) extraAudits.push({ op: 'retire', factId: factId(p), before: p, index: durableFacts.indexOf(p), store: 'durable', writer: 'confirm:supersede', turn: 'memory' })
-        confirmed.supersedes = priors[priors.length - 1].text
-      }
-    }
-    await this.commitDurable(repo, [...nextDurable, confirmed], [...extraAudits, { op: 'confirm', factId: factId(fact), before: fact, after: confirmed, store: 'durable', writer: 'confirm', turn: 'memory' }])
-    return { fact: confirmed, conflictNotice: conflict }
-  }
 
   /**
    * Read-only snapshot of what this session/assistant has learned: durable facts extracted
@@ -1447,52 +707,16 @@ export class MemoryService {
     return [...(await this.getArchivedFacts()), ...[...retired].reverse()]
   }
 
-  /**
-   * `/memory archive forget <n>`: permanently erases one archived entry (index over `listArchive()`),
-   * including its pre-images in the audit log (those entries stay, marked `erased`, and can no longer
-   * be undone). The only path that edits the audit log other than appending, and only on an explicit user request.
-   */
-  async forgetArchived(index: number): Promise<UserFact | undefined> {
-    return this.transaction(async (repo) => {
-      // Same order as listArchive(), read inside the transaction so the index cannot shift under it.
-      const retired = (await repo.list<UserFact>(RETIRED_FACTS_KEY))
-      const setAside = await repo.list<UserFact>(ARCHIVED_FACTS_KEY)
-      const archive = [...setAside, ...[...retired].reverse()]
-      if (index < 0 || index >= archive.length) return undefined
-      const fact = archive[index]
-      // `supersedes` on a newer fact quotes the old text; erasing means that reference goes too (durable store, remaining archive, audit images).
-      const unlink = <T extends UserFact>(f: T): T => (f.supersedes === fact.text ? { ...f, supersedes: undefined } : f)
-      repo.put(RETIRED_FACTS_KEY, retired.filter((f) => !sameFact(f, fact)).map(unlink))
-      if (setAside.some((f) => sameFact(f, fact))) repo.put(ARCHIVED_FACTS_KEY, setAside.filter((f) => !sameFact(f, fact)))
-      const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY))
-      if (durable.some((f) => f.supersedes === fact.text)) await this.commitDurable(repo, durable.map(unlink))
-      await this.eraseFromAuditLog(fact, repo)
-      return fact
-    })
+  /** Strips one fact's images from the audit log (entries stay, marked `erased`); a transaction of its own when none is given. */
+  private async eraseFromAuditLog(fact: UserFact, repo?: MemoryTransaction): Promise<void> {
+    return this.core.eraseFromAuditLog(fact, repo)
   }
 
-  /** Strips one fact's pre/post-images from the audit log (entries stay, marked `erased`, and can no longer be undone) and unlinks `supersedes` references to it. */
-  private async eraseFromAuditLog(fact: UserFact, repo?: MemoryTransaction): Promise<void> {
-    // A transaction of its own when not joining one: an append landing between this read and write would put the erased fact's images back.
-    if (!repo) return this.transaction((own) => this.eraseFromAuditLog(fact, own))
-    const unlink = <T extends UserFact>(f: T): T => (f.supersedes === fact.text ? { ...f, supersedes: undefined } : f)
-    const log = (await repo.list<AuditEntry>(AUDIT_LOG_KEY))
-    const touches = (e: AuditEntry): boolean => e.factId === factId(fact) || (e.before !== undefined && sameFact(e.before, fact)) || (e.after !== undefined && sameFact(e.after, fact))
-    if (log.some((e) => touches(e) || e.before?.supersedes === fact.text || e.after?.supersedes === fact.text)) {
-      // Only this fact's own images go; the other side of a replace (the new value) is a different fact and stays.
-      repo.put(AUDIT_LOG_KEY, log.map((e) => {
-        if (!touches(e)) return { ...e, ...(e.before ? { before: unlink(e.before) } : {}), ...(e.after ? { after: unlink(e.after) } : {}) }
-        const { before, after, ...rest } = e
-        return {
-          ...rest,
-          factId: `erased:${e.seq}`,
-          erased: true,
-          ...(before && !sameFact(before, fact) ? { before: unlink(before) } : {}),
-          ...(after && !sameFact(after, fact) ? { after: unlink(after) } : {}),
-        }
-      }))
-    }
+  /** `/memory archive forget <n>`: permanently erases one archived entry (index over `listArchive()`), including its pre-images in the audit log. */
+  async forgetArchived(index: number): Promise<UserFact | undefined> {
+    return this.core.forgetArchived(index)
   }
+
 
   /** Read-only health snapshot (`/doctor`, memory panel). Never touches usage counters or the last-injection record. */
   async getMemoryStatus(sessionId: string): Promise<MemoryStatus> {
@@ -1583,28 +807,8 @@ export class MemoryService {
     }
   }
 
-  /** Judges flush candidates (gate forced on: a missing judgement drops the candidate) and appends the survivors to the pending queue. Exact-text duplicates of anything pending, durable or rejected are skipped. */
+  /** Judges flush candidates and queues the survivors through the one cross-turn entry point (the rule is the shared part's). */
   private async queueFlushCandidates(sessionId: string, candidates: UserFact[]): Promise<number> {
-    if (candidates.length === 0) return 0
-    return this.transaction(async (repo) => {
-      const pending = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-      const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-      const rejected = (await repo.list<RejectedFact>(REJECTED_FACTS_KEY))
-      const seen = new Set([...pending.map((f) => f.text), ...durable.map((f) => f.text), ...rejected.map((f) => f.text)].map((t) => t.trim().toLowerCase()))
-      let queued = 0
-      for (const candidate of candidates) {
-        const decision = admitCandidate(candidate, true)
-        // `session` here means the judgement was missing: not stored anywhere (the flush has no session-scoped home).
-        if (decision.action === 'drop' || decision.action === 'session') continue
-        const text = decision.fact.text.trim()
-        if (!text || seen.has(text.toLowerCase())) continue
-        seen.add(text.toLowerCase())
-        // M6: through the one cross-turn entry point, so `memoryWriteMode` picks the route (default: the pending queue) and `/memory off` blocks it.
-        // The raw candidate (judgement attached) goes in: submitCandidate re-runs the same pure gate, forced on here as before (fail-closed on a missing judgement).
-        const out = await this.submitInTransaction(repo, 'digest', candidate, sessionId, { forceGate: true })
-        if (out.route === 'pending' || out.route === 'durable') queued++
-      }
-      return queued
-    })
+    return this.core.queueFlushCandidates(sessionId, candidates)
   }
 }

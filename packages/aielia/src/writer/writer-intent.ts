@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson, withCallType } from '@buildaharness/runtime'
+import { classifyIntent, withCallType } from '@buildaharness/runtime'
 
 /**
  * What a writer's chat message asks for, judged by a model (no word matching): change the text now, propose changes to review, or just
@@ -55,6 +55,9 @@ function webAddresses(raw: unknown): string[] {
   return out.slice(0, MAX_LINKS)
 }
 
+const ANSWER_INTENT: WriterIntent = { intent: 'answer', links: [], scope: 'text' }
+const INTENTS: readonly ChatIntent[] = ['edit', 'rewrite', 'suggest', 'check', 'verify']
+
 export async function readWriterIntent(
   input: { message: string; articleHasText: boolean; lastReply?: string },
   llmClient: ILLMClient,
@@ -62,27 +65,30 @@ export async function readWriterIntent(
   onUsage?: (usage: TokenUsage) => void,
   signal?: AbortSignal,
 ): Promise<WriterIntent> {
-  if (!input.message.trim()) return { intent: 'answer', links: [], scope: 'text' }
+  if (!input.message.trim()) return { ...ANSWER_INTENT, links: [] }
   try {
-    const response = await withCallType(llmClient, 'intent').callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            message: input.message,
-            articleHasText: input.articleHasText,
-            assistantLastReply: input.lastReply ? input.lastReply.slice(0, MAX_REPLY_CHARS) : null,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, signal, structuredOutput: { schema: INTENT_SCHEMA } },
-    )
-    const raw = parseModelJson(response.content) as { intent?: unknown; links?: unknown; scope?: unknown } | undefined
-    const intent: ChatIntent = raw?.intent === 'edit' || raw?.intent === 'rewrite' || raw?.intent === 'suggest' || raw?.intent === 'check' || raw?.intent === 'verify' ? raw.intent : 'answer'
-    return { intent, links: webAddresses(raw?.links), scope: raw?.scope === 'outline' || raw?.scope === 'both' ? raw.scope : 'text' }
+    // The shared intent reader makes the one call and turns every failure (call, JSON, shape) into the careful answer: an answer.
+    return await classifyIntent<WriterIntent>({
+      client: withCallType(llmClient, 'intent'),
+      message: JSON.stringify({
+        message: input.message,
+        articleHasText: input.articleHasText,
+        assistantLastReply: input.lastReply ? input.lastReply.slice(0, MAX_REPLY_CHARS) : null,
+      }),
+      system: SYSTEM_PROMPT,
+      schema: INTENT_SCHEMA,
+      read: (parsed) => {
+        const raw = parsed as { intent?: unknown; links?: unknown; scope?: unknown } | undefined
+        const intent: ChatIntent = INTENTS.includes(raw?.intent as ChatIntent) ? (raw!.intent as ChatIntent) : 'answer'
+        return { intent, links: webAddresses(raw?.links), scope: raw?.scope === 'outline' || raw?.scope === 'both' ? raw.scope : 'text' }
+      },
+      failSafe: () => ({ ...ANSWER_INTENT, links: [] }),
+      model,
+      onUsage,
+      signal,
+    })
   } catch {
-    return { intent: 'answer', links: [], scope: 'text' }
+    // A stop was never an error here: the writer gets the careful answer, as before.
+    return { ...ANSWER_INTENT, links: [] }
   }
 }

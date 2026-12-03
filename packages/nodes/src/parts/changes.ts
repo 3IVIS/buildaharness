@@ -67,10 +67,11 @@ export const changeParts = [
     description: 'What a person is shown before a file write is approved: the lines that change, numbered and signed, with three lines of context, or the first lines of a new file.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['formatWriteDiff', 'previewContent', 'DIFF_INDENT'] },
+    implementation: { import: RUNTIME, exports: ['formatWriteDiff', 'previewContent', 'renderDiffEntries', 'DIFF_INDENT'], types: ['DiffEntry'] },
     operations: [
       { export: 'formatWriteDiff', description: 'The preview of a write against the text it replaces (undefined: nothing to diff, so the new text is previewed).', input: obj({ oldContent: str, newContent: str, maxLines: num }, ['newContent']), code: [], output: str },
       { export: 'previewContent', description: 'The first lines of a text, with a mark where the rest was cut.', input: obj({ content: str, maxLines: num }, ['content']), code: [], output: str },
+      { export: 'renderDiffEntries', description: 'The same preview from the changed and context lines a diff engine of the app found (line number, sign, text): for an app that must keep its engine\'s choice among equal diffs. No entries is "(no changes)".', input: obj({ entries: list(obj({ lineNumber: num, sign: str, content: str }, ['lineNumber', 'sign', 'content'])), maxLines: num }, ['entries']), code: [], output: str },
     ],
     ports: [],
     effects: effects('none', []),

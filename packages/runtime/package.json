@@ -38,6 +38,10 @@
       "import": "./dist/mail.js",
       "types": "./dist/mail.d.ts"
     },
+    "./mail/testkit": {
+      "import": "./dist/mail-testkit.js",
+      "types": "./dist/mail-testkit.d.ts"
+    },
     "./approval": {
       "import": "./dist/approval.js",
       "types": "./dist/approval.d.ts"

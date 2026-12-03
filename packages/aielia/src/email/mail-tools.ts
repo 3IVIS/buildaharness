@@ -22,12 +22,8 @@ export {
 export type { MailReadToolName, MailSummariser, MailToolCitation } from '../mail-contract.js'
 
 /** The tool definitions stay with this app: its tool policy declares each name, and a source scan checks that every defined tool is declared. */
-/** Structurally the runtime's `ToolDefinition` (declared here so email/ imports nothing from the LLM client package). */
-export interface MailToolDefinition {
-  name: string
-  description: string
-  input_schema: { type: 'object'; properties: Record<string, unknown>; required?: string[] }
-}
+export type { MailToolDefinition } from '../mail-contract.js'
+import type { MailToolDefinition } from '../mail-contract.js'
 
 export const MAIL_READ_TOOLS: MailToolDefinition[] = [
   {

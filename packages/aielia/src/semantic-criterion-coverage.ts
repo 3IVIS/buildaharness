@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { Belief } from '@buildaharness/harness'
-import { askModel } from '@buildaharness/runtime'
+import { defineJudge } from '@buildaharness/runtime'
 
 /**
  * assistant.ts's single ad hoc/single-task turn always passes this exact sentence as its harness
@@ -53,6 +53,15 @@ const SYSTEM_PROMPT =
   'establishes a criterion only if the produced text itself shows the work was done (a reply saying the ' +
   'work has not started, or is only proposed, does not).'
 
+const coverageJudge = defineJudge<{ criterion: string; beliefs: Belief[] }, boolean>({
+  marker: 'You check whether a success criterion is genuinely satisfied by what a set of beliefs states',
+  system: SYSTEM_PROMPT,
+  schema: COVERAGE_SCHEMA,
+  input: ({ criterion, beliefs }) => ({ criterion, beliefs: beliefs.map((b) => ({ id: b.id, statement: b.statement })) }),
+  read: (parsed) => (parsed as { covered?: unknown }).covered === true,
+  unusable: { failClosed: () => false },
+})
+
 /**
  * One LLM call per uncovered criterion, checking it against the whole belief set at once — layered
  * on top of reviewerPass's implementerLens (packages/harness/src/nodes/reviewer-pass.ts), which
@@ -73,15 +82,5 @@ export async function checkSemanticCriterionCoverage(
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<boolean> {
   if (beliefs.length === 0 || criterion === NON_CHECKABLE_DEFAULT_CRITERION) return false
-
-  return askModel<boolean>({
-    client: llmClient,
-    system: SYSTEM_PROMPT,
-    input: { criterion, beliefs: beliefs.map((b) => ({ id: b.id, statement: b.statement })) },
-    schema: COVERAGE_SCHEMA,
-    model,
-    onUsage,
-    read: (parsed) => (parsed as { covered?: unknown }).covered === true,
-    onUnusable: { failClosed: () => false },
-  })
+  return coverageJudge({ criterion, beliefs }, { client: llmClient, model, onUsage })
 }

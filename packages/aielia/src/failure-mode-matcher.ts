@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { FailureModeEntry } from '@buildaharness/harness'
-import { askModel } from '@buildaharness/runtime'
+import { defineJudge } from '@buildaharness/runtime'
 
 const MATCH_SCHEMA = {
   type: 'object',
@@ -38,6 +38,28 @@ const SYSTEM_PROMPT =
   '"matched_pattern": entry id, "confidence": number between 0 and 1}. ' +
   'If none genuinely match, respond {"matched": false}. Do not force a match onto an unrelated pattern.'
 
+type FailureMatch = { failure_class: string; confidence: number; matched_pattern: string }
+
+const failureMatchJudge = defineJudge<{ symptoms: string[]; libraryEntries: readonly FailureModeEntry[] }, FailureMatch | null>({
+  marker: 'You match a set of observed symptoms against a curated library',
+  system: SYSTEM_PROMPT,
+  schema: MATCH_SCHEMA,
+  input: (input) => input,
+  read: (parsed, { libraryEntries }) => {
+    const { matched, matched_pattern, confidence } = parsed as {
+      matched?: unknown
+      matched_pattern?: unknown
+      confidence?: unknown
+    }
+    if (matched !== true) return null
+    const entry = libraryEntries.find((e) => e.id === matched_pattern)
+    if (!entry) return null
+    const bounded = typeof confidence === 'number' ? Math.min(1, Math.max(0, confidence)) : 0.5
+    return { failure_class: entry.failure_class, matched_pattern: entry.id, confidence: bounded }
+  },
+  unusable: { failOpen: () => null },
+})
+
 /**
  * One LLM call checking a symptom set against the whole failure-mode library at once (never
  * one call per entry) — layered on top of FailureModeLibrary.match()'s own exact-string-overlap
@@ -62,25 +84,5 @@ export async function checkSemanticFailureMatch(
 ): Promise<{ failure_class: string; confidence: number; matched_pattern: string } | null> {
   if (symptoms.length === 0 || libraryEntries.length === 0) return null
 
-  return askModel<{ failure_class: string; confidence: number; matched_pattern: string } | null>({
-    client: llmClient,
-    system: SYSTEM_PROMPT,
-    input: { symptoms, libraryEntries },
-    schema: MATCH_SCHEMA,
-    model,
-    onUsage,
-    read: (parsed) => {
-      const { matched, matched_pattern, confidence } = parsed as {
-        matched?: unknown
-        matched_pattern?: unknown
-        confidence?: unknown
-      }
-      if (matched !== true) return null
-      const entry = libraryEntries.find((e) => e.id === matched_pattern)
-      if (!entry) return null
-      const bounded = typeof confidence === 'number' ? Math.min(1, Math.max(0, confidence)) : 0.5
-      return { failure_class: entry.failure_class, matched_pattern: entry.id, confidence: bounded }
-    },
-    onUnusable: { failOpen: () => null },
-  })
+  return failureMatchJudge({ symptoms, libraryEntries }, { client: llmClient, model, onUsage })
 }

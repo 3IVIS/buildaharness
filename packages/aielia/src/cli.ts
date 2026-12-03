@@ -12,6 +12,11 @@ import {
   DEEPSEEK_DEFAULT_MODEL,
   FileSystemAdapter,
   FileSystemExperienceStore,
+  runConfigCommand,
+  runLayersCommand,
+  routeMemoryCommand,
+  routeConsolidateCommand,
+  parseModelCommand,
   InMemoryReminderStore,
   type ILLMClient,
   type TokenUsage,
@@ -944,76 +949,42 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     printSafe(`\n${formatMemoryPendingOutcome('forgotten', outcome)}${note}\n`)
   }
 
-  /** `/memory` with no args shows a preview; `/memory export [file]` writes the full contents to disk (see handleMemoryExport); `/memory confirm|reject <n|category>` resolves a pending-confirmation guess (see handleMemoryPending); `/memory forget <n>` removes an already-learned fact (see handleMemoryForget). */
+  /** `/memory ...`: the words are routed by the shared `routeMemoryCommand`; this runs the request against the assistant and prints it. */
   async function handleMemory(args: string[]): Promise<void> {
-    if (args[0] === 'export') {
-      await handleMemoryExport(args.slice(1))
-      return
-    }
-    if (args[0] === 'confirm' || args[0] === 'reject') {
-      await handleMemoryPending(args[0], args.slice(1))
-      return
-    }
-    if (args[0] === 'forget' && (args[1] === 'digest' || args[1] === 'digests')) {
-      // D4: episodic digests are covered by /memory forget — one by id, or all of them.
-      const removed = await assistant.forgetDigests(args[2])
-      printSafe(`\nForgot ${removed} session digest${removed === 1 ? '' : 's'}.\n`)
-      return
-    }
-    if (args[0] === 'forget') {
-      await handleMemoryForget(args.slice(1))
-      return
-    }
-    if (args[0] === 'history' && args[1] === 'events') {
-      printSafe(`\n${formatMemoryEvents(await assistant.memoryEvents(50, args[2] ? { fact: args[2] } : {}))}\n`)
-      return
-    }
-    if (args[0] === 'history') {
-      printSafe(`\n${formatMemoryHistory(await assistant.memoryHistory())}\n`)
-      return
-    }
-    if (args[0] === 'status') {
-      printSafe(`\n${formatMemoryStatus(await assistant.getMemoryStatus('cli'))}\n`)
-      return
-    }
-    if (args[0] === 'archive') {
-      // One numbered listing (set-aside + replaced entries); `restore` and `forget` index the same list.
-      if (args[1] === 'forget') {
-        const outcome = await assistant.forgetArchivedFact(args[2] ?? '')
-        printSafe(`\n${formatMemoryPendingOutcome('forgotten', outcome)}\n`)
+    const route = routeMemoryCommand(args)
+    switch (route.kind) {
+      case 'export': return handleMemoryExport(route.args)
+      case 'pending': return handleMemoryPending(route.action, route.args)
+      case 'forget_digest': {
+        // D4: episodic digests are covered by /memory forget — one by id, or all of them.
+        const removed = await assistant.forgetDigests(route.id)
+        printSafe(`\nForgot ${removed} session digest${removed === 1 ? '' : 's'}.\n`)
         return
       }
-      if (args[1] === 'restore') {
-        const outcome = await assistant.restoreArchivedMemory(args[2] ?? '', 'cli')
-        printSafe(`\n${outcome.message}\n`)
+      case 'forget': return handleMemoryForget(route.args)
+      case 'history_events': return printSafe(`\n${formatMemoryEvents(await assistant.memoryEvents(50, route.fact ? { fact: route.fact } : {}))}\n`)
+      case 'history': return printSafe(`\n${formatMemoryHistory(await assistant.memoryHistory())}\n`)
+      case 'status': return printSafe(`\n${formatMemoryStatus(await assistant.getMemoryStatus('cli'))}\n`)
+      case 'archive_forget': return printSafe(`\n${formatMemoryPendingOutcome('forgotten', await assistant.forgetArchivedFact(route.selector))}\n`)
+      case 'archive_restore': return printSafe(`\n${(await assistant.restoreArchivedMemory(route.selector, 'cli')).message}\n`)
+      case 'archive': return printSafe(`\n${formatMemoryArchive(await assistant.listArchivedFacts(), await assistant.restorableArchiveCount())}\n`)
+      case 'toggle':
+        await assistant.setMemoryEnabled(route.on)
+        printSafe(!route.on
+          ? '\nMemory writes are OFF for this install: nothing new will be saved (facts, pending guesses, digests). What is already stored stays readable; /memory forget and /memory reject still work. /memory on resumes.\n'
+          : '\nMemory writes are on.\n')
         return
-      }
-      printSafe(`\n${formatMemoryArchive(await assistant.listArchivedFacts(), await assistant.restorableArchiveCount())}\n`)
-      return
+      case 'undo': return printSafe(`\n${(await assistant.undoMemoryChange(route.selector, 'cli')).message}\n`)
+      case 'consolidate': return handleMemoryConsolidate(route.args)
+      case 'show': return printMemory()
     }
-    if (args[0] === 'off' || args[0] === 'on') {
-      await assistant.setMemoryEnabled(args[0] === 'on')
-      printSafe(args[0] === 'off'
-        ? '\nMemory writes are OFF for this install: nothing new will be saved (facts, pending guesses, digests). What is already stored stays readable; /memory forget and /memory reject still work. /memory on resumes.\n'
-        : '\nMemory writes are on.\n')
-      return
-    }
-    if (args[0] === 'undo') {
-      const outcome = await assistant.undoMemoryChange(args[1] ?? '', 'cli')
-      printSafe(`\n${outcome.message}\n`)
-      return
-    }
-    if (args[0] === 'consolidate') {
-      await handleMemoryConsolidate(args.slice(1))
-      return
-    }
-    await printMemory()
   }
 
   /** `/memory consolidate [accept <n>|dismiss <n>]` — M5. Bare form runs the proposal pass now (forcing the model pass) and lists what is staged; nothing is applied until `accept`. */
   async function handleMemoryConsolidate(args: string[]): Promise<void> {
-    if (args[0] === 'accept' || args[0] === 'dismiss') {
-      const outcome = args[0] === 'accept' ? await assistant.acceptMemoryProposal(args[1] ?? '', 'cli') : await assistant.dismissMemoryProposal(args[1] ?? '')
+    const route = routeConsolidateCommand(args)
+    if (route.kind !== 'propose') {
+      const outcome = route.kind === 'accept' ? await assistant.acceptMemoryProposal(route.selector, 'cli') : await assistant.dismissMemoryProposal(route.selector)
       printSafe(`\n${outcome.message}\n`)
       return
     }
@@ -1575,91 +1546,29 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     assistant = options.assistant ?? (await buildAssistant(config, { dataDir, backend, remindersFile }))
   }
 
+  /** `/config`: decided by the shared `runConfigCommand`; this supplies the settings store and prints the blocks. */
   async function handleConfigCommand(args: string[]): Promise<void> {
-    if (args.length === 0) {
-      printSafe(`\n${formatConfigListing(config, overriddenKeys)}\n`)
-      return
-    }
-
-    if (args[0] === 'set') {
-      const key = args[1]
-      const raw = args.slice(2).join(' ')
-      if (!key || !isConfigKey(key)) {
-        printSafe(`\n✗ Unknown config key "${key ?? ''}". Known keys: ${CONFIG_KEYS.join(', ')}\n`)
-        return
-      }
-      if (!raw) {
-        printSafe(`\nUsage: /config set ${key} <value>\n`)
-        return
-      }
-      if (overriddenKeys.has(key)) {
-        printSafe(`\n✗ "${key}" is pinned by ${ENV_VAR_FOR_CONFIG_KEY[key]} — unset that env var to change it here.\n`)
-        return
-      }
-
-      let value: unknown
-      try {
-        value = parseConfigValue(key, raw)
-      } catch (err) {
-        if (!(err instanceof ConfigValueParseError)) throw err
-        printSafe(`\n✗ ${err.message}\n`)
-        return
-      }
-
-      const patch = { [key]: value } as Partial<AssistantConfig>
-      try {
-        validateConfig(patch, config)
-      } catch (err) {
-        if (!(err instanceof ConfigValidationError)) throw err
-        printSafe(`\n✗ ${err.message}\n`)
-        return
-      }
-
-      await configStore.save(patch)
-      await reloadAssistant()
-      printSafe(`\n✓ ${key} updated (took effect immediately, no restart needed)\n`)
-      return
-    }
-
-    if (args[0] === 'reset') {
-      const key = args[1]
-      if (key && !isConfigKey(key)) {
-        printSafe(`\n✗ Unknown config key "${key}". Known keys: ${CONFIG_KEYS.join(', ')}\n`)
-        return
-      }
-      // Takes effect immediately, same as /config set — and can silently break the active
-      // session (e.g. reverting llmBackend mid-conversation, see conv81's finding), so this asks
-      // first, same as any other consequential action (shell commands, writes, HIGH-risk
-      // requests) — /config set is left as-is (a single, explicit, intentional value the user
-      // just typed, not a broad "wipe back to defaults" that's easy to trigger without meaning to
-      // reset something specific).
-      // The reset must not leave a configuration that cannot start (e.g. dropping the apiKey of an API backend): the
-      // next launch would refuse to run at all, and /config could no longer be used to repair it.
-      const remaining: Partial<AssistantConfig> = { ...(await configStore.load()) }
-      for (const k of key ? [key] : CONFIG_KEYS) delete remaining[k as keyof AssistantConfig]
-      try {
+    const blocks = await runConfigCommand(args, {
+      keys: CONFIG_KEYS,
+      isKey: isConfigKey,
+      pinnedBy: (key) => (isConfigKey(key) && overriddenKeys.has(key) ? String(ENV_VAR_FOR_CONFIG_KEY[key]) : undefined),
+      listing: () => formatConfigListing(config, overriddenKeys),
+      parse: (key, raw) => parseConfigValue(key as (typeof CONFIG_KEYS)[number], raw),
+      validateSet: (patch) => validateConfig(patch as Partial<AssistantConfig>, config),
+      validateReset: async (key) => {
+        // The reset must not leave a configuration that cannot start (e.g. dropping the apiKey of an API backend): the
+        // next launch would refuse to run at all, and /config could no longer be used to repair it.
+        const remaining: Partial<AssistantConfig> = { ...(await configStore.load()) }
+        for (const k of key ? [key] : CONFIG_KEYS) delete remaining[k as keyof AssistantConfig]
         validateConfig({}, resolveConfig(remaining, envOverrides).config)
-      } catch (err) {
-        if (!(err instanceof ConfigValidationError)) throw err
-        printSafe(`\n✗ Not reset: ${err.message}\n`)
-        return
-      }
-      const target = key ? `"${key}"` : 'ALL settings'
-      const confirmed = await askYesNo(`\nReset ${target} to default? This takes effect immediately. (y/N) `)
-      if (!confirmed) {
-        printSafe('\nCancelled — nothing was reset.\n')
-        return
-      }
-      const clearPatch = key
-        ? ({ [key]: undefined } as Partial<AssistantConfig>)
-        : (Object.fromEntries(CONFIG_KEYS.map((k) => [k, undefined])) as Partial<AssistantConfig>)
-      await configStore.save(clearPatch)
-      await reloadAssistant()
-      printSafe(`\n✓ Reset ${key ?? 'all settings'} to default\n`)
-      return
-    }
-
-    printSafe('\nUsage: /config | /config set <key> <value> | /config reset [key]\n')
+      },
+      save: (patch) => configStore.save(patch as Partial<AssistantConfig>),
+      // Takes effect immediately and can silently break the active session (e.g. reverting llmBackend mid-conversation), so a reset asks first; /config set is a single explicit value the user just typed.
+      confirm: askYesNo,
+      reload: reloadAssistant,
+      describeError: (err) => (err instanceof ConfigValueParseError || err instanceof ConfigValidationError ? err.message : undefined),
+    })
+    for (const block of blocks) printSafe(block)
   }
 
   /**
@@ -1667,41 +1576,24 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
    * re-applies the flags immediately; approval staging is locked, a follower layer has no switch of its own, and an operator-set AUDIT_* flag is reported as pinned.
    */
   async function handleLayers(args: string[]): Promise<void> {
-    const [sub, id] = args
-    if (sub === 'settings' || sub === 'list') {
-      printSafe(`\n${formatLayerListing(sanitizeLayerChoices(config.layers), layerPins, process.env)}\n`)
-      return
-    }
-    try {
-      if (sub === 'on' || sub === 'off') {
-        if (!id) { printSafe(`\nUsage: /layers ${sub} <id>\n`); return }
-        const layers = withLayerChoice(sanitizeLayerChoices(config.layers), id, sub === 'on')
-        await configStore.save({ layers })
-      } else if (sub === 'reset') {
-        const layers = id ? withLayerChoice(sanitizeLayerChoices(config.layers), id, undefined) : {}
-        await configStore.save({ layers })
-      } else {
-        printSafe('\nUsage: /layers settings | /layers on <id> | /layers off <id> | /layers reset [id]\n')
-        return
-      }
-    } catch (err) {
-      if (!(err instanceof LayerSettingError)) throw err
-      printSafe(`\n✗ ${err.message}\n`)
-      return
-    }
-    await reloadAssistant()
-    const pinned = id !== undefined && layerPins.has(id)
-    printSafe(pinned ? `\n✗ Saved, but "${id}" is pinned by its AUDIT_* env flag, so the saved choice has no effect until that is unset.\n` : `\n✓ Layers updated (took effect immediately, no restart needed)\n`)
-    for (const warning of layerWarnings(sanitizeLayerChoices(config.layers), layerPins, process.env)) printSafe(`⚠ ${warning}\n`)
+    const blocks = await runLayersCommand(args, {
+      choices: () => sanitizeLayerChoices(config.layers),
+      listing: (choices) => formatLayerListing(choices, layerPins, process.env),
+      withChoice: withLayerChoice,
+      save: (patch) => configStore.save(patch),
+      reload: reloadAssistant,
+      isPinned: (id) => layerPins.has(id),
+      warnings: () => layerWarnings(sanitizeLayerChoices(config.layers), layerPins, process.env),
+      describeError: (err) => (err instanceof LayerSettingError ? err.message : undefined),
+    })
+    for (const block of blocks) printSafe(block)
   }
 
   /** Thin convenience wrapper over /config set model — not a second mechanism. Bare /model shows the current value. */
   async function handleModel(args: string[]): Promise<void> {
-    if (args.length === 0) {
-      printSafe(`\n${config.model ?? "(using each backend's default)"}\n`)
-      return
-    }
-    await handleConfigCommand(['set', 'model', args.join(' ')])
+    const command = parseModelCommand(args, config.model, "(using each backend's default)")
+    if (command.kind === 'show') printSafe(`\n${command.message}\n`)
+    else await handleConfigCommand(command.configArgs)
   }
 
   /**

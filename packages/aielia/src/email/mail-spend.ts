@@ -30,7 +30,9 @@ export const MAIL_CALL_TYPES: readonly CallType[] = [
 export const MAIL_CACHED_TYPES: readonly string[] = ['chat', 'mail_chat', 'mail_ask']
 
 /** Where the running total of mail model calls is kept, apart from the writer's. */
-export const MAIL_SPEND_KEYS = { total: 'mail:spent-usd', byType: 'mail:spent-by-type' } as const
+// The keys are the shared mail data part's (mail_data), which clears them on delete-all; the stored form is unchanged.
+export { MAIL_SPEND_KEYS, MAIL_ACTIVITY_KEY } from '../mail-contract.js'
+import { MAIL_ACTIVITY_KEY } from '../mail-contract.js'
 
 export interface PromptMessage { role: string; content: string }
 
@@ -61,8 +63,6 @@ export function mailMirrorBundle(callType: string, model: string | undefined, us
 /** Kinds of mail job; the activity record holds one of these and never a name from the mailbox. */
 export const MAIL_JOB_KINDS = ['triage', 'summarise', 'voice', 'draft', 'rules', 'rule_match', 'chat'] as const
 export type MailJobKind = (typeof MAIL_JOB_KINDS)[number]
-
-export const MAIL_ACTIVITY_KEY = 'mail:activity'
 
 export async function loadMailActivity(store: KeyValueStore): Promise<JobRecord[]> {
   return createActivityLog(store, MAIL_ACTIVITY_KEY).read()

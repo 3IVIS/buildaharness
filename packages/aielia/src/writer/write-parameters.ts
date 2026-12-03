@@ -6,6 +6,8 @@
  * Settings that are not about the text itself live elsewhere (Style tab, Sources tab, the Do actions) and are deliberately not repeated here.
  */
 
+import { createMenus, menuItem } from '@buildaharness/runtime'
+
 export type ParameterGroup = 'tone' | 'audience' | 'length' | 'structure' | 'seo' | 'sources' | 'promotion' | 'brand' | 'revise'
 export type ParameterKind = 'setting' | 'revision'
 
@@ -17,10 +19,9 @@ export interface WriteParameter {
   kind: ParameterKind
 }
 
-const slug = (label: string): string => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-
+// The menu rules (ids, "Aspect: option" suggestions, parsing what was typed) are the shared `design_menus` part (runtime, parts/menu-adjustments); the menus and the words are Write's.
 function p(label: string, options: string, group: ParameterGroup, kind: ParameterKind = 'setting'): WriteParameter {
-  return { id: slug(label), label, options: options.split('|').map((o) => o.trim()), group, kind }
+  return menuItem(label, options, group, kind)
 }
 
 export const WRITE_PARAMETERS: WriteParameter[] = [
@@ -87,9 +88,16 @@ export const WRITE_PARAMETERS: WriteParameter[] = [
   p('Alternatives', 'Alternative headlines|Alternative introductions|A second version of a section', 'revise', 'revision'),
 ]
 
-export function findParameter(id: string): WriteParameter | undefined {
-  return WRITE_PARAMETERS.find((x) => x.id === id)
-}
+const menus = createMenus<ParameterGroup, ParameterKind>(WRITE_PARAMETERS, {
+  aspect: (a, v, kind) => kind === 'revision'
+    ? `${a}: ${v}. Suggest the edits that do this, and change nothing else.`
+    : `Adjust the article so that its ${a.toLowerCase()} is: ${v}. Suggest the edits that bring the text in line, and change nothing that does not need to change.`,
+  free: (t, group) => group === 'revise'
+    ? `${t}. Suggest the edits that do this, and change nothing else.`
+    : `Adjust the article: ${t}. Suggest the edits that bring the text in line, and change nothing that does not need to change.`,
+})
+
+export const findParameter = (id: string): WriteParameter | undefined => menus.find(id)
 
 export const PARAMETER_GROUPS: { id: ParameterGroup; label: string }[] = [
   { id: 'tone', label: 'Tone and voice' },
@@ -104,29 +112,13 @@ export const PARAMETER_GROUPS: { id: ParameterGroup; label: string }[] = [
 ]
 
 /** The suggestions of a category, each one "Aspect: option". */
-export function adjustmentChoices(group: ParameterGroup): string[] {
-  return WRITE_PARAMETERS.filter((x) => x.group === group).flatMap((x) => x.options.map((o) => `${x.label}: ${o}`))
-}
+export const adjustmentChoices = (group: ParameterGroup): string[] => menus.choices(group)
 
 /** The chat message an adjustment turns into. Any aspect and any value are accepted, listed or not. */
-export function adjustmentInstruction(aspect: string, value: string, kind: ParameterKind): string {
-  const a = aspect.trim()
-  const v = value.trim()
-  if (kind === 'revision') return `${a}: ${v}. Suggest the edits that do this, and change nothing else.`
-  return `Adjust the article so that its ${a.toLowerCase()} is: ${v}. Suggest the edits that bring the text in line, and change nothing that does not need to change.`
-}
+export const adjustmentInstruction = (aspect: string, value: string, kind: ParameterKind): string => menus.instruction(aspect, value, kind)
 
 /**
  * What the writer typed in a category's field. A suggestion ("Tone of voice: Witty", or its aspect with a value of their own) keeps its
  * aspect; any other words are taken as the request itself. `group` is absent for "Something else".
  */
-export function adjustmentFromText(group: ParameterGroup | undefined, text: string): string {
-  const t = text.trim()
-  const colon = t.indexOf(':')
-  if (group && colon > 0) {
-    const param = WRITE_PARAMETERS.find((x) => x.group === group && x.label.toLowerCase() === t.slice(0, colon).trim().toLowerCase())
-    if (param && t.slice(colon + 1).trim()) return adjustmentInstruction(param.label, t.slice(colon + 1), param.kind)
-  }
-  if (group === 'revise') return `${t}. Suggest the edits that do this, and change nothing else.`
-  return `Adjust the article: ${t}. Suggest the edits that bring the text in line, and change nothing that does not need to change.`
-}
+export const adjustmentFromText = (group: ParameterGroup | undefined, text: string): string => menus.fromText(group, text)

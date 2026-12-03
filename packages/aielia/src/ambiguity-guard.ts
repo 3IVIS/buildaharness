@@ -1,5 +1,5 @@
 import type { ChatMessage, ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askModel, parseModelJson } from '@buildaharness/runtime'
+import { defineJudge, parseModelJson } from '@buildaharness/runtime'
 
 /**
  * AL3a — semantic pre-staging scope check. Root cause it addresses: the classifier gates a
@@ -66,6 +66,15 @@ export function parseAmbiguityCheck(content: string): AmbiguityCheck | null {
   }
 }
 
+const ambiguityJudge = defineJudge<string, AmbiguityCheck>({
+  marker: "You decide whether a user's request to an assistant with file and shell tools fully determines the",
+  system: AMBIGUITY_SYSTEM_PROMPT,
+  schema: AMBIGUITY_SCHEMA,
+  input: (userContent) => userContent,
+  read: (parsed) => readAmbiguityCheck(parsed) ?? undefined,
+  unusable: { failOpen: () => ({ ambiguous: false, question: '' }) },
+})
+
 export async function checkRequestAmbiguity(
   message: string,
   llmClient: ILLMClient,
@@ -73,20 +82,10 @@ export async function checkRequestAmbiguity(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<AmbiguityCheck> {
-  const notAmbiguous: AmbiguityCheck = { ambiguous: false, question: '' }
   const context = recentTranscript
     .slice(-CONTEXT_TURNS)
     .map((m) => `${m.role}: ${typeof m.content === 'string' ? m.content : ''}`)
     .join('\n')
   const userContent = `${context ? `Recent conversation:\n${context}\n\n` : ''}Current request:\n${message}`
-  return askModel<AmbiguityCheck>({
-    client: llmClient,
-    system: AMBIGUITY_SYSTEM_PROMPT,
-    input: userContent,
-    schema: AMBIGUITY_SCHEMA,
-    model,
-    onUsage,
-    read: (parsed) => readAmbiguityCheck(parsed) ?? undefined,
-    onUnusable: { failOpen: () => notAmbiguous },
-  })
+  return ambiguityJudge(userContent, { client: llmClient, model, onUsage })
 }

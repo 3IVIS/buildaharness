@@ -13,9 +13,11 @@ import { evaluateToolPolicy, isDeclaredTool, type ToolPolicyDecision } from './t
  */
 
 const SRC = fileURLToPath(new URL('.', import.meta.url))
+/** Shared tool definitions moved out of the app into the runtime's parts and mail folders; they are still checked. */
+const SHARED = ['../../runtime/src/parts', '../../runtime/src/mail'].map((d) => join(SRC, d))
 
 /** Run by their own fixed read-only loop over a repository checkout; their calls never reach evaluateToolPolicy. */
-const OWN_LOOP_FILES: Record<string, string[]> = { 'writer/repo-verify-loop.ts': ['search', 'read', 'list'] }
+const OWN_LOOP_FILES: Record<string, string[]> = { 'writer/repo-verify-loop.ts': ['search', 'read', 'list'], '../../runtime/src/parts/repo-verify.ts': ['search', 'read', 'list'] }
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -26,7 +28,7 @@ function sources(dir: string): string[] {
 }
 
 function definedTools(): { file: string; name: string }[] {
-  return sources(SRC).flatMap((path) => {
+  return [SRC, ...SHARED].flatMap((root) => sources(root)).flatMap((path) => {
     const text = readFileSync(path, 'utf8')
     const file = relative(SRC, path)
     // A ToolDefinition literal (name, description, input_schema), and an MCP server's registerTool('name', …).

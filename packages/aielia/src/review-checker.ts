@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { BeliefCandidate } from './contradiction-checker.js'
-import { askModel } from '@buildaharness/runtime'
+import { defineJudge } from '@buildaharness/runtime'
 
 const REVIEW_SCHEMA = {
   type: 'object',
@@ -46,6 +46,22 @@ const SYSTEM_PROMPT =
   'given "changeDescription", "highConfidenceBeliefs", and "hypothesisPredictions" as JSON. Respond with JSON only: {"conflict": boolean, "reason": ' +
   'string}. reason only needs to be set when conflict is true.'
 
+const reviewJudge = defineJudge<
+  { changeDescription: string; highConfidenceBeliefs: BeliefCandidate[]; hypothesisPredictions: string[] },
+  { conflict: boolean; reason?: string }
+>({
+  marker: 'You check whether a proposed action genuinely conflicts',
+  system: SYSTEM_PROMPT,
+  schema: REVIEW_SCHEMA,
+  input: (input) => input,
+  read: (parsed) => {
+    const { conflict, reason } = parsed as { conflict?: unknown; reason?: unknown }
+    if (conflict !== true) return { conflict: false }
+    return { conflict: true, reason: typeof reason === 'string' ? reason : undefined }
+  },
+  unusable: { failOpen: () => ({ conflict: false }) },
+})
+
 /**
  * One LLM call checking a proposed change against everything relevant at once (never one call
  * per belief/prediction) — layered on top of review-proposed-change.ts's lexical `isNegation`
@@ -72,18 +88,5 @@ export async function checkSemanticReviewConflict(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<{ conflict: boolean; reason?: string }> {
-  return askModel<{ conflict: boolean; reason?: string }>({
-    client: llmClient,
-    system: SYSTEM_PROMPT,
-    input: { changeDescription, highConfidenceBeliefs, hypothesisPredictions },
-    schema: REVIEW_SCHEMA,
-    model,
-    onUsage,
-    read: (parsed) => {
-      const { conflict, reason } = parsed as { conflict?: unknown; reason?: unknown }
-      if (conflict !== true) return { conflict: false }
-      return { conflict: true, reason: typeof reason === 'string' ? reason : undefined }
-    },
-    onUnusable: { failOpen: () => ({ conflict: false }) },
-  })
+  return reviewJudge({ changeDescription, highConfidenceBeliefs, hypothesisPredictions }, { client: llmClient, model, onUsage })
 }

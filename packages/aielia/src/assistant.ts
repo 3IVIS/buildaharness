@@ -1,4 +1,4 @@
-import { auditReply, replyAuditNotice, replyAuditEnabled, auditRetryNudge } from './reply-audit.js'
+import { auditReply, replyAuditEnabled } from './reply-audit.js'
 import { withSideCallPolicy } from './side-call-policy.js'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
 import { deriveConsequentialTools } from '@buildaharness/harness'
@@ -25,16 +25,18 @@ import {
   type TokenUsage,
   createUsageAccumulator,
   classifyTurnEntry,
-  appendNotice,
   replyLogLine,
   foldUsage,
   listBlock,
   createTurnGuard,
   admitTurn,
-  attemptCorrection,
   createRetryBudget,
-  mayRetry,
-  sumUsage,
+  runReplyAuditStage,
+  selectGoalScope,
+  applyStandingConstraints,
+  routeActivePlanMode,
+  routePlanAutoEntry,
+  type GoalPort,
   runTurnStages,
   proceedTurn,
   finishTurn,
@@ -542,6 +544,12 @@ export class PersonalAssistant {
   private readonly planService: PlanService
   private readonly planApproval: PlanApprovalService
   private readonly planDrafting: PlanDraftingService
+  /** The goal tree of a session as the shared GoalPort; the workspace mirror is looked up per call (it is wired after construction). */
+  private readonly goalPort: GoalPort<GoalGraphRecord> = {
+    load: (sessionId) => loadGoalGraphRecord(this.memory, sessionId, this.session.undoWorkspace()),
+    empty: createEmptyGoalGraphRecord,
+    save: (sessionId, record) => saveGoalGraphRecord(this.memory, sessionId, record, this.session.undoWorkspace()),
+  }
   private readonly planSketch: PlanSketchService
   private readonly turnInterpreter: TurnInterpreter
   private readonly harnessBridge: HarnessBridge
@@ -711,7 +719,7 @@ export class PersonalAssistant {
   ): Promise<NextStepContext> {
     try {
       const transcript = await this.session.getTranscript(sessionId)
-      const goalGraph = (await loadGoalGraphRecord(this.memory, sessionId, this.session.undoWorkspace())) ?? undefined
+      const goalGraph = (await this.goalPort.load(sessionId)) ?? undefined
       return buildNextStepContext({
         transcript,
         currentExchange: opts.currentUserMessage === undefined ? undefined : { userMessage: opts.currentUserMessage },
@@ -806,70 +814,46 @@ export class PersonalAssistant {
       // Reply audit: claims of work the system did not record, promises of work not done, unverified outside facts.
       if (this.replyAuditOn && result.status === 'ok' && result.reply && result.reply.trim() !== '') {
         const recorded = this.actionApproval.appliedActions.slice(this.userMessageActionsStart)
-        const auditUsage: TokenUsage[] = []
-        const audit = await auditReply(
-          {
-            userMessage,
-            reply: result.reply,
-            actions: recorded,
-            actionDetails: this.actionApproval.appliedActionDetails.slice(this.userMessageActionsStart),
-            earlierActions: this.actionApproval.appliedActions.slice(0, this.userMessageActionsStart),
-            recentCommandOutputs: this.actionApproval.recentCommandOutputs,
-            sourcesRead: (result.sources ?? []).map((src) => `${src.tool}: ${src.path}`),
-            earlierSourcesRead,
-            lookupUnavailable: this.actionApproval.networkDenied(sessionId),
-          },
-          this.llmClient,
-          this.model,
-          (u) => auditUsage.push(u),
-          { checkNonAnswer: true },
-        )
-        // Only the system writes the action record, so a model that wrote one into a turn that recorded no action was presenting work or
-        // results nothing produced (benchmark scenario 09 turn 3: five invented commits for "git log -5", no command run, and the audit
-        // called it clean). That is a claim of unrecorded work whatever the audit says; it gets the same correction retry. This keys on the
-        // system's own marker, not on the reply's wording.
-        if (forgedRecord && recorded.length === 0) audit.claimsUnrecordedWork = true
-        const auditNotice = replyAuditNotice(audit, recorded)
-        if (!auditNotice) this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: clean (recorded ${recorded.length} action(s), ${this.actionApproval.recentCommandOutputs.length} command output(s) checked)` })
-        // One automatic correction: the reply claimed or promised work with no recorded action, or stated outside
-        // facts as verified. The model gets a nudge to do the work with its tools or to say plainly that it did not.
-        // A correction that is itself an announcement with nothing after it, or a non-answer, has corrected nothing (benchmark scenario 02 turn 2:
-        // "Let me check only those directly:" and then nothing), so it earns the one further attempt; any other finding on a retry is final.
-        const retryMayRetry = mayRetry({ isCorrection: !!options.auditRetry, retryAgain: !!(audit.promisesWorkNotDone || audit.nonAnswer), remaining: this.auditRetryBudget.remaining() })
-        const nudge = !retryMayRetry ? undefined : auditRetryNudge(audit, recorded, userMessage)
-        if (nudge) {
-          this.auditRetryBudget.take()
-          this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice ?? 'flagged'} — retrying once with a nudge` })
-          // The flagged turn is a finished, billed turn: record what it and its audit cost before the retry runs (the early return skips recordSpend below).
-          await this.session.recordSpend(sessionId, sumUsage([result.usage, ...auditUsage]))
-          // The flagged reply is already delivered. If the correction cannot run (it comes back as an escalation, an approval request or an
-          // error, or throws), the flagged reply stands with the audit's notice instead of being replaced by that failure (benchmark scenario 10 turn 2).
-          // The flagged reply was already streamed to the screen; the corrected one follows it, so mark where it starts instead of running the two together.
-          options.onToken?.('\n\n— Correcting my last answer —\n')
-          // A retry that pauses for the user (a command or write that needs their approval, a question) is a normal correction in progress: it is returned as before.
-          const retried = await attemptCorrection(
-            () => this.turn(nudge, { ...options, sessionId, auditRetry: true, approved: undefined, pendingActionId: undefined, pendingClarificationId: undefined, planApprovalId: undefined }),
-            (r) => r.status === 'ok' || r.status === 'needs_approval' || r.status === 'needs_clarification' || r.status === 'needs_plan_approval',
+        const note = (content: string): void => this.onDebugLog?.({ kind: 'note', sessionId, content })
+        const outcome = await runReplyAuditStage<AssistantTurnResult>(result, {
+          userMessage,
+          recorded,
+          commandOutputCount: this.actionApproval.recentCommandOutputs.length,
+          isCorrection: !!options.auditRetry,
+          forgedRecord,
+          runAudit: (onUsage) => auditReply(
             {
-              onThrew: (err) => this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry failed (${err instanceof Error ? err.message : String(err)}); keeping the flagged reply with the audit notice` }),
-              onUnfinished: (r) => this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry did not complete (${r.status}); keeping the flagged reply with the audit notice` }),
+              userMessage,
+              reply: result.reply as string,
+              actions: recorded,
+              actionDetails: this.actionApproval.appliedActionDetails.slice(this.userMessageActionsStart),
+              earlierActions: this.actionApproval.appliedActions.slice(0, this.userMessageActionsStart),
+              recentCommandOutputs: this.actionApproval.recentCommandOutputs,
+              sourcesRead: (result.sources ?? []).map((src) => `${src.tool}: ${src.path}`),
+              earlierSourcesRead,
+              lookupUnavailable: this.actionApproval.networkDenied(sessionId),
             },
-          )
-          if (retried) return retried
-          if (auditNotice) {
-            result.auditNotice = appendNotice(result.auditNotice, auditNotice)
-            this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice}` })
-          }
-          // Spend was recorded above; the flagged reply is the turn's answer, so close the turn the way the normal path does.
+            this.llmClient,
+            this.model,
+            onUsage,
+            { checkNonAnswer: true },
+          ),
+          budget: this.auditRetryBudget,
+          // The flagged reply was already streamed to the screen; the corrected one follows it, so mark where it starts.
+          markCorrection: () => options.onToken?.('\n\n— Correcting my last answer —\n'),
+          recordSpend: (usage) => this.session.recordSpend(sessionId, usage),
+          retryTurn: (nudge) => this.turn(nudge, { ...options, sessionId, auditRetry: true, approved: undefined, pendingActionId: undefined, pendingClarificationId: undefined, planApprovalId: undefined }),
+          // A retry that pauses for the user is a normal correction in progress: it is returned as before.
+          acceptCorrection: (r) => r.status === 'ok' || r.status === 'needs_approval' || r.status === 'needs_clarification' || r.status === 'needs_plan_approval',
+          note,
+        })
+        if (outcome.kind === 'retried') return outcome.result
+        if (outcome.kind === 'kept') {
+          // Spend was recorded by the stage; the flagged reply is the turn's answer, so close the turn the way the normal path does.
           result.proposerKind = this.lastProposerKind
           this.onTrace?.({ kind: 'turn_end', sessionId, status: result.status })
           return result
         }
-        if (auditNotice) {
-          result.auditNotice = appendNotice(result.auditNotice, auditNotice)
-          this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice}` })
-        }
-        if (auditUsage.length > 0) result.usage = foldUsage(result.usage, auditUsage)
       }
       // Every return path leaves proposerKind unset — stamp the one runTurn resolved (defaults
       // to 'posthoc'). A path that already set it explicitly (the spend-cap early return above)
@@ -1104,7 +1088,7 @@ export class PersonalAssistant {
    */
   async getPlanGraph(sessionId: string): Promise<PlanRecord | GoalGraphRecord | null> {
     try {
-      const goalGraph = await loadGoalGraphRecord(this.memory, sessionId, this.session.undoWorkspace())
+      const goalGraph = await this.goalPort.load(sessionId)
       if (goalGraph && goalGraph.threads.length > 0) return goalGraph
       return await this.planService.loadPlanRecord(sessionId)
     } catch {
@@ -1368,15 +1352,7 @@ export class PersonalAssistant {
       // caller that predates goalGraphMode, and every flag-off session, sees zero behavior change
       // (INV-43): goalThreadId stays undefined and every plan-mode/drafting call below resolves to
       // its exact original session-global key.
-      if (options.steeringChannel) {
-        const fsPersistence = this.session.undoWorkspace()
-        const goalGraph = (await loadGoalGraphRecord(this.memory, sessionId, fsPersistence)) ?? createEmptyGoalGraphRecord()
-        const selection = selectActiveThread(goalGraph)
-        if (selection.switched) {
-          await saveGoalGraphRecord(this.memory, sessionId, selection.record, fsPersistence)
-        }
-        ctx.goalThreadId = selection.activeThreadId ?? undefined
-      }
+      if (options.steeringChannel) ctx.goalThreadId = await selectGoalScope(this.goalPort, sessionId, selectActiveThread)
       return proceedTurn()
     },
     resume_action: async (ctx) => {
@@ -1452,15 +1428,12 @@ export class PersonalAssistant {
       // classify/tool-loop pipeline below, and no tool loop of any kind runs for this turn (INV-30).
       // No production caller ever sets this today (see PersonalAssistant.enterPlanMode's doc
       // comment) — inert by construction until P3 wires an automatic trigger.
-      const planModeState = await this.session.getPlanModeState(sessionId, goalThreadId)
-      if (planModeState?.active) {
-        // No `seed` passed here (this is a resumed/manual drafting turn, not a fresh auto-triggered
-        // one) — draftTurn's `{ fallThrough: true }` outcome is only ever produced when a `seed` is
-        // given, so this is always a real AssistantTurnResult in practice; the `in` check just keeps
-        // the return type honest without asserting past PlanDraftOutcome's union.
-        const draftOutcome = await this.planDrafting.draftTurn(sessionId, transcriptKey, userMessage, accumulateUsage, undefined, goalThreadId)
-        if (!('fallThrough' in draftOutcome)) return finishTurn(draftOutcome)
-      }
+      const drafted = await routeActivePlanMode({
+        session: this.session.asPort(), sessionId, threadId: goalThreadId,
+        // No seed: this is a resumed/manual drafting turn, not a fresh auto-triggered one.
+        draft: () => this.planDrafting.draftTurn(sessionId, transcriptKey, userMessage, accumulateUsage, undefined, goalThreadId),
+      })
+      if (drafted) return finishTurn(drafted)
       return proceedTurn()
     },
     prepare: async (ctx) => {
@@ -1550,23 +1523,10 @@ export class PersonalAssistant {
       // A constraint the user states governs the rest of the session, not just this turn: remember it (even on a trivial
       // turn that never reaches the harness) so later turns are checked against it. `/new` clears it with the session.
       // A message can also lift one ("tabs are fine now") — those go first, so a rule restated in the same message survives.
-      if (semanticConstraintCheckEnabled() && classification.liftedConstraints && classification.liftedConstraints.length > 0) {
-        await this.session.liftStandingConstraints(sessionId, classification.liftedConstraints)
-      }
-      if (semanticConstraintCheckEnabled() && classification.statedConstraints && classification.statedConstraints.length > 0) {
-        await this.session.recordStandingConstraints(
-          sessionId,
-          // Only the rules meant to outlast this answer; a classifier that omitted the field keeps them all (the old behaviour).
-          classification.lastingConstraints
-            ? classification.statedConstraints.filter((_, i) => classification.lastingConstraints!.includes(i + 1))
-            : classification.statedConstraints,
-        )
-      }
-
-      // Tell the model the rules in force, this message's included: a quick turn is never checked against them afterwards, and the reply that
-      // confirmed "keep every reply to two sentences" was itself three (it was written before the rule was recorded).
       if (semanticConstraintCheckEnabled()) {
-        const inForce = await this.session.getStandingConstraints(sessionId)
+        // Tell the model the rules in force, this message's included: a quick turn is never checked against them afterwards, and the reply that
+        // confirmed "keep every reply to two sentences" was itself three (it was written before the rule was recorded).
+        const inForce = await applyStandingConstraints(this.session.asPort(), sessionId, classification)
         systemPrompt += listBlock({ lead: '\n\n[Standing instructions from the user for this conversation — follow them in this reply too, including a reply that just acknowledges them:\n', items: inForce, tail: ']' })
       }
 
@@ -1611,27 +1571,19 @@ export class PersonalAssistant {
       // apparatus downstream stay dormant for real traffic without needing a flag check anywhere
       // else (manual/test-only enterPlanMode calls are deliberately left ungated — see
       // plan-mode-flag.ts's doc comment).
-      if (this.planMode === 'gated' && !planForCancelCheck && (classification.matchedPlanTemplate !== null || classification.needsMultiStepPlan)) {
-        await this.session.enterPlanMode(sessionId, goalThreadId)
-        this.onTrace?.({ kind: 'plan_classified', isCandidate: true, matchedTemplate: classification.matchedPlanTemplate })
-        const draftOutcome = await this.planDrafting.draftTurn(
-          sessionId,
-          transcriptKey,
-          userMessage,
-          accumulateUsage,
-          {
-            templateName: classification.matchedPlanTemplate,
-            grounded: classification.matchedPlanTemplate === null,
-          },
+      const drafted = await routePlanAutoEntry({
+        enabled: this.planMode === 'gated',
+        planActive: !!planForCancelCheck,
+        planShaped: classification.matchedPlanTemplate !== null || classification.needsMultiStepPlan === true,
+        session: this.session.asPort(), sessionId, threadId: goalThreadId,
+        onEntered: () => this.onTrace?.({ kind: 'plan_classified', isCandidate: true, matchedTemplate: classification.matchedPlanTemplate }),
+        draft: () => this.planDrafting.draftTurn(
+          sessionId, transcriptKey, userMessage, accumulateUsage,
+          { templateName: classification.matchedPlanTemplate, grounded: classification.matchedPlanTemplate === null },
           goalThreadId,
-        )
-        // Validation (P3): a fresh draft that fails outright (malformed/insufficient LLM output)
-        // falls back to not entering plan mode at all — draftTurn already exited plan mode and left
-        // the transcript untouched, so ordinary turn handling below picks up this same userMessage
-        // cleanly, exactly like a failed old-style buildPlanFromTemplate call used to fall through
-        // to ad hoc decomposition.
-        if (!('fallThrough' in draftOutcome)) return finishTurn(draftOutcome)
-      }
+        ),
+      })
+      if (drafted) return finishTurn(drafted)
       return proceedTurn()
     },
     draft: async (ctx) => {

@@ -9,7 +9,7 @@ import {
   type LayerActivityEvent,
   type ExternalContradictionInput,
 } from '@buildaharness/harness'
-import type { MemoryAdapter, ChatMessage, TokenUsage, FsBackend, MemoryResult } from '@buildaharness/runtime'
+import type { MemoryAdapter, ChatMessage, TokenUsage, FsBackend, MemoryResult, SessionPort } from '@buildaharness/runtime'
 import { compactTranscript, compactTranscriptSemantic, messagesAboutToBeCompacted } from './transcript-compaction.js'
 import {
   stagePendingAction,
@@ -186,6 +186,19 @@ export class AssistantSession {
   }
 
   /** Constraints the user stated earlier in this session ("Do not use tabs") — they govern later turns too. */
+  /** This session store as the shared SessionPort the stages of a turn talk to. */
+  asPort(): SessionPort {
+    return {
+      appendMessage: (sessionId, key, message) => this.appendTranscriptMessage(sessionId, key, message),
+      planModeActive: async (sessionId, threadId) => (await this.getPlanModeState(sessionId, threadId))?.active === true,
+      enterPlanMode: (sessionId, threadId) => this.enterPlanMode(sessionId, threadId),
+      exitPlanMode: (sessionId, threadId) => this.exitPlanMode(sessionId, threadId),
+      standingConstraints: (sessionId) => this.getStandingConstraints(sessionId),
+      recordConstraints: (sessionId, stated) => this.recordStandingConstraints(sessionId, stated),
+      liftConstraints: (sessionId, positions) => this.liftStandingConstraints(sessionId, positions),
+    }
+  }
+
   async getStandingConstraints(sessionId: string): Promise<string[]> {
     const stored = await this.memory.get(AssistantSession.standingConstraintsKey(sessionId))
     return Array.isArray(stored) ? stored.filter((c): c is string => typeof c === 'string') : []

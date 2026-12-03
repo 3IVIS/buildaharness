@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askModel } from '@buildaharness/runtime'
+import { defineJudge } from '@buildaharness/runtime'
 
 export interface TaskCompletionResult {
   /** `false` only when the check positively judged the output did not accomplish the task. */
@@ -51,6 +51,19 @@ export function shortenForCheck(text: string): string {
   return text.slice(0, OUTPUT_HEAD_CHARS) + OMISSION_MARKER + text.slice(-OUTPUT_TAIL_CHARS)
 }
 
+const completionJudge = defineJudge<{ task: string; output: string }, TaskCompletionResult>({
+  marker: 'You judge whether an assistant actually accomplished a task',
+  system: SYSTEM_PROMPT,
+  schema: TASK_COMPLETION_SCHEMA,
+  input: (input) => ({ task: input.task, output: shortenForCheck(input.output) }),
+  read: (parsed) => {
+    const { done, reason } = parsed as { done?: unknown; reason?: unknown }
+    if (done === false) return { done: false, reason: typeof reason === 'string' ? reason : undefined }
+    return { done: true }
+  },
+  unusable: { failOpen: () => ({ done: true }) },
+})
+
 /**
  * One bounded LLM call: did this output accomplish the task? Fails open — any error, empty output or
  * unparseable response is `done: true`, so a broken check can never strand a plan that would have
@@ -64,18 +77,5 @@ export async function checkTaskCompletion(
 ): Promise<TaskCompletionResult> {
   const text = typeof input.output === 'string' ? input.output : JSON.stringify(input.output ?? '')
   if (!text || !text.trim()) return { done: true }
-  return askModel<TaskCompletionResult>({
-    client: llmClient,
-    system: SYSTEM_PROMPT,
-    input: { task: input.taskDescription, output: shortenForCheck(text) },
-    schema: TASK_COMPLETION_SCHEMA,
-    model,
-    onUsage,
-    read: (parsed) => {
-      const { done, reason } = parsed as { done?: unknown; reason?: unknown }
-      if (done === false) return { done: false, reason: typeof reason === 'string' ? reason : undefined }
-      return { done: true }
-    },
-    onUnusable: { failOpen: () => ({ done: true }) },
-  })
+  return completionJudge({ task: input.taskDescription, output: text }, { client: llmClient, model, onUsage })
 }

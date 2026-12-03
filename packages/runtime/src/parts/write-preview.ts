@@ -69,3 +69,16 @@ export function formatWriteDiff(oldContent: string | undefined, newContent: stri
   const width = Math.max(...shown.map((r) => String(r.n).length))
   return previewLines(shown.map((r) => `${DIFF_INDENT}${String(r.n).padStart(width, ' ')} ${r.sign}${r.text.replace(/\n$/, '')}`), maxLines)
 }
+
+/** One line of a change as a diff engine reports it: the number of the line (new text for a kept or added line, old text for a removed one), its sign and its text. */
+export interface DiffEntry { lineNumber: number; sign: ' ' | '+' | '-'; content: string }
+
+/**
+ * The text of a write preview from the lines a diff engine found (with their context). For an app that already has an engine whose choice
+ * among equal diffs it must keep; `formatWriteDiff` above is the engine-free form. No entries is "(no changes)".
+ */
+export function renderDiffEntries(entries: readonly DiffEntry[], maxLines = DEFAULT_PREVIEW_LINES): string {
+  if (entries.length === 0) return '(no changes)'
+  const width = Math.max(...entries.map((e) => String(e.lineNumber).length))
+  return previewLines(entries.map((e) => `${DIFF_INDENT}${String(e.lineNumber).padStart(width, ' ')} ${e.sign}${e.content}`), maxLines)
+}

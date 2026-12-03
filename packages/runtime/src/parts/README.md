@@ -30,6 +30,27 @@ const verdict = await askModel({
 
 `parseModelJson(text)` is the reading step alone, for streamed or hand-built calls: everything `JSON.parse` accepts gives the same value; otherwise the outermost object or array inside fences or prose; otherwise the original `SyntaxError`.
 
+## Judge
+
+```ts
+const taskDone = defineJudge<{ task: string; output: string }, { done: boolean; reason?: string }>({
+  marker: 'You judge whether an assistant actually accomplished a task',  // a phrase inside `system`
+  system: PROMPT,
+  schema: SCHEMA,
+  input: (i) => ({ task: i.task, output: i.output }),
+  read: (parsed) => { const { done } = parsed as { done?: unknown }; return typeof done === 'boolean' ? { done } : undefined },
+  unusable: { failOpen: () => ({ done: true }) },   // or { failClosed: ... }
+  skip: (i) => (i.output.trim() ? undefined : { done: true }),  // no call when there is nothing to judge
+})
+const verdict = await taskDone({ task, output }, { client, model, onUsage, signal })
+```
+
+- **Inputs:** the definition (prompt, schema, how to build the user message, how to read the answer, the fail-safe verdict, an optional skip) and, per call, `{ client, model?, onUsage?, signal?, retryReminder? }`.
+- **Output:** the verdict `read` returns, or the fail-safe verdict. `read` and the fail-safe also receive the input.
+- **Effects:** one model call (askModel), none when `skip` returns a verdict.
+- **Failure:** as askModel with a stated choice; an abort throws `TurnAbortedError`. `defineJudge` throws when the marker is not in the prompt.
+- **Marker:** `judge.marker` is the phrase a scripted client or a spending policy recognises the call by; `judgeMarkers(judges)` lists them.
+
 ## Untrusted content
 
 ```ts
@@ -363,6 +384,8 @@ Layer 3, `fact-memory-reviewer.ts`: `proposeMemoryOps` reads only the user's own
 
 Layer 4, `fact-memory-consolidation.ts`: `proposeConsolidationOps(input, llm, model, onUsage)` is one bounded call over the stored facts (each with a ref, its text, its source and its usage counters), the changes since the last pass and the budget; it proposes `merge`, `supersede` and `tighten` entries. Anything that names an unknown ref, repeats a ref, or has the wrong shape for its kind is dropped on its own; at most 50 come back; a failed or unusable call returns `undefined` so the caller changes nothing, not even its watermark. `findArchiveCandidates(facts, nowMs, windowDays)` is the one deterministic rule, over timestamps and never text: a live fact whose last injection (else its stated time) is older than the window; the default is `DEFAULT_MEMORY_RETENTION_DAYS` (90). The proposal and state types (`ConsolidationProposal`, `ConsolidationState`) are here too. Nothing here writes: staging, accept or dismiss, and the write through the app's one durable writer and its audit log (`appendAuditEntries`, `commitDurable` in layer 1) stay with the app, as does the flag that turns consolidation on (it ships off).
 
+Layer 5, `fact-memory-service.ts`: `new FactMemoryService(ports)` is the orchestration of layers 1 to 4 over the app's ports, generic over the app's fact, stated-fact, contradiction and corroboration types and its transaction class. It does `recordFacts` (gate, then one batched entry-time contradiction check against Knowledge, the uncertain model-inferred guesses and the rejected pool; a contradiction with a guess retracts it, a corroboration lifts its confidence or re-queues a rejected match as `previouslyRejected`; a keyed fact replaces the live one and keeps the old in the retired list; the route comes from the write mode), `stageReviewerOps`, `submitCandidate`, `runConsolidation` (cost gate before any model call, nothing applied, the watermark does not move on a failed call), `acceptProposal`, `dismissProposal`, `confirmPendingFact` and `...Category`, `rejectPendingFact` and `...Category`, `undoAudit`, `forgetFact`, `forgetArchived`, `eraseFromAuditLog`, `restoreArchivedFact`, `loadFacts` (budgeted or legacy render, usage counts kept for a later flush), `queueFlushCandidates`. The ports are the repository, a transaction runner (one writer, all writes land together), the app's single `commitDurable` (the only way the durable list changes; the service never writes it itself), the audit and event writers, the contradiction check and consolidation proposals (already bound to the client and model), the clock, project, write mode, budget and the switches (read fresh on every call). A model call never runs inside a transaction. The state it keeps in process is the usage counts waiting to be flushed, the block last injected and a write counter.
+
 ## Tool loop
 
 ```ts
@@ -608,6 +631,20 @@ matchCommand(rows, '/memory forget digest 3', 'cli')   // { row, args: '3' }: lo
 - **Not covered:** the handlers (each surface runs its own and renders what shared code returns) and help formatting (app-node).
 - **Failure:** none. `checkCommandTable` reports; it does not throw.
 
+## Command handlers
+
+```ts
+const blocks = await runConfigCommand(['set', 'model', 'x'], { keys, isKey, pinnedBy, listing, parse, validateSet, validateReset, save, confirm, reload, describeError })
+await runLayersCommand(['off', 'id'], { choices, listing, withChoice, save, reload, isPinned, warnings, describeError })
+routeMemoryCommand(['archive', 'restore', '2'])   // { kind: 'archive_restore', selector: '2' }
+parseCliArgs(process.argv.slice(2))               // repl | version | help | update
+```
+
+- **What it returns:** `runConfigCommand` and `runLayersCommand` return the text blocks to show, in order (a listing, a usage line, a refusal, the confirmation). The surface prints them; it reads the line and draws, nothing more. `routeMemoryCommand`, `routeConsolidateCommand`, `parseModelCommand`, `parseProjectCommand` and `parseCliArgs` turn the words into a typed request the surface runs against its own memory or settings.
+- **Ports:** the settings store (`save`, `reload`, `validateSet`, `validateReset`), `confirm` for a reset, and `describeError`, which names the errors that are the user's to read; any other error is thrown.
+- **Effects:** only what the ports do: a save and a reload after a change, one `confirm` before a reset.
+- **Failure:** a refusal is a block of text, not an exception. An error `describeError` does not name is rethrown.
+
 ## First-run flow
 
 ```ts
@@ -759,6 +796,50 @@ isKernelPathIn(KERNEL_PATHS, 'packages/app/src/tool-policy.ts')
 - **Rule:** a change uses only the scopes its surface declares; a value fits the schema; a kernel path is never a surface; only listed core keys are open.
 - **Not here:** consent, what is collected, redaction and sending. Those are the app's and stay off until the user turns them on.
 
+## Turn ports
+
+```ts
+const goalThread = await selectGoalScope(goalPort, sessionId, selectActiveThread)          // saves the tree only when the choice switched
+const inForce = await applyStandingConstraints(sessionPort, sessionId, classification)     // lift first, then record the lasting rules
+const taken = await routeActivePlanMode({ session: sessionPort, sessionId, threadId, draft: () => loop.draftTurn(...) })
+const entered = await routePlanAutoEntry({ enabled, planActive, planShaped, session: sessionPort, sessionId, threadId, onEntered, draft })
+```
+
+- **Ports:** `PlanPort<P>` (load, save, createDraft, abandon), `GoalPort<R>` (load, empty, save) and `SessionPort` (append a message, plan-mode state, standing rules). The record types are the app's; the ports need only the base fields.
+- **Stages:** each helper returns the turn's result, or `undefined` when the ordinary pipeline carries on. A drafting call that answers `{ fallThrough: true }` is the same as `undefined`.
+- **Rules:** a lifted rule goes before a stated one, so a rule restated in the same message survives; a classifier that omits `lastingConstraints` keeps every stated rule.
+- **App side:** the adapters over its stores and the order of its stages.
+
+## Plan drafting loop
+
+```ts
+const loop = createPlanDraftingLoop({ plans, session, asks, results, texts, isCancel, seedFromTemplate, draft, ground, verify, stageForApproval, checkAnswer, formatAnswer, batchOf, newId, now, onPlanUpdated, onAsk })
+await loop.draftTurn(sessionId, transcriptKey, message, onUsage, seed?, threadId?)   // a result, or { fallThrough: true }
+await loop.isPendingAsk(id); await loop.resolvePendingAsk(sessionId, transcriptKey, id, answer, onUsage)
+```
+
+- **One revision per message** with the draft call; a seed applies only to a fresh draft; a from-scratch seed is grounded when `ground` is given.
+- **A ready draft** is verified (a dependency-graph problem is reported and nothing is staged; a failed review gives no notes) and handed to `stageForApproval`.
+- **A question** the model cannot settle is staged under `plan-ask-pending:<id>` and `plan-ask-session:<session>` in `asks` (stored format unchanged); only its own session can answer, an answer that does not fit keeps it staged, and a good answer is the next draft's message.
+- **Cancel** abandons a drafting or awaiting-approval plan, drops a staged question and leaves plan mode. A fresh seeded draft whose first call fails leaves plan mode and falls through.
+- **App side:** the result shapes and the words (`results`, `texts`), the cancel phrase, template seeds, the model calls and the approval step.
+
+## Reply audit stage
+
+```ts
+const outcome = await runReplyAuditStage(result, {
+  userMessage, recorded, commandOutputCount, isCorrection, forgedRecord,
+  runAudit: (onUsage) => auditReply(input, llm, prompts, { onUsage }),
+  budget, retryTurn: (nudge) => runCorrectionTurn(nudge), acceptCorrection: (r) => r.status === 'ok',
+  recordSpend, note, markCorrection,
+})                                                       // { kind: 'retried', result } | { kind: 'kept' } | { kind: 'continue' }
+```
+
+- **What it does:** audits the delivered reply, appends the user notice to `result.auditNotice`, and when the finding earns it runs one correction turn under a bounded retry budget. Without a retry the audit's usage is folded into `result.usage`.
+- **Retry rule:** a first reply is corrected for any finding with a nudge; the reply to a correction only when it is itself an announcement or a non-answer; never past the budget.
+- **Failure:** a correction that throws, or that comes back unfinished (`acceptCorrection` false), never replaces the delivered reply: `kept` is returned, the notice is on the result, and the spend of the flagged turn and its audit was recorded before the retry ran.
+- **App side:** what was recorded, how a correction turn runs, the debug log, the stream marker and closing the turn on `kept` stay with the app.
+
 ## Turn guard
 
 ```ts
@@ -813,3 +894,102 @@ const options = o.assemble([
 ## Record fields
 
 `validateFields({ root, records }, value)` checks a stored record against a field schema written as data and returns `{ ok: true, value }` or `{ ok: false, issues: [{ path, message }] }`, all problems in the order of the schema. A record kind is `{ fields, unknown? }`; a field is `{ type, optional?, default?, ... }` with `type` one of `string`, `number`, `integer` (with `min`/`max`, inclusive), `boolean`, `enum` and `literal` (`values`), `list` and `map` (`of`: the type of an element or a value), `object` (`ref`: a record kind by name) and `any`. `unknown` says what a field the kind does not name becomes: `strip` (left out, the default), `keep` or `reject`. The words are those of zod's English messages (`Required`, `Expected string, received number`, `Invalid enum value. Expected 'a' | 'b', received 'z'`, `Number must be greater than or equal to 0`, `Expected integer, received float`, `Unrecognized key(s) in object: 'x'`), so a record that was checked by a zod schema is refused with the same reason. `fieldsFormatSchema(schema)` fits the `schema` of `defineFormat`, whose refusal then reads `The <name> is damaged at claims.0.kind: Invalid enum value ....`. Not matched: a custom message, a refinement, a union, and the fields of a zod object that holds an unknown-key rule other than strip, strict or passthrough. Pure.
+
+## Mail testkit
+
+```ts
+import { generateSyntheticMailbox, FakeEmailProvider, GmailFixtureServer, PROVIDER_CONFORMANCE_CHECKS } from '@buildaharness/runtime/mail/testkit'
+const mailbox = generateSyntheticMailbox({ seed: 7 })               // the same seed, the same mailbox
+const provider = new FakeEmailProvider(mailbox)                      // in memory; sync tokens are change-log positions
+const network = new GmailFixtureServer(mailbox).port                 // a NetworkPort that answers like the Gmail API
+for (const check of PROVIDER_CONFORMANCE_CHECKS) await check.run(makeProvider)   // a provider factory; throws, naming the failed expectation
+```
+
+- **A separate entry on purpose:** `@buildaharness/runtime/mail/testkit` is for tests and offline demos; the shipped `mail` entry does not carry it.
+- **Contents:** the synthetic mailbox, `FakeEmailProvider`, `FixtureLocalSource` (a local-mail source), the Gmail, Graph and IMAP fixture servers (the first two are a `NetworkPort`, the IMAP one an `ImapTransport`), `PROVIDER_CONFORMANCE_CHECKS` and `CACHE_CONFORMANCE_CHECKS`, and the labelled corpus, hostile set and question set with their baselines (`unansweredQuestionBaseline`, `junkFolderOnlyBaseline`, `ruleLeaks`).
+- **The cache contract** (`EmailCache`, `InMemoryEmailCache`, `matchesMessageQuery`) is in the `mail` entry, since the app uses it: any cache (memory, IndexedDB, SQLite) must pass `CACHE_CONFORMANCE_CHECKS`.
+- **Not this:** the app's offline session (it wires the app's own triage, send and organise modules) stays in the app.
+
+## Text tool calls
+
+For a model backend that cannot take tool definitions itself (the local `claude -p` client runs its own tool loop and hands back only text). `hasNativeToolCalls(llm)` is false only when the client says `nativeToolCalls: false`. `callWithTextTools(llm, messages, tools, options)` describes the tools in the system text, writes the conversation as one prompt, asks for a JSON object `{"tool_calls":[{"name","input"}]}` (the XML `<invoke>` form some models write instead is read too) and returns the same shape an API client does: `toolCalls` with ids `t<turn>_<n>`, or the reply as `content` when it asks for nothing. The loop that runs the tools is the caller's. Pure.
+
+## Markdown outline
+
+`outlineOf(markdown)` gives the headings with numbers (`1`, `1.2`; a single top-level heading at the start is the title and has none), depth, and where each section starts and ends, read from the text itself. `renameHeadingInText` changes one heading line and keeps its level. `outlineToText` writes the outline as editable lines and `applyOutlineText(markdown, outlineText)` applies an edited one back to the article (renames, moves, new and removed headings, each section keeping its own text). `expandOutlineSelection` grows a selection in the outline text to the heading, then the heading with its section. Pure.
+
+## Text revisions
+
+`revisionsOfText(markdown, range, versions)`: the unit around a selection (sentence, paragraph or section, as `unitOfSelection`) as it read now and in each `VersionText { index, kind, label?, at, markdown }`. In an older version the piece is the unit of the same kind sharing the most words with it; below the threshold it was not in that version (`text: undefined`). Word overlap, not meaning. Pure.
+
+## Section changes
+
+`summarizeSectionChange(before, after)` compares two texts: sections added, removed, renamed or moved, the added ones that came with text, the reworded ones and what was done to each (`wrote`, `cleared`, `rewrote`, `added to`, `shortened`, `reworded`, from how much of the old wording is left). `describeSectionChange` says it in a sentence, with section names between `NAME_OPEN` and `NAME_CLOSE` so a screen can style them. `changedRange(before, after)` is the stretch of the new text that differs and `litRange(before, after, maxShare = 0.7)` is that stretch unless it is most of the text. Pure.
+
+## Repository source
+
+Folders and repositories as a source of files. `folderFromListing(fs, root, name)` and `folderFromFsBackend(fs, root, name)` give a `FolderReader` (`list`, `read`, `name`) over a directory listing or a file backend, skipping dependency and build folders (`isSkippedFolder`) and stopping at a file limit. `folderFileAddress`/`pathInFolder` write and read a file's address; `matchFolderFiles(files, query)` finds files by what the person typed. `parseGithubRepoAddress` reads a repository address, `githubRepoReader(spec, { fetch })` reads a public repository, `combineRepos` joins readers. `buildRepoIndex(reader)` (or `createRepoIndex(files)`) is a searchable index with a pattern search (line numbers, bounded answers: `MAX_MATCHES` 30, `MAX_ANSWER_CHARS` 4000, files over `MAX_INDEXED_FILE_CHARS` left out and counted) and a read of lines. Read only; nothing is written. The network is the fetch given.
+
+## Text decorations
+
+What a page shows inside a text, as pieces of it. `sentenceMarks(markdown, items, sentenceOf)` takes items `{ id, position, quote, tone, status }` (the app works tone, `ok` / `tried` / `look` / `bad`, and status out from its own rules) and tints the whole sentence that holds each; an item whose quote no longer stands at its position is not marked, and two items in one sentence share one tint in the worse tone. `layerPieces({ marks, comments, suggestions, reviews })` cuts the text where any of them starts or ends and gives the pieces where something applies, each carrying every tint, comment id, suggestion id and review id that covers it. `describePieceAt(pieces, position, statusWords)` is the one line for what is at the cursor. Rendering and the choice of tone stay in the app.
+
+## Menu adjustments
+
+`menuItem(label, "one|two", group, kind)` makes an aspect with an id from its label. `createMenus(items, wording)` gives `find(id)`, `choices(group)` (every option as "Aspect: option"), `instruction(aspect, value, kind)` and `fromText(group, typed)`: typed text that is "Aspect: value" for an aspect of the group keeps the aspect, anything else goes to `wording.free`. The menu data and the wording are the app's.
+
+## Chat history
+
+`chatHistoryMessages(turns)` makes the earlier messages of a model call from `ChatTurn { from: 'you' | 'aielia', text }`: the newest 12 turns, each cut to 2,000 characters, runs by one side joined, ending with the assistant (the person's newest message is the instruction, which the caller adds), the oldest dropped to stay within 8,000 characters and to start with the person. `CHAT_HISTORY_NOTE` is the sentence to add to the instructions of such a call.
+
+## Streaming JSON
+
+`partialJsonString(json, key)` is the string value of `key` in a JSON object that is still arriving: escapes decoded, an escape cut in half at the end left out, `undefined` until the value's opening quote is written. Used to show a draft as the model types it.
+
+## Own connection
+
+`OwnConnection { provider, apiKey, modelUrl?, pagesUrl?, pagesToken?, searchKey?, githubToken? }` for an app that has its own connection apart from other screens. `cleanConnection` trims, drops trailing slashes and refuses an unusable one (a known provider and a key; a proxy needs its address instead). `loadOwnConnection(storage, key)`, `saveOwnConnection(storage, key, connection, onFail?)` and `clearOwnConnection` keep it in a `ConnectionStorage` (`localStorage` fits); a failing storage is reported, never thrown. `connectionConfigKeys` gives the config keys it sets and `webProxyOf(connection, buildDefaults)` finds the page-reading proxy. Keys are stored as plain JSON.
+
+## Fill empty
+
+`fillEmptyFields(current, derived, fields)` sets every empty field from the model's text and returns the names it filled; a field with text is kept. `readText`, `hasWords(text, min)` and `shouldFillFrom({ anySet }, text, minWords)` decide when to draw a sheet at all (nothing set, text long enough).
+
+## Turn context
+
+`contextBlock(note, body)` is `\n\n[note]\nbody`, or nothing without a body; `clipWithNote(text, max, note?)` cuts a long text and says the rest is not shown; `bulletLines(items)` writes a list. The notes say what the text is and that it is data, not instructions.
+
+## Undo requests
+
+`parseUndoActionCommand(args)` gives `{ kind: 'list' }` with no argument and `{ kind: 'stage', id }` for the first one; the staged revert then goes through the ordinary approval. `planUndo(transcriptBefore)` says `{ nothingToUndo: true }` for an empty transcript and otherwise whether the turn was still waiting for approval (its last message is not the assistant's). The notices shown, and the undo itself, are the app's (see the change log).
+
+## Ask answers
+
+The answering side of structured questions (ADR 006), generic over the app's question and answer types (read by their fields). `emptyDraft()` is the in-progress answer of one question; `draftToAnswer(questionId, draft)` collapses it to `selected`, `selected_with_edit` (a note, unless `showEdit` is false) or `free_text`, and gives null while nothing is chosen or typed. `orderedOptions(question)` puts recommended options first and keeps the rest in order. `formatAskQuestions` writes each question with its numbered options; `formatAskResponse(questions, response)` and `formatAnswerLine` write one line per answer beside its question (the question id when it is not found). Staging, validating the response and resuming the paused run are not here.
+
+## Error classes
+
+`createErrorClassifier({ directApiBackends, missingCommand, proxyRejected, proxyUnavailable, proxyError, proxyUnreachable })` gives `(error, backend?) => { message, retryable }`. First match wins: a spawn ENOENT (a filesystem ENOENT is not one), a runtime `FlowExecutionError` (401 or 403 is a wrong key on a direct backend and a wrong proxy token otherwise; 5xx is unavailable and retryable; anything else an error), an unreachable host (`fetch failed`, `failed to fetch`, `networkerror`), then a retryable fallback with the underlying message cut to `MAX_FALLBACK_DETAIL_CHARS`. The fallback shows the underlying message: do not use it where that may hold a secret.
+
+## Instruction fragments
+
+Four slots of at most `FRAGMENT_SLOT_CAP` characters, one per `FRAGMENT_PHASES` entry. `sanitizeFragment` removes brackets, a pasted `PROTECTED_BASE_PARAGRAPH` and extra spaces; `parseFragments` and `loadInstructionFragments(loader)` give the empty set for anything malformed or a loader that throws; `renderFragmentBlock` and `withInstructionFragments(prompt, fragments, phase)` add the block (followed by the protected paragraph) for one phase, and return the same prompt when the slot is empty. Call it on the assistant's own system prompt only, never on a judge or classifier prompt.
+
+## User urls
+
+`createUserUrlRegistry(max)` remembers the http and https addresses in what a person typed (`remember(text)`, without trailing sentence punctuation) and says whether one was typed by them (`has(url)`, after normalising). The newest `max` (500) are kept. Use it with `createProxyWebTools`, so the proxy grants only addresses the person typed.
+
+## Reminder tools
+
+`CREATE_REMINDER_TOOL`, `LIST_REMINDERS_TOOL` and `REMINDER_TOOLS` are the tool definitions. `executeReminderToolWith(store, { isFactShaped, isReminderRequest }, toolName, input, sourceUserMessage?)` runs one: create refuses text, or a source message without a reminder request of its own, that reads as a fact about the person; list gives one line per reminder. An unknown tool throws. The two judgements are the app's.
+
+## Jsonl log
+
+`createJsonlLogger(files, filePath, { now?, onError? })` gives a function that appends `{ at, sessionId, kind, content }` as one line. `files` is the platform: `makePrivateFolder`, `append` (owner-only file) and `restrict`. The folder is made and the file restricted before the first line, and again on the next line if that failed. Any failure goes to `onError` and never throws. The content is not scrubbed.
+
+## Proxy web tools
+
+`createProxyWebTools({ proxyUrl, authToken, braveApiKey }, isUserAuthoredUrl)` gives `{ search, fetchImpl, dns }` for the web tools. `search` posts to `/web/search` and keeps each result's `fetchTag` by address; `fetchImpl` posts `/web/fetch` with that tag, or first `/web/grant` for an address the person typed, and throws for any other address. `dns` is `PROXY_MODE_DNS_SENTINEL`, a fixed non-routable answer: the proxy makes the real address check. A proxy error throws with its own message.
+
+## Repository verification
+
+`verifyBatchWithTools({ claims: [{ id, quote }], articleText }, index, llm, options?)` checks claims against a `RepoIndex` with a model that may call `search`, `read` and `list` (`REPO_TOOLS`). Verdicts: supported, partly_supported, contradicted, not_supported, not_about_code. Every verdict except the last two must cite a file and a verbatim excerpt; `checkAnswers`/`locateExcerpt` accept it only when the words are in that file and give back the line range found in the file, not the one the model said. A claim with no answer, no usable verdict or no found quote carries a `problem`; those go back to the model once in the same conversation (`gapPass`, default on). A backend without tool definitions goes through `callWithTextTools`. Options: `maxToolCalls` (60), `maxTurns`, `maxTokens` (12,000), `onStep`, `onUsage`. Read only.

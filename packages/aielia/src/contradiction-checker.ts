@@ -2,7 +2,7 @@ import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { ExternalContradictionInput } from '@buildaharness/harness'
 import { getCodingFactMarkerPatterns, testAny } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
-import { askModel } from '@buildaharness/runtime'
+import { defineJudge } from '@buildaharness/runtime'
 
 export interface BeliefCandidate {
   id: string
@@ -310,6 +310,52 @@ const SEVERITY_PROMPT_ADDENDUM =
   'be true and acting on the wrong one would be costly (e.g. two different home cities, opposite answers to the same ' +
   'yes/no question); otherwise "MEDIUM". When unsure, "MEDIUM".'
 
+interface ContradictionInput {
+  newBeliefs: BeliefCandidate[]
+  existingBeliefs: BeliefCandidate[]
+  uncertainFacts: BeliefCandidate[]
+  rejectedFacts: BeliefCandidate[]
+}
+
+const contradictionJudgeFor = (withSeverity: boolean) =>
+  defineJudge<ContradictionInput, ContradictionCheckResult>({
+    marker: "You check a personal assistant's beliefs for genuine contradictions",
+    system: withSeverity ? SYSTEM_PROMPT + SEVERITY_PROMPT_ADDENDUM : SYSTEM_PROMPT,
+    schema: contradictionSchema(withSeverity),
+    input: (input) => input,
+    read: (raw, input) => {
+      const parsed = raw as {
+        contradictions?: ExternalContradictionInput[]
+        corroborations?: { existingId?: unknown; newId?: unknown }[]
+      }
+      // A malformed entry (no description, ids not an array, a null) must not sink the whole reply, and an id the model
+      // invented must not reach the harness or the caller's dedupe signature.
+      const contradictions = (Array.isArray(parsed.contradictions) ? parsed.contradictions : []).filter(
+        (c): c is ExternalContradictionInput => typeof c === 'object' && c !== null && typeof c.description === 'string' && Array.isArray(c.beliefIds),
+      )
+      const rawCorroborations = Array.isArray(parsed.corroborations) ? parsed.corroborations : []
+      const knownIds = [...input.newBeliefs, ...input.existingBeliefs, ...input.uncertainFacts, ...input.rejectedFacts].map((b) => b.id)
+      const knownIdSet = new Set(knownIds)
+      // Same tolerant-drop-the-bad-entry precedent as isDecomposedTaskSpec/isStatedFact — an
+      // unrecognized or dangling id drops just that one corroboration, not the whole array.
+      const corroborations: Corroboration[] = rawCorroborations.filter(
+        (c): c is Corroboration =>
+          typeof c.existingId === 'string' && typeof c.newId === 'string' && knownIdSet.has(c.existingId) && knownIdSet.has(c.newId),
+      )
+      return {
+        contradictions: contradictions.map((c) => {
+          const { severity, ...rest } = c
+          const graded = withSeverity && severity === 'HIGH' ? { severity } : {}
+          return { ...rest, ...graded, beliefIds: c.beliefIds.filter((id) => typeof id === 'string' && knownIdSet.has(id)), description: stripBeliefIds(c.description, knownIds) }
+        }).filter((c) => c.beliefIds.length >= 2),
+        corroborations,
+      }
+    },
+    unusable: { failOpen: () => EMPTY_RESULT },
+  })
+const contradictionJudge = contradictionJudgeFor(false)
+const contradictionJudgeWithSeverity = contradictionJudgeFor(true)
+
 /** A newBelief restating/reinforcing an uncertainFacts or rejectedFacts entry in different words — see checkForContradictions' doc comment. Caller resolves which pool `existingId` came from by id membership (both ids are always from this call's own known-id set, filtered below). */
 export interface Corroboration {
   existingId: string
@@ -343,42 +389,6 @@ export async function checkForContradictions(
   if (newBeliefs.length === 0) return EMPTY_RESULT
   if (newBeliefs.every((b) => !isCheckWorthy(b.statement))) return EMPTY_RESULT
 
-  const withSeverity = semanticContradictionSeverityEnabled()
-  return askModel<ContradictionCheckResult>({
-    client: llmClient,
-    system: withSeverity ? SYSTEM_PROMPT + SEVERITY_PROMPT_ADDENDUM : SYSTEM_PROMPT,
-    input: { newBeliefs, existingBeliefs, uncertainFacts, rejectedFacts },
-    schema: contradictionSchema(withSeverity),
-    model,
-    onUsage,
-    read: (raw) => {
-      const parsed = raw as {
-        contradictions?: ExternalContradictionInput[]
-        corroborations?: { existingId?: unknown; newId?: unknown }[]
-      }
-      // A malformed entry (no description, ids not an array, a null) must not sink the whole reply, and an id the model
-      // invented must not reach the harness or the caller's dedupe signature.
-      const contradictions = (Array.isArray(parsed.contradictions) ? parsed.contradictions : []).filter(
-        (c): c is ExternalContradictionInput => typeof c === 'object' && c !== null && typeof c.description === 'string' && Array.isArray(c.beliefIds),
-      )
-      const rawCorroborations = Array.isArray(parsed.corroborations) ? parsed.corroborations : []
-      const knownIds = [...newBeliefs, ...existingBeliefs, ...uncertainFacts, ...rejectedFacts].map((b) => b.id)
-      const knownIdSet = new Set(knownIds)
-      // Same tolerant-drop-the-bad-entry precedent as isDecomposedTaskSpec/isStatedFact — an
-      // unrecognized or dangling id drops just that one corroboration, not the whole array.
-      const corroborations: Corroboration[] = rawCorroborations.filter(
-        (c): c is Corroboration =>
-          typeof c.existingId === 'string' && typeof c.newId === 'string' && knownIdSet.has(c.existingId) && knownIdSet.has(c.newId),
-      )
-      return {
-        contradictions: contradictions.map((c) => {
-          const { severity, ...rest } = c
-          const graded = withSeverity && severity === 'HIGH' ? { severity } : {}
-          return { ...rest, ...graded, beliefIds: c.beliefIds.filter((id) => typeof id === 'string' && knownIdSet.has(id)), description: stripBeliefIds(c.description, knownIds) }
-        }).filter((c) => c.beliefIds.length >= 2),
-        corroborations,
-      }
-    },
-    onUnusable: { failOpen: () => EMPTY_RESULT },
-  })
+  const judge = semanticContradictionSeverityEnabled() ? contradictionJudgeWithSeverity : contradictionJudge
+  return judge({ newBeliefs, existingBeliefs, uncertainFacts, rejectedFacts }, { client: llmClient, model, onUsage })
 }

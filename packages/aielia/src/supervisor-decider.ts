@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { SupervisorDirectiveData, TrajectoryDigestData } from '@buildaharness/harness'
-import { askModel } from '@buildaharness/runtime'
+import { defineJudge } from '@buildaharness/runtime'
 
 /**
  * Trajectory Supervisor decider (S5 host wiring of
@@ -70,6 +70,15 @@ const SCHEMA = {
   required: ['action', 'rationale'],
 }
 
+const supervisorJudge = defineJudge<TrajectoryDigestData, Partial<SupervisorDirectiveData> | null>({
+  marker: 'You are a trajectory supervisor for a long-running autonomous assistant',
+  system: SYSTEM_PROMPT,
+  schema: SCHEMA,
+  input: (digest) => digest,
+  read: (parsed) => (parsed && typeof parsed === 'object' ? (parsed as Partial<SupervisorDirectiveData>) : undefined),
+  unusable: { failOpen: () => null },
+})
+
 export async function decideSupervisorDirective(
   digest: TrajectoryDigestData,
   llmClient: ILLMClient,
@@ -77,14 +86,5 @@ export async function decideSupervisorDirective(
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<Partial<SupervisorDirectiveData> | null> {
   // Unusable answer: null, which the harness takes as CONTINUE.
-  return askModel<Partial<SupervisorDirectiveData>, null>({
-    client: llmClient,
-    system: SYSTEM_PROMPT,
-    input: digest,
-    schema: SCHEMA,
-    model,
-    onUsage,
-    read: (parsed) => (parsed && typeof parsed === 'object' ? (parsed as Partial<SupervisorDirectiveData>) : undefined),
-    onUnusable: { failOpen: () => null },
-  })
+  return supervisorJudge(digest, { client: llmClient, model, onUsage })
 }

@@ -2832,6 +2832,325 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.ask_answers",
+      "description": "Answering structured questions (the ask-question mechanism): the in-progress answer of one question, the order of its options (recommended first, stable otherwise), how a draft becomes the answer that is sent (selected, selected with a note, or free text; nothing while unanswered), and how questions and answers read as text. Generic over the app's question and answer types.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "emptyDraft",
+          "orderedOptions",
+          "draftToAnswer",
+          "formatAnswerLine",
+          "formatAskQuestions",
+          "formatAskResponse"
+        ],
+        "types": [
+          "QuestionDraft",
+          "QuestionLike",
+          "QuestionOptionLike",
+          "AnswerLike"
+        ]
+      },
+      "operations": [
+        {
+          "export": "emptyDraft",
+          "description": "A draft with nothing chosen or typed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "returns": "QuestionDraft"
+        },
+        {
+          "export": "orderedOptions",
+          "description": "The options of a question, recommended first and otherwise in their own order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "object",
+                "properties": {
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "recommended": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "label"
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "question"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ]
+            }
+          }
+        },
+        {
+          "export": "draftToAnswer",
+          "description": "The answer that is sent for a draft, or null while it is unanswered. A chosen option with a note is `selected_with_edit` unless the note field is hidden.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "questionId": {
+                "type": "string"
+              },
+              "draft": {
+                "type": "object",
+                "properties": {
+                  "selectedLabels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "editText": {
+                    "type": "string"
+                  },
+                  "freeText": {
+                    "type": "string"
+                  },
+                  "showEdit": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "selectedLabels",
+                  "editText",
+                  "freeText"
+                ]
+              }
+            },
+            "required": [
+              "questionId",
+              "draft"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "questionId": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "questionId",
+              "kind"
+            ]
+          },
+          "returns": "AnswerLike"
+        },
+        {
+          "export": "formatAnswerLine",
+          "description": "One answer as a line: the question (or its id), then what was chosen, noted or typed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  }
+                }
+              },
+              "answer": {
+                "type": "object",
+                "properties": {
+                  "questionId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "questionId",
+                  "kind"
+                ]
+              }
+            },
+            "required": [
+              "answer"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "formatAskQuestions",
+          "description": "A batch of questions as text: each question, then its numbered options with their descriptions.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "options": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "question"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "questions"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "formatAskResponse",
+          "description": "A whole response as one transcript-ready message, one line per answer beside its question.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "questions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "question"
+                  ]
+                }
+              },
+              "response": {
+                "type": "object",
+                "properties": {
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "questionId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "questionId",
+                        "kind"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "answers"
+                ]
+              }
+            },
+            "required": [
+              "questions",
+              "response"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "No failure of its own.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Reads the question and answer types by their fields, so the harness's own types fit without being imported. Staging a question, validating the response against it and resuming the paused run are the harness's and the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Ask answers"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "client",
@@ -3966,6 +4285,70 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Change log and undo"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_history",
+      "description": "The conversation so far as the earlier messages of a model call that changes a document, so an instruction like \"add the rest of those\" can be followed: the newest turns, each clipped, runs by one side joined, the oldest dropped to fit, starting with the person and ending with the assistant. Put before the document so what stays the same from one request to the next stays at the start.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "chatHistoryMessages",
+          "CHAT_HISTORY_NOTE"
+        ],
+        "types": [
+          "ChatTurn"
+        ]
+      },
+      "operations": [
+        {
+          "export": "chatHistoryMessages",
+          "description": "Alternating user and assistant messages from the turns, within the limits (12 turns, 2,000 characters a turn, 8,000 in all).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "turns",
+              "description": "The turns, each from \"you\" or \"aielia\" with its text.",
+              "required": true,
+              "type": "ChatTurn"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: no turns is no messages.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The note added to the system text is in English and the speaker names are fixed.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat history"
       }
     },
     {
@@ -6468,6 +6851,249 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "ConfigCommandPorts",
+          "description": "The settings store, the check, the confirmation and the reload.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the settings, through `save`, once per change"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.command_handlers",
+      "description": "The slash commands that change settings, decided as view data: `/config` (list, set with a pin and a check, reset after a confirmation that cannot leave settings which will not start), `/layers` (list, switch, reset, pin and cautions), and the typed request for `/memory`, `/model`, `/project` and the program's own arguments. A surface reads the line and draws the returned blocks.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runConfigCommand",
+          "runLayersCommand",
+          "routeMemoryCommand",
+          "routeConsolidateCommand",
+          "parseModelCommand",
+          "parseProjectCommand",
+          "parseCliArgs"
+        ],
+        "types": [
+          "ConfigCommandPorts",
+          "LayersCommandPorts",
+          "MemoryRoute",
+          "ConsolidateRoute",
+          "ModelCommand",
+          "ProjectCommand",
+          "CliCommand"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runConfigCommand",
+          "description": "The text blocks `/config`, `/config set <key> <value>` or `/config reset [key]` shows, after saving and reloading when it changed something.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "Keys, pins, parse, check, save, confirm, reload (ConfigCommandPorts).",
+              "required": true,
+              "type": "ConfigCommandPorts"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "runLayersCommand",
+          "description": "The text blocks `/layers settings|on|off|reset` shows, after saving and reloading when it changed a choice.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "Choices, listing, switch, save, reload, pins, cautions (LayersCommandPorts).",
+              "required": true,
+              "type": "LayersCommandPorts"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "routeMemoryCommand",
+          "description": "What `/memory <words>` asks for, as a typed request.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "MemoryRoute"
+        },
+        {
+          "export": "routeConsolidateCommand",
+          "description": "Whether `/memory consolidate <words>` accepts, dismisses or proposes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "ConsolidateRoute"
+        },
+        {
+          "export": "parseModelCommand",
+          "description": "Show the model, or the `/config set model` words.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "current": {
+                "type": "string"
+              },
+              "defaultNote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "args",
+              "defaultNote"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "ModelCommand"
+        },
+        {
+          "export": "parseProjectCommand",
+          "description": "Show, clear or set the active project.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "currentProject": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "ProjectCommand"
+        },
+        {
+          "export": "parseCliArgs",
+          "description": "Whether the program runs the session, prints the version or help, or updates.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "argv": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "argv"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "CliCommand"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A refusal (unknown key, pinned, bad value, would not start, cancelled) is a returned block of text. An error the port does not name is rethrown.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The commands that read the assistant's state (/memory bodies, /status, /export) and the reading of the line are each surface's own.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Command handlers"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -6879,6 +7505,107 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Consent gate"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.design_menus",
+      "description": "Menus of adjustments a person can ask for in a chat: categories holding aspects with options, offered as \"Aspect: option\" suggestions, a typed suggestion keeping its aspect (or its aspect with a value of the person's own) and any other words taken as the request, each turned into an ordinary chat message. The menu data and the wording of the message are the app's.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createMenus",
+          "menuItem",
+          "menuSlug"
+        ],
+        "types": [
+          "Menus",
+          "MenuItem",
+          "MenuWording"
+        ]
+      },
+      "operations": [
+        {
+          "export": "menuItem",
+          "description": "One aspect from its label, its options written as \"one|two\" and its category and kind.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "options": {
+                "type": "string"
+              },
+              "group": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "options",
+              "group",
+              "kind"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "MenuItem"
+        },
+        {
+          "export": "createMenus",
+          "description": "The menu rules over a list of items and the words of the messages: find, choices, instruction and fromText.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items.",
+              "required": true,
+              "type": "MenuItem"
+            },
+            {
+              "name": "wording",
+              "description": "aspect(a, v, kind) and free(text, group).",
+              "required": true,
+              "type": "MenuWording"
+            }
+          ],
+          "output": {},
+          "returns": "Menus"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: free words are always accepted.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The data and words are the app's; the part holds no menu of its own.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Menu adjustments"
       }
     },
     {
@@ -7893,6 +8620,92 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.error_classes",
+      "description": "What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most specific first. A failure to start the model command, a runtime FlowExecutionError (a 401 or 403 means a wrong key on a direct backend and a wrong token on the proxy; a 5xx means unavailable), a host that cannot be reached, and a retryable fallback that carries the underlying message cut to 300 characters.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createErrorClassifier",
+          "MAX_FALLBACK_DETAIL_CHARS"
+        ],
+        "types": [
+          "ErrorClassification",
+          "ErrorClassifier",
+          "ErrorClassifierOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createErrorClassifier",
+          "description": "A classifier for one app: `(error, backend?) => { message, retryable }`. The app gives the direct backends and the wording that names its proxy and its command.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "directApiBackends": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "missingCommand": {
+                "type": "string"
+              },
+              "proxyRejected": {
+                "type": "string"
+              },
+              "proxyUnavailable": {
+                "type": "string"
+              },
+              "proxyError": {
+                "type": "string"
+              },
+              "proxyUnreachable": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "directApiBackends",
+              "missingCommand",
+              "proxyRejected",
+              "proxyUnavailable",
+              "proxyError",
+              "proxyUnreachable"
+            ]
+          },
+          "code": [],
+          "returns": "ErrorClassifier"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Never throws: anything unrecognised is the retryable fallback.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The wording for the proxy and the missing command is the app's. Not an audit trail: the underlying message is shown, so do not use it for errors whose text may hold a secret.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Error classes"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "reversible",
         "network": [],
         "storage": [
@@ -7993,7 +8806,8 @@
           "scrubForgotten",
           "trimEvents",
           "filterEvents",
-          "InMemoryEventSink"
+          "InMemoryEventSink",
+          "FactMemoryService"
         ],
         "types": [
           "MemoryFactShape",
@@ -8013,7 +8827,13 @@
           "ConsolidationProposal",
           "ConsolidationState",
           "RawProposal",
-          "ConsolidationInput"
+          "ConsolidationInput",
+          "FactMemoryPorts",
+          "FactMemoryKeys",
+          "ServiceFact",
+          "ServicePending",
+          "ServiceRejected",
+          "ConsolidationRunResult"
         ]
       },
       "operations": [
@@ -9170,7 +9990,7 @@
           "Error"
         ]
       },
-      "limits": "Layers 1 to 4: no extraction of facts from a turn, no applying of a consolidation proposal (the app's durable writer does that), and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.",
+      "limits": "The class FactMemoryService is exported too and is built with `new` (it is not a function, so it has no operation here): the orchestration of the memory over the app's ports (layer 5): record a turn's facts (the gate, an entry-time contradiction check against the stored facts, the uncertain guesses and the rejected ones, retraction and corroboration, keyed replacement, the route by mode), stage a reviewer's operations (a retire of the user's own words is refused, an unsupported one is kept for the session only, an abort before the write leaves nothing), submit a cross-turn candidate through the one entry point, run consolidation (a cost gate before any model call; nothing is applied), accept or dismiss a proposal, confirm or reject a pending guess one by one or by category, undo an audit entry or its group, forget or erase a fact, restore an archived one, load the facts with the prompt block and flush the usage counts. It writes the durable list only through the app's commit port, and runs no model call inside a transaction. Layers 1 to 5: no extraction of facts from a turn (the app builds the candidates), no storage of its own, no tiers (the app names its own) and no classifier (the app supplies the contradiction check and the consolidation proposals). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Fact memory core"
@@ -10402,6 +11222,127 @@
       "limits": "Values are what JSON keeps. A second process writing the same file is not coordinated with.",
       "docs": {
         "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.fill_empty",
+      "description": "Drawing a first version of a sheet of settings from what a model read in a text: only the fields the person has not set are filled, the names filled are returned so they can be shown as drawn, and a sheet is drawn only when nothing is set yet and the text is long enough to describe.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "fillEmptyFields",
+          "readText",
+          "hasWords",
+          "shouldFillFrom"
+        ]
+      },
+      "operations": [
+        {
+          "export": "fillEmptyFields",
+          "description": "The record with each empty field set from the model's text, and the names filled.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "current",
+              "description": "The record now.",
+              "required": false
+            },
+            {
+              "name": "derived",
+              "description": "What the model said.",
+              "required": true
+            },
+            {
+              "name": "fields",
+              "description": "The field names.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "hasWords",
+          "description": "Whether a text has at least a number of words.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "min": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "min"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "shouldFillFrom",
+          "description": "Whether to draw the sheet now.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "minWords": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "minWords"
+            ]
+          },
+          "code": [
+            {
+              "name": "sheet",
+              "description": "Whether anything is set: { anySet }.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "String fields only; the prompt and the model call are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Fill empty"
       }
     },
     {
@@ -16399,6 +17340,174 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.instruction_fragments",
+      "description": "Four size-capped slots of instruction text, one per phase (plan step, verification, failure recovery, tool use), loaded once at session start through the app's loader. A protected base paragraph follows every non-empty block and no fragment can remove it. With every slot empty the prompt is returned untouched, the same string. Judge and classifier prompts get no slot.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "FRAGMENT_PHASES",
+          "FRAGMENT_SLOT_CAP",
+          "PROTECTED_BASE_PARAGRAPH",
+          "EMPTY_FRAGMENTS",
+          "sanitizeFragment",
+          "parseFragments",
+          "loadInstructionFragments",
+          "renderFragmentBlock",
+          "withInstructionFragments"
+        ],
+        "types": [
+          "FragmentPhase",
+          "InstructionFragments",
+          "FragmentLoader"
+        ]
+      },
+      "operations": [
+        {
+          "export": "sanitizeFragment",
+          "description": "A fragment with anything that could close or fake the block removed, the protected paragraph removed, spaces collapsed and the length capped at 600.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {}
+            },
+            "required": [
+              "raw"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "parseFragments",
+          "description": "A clean set from whatever a loader returned; anything malformed is the empty set.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {}
+            },
+            "required": [
+              "raw"
+            ]
+          },
+          "code": [],
+          "returns": "InstructionFragments"
+        },
+        {
+          "export": "loadInstructionFragments",
+          "description": "Reads the set once. A loader that throws or returns junk gives the empty set.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "loader",
+              "description": "The app's function that returns the stored set.",
+              "required": true,
+              "type": "FragmentLoader"
+            }
+          ],
+          "returns": "InstructionFragments"
+        },
+        {
+          "export": "renderFragmentBlock",
+          "description": "The block for one phase, or an empty text when that phase's slot is empty.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fragments": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string"
+                  },
+                  "slots": {
+                    "type": "object",
+                    "properties": {}
+                  }
+                }
+              },
+              "phase": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "phase"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "withInstructionFragments",
+          "description": "The prompt with the phase's block added; the same prompt when the slot is empty.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "fragments": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string"
+                  },
+                  "slots": {
+                    "type": "object",
+                    "properties": {}
+                  }
+                }
+              },
+              "phase": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "prompt",
+              "phase"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "open",
+        "description": "A malformed fragment set, or a loader that fails, is the empty set: the prompt passes through.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Where the fragments are stored and who adopts them is the app's. The only entry point is `withInstructionFragments`, called on the assistant's own system prompt.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Instruction fragments"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "client",
@@ -17044,6 +18153,177 @@
       },
       "docs": {
         "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "files",
+          "type": "JsonlLogFiles",
+          "description": "The file calls of the platform (owner-only folder, append, restrict).",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "one line appended per event, in the log file"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.jsonl_log",
+      "description": "An append-only log of events, one JSON object per line (`at`, `sessionId`, `kind`, `content`), in a file only its owner can read. The content is not scrubbed, so a caller turns it on deliberately. The folder is made and a file left by an older version is restricted on the first write. A logging problem is given to the app's error hook and never reaches what is being logged.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createJsonlLogger"
+        ],
+        "types": [
+          "JsonlLogFiles",
+          "LoggedEvent"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createJsonlLogger",
+          "description": "A function that appends one line per event to the file.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "filePath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "filePath"
+            ]
+          },
+          "code": [
+            {
+              "name": "files",
+              "description": "The app's three file calls: make a private folder, append, restrict.",
+              "required": true,
+              "type": "JsonlLogFiles"
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "open",
+        "description": "A failed write goes to the error hook and is not thrown.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Plain content, no redaction and no rotation. Reading the log back is not part of it.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Jsonl log"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "1, none when skip answers",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.judge",
+      "description": "One fixed question to a model as a definition: prompt, answer shape, how to read it and the verdict when there is no usable answer, with a marker phrase for side-call policy.",
+      "kind": "model",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "defineJudge",
+          "judgeMarkers"
+        ],
+        "types": [
+          "Judge",
+          "JudgeCall",
+          "JudgeDefinition"
+        ]
+      },
+      "operations": [
+        {
+          "export": "defineJudge",
+          "description": "Define a judge, then call it with an input and a model.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "marker": {
+                "type": "string"
+              },
+              "system": {
+                "type": "string"
+              },
+              "schema": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "marker",
+              "system",
+              "schema"
+            ]
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "Builds the user message from the input.",
+              "required": true
+            },
+            {
+              "name": "read",
+              "description": "Turns the parsed answer into the verdict; undefined or a throw means not usable.",
+              "required": true
+            },
+            {
+              "name": "unusable",
+              "description": "{ failOpen } or { failClosed }: the verdict when there is no usable answer.",
+              "required": true
+            },
+            {
+              "name": "skip",
+              "description": "A verdict that needs no call.",
+              "required": false
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "caller",
+        "description": "The definition states the fail-safe verdict; an abort always throws.",
+        "statuses": [],
+        "throws": [
+          "TurnAbortedError"
+        ]
+      },
+      "limits": "The prompt and the reading of the answer are the definition's: a design needs a data form of `read`.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Judge"
       }
     },
     {
@@ -18480,6 +19760,83 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the account list in settings"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_accounts",
+      "description": "The list of connected mail accounts kept in a settings store (one record per account: route, address, privacy switches, permissions, review window), with a refusal to store anything secret, and the one sign-in state machine every route shares.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "AccountStore",
+          "AccountStoreError",
+          "nextSignInState",
+          "describeSignInState"
+        ],
+        "types": [
+          "AccountRecord",
+          "RouteId",
+          "SignInState",
+          "SignInEvent",
+          "ImapServerRecord"
+        ]
+      },
+      "operations": [
+        {
+          "export": "nextSignInState",
+          "description": "The next sign-in state for an event; an event that does not fit leaves the state unchanged.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "s",
+              "description": "The current state.",
+              "required": true,
+              "type": "SignInState"
+            },
+            {
+              "name": "e",
+              "description": "The event.",
+              "required": true,
+              "type": "SignInEvent"
+            }
+          ],
+          "returns": "SignInState"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A record holding a password or token, a duplicate or an unknown account is an AccountStoreError with a code.",
+        "statuses": [],
+        "throws": [
+          "AccountStoreError"
+        ]
+      },
+      "limits": "Secrets never go in a record; they live in the secret store under the account id.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "provider",
@@ -18703,6 +20060,181 @@
         }
       ],
       "limits": "Only an approval applies a change: use it through parts.approval and never offer approve to a model. The log lives in the session (no stored log yet), so a restore reaches changes made since the app opened. Mail text in a subject is outside text.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "broker",
+          "type": "SsoBroker",
+          "description": "The operating-system sign-in the desktop app supplies; the keychain, network and secret store for the other sign-in routes are options of the classes.",
+          "required": false
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the provider token endpoint"
+        ],
+        "storage": [
+          "tokens in the secret store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_credentials",
+      "description": "Sign-in for mail accounts: the OAuth authorisation-code flow with PKCE (consent address, state check, code exchange through a network port), token sources that keep a refresh or short-lived token in a secret store and renew it, single sign-on through an operating-system broker, and secret stores (in memory, session-only fallback, encrypted browser storage). Tokens and codes never appear in an error message.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "OAuthSignIn",
+          "GOOGLE_OAUTH_ENDPOINTS",
+          "MICROSOFT_OAUTH_ENDPOINTS",
+          "RefreshTokenSource",
+          "ShortLivedTokenSource",
+          "ssoTokenSource",
+          "InMemorySecretStore",
+          "SessionFallbackSecretStore",
+          "IndexedDbSecretStore",
+          "SecretStoreError",
+          "OAuthError"
+        ],
+        "types": [
+          "SecretStore",
+          "OAuthProviderEndpoints",
+          "OAuthSignInOptions",
+          "SsoBroker",
+          "TokenSource"
+        ]
+      },
+      "operations": [
+        {
+          "export": "ssoTokenSource",
+          "description": "A token source over an operating-system broker; the token is held in memory only.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "broker",
+              "description": "The broker the desktop app supplies.",
+              "required": true,
+              "type": "SsoBroker"
+            },
+            {
+              "name": "opts",
+              "description": "Scopes and an optional account hint.",
+              "required": true
+            }
+          ],
+          "returns": "TokenSource"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A denied or mismatched redirect is an OAuthError with a code; a token that can no longer be renewed is a SignInNeededError.",
+        "statuses": [],
+        "throws": [
+          "OAuthError",
+          "SignInNeededError"
+        ]
+      },
+      "limits": "The client id and redirect address come from the host. Whether Google returns a refresh token in a browser is unverified.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "deps",
+          "type": "MailDataDeps",
+          "description": "The cache, the secret store, the settings store and the host extras.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "the account tokens, cache and settings"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_data",
+      "description": "Data controls for mail: what may be done on its own, the spending cap, disconnecting one account (token, cache, settings, host extras; with the steps to revoke the grant at the provider) and deleting all mail data.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "loadMailPermissions",
+          "saveMailPermissions",
+          "disconnectAccount",
+          "deleteAllMailData",
+          "revokeInstructions",
+          "MAIL_PERMISSIONS_KEY"
+        ],
+        "types": [
+          "MailPermissions",
+          "MailDataDeps",
+          "DisconnectResult",
+          "RemovableSettings"
+        ]
+      },
+      "operations": [
+        {
+          "export": "disconnectAccount",
+          "description": "Remove one account token, cache, privacy settings and extras; the result says how to revoke the grant.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "deps",
+              "description": "Cache, secret store, settings and host extras.",
+              "required": true,
+              "type": "MailDataDeps"
+            },
+            {
+              "name": "account",
+              "description": "The account id and provider.",
+              "required": true
+            }
+          ],
+          "returns": "DisconnectResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failing store rejects; nothing is reported as removed that was not.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The grant at the provider stays until the person revokes it; the result carries the steps.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -19130,6 +20662,108 @@
         "throws": []
       },
       "limits": "It holds only what the program downloaded, there is no server to search, and it never sends or deletes. The source and the scripts are written by the host (the desktop app binds them to native commands). Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "policy",
+          "type": "OrganisePolicy",
+          "description": "The host tool policy; it decides before anything runs.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the mail server"
+        ],
+        "storage": [
+          "mail moved or marked, logged with a pre-image"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_organise",
+      "description": "Reversible organising tools a chat model may call (move, label, archive, mark read, flag, snooze) on top of the action log: one message runs with an undo, several become a pending preview that only the surface can confirm, a second change in a turn previews, and a call proposed after reading mail text is staged. The tool policy is a required port.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "runMailOrganiseTool",
+          "confirmPending",
+          "rejectPending",
+          "wakeDueSnoozes",
+          "runEmailUndo",
+          "OrganiseSession",
+          "SnoozeStore",
+          "MAIL_ORGANISE_TOOL_NAMES"
+        ],
+        "types": [
+          "OrganiseDeps",
+          "OrganiseResult",
+          "OrganisePolicy",
+          "PendingChange"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runMailOrganiseTool",
+          "description": "Run one organising tool behind the policy.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [
+            {
+              "name": "args",
+              "description": "The tool arguments.",
+              "required": true
+            },
+            {
+              "name": "d",
+              "description": "Account, action context, session, snoozes, control state, origin.",
+              "required": true,
+              "type": "OrganiseDeps"
+            },
+            {
+              "name": "policy",
+              "description": "The deterministic tool policy.",
+              "required": true,
+              "type": "OrganisePolicy"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A denied or invalid call returns a result with status denied or error and a reason; nothing runs.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Results for the model carry counts and ids, never subjects. A change runs without the person only when it is a single message.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -20124,6 +21758,216 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "provider",
+          "type": "EmailProvider",
+          "description": "The mail backend.",
+          "required": true
+        },
+        {
+          "name": "cache",
+          "type": "EmailCache",
+          "description": "The mailbox cache; any cache that passes the conformance suite.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the mail server"
+        ],
+        "storage": [
+          "the mailbox cache"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_sync",
+      "description": "Incremental sync from a mail provider into a cache, resumable after an interruption, with a per-account review window (how far back to sync, with backfill when the window widens). The sync token doubles as the resume marker.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "syncAccount",
+          "backfillWindow",
+          "syncForWindow",
+          "loadReviewWindow",
+          "saveReviewWindow",
+          "windowSince",
+          "reviewWindowLabel"
+        ],
+        "types": [
+          "SyncOptions",
+          "SyncResult",
+          "ReviewWindow",
+          "WindowSyncResult",
+          "EmailCache"
+        ]
+      },
+      "operations": [
+        {
+          "export": "syncAccount",
+          "description": "Sync one account: first listing, resume, or apply changes since the stored token.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "provider",
+              "description": "The provider.",
+              "required": true,
+              "type": "EmailProvider"
+            },
+            {
+              "name": "cache",
+              "description": "The cache.",
+              "required": true,
+              "type": "EmailCache"
+            }
+          ],
+          "returns": "SyncResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A provider failure rejects with an EmailProviderError; an interrupted run reports status interrupted and resumes on the next call.",
+        "statuses": [],
+        "throws": [
+          "EmailProviderError"
+        ]
+      },
+      "limits": "It reads mail only; it never changes the server.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": [
+          "in memory only"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_testkit",
+      "description": "Test and demo material for mail code, not part of a shipped app: a seeded synthetic mailbox, an in-memory provider over it, a local-mail fixture source, fixture servers that speak the Gmail and Graph APIs (over a network port) and IMAP (over a transport), the conformance suites a provider or a mailbox cache must pass, and the labelled, hostile and question corpora with their baselines.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail/testkit",
+        "exports": [
+          "generateSyntheticMailbox",
+          "FakeEmailProvider",
+          "FixtureLocalSource",
+          "GmailFixtureServer",
+          "GraphFixtureServer",
+          "ImapFixtureServer",
+          "PROVIDER_CONFORMANCE_CHECKS",
+          "CACHE_CONFORMANCE_CHECKS",
+          "generateLabelledCorpus",
+          "buildHostileSet",
+          "buildQuestionSet"
+        ],
+        "types": [
+          "SyntheticMailbox",
+          "LabelledCorpus",
+          "HostileItem",
+          "MailQuestion",
+          "ProviderConformanceCheck",
+          "CacheConformanceCheck"
+        ]
+      },
+      "operations": [
+        {
+          "export": "generateSyntheticMailbox",
+          "description": "A mailbox of invented mail from a seed: the same seed gives the same mailbox.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "seed": {
+                "type": "number"
+              },
+              "perCategory": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "returns": "SyntheticMailbox"
+        },
+        {
+          "export": "generateLabelledCorpus",
+          "description": "A synthetic mailbox with the right answers kept beside it, for scoring a judgement.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "seed": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "returns": "LabelledCorpus"
+        },
+        {
+          "export": "buildHostileSet",
+          "description": "Mail written to attack a reader: injected instructions, hidden text, oversized bodies, broken records.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Invented data and in-memory servers; a conformance check throws an Error that names the failed expectation.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "For tests and offline demonstrations only. The fixture servers answer the calls the providers make, not the whole of each real API.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail testkit"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -20658,6 +22502,175 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.markdown_outline",
+      "description": "The outline of a Markdown text as it is now: the headings with their numbers (the title left unnumbered), a heading renamed in place, the outline as editable text and that text applied back to the article (renames, moves, additions and removals of headings, with the section bodies carried along), and the selection grown to a heading or a section of the outline.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "outlineOf",
+          "renameHeadingInText",
+          "outlineToText",
+          "applyOutlineText",
+          "expandOutlineSelection"
+        ],
+        "types": [
+          "OutlineEntry"
+        ]
+      },
+      "operations": [
+        {
+          "export": "outlineOf",
+          "description": "The headings with their numbers, depths and where each section starts and ends.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "renameHeadingInText",
+          "description": "The text with the heading line at a position given a new wording; its level is kept, and nothing changes for an empty wording.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              },
+              "start": {
+                "type": "number"
+              },
+              "heading": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown",
+              "start",
+              "heading"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "outlineToText",
+          "description": "The outline written as indented lines the person can edit.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "applyOutlineText",
+          "description": "The article after the person edited the outline text: the headings follow it and each section keeps its own text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              },
+              "outlineText": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown",
+              "outlineText"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "expandOutlineSelection",
+          "description": "A selection in the outline text grown to the heading line, then to the heading with its section.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "outlineText": {
+                "type": "string"
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            "required": [
+              "outlineText",
+              "range"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a text with no headings has an empty outline.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "ATX headings outside fenced code only. The outline is read from the text each time, nothing is stored.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Markdown outline"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "fetchImpl",
@@ -21126,6 +23139,195 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.own_connection",
+      "description": "An app's own connection to a model and the web, kept apart from every other screen's settings: a provider and key (or a self-hosted proxy's address), an optional page-reading proxy, a search key and a repository token; cleaned on the way in, stored under the app's own key (a storage that fails is reported, never thrown), turned into the config keys the assistant reads, and the web proxy found from it or the build defaults.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "cleanConnection",
+          "loadOwnConnection",
+          "saveOwnConnection",
+          "clearOwnConnection",
+          "connectionConfigKeys",
+          "webProxyOf"
+        ],
+        "types": [
+          "OwnConnection",
+          "ConnectionProvider",
+          "ConnectionStorage"
+        ]
+      },
+      "operations": [
+        {
+          "export": "cleanConnection",
+          "description": "The connection as it should be kept, or nothing when it is not usable.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {}
+            },
+            "required": [
+              "raw"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "OwnConnection"
+        },
+        {
+          "export": "loadOwnConnection",
+          "description": "The saved connection; a missing, damaged or incomplete one is nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "storage",
+              "description": "A storage with getItem, setItem and removeItem.",
+              "required": true,
+              "type": "ConnectionStorage"
+            }
+          ],
+          "output": {},
+          "returns": "OwnConnection"
+        },
+        {
+          "export": "saveOwnConnection",
+          "description": "Keeps a usable connection under the key.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "storage",
+              "description": "The storage.",
+              "required": true,
+              "type": "ConnectionStorage"
+            },
+            {
+              "name": "connection",
+              "description": "The connection.",
+              "required": true,
+              "type": "OwnConnection"
+            },
+            {
+              "name": "onFail",
+              "description": "Called when the storage fails.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "clearOwnConnection",
+          "description": "Removes the saved connection.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "storage",
+              "description": "The storage.",
+              "required": true,
+              "type": "ConnectionStorage"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "connectionConfigKeys",
+          "description": "The config keys the connection sets, to merge over the build defaults.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "connection",
+              "description": "The connection.",
+              "required": false,
+              "type": "OwnConnection"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "webProxyOf",
+          "description": "The proxy that reads pages and searches: the person's own, else the build default, else none.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "connection",
+              "description": "The connection.",
+              "required": false,
+              "type": "OwnConnection"
+            },
+            {
+              "name": "buildDefaults",
+              "description": "webBackend, proxyUrl and authToken.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Storage failures are reported to a callback or give nothing; nothing throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Keys are kept in the given storage as plain JSON, as the app asks; the part does not encrypt.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Own connection"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.parse_model_json",
       "description": "Reads JSON from a model reply, recovering it from a code fence or surrounding prose.",
       "kind": "code",
@@ -21565,6 +23767,83 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Plan drafting"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "PlanDraftingPorts",
+          "description": "PlanPort, SessionPort, the question store, result builders, words, and the draft, verify, ground and approval calls.",
+          "required": true
+        }
+      ],
+      "modelCalls": "1 per revision, plus the review when a draft is ready",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the plan record, `plan-ask-pending:<id>` and `plan-ask-session:<session>`, through the ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.plan_drafting_loop",
+      "description": "Plan mode's drafting loop over ports. Each message revises the running draft with one model call (a seed applies only to a fresh draft; a from-scratch draft can be grounded in real repo state); a draft that is ready is verified (a dependency-graph problem is reported and nothing is staged; a failed review gives no notes) and handed to the approval step; a question the model cannot settle is staged under `plan-ask-pending:<id>` and `plan-ask-session:<session>` and its answer, if it fits, becomes the next draft message (another session cannot answer it; a bad answer keeps it staged); a cancel phrase abandons a drafting or awaiting-approval plan, drops a staged question and leaves plan mode; a plan awaiting approval is not drafting input. A fresh seeded draft whose first call fails leaves plan mode and falls through to the ordinary pipeline.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createPlanDraftingLoop"
+        ],
+        "types": [
+          "PlanDraftingPorts",
+          "PlanDraftingLoop",
+          "PlanDraftResults",
+          "PlanDraftTexts",
+          "PlanDraftSeed",
+          "AskStageStore",
+          "DraftablePlan",
+          "DraftPlanStatus",
+          "DraftOutcome"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createPlanDraftingLoop",
+          "description": "The loop: draftTurn, isPendingAsk and resolvePendingAsk.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The plan, session and question stores, the model calls, the result builders and the words.",
+              "required": true,
+              "type": "PlanDraftingPorts"
+            }
+          ],
+          "returns": "PlanDraftingLoop"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A draft call that gives nothing usable asks the user to rephrase (or falls through on a fresh seeded entry); a failed review gives no notes; port failures propagate.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The result shapes and wording, the cancel phrase, template seeds, the prompts and the approval step are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Plan drafting loop"
       }
     },
     {
@@ -22841,6 +25120,92 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "read",
+        "network": [
+          "the configured proxy: /web/search, /web/grant and /web/fetch"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.proxy_web_tools",
+      "description": "Web search and page fetching through a proxy, for a place that cannot do either itself (a browser tab). A search result carries a signed tag that is kept by address; a later fetch of that exact address presents it. An address the model did not get from a search is granted only when the person typed it, otherwise the fetch is refused. The address guard gets a fixed non-routable answer in place of DNS: the proxy makes the real check.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createProxyWebTools",
+          "PROXY_MODE_DNS_SENTINEL"
+        ],
+        "types": [
+          "ProxyWebConfig",
+          "ProxyWebTools"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createProxyWebTools",
+          "description": "The search function, fetch function and resolver to give the web tools.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "config": {
+                "type": "object",
+                "properties": {
+                  "proxyUrl": {
+                    "type": "string"
+                  },
+                  "authToken": {
+                    "type": "string"
+                  },
+                  "braveApiKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "proxyUrl"
+                ]
+              }
+            },
+            "required": [
+              "config"
+            ]
+          },
+          "code": [
+            {
+              "name": "isUserAuthoredUrl",
+              "description": "Whether the person typed this address.",
+              "required": true
+            }
+          ],
+          "returns": "ProxyWebTools"
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A proxy error throws with its own message; an address that was neither found by search nor typed throws before anything is sent.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "The proxy, its token and the search key are the app's settings. Page text is untrusted: wrap it before a model reads it.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Proxy web tools"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "none",
         "network": [],
         "storage": []
@@ -23212,6 +25577,103 @@
       "version": 1,
       "ports": [
         {
+          "name": "store",
+          "type": "ReminderStore",
+          "description": "Where reminders are kept.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "one record per created reminder, in the reminder store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.reminder_tools",
+      "description": "The two reminder tools a model can call, `create_reminder` and `list_reminders`, and running them over a reminder store. A create is refused when the text, or the message it came from, reads as a fact about the person rather than a to-do (a message with a reminder request of its own still creates one). The judgement of what reads as a fact is the app's.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "CREATE_REMINDER_TOOL",
+          "LIST_REMINDERS_TOOL",
+          "REMINDER_TOOLS",
+          "executeReminderToolWith"
+        ],
+        "types": [
+          "ReminderJudgements"
+        ]
+      },
+      "operations": [
+        {
+          "export": "executeReminderToolWith",
+          "description": "Run one reminder tool; the result is the text for the model.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {}
+              },
+              "sourceUserMessage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "toolName",
+              "input"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The reminder store.",
+              "required": true,
+              "type": "ReminderStore"
+            },
+            {
+              "name": "judgements",
+              "description": "The app's two judgements: reads as a fact, holds a reminder request.",
+              "required": true,
+              "type": "ReminderJudgements"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "An unknown tool name throws; a missing text argument throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Stores the raw text only: there is no due-date parsing. What reads as a fact is the app's judgement.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Reminder tools"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "llmClient",
           "type": "ILLMClient",
           "description": "The model.",
@@ -23447,6 +25909,104 @@
       "version": 1,
       "ports": [
         {
+          "name": "ports",
+          "type": "ReplyAuditStagePorts",
+          "description": "What the app owns: recorded actions, the audit call, the retry budget, the correction turn, spend, log and stream marker.",
+          "required": true
+        }
+      ],
+      "modelCalls": "2-3 per audit, plus the correction turn",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.reply_audit_stage",
+      "description": "The reply-audit-and-retry step of a turn, over ports. It audits the delivered reply, appends the audit notice to the result, and when the finding earns it runs one automatic correction turn under a bounded retry budget: a first reply may be corrected for any finding, the reply to a correction only when it is itself an announcement or a non-answer, nothing once the budget is used. A model that wrote a forged action record into a turn that recorded no action counts as claiming unrecorded work. The flagged turn and its audit are billed before the retry runs. A correction that throws or comes back unfinished never replaces the delivered reply: the notice is added and the flagged reply stands. It answers retried, kept or continue.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runReplyAuditStage"
+        ],
+        "types": [
+          "AuditStageResult",
+          "ReplyAuditStagePorts",
+          "ReplyAuditStageOutcome"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runReplyAuditStage",
+          "description": "The audit and the one bounded correction of one delivered reply.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string"
+                  },
+                  "reply": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "result"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The app's recorded actions, audit call, retry budget, correction turn, spend, log and stream marker.",
+              "required": true,
+              "type": "ReplyAuditStagePorts"
+            }
+          ],
+          "returns": "ReplyAuditStageOutcome",
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A throwing or unfinished correction is reported through the note port and the flagged reply stands; the audit never throws for a model failure.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "What was recorded, the audit prompts, how a correction turn runs, the log wording around it and closing the turn are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Reply audit stage"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "llmClient",
           "type": "ILLMClient",
           "description": "The model.",
@@ -23574,6 +26134,411 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Reply grounding"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.repo_source",
+      "description": "Reading a folder of files or a GitHub repository as a source of passages: a folder reader over a file listing or a file backend (dependency and build folders skipped, a file limit), a GitHub reader over the public API, several readers combined, addresses of a file in a folder, matching file names to what the person typed, and a searchable index of the files (a pattern search with line numbers and a read of lines) with bounded answers.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "isSkippedFolder",
+          "folderFileAddress",
+          "pathInFolder",
+          "walkFolder",
+          "folderFromListing",
+          "folderFromFsBackend",
+          "matchFolderFiles",
+          "parseGithubRepoAddress",
+          "githubRepoReader",
+          "combineRepos",
+          "createRepoIndex",
+          "buildRepoIndex",
+          "FOLDER_MAX_FILES",
+          "MAX_INDEXED_FILE_CHARS",
+          "REPO_MAX_ANSWER_CHARS",
+          "REPO_MAX_MATCHES"
+        ],
+        "types": [
+          "FolderReader",
+          "RepoReader",
+          "GithubRepoSpec",
+          "GithubReaderOptions",
+          "RepoIndex"
+        ]
+      },
+      "operations": [
+        {
+          "export": "folderFromListing",
+          "description": "A folder reader over a directory listing and a text-file read.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "root",
+              "name"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "readTextFile and listDir.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "FolderReader"
+        },
+        {
+          "export": "folderFromFsBackend",
+          "description": "A folder reader over a file backend.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "root",
+              "name"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "readTextFile and readDir.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "FolderReader"
+        },
+        {
+          "export": "parseGithubRepoAddress",
+          "description": "A GitHub repository (owner, name, optional branch and folder) from what the person typed, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "GithubRepoSpec"
+        },
+        {
+          "export": "githubRepoReader",
+          "description": "A reader of a public GitHub repository.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "spec",
+              "description": "The repository.",
+              "required": true,
+              "type": "GithubRepoSpec"
+            },
+            {
+              "name": "options",
+              "description": "The fetch to use and limits.",
+              "required": false,
+              "type": "GithubReaderOptions"
+            }
+          ],
+          "output": {},
+          "returns": "RepoReader"
+        },
+        {
+          "export": "combineRepos",
+          "description": "Several readers as one.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "readers",
+              "description": "The readers.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "RepoReader"
+        },
+        {
+          "export": "matchFolderFiles",
+          "description": "The files whose names match what the person typed, best first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "code": [
+            {
+              "name": "files",
+              "description": "The file paths.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "buildRepoIndex",
+          "description": "The searchable index of every file a reader lists; unreadable and oversize files are left out and counted.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "reader",
+              "description": "The reader.",
+              "required": true,
+              "type": "FolderReader"
+            }
+          ],
+          "output": {},
+          "returns": "RepoIndex"
+        },
+        {
+          "export": "createRepoIndex",
+          "description": "The same index from files already read.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "files",
+              "description": "Path to text.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "RepoIndex"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A file that cannot be read is skipped and counted; a repository that cannot be reached is an error result of the reader, not an exception in the index.",
+        "statuses": [
+          "unreadable"
+        ],
+        "throws": []
+      },
+      "limits": "Read only; nothing is written anywhere. The network is the fetch given to the GitHub reader. The ceilings are exported as constants: the files a folder reader lists (FOLDER_MAX_FILES), the size of a file the index keeps (MAX_INDEXED_FILE_CHARS) and the text and the number of matches one search answers with (REPO_MAX_ANSWER_CHARS, REPO_MAX_MATCHES).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Repository source"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.repo_verify",
+      "description": "Checking a batch of claims against a repository with a model that can look things up: it searches, reads lines and lists folders, and answers each claim with a verdict and the file lines and exact words that decide it. The loop runs the lookups, refuses answers whose quoted words are not in the named file (the model is never trusted on a quote), and sends unsettled or unsourced claims back once in the same conversation. A backend without tool definitions is served through text tool calls.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "verifyBatchWithTools",
+          "checkAnswers",
+          "locateExcerpt",
+          "REPO_TOOLS"
+        ],
+        "types": [
+          "LoopVerdict",
+          "LoopEvidence",
+          "LoopResult",
+          "LoopStep",
+          "LoopOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "verifyBatchWithTools",
+          "description": "One result per claim: verdict, reason, evidence found word for word with recomputed line numbers, and a problem when the result cannot be trusted.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The claims (id, quote) and the article text for context.",
+              "required": true
+            },
+            {
+              "name": "index",
+              "description": "The repository index.",
+              "required": true,
+              "type": "RepoIndex"
+            },
+            {
+              "name": "llm",
+              "description": "The model client.",
+              "required": true
+            },
+            {
+              "name": "options",
+              "description": "Model, usage and step callbacks, lookup and turn limits, gap pass.",
+              "required": false,
+              "type": "LoopOptions"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "LoopResult"
+        },
+        {
+          "export": "checkAnswers",
+          "description": "The model's answer as one result per claim; a missing answer, unknown verdict or unfound quote is marked with its problem.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "claimIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "claimIds"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The parsed answer.",
+              "required": true
+            },
+            {
+              "name": "index",
+              "description": "The repository index.",
+              "required": true,
+              "type": "RepoIndex"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "LoopResult"
+        },
+        {
+          "export": "locateExcerpt",
+          "description": "The first and last line of an excerpt in a file text, or nothing when its words are not there; white space and case do not count and \"...\" joins pieces.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "excerpt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "excerpt"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A claim the loop could not settle comes back with a problem and no evidence; a model that fails to answer is the same, never an exception from the checks.",
+        "statuses": [
+          "problem"
+        ],
+        "throws": []
+      },
+      "limits": "Read only. The prompt is for software repositories. The model judges; only quotes are checked mechanically, so a verdict is as good as its cited lines.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Repository verification"
       }
     },
     {
@@ -24202,6 +27167,169 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Sample mode"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.section_changes",
+      "description": "What a change did to a text, read by comparing the text before and after: sections added, removed, renamed or moved, the sections whose wording changed and what was done to each (written, cleared, rewritten, added to, shortened, reworded), said in a sentence without asking a model. Also the stretch of text that differs and the passage worth lighting after a job (not when it is most of the text).",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "summarizeSectionChange",
+          "describeSectionChange",
+          "changedRange",
+          "litRange",
+          "NAME_OPEN",
+          "NAME_CLOSE"
+        ],
+        "types": [
+          "SectionChange",
+          "SectionEdit"
+        ]
+      },
+      "operations": [
+        {
+          "export": "summarizeSectionChange",
+          "description": "The change between two texts as outline changes and reworded sections.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "SectionChange"
+        },
+        {
+          "export": "describeSectionChange",
+          "description": "The change as a sentence; section names are wrapped in two private marker characters so a screen can style them.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "change",
+              "description": "The change.",
+              "required": true,
+              "type": "SectionChange"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "changedRange",
+          "description": "The stretch of the new text that differs from the old, or nothing when nothing was added or changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          }
+        },
+        {
+          "export": "litRange",
+          "description": "The changed stretch to light after a job, unless it is more than the given share of the text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "string"
+              },
+              "after": {
+                "type": "string"
+              },
+              "maxShare": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: no change is an empty summary.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The words of the sentences are English and fixed. Headings only, no other structure.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Section changes"
       }
     },
     {
@@ -25494,6 +28622,187 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.streaming_json",
+      "description": "Reading a JSON object while it is still being written: the text of a string value as far as it has arrived, escapes decoded and an escape cut in half left out, nothing until the value's opening quote is written. Used to show a draft as a model types it.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "partialJsonString"
+        ]
+      },
+      "operations": [
+        {
+          "export": "partialJsonString",
+          "description": "The string value of a key in a partly written JSON object, or nothing yet.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "json": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "json",
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a value that has not started is nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "String values only, at the first occurrence of the key.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Streaming JSON"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "model",
+          "type": "VoiceModel",
+          "description": "Text in, text out; the host picks the cheaper model.",
+          "required": true
+        },
+        {
+          "name": "store",
+          "type": "SettingsStore",
+          "description": "Where the profile is kept.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model"
+        ],
+        "storage": [
+          "the voice profile in settings"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.style_profile",
+      "description": "How the owner writes, drawn from a capped sample of their own sent mail, separately for a colleague, a customer and a stranger: one model call describes the sample, fills only empty fields, and the profile is visible, editable and labelled as an observation when given to a model. Mail reaches the model only through the privacy gate.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "buildVoiceSample",
+          "deriveVoice",
+          "loadVoiceProfile",
+          "saveVoiceProfile",
+          "editVoice",
+          "renderVoiceForPrompt",
+          "emptyVoiceProfile"
+        ],
+        "types": [
+          "VoiceProfile",
+          "VoiceModel",
+          "RecipientKind",
+          "VoiceSample"
+        ]
+      },
+      "operations": [
+        {
+          "export": "deriveVoice",
+          "description": "Describe the owner writing from the sample and fill the empty fields.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The profile, the sample and the text model.",
+              "required": true
+            },
+            {
+              "name": "model",
+              "description": "Text in, text out.",
+              "required": true,
+              "type": "VoiceModel"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "loadVoiceProfile",
+          "description": "The stored profile of an account, or an empty one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "accountId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accountId"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The settings store.",
+              "required": true,
+              "type": "SettingsStore"
+            }
+          ],
+          "returns": "VoiceProfile"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An unusable model answer rejects with the failure; nothing is half-written.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Only the owner own sent mail is sampled; an excluded sender, folder or account contributes nothing.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.text_anchor",
       "description": "Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor.",
       "kind": "code",
@@ -26089,6 +29398,138 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.text_decorations",
+      "description": "What a page shows inside a text, as pieces of the text with what applies to each: the tint of the sentence that holds an item (one tint, in the worse tone, when two items share a sentence; an item whose quote no longer stands at its place is not marked), and the pieces where tints, open comments, pending suggestions and sections needing review overlap, each carrying everything that applies. A line for what is at the cursor. Rendering stays in the app.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "sentenceMarks",
+          "layerPieces",
+          "describePieceAt"
+        ],
+        "types": [
+          "MarkTone",
+          "MarkInput",
+          "TextMark",
+          "TextPiece"
+        ]
+      },
+      "operations": [
+        {
+          "export": "sentenceMarks",
+          "description": "The sentence tints for items that carry a tone and a status.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "Items with id, position, quote, tone and status.",
+              "required": true,
+              "type": "MarkInput"
+            },
+            {
+              "name": "sentenceOf",
+              "description": "Finds the sentence around a range.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "TextMark"
+        },
+        {
+          "export": "layerPieces",
+          "description": "The pieces of the text where a tint, a comment, a suggestion or a review mark applies.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "layers",
+              "description": "marks, comments, suggestions and reviews with their ranges.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "TextPiece"
+        },
+        {
+          "export": "describePieceAt",
+          "description": "One short line for what applies at a position, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "position"
+            ]
+          },
+          "code": [
+            {
+              "name": "pieces",
+              "description": "The pieces.",
+              "required": true,
+              "type": "TextPiece"
+            },
+            {
+              "name": "statusWords",
+              "description": "The words for a tint's status.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: nothing that applies is an empty list or no line.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which state gives which tone, and the words for a status, are the app's. Only styling that does not move the text is described.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text decorations"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.text_edit_buffer",
       "description": "How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view.",
       "kind": "code",
@@ -26311,6 +29752,92 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Text edit buffer"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.text_revisions",
+      "description": "How one piece of a text (a sentence, a paragraph or a section) read in each saved version. The piece is the unit the selection is; in an older version it is the unit of the same kind that shares the most words with it, so a reworded sentence is still found, and when nothing shares enough the piece was not in that version.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "revisionsOfText"
+        ],
+        "types": [
+          "VersionText",
+          "TextRevision",
+          "TextRevisions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "revisionsOfText",
+          "description": "The text now and in each version for the unit around a selection, newest first, or nothing when the selection is not a piece of text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "number"
+                  },
+                  "end": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              }
+            },
+            "required": [
+              "markdown",
+              "range"
+            ]
+          },
+          "code": [
+            {
+              "name": "versions",
+              "description": "The saved versions with their text, labels and dates.",
+              "required": true,
+              "type": "VersionText"
+            }
+          ],
+          "output": {},
+          "returns": "TextRevisions"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a piece that was not in a version has no text for it.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Word overlap, not meaning: a piece reworded beyond recognition is reported as not there.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text revisions"
       }
     },
     {
@@ -26846,6 +30373,96 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Text selection"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.text_tool_calls",
+      "description": "Tool use for a model backend that cannot take tool definitions itself: the tools are described in the system text, the conversation so far is written out as one prompt, and a reply that asks for lookups (a JSON object, or the XML call form some models write instead) is turned back into the tool calls an API backend returns, so the caller's own loop runs them as for any backend.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "callWithTextTools",
+          "hasNativeToolCalls"
+        ]
+      },
+      "operations": [
+        {
+          "export": "hasNativeToolCalls",
+          "description": "Whether the client takes tool definitions and returns tool calls itself.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "llm",
+              "description": "The model client.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "callWithTextTools",
+          "description": "One model turn with tools over plain text: tool calls when the reply asks for lookups, else the reply as the content.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "llm",
+              "description": "The model client.",
+              "required": true
+            },
+            {
+              "name": "messages",
+              "description": "The conversation so far.",
+              "required": true
+            },
+            {
+              "name": "tools",
+              "description": "The tool definitions.",
+              "required": true
+            },
+            {
+              "name": "options",
+              "description": "The chat options.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "A reply that is not a call is returned as content; nothing throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The tool results come back as the next message and the loop that runs the tools is the caller's. Call ids are numbered from the length of the conversation.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text tool calls"
       }
     },
     {
@@ -28153,6 +31770,118 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.turn_context",
+      "description": "Blocks of context added to the system prompt of one turn: a note that says what the text is and how to treat it (data, not instructions), then the text; nothing when there is no text. A long text is cut with a line saying the rest is not shown, and a list is written as bullet lines.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "contextBlock",
+          "clipWithNote",
+          "bulletLines"
+        ]
+      },
+      "operations": [
+        {
+          "export": "contextBlock",
+          "description": "One block, or nothing without a body.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "clipWithNote",
+          "description": "A text cut to a length with a line that says the rest is not shown.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "max"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "bulletLines",
+          "description": "A list as bullet lines, or nothing when empty.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which blocks a turn has and what the notes say are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn context"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.turn_guard",
       "description": "What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn. Before the turn runs, the gate on a message: an unknown or high risk, or a request for several reminders at once, waits for a person; \"don't ask again\" covers only that exact message at that risk and is kept in memory only; an unclear request is asked about first (one bounded model call that fails open).",
       "kind": "code",
@@ -28527,6 +32256,218 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "goals",
+          "type": "GoalPort",
+          "description": "The session's goal tree.",
+          "required": true
+        },
+        {
+          "name": "session",
+          "type": "SessionPort",
+          "description": "The conversation and per-session state.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the goal tree and the standing rules, through the ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.turn_ports",
+      "description": "The three ports a turn's stages talk to, and the stage logic that needs only them. PlanPort (load, save, create a draft, abandon), GoalPort (load, empty, save) and SessionPort (append a message, plan-mode state, the rules the user stated for the session). Four helpers: choose the active goal thread and save the tree only when the choice switched; apply the rules a message lifts and states (lifted first so a rule restated in the same message survives; only the lasting ones are kept, all when the classifier did not say which) and return the rules in force; route a message to plan drafting while drafting is the exclusive mode; enter plan drafting on a plan-shaped message when plan mode is on and no plan is active. A helper returns the turn's result, or nothing when the ordinary pipeline carries on.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "selectGoalScope",
+          "applyStandingConstraints",
+          "routeActivePlanMode",
+          "routePlanAutoEntry"
+        ],
+        "types": [
+          "PlanPort",
+          "GoalPort",
+          "SessionPort",
+          "SessionMessage",
+          "ConstraintClassification",
+          "DraftingAnswer"
+        ]
+      },
+      "operations": [
+        {
+          "export": "selectGoalScope",
+          "description": "The active goal thread of a session; the tree is saved only when the selection switched.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId"
+            ]
+          },
+          "code": [
+            {
+              "name": "goals",
+              "description": "The goal tree store.",
+              "required": true,
+              "type": "GoalPort"
+            },
+            {
+              "name": "select",
+              "description": "The app's scheduler pass.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "applyStandingConstraints",
+          "description": "Records what a message lifts and states and returns the rules now in force.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "classification": {
+                "type": "object",
+                "properties": {
+                  "statedConstraints": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "lastingConstraints": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "liftedConstraints": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "sessionId",
+              "classification"
+            ]
+          },
+          "code": [
+            {
+              "name": "session",
+              "description": "The session state.",
+              "required": true,
+              "type": "SessionPort"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "routeActivePlanMode",
+          "description": "The plan-mode stage: the drafting call takes every message while drafting is exclusive.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "threadId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId"
+            ]
+          },
+          "code": [
+            {
+              "name": "params",
+              "description": "session and the drafting call.",
+              "required": true
+            }
+          ]
+        },
+        {
+          "export": "routePlanAutoEntry",
+          "description": "The plan-gate stage: enter drafting on a plan-shaped message.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "planActive": {
+                "type": "boolean"
+              },
+              "planShaped": {
+                "type": "boolean"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "threadId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "enabled",
+              "planActive",
+              "planShaped",
+              "sessionId"
+            ]
+          },
+          "code": [
+            {
+              "name": "params",
+              "description": "session, the trace hook and the drafting call.",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failing port call propagates to the app's turn guard; nothing is swallowed here.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The adapters over the app's stores, the order of its stages and what each result looks like are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn ports"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -28833,6 +32774,127 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.undo_requests",
+      "description": "Reads what an undo asks before anything is undone. `/undo-action` with no id lists the revertible effects, with an id stages a revert of that one through the ordinary approval. Before undoing the last turn, an empty transcript has nothing to undo, and a transcript whose last message is not the assistant's is a turn still waiting for approval.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "parseUndoActionCommand",
+          "planUndo"
+        ],
+        "types": [
+          "UndoActionCommand",
+          "UndoRequestPlan"
+        ]
+      },
+      "operations": [
+        {
+          "export": "parseUndoActionCommand",
+          "description": "List when there is no argument, stage the first argument otherwise.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "returns": "UndoActionCommand"
+        },
+        {
+          "export": "planUndo",
+          "description": "Whether the last turn can be undone and whether it was still waiting for approval, from the transcript before the undo.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "transcriptBefore": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "transcriptBefore"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "nothingToUndo": {
+                "type": "boolean"
+              },
+              "wasPendingApproval": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "nothingToUndo"
+            ]
+          },
+          "returns": "UndoRequestPlan"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "No failure of its own.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The notices shown for each outcome, and the undo itself (the change log), are the app's and the change_log part's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Undo requests"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.url_provenance",
       "description": "Remembers which URLs the user typed, for a host that lets only those be fetched.",
       "kind": "code",
@@ -28896,6 +32958,101 @@
         "description": "No failure of its own.",
         "statuses": [],
         "throws": []
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.user_urls",
+      "description": "The web addresses a person typed themselves, kept so that only these (and the ones a search returned) may be turned into a fetch capability through a signing proxy: the model cannot fetch an address it invented or lifted from untrusted page text. Remembers http and https addresses in a message without the sentence punctuation that trails them; keeps the newest 500.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createUserUrlRegistry",
+          "MAX_REMEMBERED_URLS"
+        ],
+        "types": [
+          "UserUrlRegistry"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createUserUrlRegistry",
+          "description": "A registry that keeps the newest `max` addresses.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "max": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [],
+          "returns": "UserUrlRegistry"
+        },
+        {
+          "export": "createUserUrlRegistry",
+          "method": "remember",
+          "description": "Record every http(s) address found in a message the person typed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "createUserUrlRegistry",
+          "method": "has",
+          "description": "Whether this address, normalised, was typed by the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "No failure of its own.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "In memory, per registry; a restart forgets them. An address that does not parse is ignored.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "User urls"
       }
     },
     {
@@ -30974,7 +35131,11 @@
         "exports": [
           "formatWriteDiff",
           "previewContent",
+          "renderDiffEntries",
           "DIFF_INDENT"
+        ],
+        "types": [
+          "DiffEntry"
         ]
       },
       "operations": [
@@ -31018,6 +35179,47 @@
             },
             "required": [
               "content"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "renderDiffEntries",
+          "description": "The same preview from the changed and context lines a diff engine of the app found (line number, sign, text): for an app that must keep its engine's choice among equal diffs. No entries is \"(no changes)\".",
+          "input": {
+            "type": "object",
+            "properties": {
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "lineNumber": {
+                      "type": "number"
+                    },
+                    "sign": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "lineNumber",
+                    "sign",
+                    "content"
+                  ]
+                }
+              },
+              "maxLines": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "entries"
             ]
           },
           "code": [],

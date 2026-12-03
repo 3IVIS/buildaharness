@@ -11,12 +11,12 @@
  * Anything that cannot be reduced to a safe target (a path with a `..` part, an empty target) is not remembered either.
  * Pure and browser-safe; the CLI owns one instance and resets it in `/clear`.
  */
+import { ApprovalMemory, scopeOfMessage as sharedScopeOfMessage } from '@buildaharness/runtime'
 import type { PendingActionRecord } from './file-tools.js'
 
+// The memory itself and the message scope are the shared `turn_guard` part; only the reading of Aielia's own staged records stays here.
+export { ApprovalMemory }
 export interface ApprovalScope { kind: 'write' | 'shell' | 'email' | 'message'; target: string }
-
-const SEP = '\u0000'
-const key = (s: ApprovalScope): string => `${s.kind}${SEP}${s.target}`
 
 /** The scope an approved staged action would be remembered under, or undefined when this kind of action is never remembered. */
 export function scopeOfPendingAction(record: PendingActionRecord | undefined): ApprovalScope | undefined {
@@ -43,28 +43,4 @@ export function scopeOfPendingAction(record: PendingActionRecord | undefined): A
 }
 
 /** The scope of a message-level gate: this exact message at this risk level. */
-export function scopeOfMessage(riskLevel: string, message: string): ApprovalScope | undefined {
-  const text = message.trim().toLowerCase()
-  return text ? { kind: 'message', target: JSON.stringify([riskLevel, text]) } : undefined
-}
-
-export class ApprovalMemory {
-  private readonly scopes = new Set<string>()
-
-  remember(scope: ApprovalScope | undefined): void {
-    if (scope) this.scopes.add(key(scope))
-  }
-
-  covers(scope: ApprovalScope | undefined): boolean {
-    return scope !== undefined && this.scopes.has(key(scope))
-  }
-
-  /** Forget everything (called by `/clear`). */
-  clear(): void {
-    this.scopes.clear()
-  }
-
-  get size(): number {
-    return this.scopes.size
-  }
-}
+export const scopeOfMessage = (riskLevel: string, message: string): ApprovalScope | undefined => sharedScopeOfMessage(riskLevel, message) as ApprovalScope | undefined

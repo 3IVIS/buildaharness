@@ -10,30 +10,23 @@
  * Node-only (fs): imported by cli.ts, never by the browser build.
  */
 import { appendFileSync, chmodSync, mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { createJsonlLogger, type JsonlLogFiles } from '@buildaharness/runtime'
 import type { DebugLogEntry } from './debug-log.js'
 
 export function activityLogEnabled(env: NodeJS.ProcessEnv): boolean {
   return /^(1|true|on|yes|enabled)$/i.test(env.ASSISTANT_ACTIVITY_LOG ?? '')
 }
 
+// The line format, the owner-only rule and the never-throws rule are the shared `jsonl_log` part; the node file calls are the platform plumbing.
+const nodeFiles: JsonlLogFiles = {
+  makePrivateFolder: (path) => { mkdirSync(path, { recursive: true, mode: 0o700 }) },
+  // `mode` only applies when the file is created.
+  append: (path, text) => appendFileSync(path, text, { mode: 0o600 }),
+  restrict: (path) => chmodSync(path, 0o600),
+}
+
 /** Returns an `onDebugLog` callback appending `{at, sessionId, kind, content}` lines to `filePath`. Never throws. */
 export function createActivityLogger(filePath: string, now: () => Date = () => new Date()): (entry: DebugLogEntry) => void {
-  let ready = false
-  return (entry) => {
-    try {
-      if (!ready) {
-        mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 })
-      }
-      appendFileSync(filePath, JSON.stringify({ at: now().toISOString(), sessionId: entry.sessionId, kind: entry.kind, content: entry.content }) + '\n', { mode: 0o600 })
-      if (!ready) {
-        // `mode` only applies when the file is created; a log left over from an older version may be world-readable.
-        try { chmodSync(filePath, 0o600) } catch { /* not ours to change; the entry is written */ }
-        ready = true
-      }
-    } catch (err) {
-      // A logging problem must never break a turn.
-      console.error('[activity-log] could not write an entry:', err)
-    }
-  }
+  // A logging problem must never break a turn.
+  return createJsonlLogger(nodeFiles, filePath, { now, onError: (err) => console.error('[activity-log] could not write an entry:', err) })
 }
