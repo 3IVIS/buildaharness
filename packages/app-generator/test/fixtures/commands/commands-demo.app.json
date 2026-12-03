@@ -1,0 +1,56 @@
+{
+  "design_version": "0.1",
+  "identity": { "id": "commands-demo", "name": "Commands demo", "version": "0.1.0", "envPrefix": "CMDDEMO" },
+  "settings": {
+    "backend": { "type": "enum", "choices": ["anthropic", "openai"], "default": "anthropic" },
+    "apiKey": { "type": "string", "secret": true }
+  },
+  "commands": {
+    "surfaces": ["cli", "window"],
+    "table": [
+      { "name": "/help", "usage": "/help", "description": "List the commands.", "surfaces": "both" },
+      { "name": "/clear", "usage": "/clear", "description": "Start a new conversation.", "aliases": ["/new"], "surfaces": "both" },
+      { "name": "/memory", "usage": "/memory", "description": "Show what is remembered.", "surfaces": "both" },
+      { "name": "/memory forget", "usage": "/memory forget <n>", "description": "Forget the fact with this number.", "surfaces": "both" },
+      { "name": "/quit", "usage": "/quit", "description": "Leave the program.", "aliases": ["/exit"], "surfaces": "cli-only", "reason": "The window is closed with its close button." },
+      { "name": "/settings", "usage": "/settings", "description": "Open the settings screen.", "surfaces": "window-only", "reason": "The terminal has the config command." }
+    ],
+    "providers": [
+      {
+        "id": "anthropic",
+        "name": "Anthropic",
+        "blurb": "Claude models; pay as you go.",
+        "key_prefix": "sk-ant-",
+        "wrong_message": "An Anthropic key starts with sk-ant-.",
+        "rejects": [{ "prefix": "sk-or-", "message": "That is an OpenRouter key, not an Anthropic one." }],
+        "steps": ["Open the Anthropic console.", "Create a key and copy it."],
+        "test": { "url": "https://api.anthropic.com/v1/models", "headers": { "x-api-key": "{key}", "anthropic-version": "2023-06-01" } }
+      },
+      {
+        "id": "openai",
+        "name": "OpenAI",
+        "blurb": "GPT models; pay as you go.",
+        "key_prefix": "sk-",
+        "wrong_message": "An OpenAI key starts with sk-.",
+        "steps": ["Open the OpenAI dashboard.", "Create a key and copy it."]
+      }
+    ],
+    "first_run": {
+      "backend_setting": "backend",
+      "key_setting": "apiKey",
+      "max_key_attempts": 3,
+      "copy": {
+        "app_name": "Commands demo",
+        "welcome": ["Welcome. Let's connect a model."],
+        "skipped": ["Skipped. Add a key later with: config set apiKey <key>"],
+        "no_key": ["No working key for {provider}. Nothing was saved."],
+        "saved": ["Connected to {provider}."]
+      }
+    },
+    "consent": { "version": "2026-12-01" }
+  },
+  "actions": {},
+  "custom_actions": {
+    "ping": { "description": "Say hello.", "input": { "type": "object", "properties": {} }, "output": { "type": "object", "properties": { "ok": { "type": "boolean" } } } }
+  }
+}

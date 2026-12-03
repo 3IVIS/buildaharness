@@ -29,6 +29,19 @@ export function planSteps(d: AppDesign): StepsPlan {
   const warnings: string[] = []
   const bad = (path: string, message: string): void => void issues.push({ path, message })
 
+  // sections whose parts no framework supports yet (support: missing): refused with their own message, never dropped
+  const unsupported: [string, unknown, string][] = [
+    ['loops', d.loops, 'a tool loop (parts.tool_loop, tool_control_plane)'],
+    ['memory', d.memory, 'fact memory (parts.fact_memory)'],
+    ['plans', d.plans, 'durable plans (parts.plans, plan_approval)'],
+    ['goals', d.goals, 'the goal tree (parts.goal_tree)'],
+    ['turn', d.turn, 'a turn (parts.turn_sequencer, intent_classifier, reply_audit)'],
+    ['commands', d.commands, 'a command table, first run and consent gate (parts.command_table, first_run, provider_setup, consent_gate)'],
+  ]
+  for (const [name, section, what] of unsupported) {
+    if (section !== undefined) bad(name, `${what} is not supported in any framework yet (support: missing), so a design that uses it cannot be exported. Remove \`${name}\` to export, or use the generated project`)
+  }
+
   const ports: Record<string, StepsPort> = {}
   for (const [name, p] of Object.entries(d.ports ?? {})) {
     if (p.kind === 'mailbox') {

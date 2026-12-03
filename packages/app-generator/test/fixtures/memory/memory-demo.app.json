@@ -1,0 +1,32 @@
+{
+  "design_version": "0.1",
+  "identity": { "id": "memory-demo", "name": "Memory demo", "version": "0.1.0", "envPrefix": "MEMDEMO" },
+  "settings": {
+    "label": { "type": "string", "default": "demo" }
+  },
+  "features": [
+    { "id": "memory-write-mode", "description": "Who may write a lasting fact.", "kind": "mode", "choices": ["auto", "staged", "user_only"], "default": "staged", "who": "user" },
+    { "id": "memory-write-gate", "description": "Check each inferred fact for secrets before it is kept.", "kind": "switch", "who": "user", "env": "MEMDEMO_MEMORY_WRITE_GATE" },
+    { "id": "memory-audit-log", "description": "Record every memory change with its pre-image.", "kind": "switch", "who": "user" },
+    { "id": "episodic-digest", "description": "Write a digest at the end of a conversation.", "kind": "switch", "who": "user" },
+    { "id": "memory-reviewer", "description": "A reviewer proposes memory changes after some turns.", "kind": "switch", "who": "user" }
+  ],
+  "records": { "facts": { "persist": true } },
+  "memory": {
+    "store": "facts",
+    "write_mode_feature": "memory-write-mode",
+    "write_gate": "memory-write-gate",
+    "budget_chars": 1000,
+    "audit_log": "memory-audit-log",
+    "digest": { "feature": "episodic-digest" },
+    "reviewer": { "feature": "memory-reviewer", "every": 3 }
+  },
+  "actions": {},
+  "custom_actions": {
+    "remember": {
+      "description": "Keep a fact the person stated.",
+      "input": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] },
+      "output": { "type": "object", "properties": { "route": { "type": "string" } } }
+    }
+  }
+}

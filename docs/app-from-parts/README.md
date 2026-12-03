@@ -230,6 +230,80 @@ A feature is something the app can do that a person or an operator may switch: a
 - **An action that needs a feature** says so: `"needs_features": ["ask-questions"]` on an action or a custom action. It refuses with a message that names the feature and what to do while it is off.
 - Exports refuse a design with `features`: an exported flow has no settings of its own to switch them with.
 
+### A chat assistant: tools, loops, memory, plans, goals, the turn and commands
+
+These sections say what a chat assistant is made of. Each is written with shared parts, generates `src/<section>.ts` and a test of its own (scripted model, in-memory stores), and is **refused by exports**: none of the parts is supported in any framework yet (`support: missing`), so a design that uses one can be generated, not exported. The tool bodies, the model, the stores and the screens are ports the app gives; the sections say what they must do. A design without them generates the same files as before.
+
+**`tools` and `loops`** (`parts.tool_loop`, `tool_control_plane`, `tool_gate`). A tool says what it does to the world (`effect`), the harness's view (`harness_class`), what the model passes (`input`), and whether its answer is outside content (`output: "untrusted"`: wrapped, and the run is untrusted from then on). A loop lists the tools the model may call in it, a step limit, a gate and where a paused run is kept.
+
+```json
+"loops": {
+  "chat": {
+    "system": "You help with notes. Use the tools when you need to read something.",
+    "tools": ["read_note", "fetch_page", "add_reminder"],
+    "max_steps": 4,
+    "gate": { "control_state": "live-control" },
+    "guards": { "on_out_of_steps": "summarize" },
+    "pause": { "records": "loopPending" }
+  }
+}
+```
+
+- `gate.control_state`: every tool outcome feeds a live control state that denies a retry loop (default on; a feature id turns it on with that switch). A loop with an outward tool needs a `gate`.
+- A tool with a `stage` (a decision) is held for approval: the run stops with `needs_approval`, is kept under `pause.records` (a record store with `persist: true`) and carries on with `resume<Loop>Loop(id, outcome, ports)`. The tool gate is asked before every call.
+- Generated: `TOOL_DEFINITIONS`, `<LOOP>_LOOP`, `run<Loop>Loop(messages, ports)` and `resume<Loop>Loop`. The ports: `llm`, `tools` (a body per tool), `stage` (holds a call), `pause`, `features`.
+
+**`memory`** (`parts.fact_memory`). Facts about a person: who may write a lasting fact (`write_mode`: `auto`, `staged` (the default) or `user_only`, or a mode feature that overrides it), a write gate (off by default, as in the memory flags), a budget for the block shown to the model (4000 characters by default), and an audit log with pre-images (off by default). The digest and the reviewer write on their own, so their switches must be off by default.
+
+```json
+"memory": { "store": "facts", "write_mode_feature": "memory-write-mode", "write_gate": "memory-write-gate",
+            "budget_chars": 1000, "audit_log": "memory-audit-log",
+            "digest": { "feature": "episodic-digest" }, "reviewer": { "feature": "memory-reviewer", "every": 3 } }
+```
+
+Generated: `createMemory({ store, features })` with `submit`, `facts`, `pending`, `confirm`, `reject`, `render` and `history`. Keyed facts replace older ones, which are retired, not deleted.
+
+**`plans` and `goals`** (`parts.plans`, `plan_approval`, `goal_tree`). Durable plans are drafted, put up for a person's yes (`stage`), and run only after `approve`; `approve_trusted` is not offered. Goals are threads, one in focus.
+
+```json
+"plans": { "store": "planRecords", "feature": "plan-mode", "max_tasks": 6 },
+"goals": { "store": "goalRecords", "feature": "goal-graph" }
+```
+
+Generated: `createPlans({ memory, features })` (`draft`, `stage`, `resolve`, `status`, `recordRun`) and `createGoals(...)` (`start`, `add`, `focus`, `abandon`, `view`). A plan or goal call refuses while its feature is off.
+
+**`turn`** (`parts.turn_sequencer`, `intent_classifier`, `reply_audit`). The order of one turn as data. A stage `use`s `classify`, `loop:<name>`, `memory`, `plans`, `goals`, `audit` or `app:<name>` (a function the app writes). `pauses` names the statuses at which a stage may end the turn to wait. `respond` is added last.
+
+```json
+"turn": {
+  "chat": {
+    "classifier": { "system": "Decide what the message asks for and how risky it is.", "intents": ["chat", "plan"] },
+    "audit": { "audit_prompt": "...", "responds_prompt": "...", "feature": "reply-audit" },
+    "stages": [
+      { "id": "classify", "use": "classify" }, { "id": "remember", "use": "memory" },
+      { "id": "plan_gate", "use": "plans", "pauses": ["needs_plan_approval"] },
+      { "id": "tool_loop", "use": "loop:chat", "pauses": ["needs_approval", "escalated"] },
+      { "id": "audit", "use": "audit" }
+    ]
+  }
+}
+```
+
+A classification that fails is `UNKNOWN` risk and needs approval, never `LOW`; the loop is told the risk. Generated: `run<Turn>Turn(input, ports)` returning the stages that ran and the result.
+
+**`commands`** (`parts.command_table`, `first_run`, `provider_setup`, `consent_gate`). The commands a person types, with which surface has each (`both`, or `<surface>-only` with a `reason`); the providers a person may bring a key for; the first run; and the terms accepted once per version.
+
+```json
+"commands": {
+  "surfaces": ["cli", "window"],
+  "table": [ { "name": "/help", "usage": "/help", "description": "List the commands.", "surfaces": "both" },
+             { "name": "/quit", "usage": "/quit", "description": "Leave.", "surfaces": "cli-only", "reason": "The window has a close button." } ],
+  "consent": { "version": "2026-12-01" }
+}
+```
+
+Generated: `COMMANDS`, `commandsOf(surface)`, `dispatchKeys(surface)`, `parseCommand`, `helpLines`, `PROVIDERS`, `checkKey`, `testKey`, `runFirstRunFlow(io)` and `gateConsent`. A surface reads the table, so a surface and the table cannot drift apart silently.
+
 ## 5. The generated project
 
 ```

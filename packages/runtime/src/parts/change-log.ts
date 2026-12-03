@@ -35,6 +35,8 @@ export interface LogRecord<S> {
   status: 'applying' | 'applied' | 'partial' | 'undone' | 'partly_undone'
   entries: ChangeEntry<S>[]
   notUndoable: { id: string; reason: string }[]
+  /** Fields an app's own stored shape needs back when it writes the record (a codec's room); the log itself never reads it. */
+  extra?: Record<string, unknown>
 }
 
 export interface ChangeLogStore {

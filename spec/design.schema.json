@@ -315,6 +315,66 @@
                 ],
                 "additionalProperties": false,
                 "description": "A hand-written function that runs the tool. Refused by exports."
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "object"
+                  },
+                  "properties": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "string",
+                            "boolean",
+                            "number",
+                            "integer"
+                          ]
+                        },
+                        "enum": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "minItems": 1
+                        },
+                        "description": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "propertyNames": {
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    }
+                  },
+                  "required": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    }
+                  },
+                  "additionalProperties": {
+                    "type": "boolean",
+                    "const": false
+                  }
+                },
+                "required": [
+                  "type",
+                  "properties"
+                ],
+                "additionalProperties": false,
+                "description": "What the model passes when it calls the tool (scalar properties). A loop offers it to the model; without it the tool takes no arguments."
               }
             },
             "required": [
@@ -327,6 +387,573 @@
             "pattern": "^[a-z][a-zA-Z0-9_]*$"
           },
           "description": "The tools the model may call: each one's effect, harness class and approval."
+        },
+        "loops": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "system": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The instructions the loop gives the model."
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                },
+                "minItems": 1,
+                "description": "Names from the design's `tools` that the model may call in this loop."
+              },
+              "max_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "description": "The most model calls in one run. Then the loop asks for a summary or escalates (see `guards`)."
+              },
+              "gate": {
+                "type": "object",
+                "properties": {
+                  "control_state": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                      }
+                    ],
+                    "description": "Feed every tool outcome into a live control state that denies a retry loop. Default true; a feature id turns it on while that switch is on."
+                  }
+                },
+                "additionalProperties": false,
+                "description": "How a call is decided before it runs. A loop with an outward tool needs it."
+              },
+              "guards": {
+                "type": "object",
+                "properties": {
+                  "on_out_of_steps": {
+                    "type": "string",
+                    "enum": [
+                      "summarize",
+                      "escalate"
+                    ],
+                    "description": "Default `summarize`: one last call without tools that says what was done."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "pause": {
+                "type": "object",
+                "properties": {
+                  "records": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                  }
+                },
+                "required": [
+                  "records"
+                ],
+                "additionalProperties": false,
+                "description": "Where a run that waits for approval is kept: a `records` store with `persist: true`. Needed when a tool has a `stage`."
+              }
+            },
+            "required": [
+              "system",
+              "tools",
+              "max_steps"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "Tool-calling loops over the declared tools."
+        },
+        "memory": {
+          "type": "object",
+          "properties": {
+            "store": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "A `records` store with `persist: true` that holds the facts. The app gives a settings-style store for it."
+            },
+            "write_mode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "staged",
+                "user_only"
+              ],
+              "description": "Default `staged`: a fact a model infers waits for a person unless it is stated outright."
+            },
+            "write_mode_feature": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "description": "A mode feature (choices auto, staged, user_only) that overrides `write_mode` while it is set."
+            },
+            "write_gate": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                }
+              ],
+              "description": "Check each model-inferred fact for secrets and instructions before it is kept. Default off, as in the memory flags."
+            },
+            "budget_chars": {
+              "type": "integer",
+              "minimum": 200,
+              "maximum": 100000,
+              "description": "The most characters of the facts block. Default 4000."
+            },
+            "audit_log": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                }
+              ],
+              "description": "Record every change with its pre-image, for undo. Default off."
+            },
+            "digest": {
+              "type": "object",
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                }
+              },
+              "required": [
+                "feature"
+              ],
+              "additionalProperties": false,
+              "description": "Session digests at the end of a conversation, behind a switch that is off by default."
+            },
+            "reviewer": {
+              "type": "object",
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+                },
+                "every": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "feature"
+              ],
+              "additionalProperties": false,
+              "description": "A post-turn reviewer that proposes memory changes every `every` turns, behind a switch that is off by default."
+            }
+          },
+          "required": [
+            "store"
+          ],
+          "additionalProperties": false,
+          "description": "Fact memory: store, write mode, write gate, budget, audit log."
+        },
+        "plans": {
+          "type": "object",
+          "properties": {
+            "store": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "A `records` store with `persist: true` that holds each session's plan."
+            },
+            "feature": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "description": "The feature that turns plans on: a switch (on) or a mode (anything but its first choice)."
+            },
+            "max_tasks": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "The most steps a plan may have. Default 12."
+            }
+          },
+          "required": [
+            "store"
+          ],
+          "additionalProperties": false,
+          "description": "Durable plans with approval."
+        },
+        "goals": {
+          "type": "object",
+          "properties": {
+            "store": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "A `records` store with `persist: true` that holds each session's goals."
+            },
+            "feature": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+              "description": "The switch that turns goal threads on. Without it they are always on."
+            }
+          },
+          "required": [
+            "store"
+          ],
+          "additionalProperties": false,
+          "description": "The goal tree."
+        },
+        "turn": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "classifier": {
+                "type": "object",
+                "properties": {
+                  "system": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What the classifier is asked. It answers an intent, a risk level and whether a person must approve."
+                  },
+                  "intents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "minItems": 1,
+                    "description": "The intents it may answer with."
+                  }
+                },
+                "required": [
+                  "system",
+                  "intents"
+                ],
+                "additionalProperties": false
+              },
+              "audit": {
+                "type": "object",
+                "properties": {
+                  "audit_prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Asks whether the reply claims work that was not recorded; answers six true/false keys."
+                  },
+                  "responds_prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Asks whether the reply answers the message at all."
+                  },
+                  "feature": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+                    "description": "A switch that turns the audit on. Without it the audit always runs."
+                  }
+                },
+                "required": [
+                  "audit_prompt",
+                  "responds_prompt"
+                ],
+                "additionalProperties": false
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "use": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "pauses": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "use"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "stages"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "The stage order of a turn."
+        },
+        "commands": {
+          "type": "object",
+          "properties": {
+            "surfaces": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*$"
+              },
+              "minItems": 1,
+              "description": "The places commands are typed (`cli`, `window`)."
+            },
+            "table": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^\\/[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$"
+                  },
+                  "usage": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What help prints, arguments included."
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^\\/[a-z][a-z0-9-]*$"
+                    }
+                  },
+                  "surfaces": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "`both`, or `<surface>-only`."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Required unless `surfaces` is `both`: why the other surface does not have it."
+                  }
+                },
+                "required": [
+                  "name",
+                  "usage",
+                  "description",
+                  "surfaces"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "providers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]*$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "blurb": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "One line on who this is for and what it costs."
+                  },
+                  "key_prefix": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What a valid key starts with."
+                  },
+                  "rejects": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "prefix": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "message": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "prefix"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "Prefixes that belong to another provider: a key that starts with one is refused."
+                  },
+                  "wrong_message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Shown when the key does not start with `key_prefix`."
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "minItems": 1,
+                    "description": "A numbered walkthrough for someone with no account yet."
+                  },
+                  "test": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "pattern": "^https:\\/\\/"
+                      },
+                      "headers": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "url",
+                      "headers"
+                    ],
+                    "additionalProperties": false,
+                    "description": "A free, read-only request that tells whether the key is accepted. `{key}` in a header value is replaced by the key."
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "blurb",
+                  "key_prefix",
+                  "wrong_message",
+                  "steps"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 1
+            },
+            "first_run": {
+              "type": "object",
+              "properties": {
+                "backend_setting": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                  "description": "The setting that receives the chosen provider's id."
+                },
+                "key_setting": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                  "description": "The secret setting that receives the key."
+                },
+                "copy": {
+                  "type": "object",
+                  "properties": {
+                    "app_name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "welcome": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "minItems": 1
+                    },
+                    "skipped": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "no_key": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "`{provider}` stands for the provider's id."
+                    },
+                    "saved": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "`{provider}` stands for the provider's name."
+                    }
+                  },
+                  "required": [
+                    "app_name",
+                    "welcome",
+                    "skipped",
+                    "no_key",
+                    "saved"
+                  ],
+                  "additionalProperties": false
+                },
+                "max_key_attempts": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10
+                }
+              },
+              "required": [
+                "backend_setting",
+                "key_setting",
+                "copy"
+              ],
+              "additionalProperties": false
+            },
+            "consent": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The version of the terms. A new version asks once more."
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "surfaces",
+            "table"
+          ],
+          "additionalProperties": false,
+          "description": "The command table, first run, provider setup and consent."
         },
         "ports": {
           "type": "object",

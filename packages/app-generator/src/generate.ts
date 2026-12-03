@@ -11,6 +11,12 @@ import { featuresFile } from './emit-features.js'
 import { mailboxesFile, mailboxPorts } from './emit-mailbox.js'
 import { mailDecisionsFile } from './emit-mail-decisions.js'
 import { toolsFile } from './emit-tools.js'
+import { loopFiles } from './emit-loops.js'
+import { memoryFiles } from './emit-memory.js'
+import { planFiles } from './emit-plans.js'
+import { goalFiles } from './emit-goals.js'
+import { turnFiles } from './emit-turn.js'
+import { commandFiles } from './emit-commands.js'
 import { cliFile, indexFile, mainFile, renderFile } from './emit-cli.js'
 import { gitignore, headerFor, packageJson, readme, tsconfig, tsconfigBuild, vitestConfig } from './emit-project.js'
 import { appTestFile, casesTestFile, cliTestFile } from './emit-tests.js'
@@ -133,6 +139,12 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   if (m.hasFeatures) add('src/features.ts', featuresFile(m, header))
   if (mailboxPorts(d).length) add('src/mailboxes.ts', mailboxesFile(d, header))
   if (Object.keys(d.tools ?? {}).length) add('src/tools.ts', toolsFile(d, header))
+  for (const f of loopFiles(d, header)) add(f.path, f.content)
+  for (const f of memoryFiles(d, header)) add(f.path, f.content)
+  for (const f of planFiles(d, header)) add(f.path, f.content)
+  for (const f of goalFiles(d, header)) add(f.path, f.content)
+  for (const f of turnFiles(d, header)) add(f.path, f.content)
+  for (const f of commandFiles(d, header)) add(f.path, f.content)
   for (const j of m.judgements.values()) add(`src/judgements/${j.file}.ts`, judgementFile(j, header))
   for (const mv of m.moves.values()) add(`src/decisions/${mv.file}.ts`, moveFile(mv, header))
   if (m.mails.size) add('src/decisions/mail.ts', mailDecisionsFile(m, header))

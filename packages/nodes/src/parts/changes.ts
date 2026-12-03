@@ -18,7 +18,7 @@ export const changeParts = [
     description: 'Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['createApprovals', 'memoryStore', 'fileStore', 'NotAppliedError', 'MAYBE_APPLIED_WARNING'], types: ['Shown', 'Pending', 'ActionKind', 'ApplyContext', 'PendingStore', 'ApproveResult', 'Approvals'] },
+    implementation: { import: RUNTIME, exports: ['createApprovals', 'memoryStore', 'fileStore', 'chatPendingCodec', 'NotAppliedError', 'MAYBE_APPLIED_WARNING'], types: ['Shown', 'Pending', 'ActionKind', 'ApplyContext', 'PendingStore', 'ApproveResult', 'Approvals', 'FileStoreOptions', 'ChatPendingCodecOptions'] },
     operations: [
       { export: 'createApprovals', description: 'The approvals of an app.', input: obj(), code: [code('kinds', 'The kinds of action, by name (each an ActionKind).'), code('store', 'Where pending actions are kept.', 'PendingStore'), optional('now', 'Clock.'), optional('newId', 'Id maker.')], returns: 'Approvals' },
       { export: 'createApprovals', method: 'stage', description: 'Preview and keep an action. No effects.', input: obj({ kind: str, payload: anything, origin: oneOf('user', 'untrusted') }, ['kind', 'payload']), code: [], output: pending, returns: 'Pending' },
@@ -29,7 +29,8 @@ export const changeParts = [
       { export: 'createApprovals', method: 'sweep', description: 'Drop old pending actions.', input: obj({ maxAgeMs: num }, ['maxAgeMs']), code: [], output: list(str) },
       { export: 'createApprovals', method: 'recover', description: 'Make an abandoned claimed action approvable again.', input: idArg, code: [], output: pending },
       { export: 'memoryStore', description: 'Pending actions in memory.', input: obj(), code: [], returns: 'PendingStore' },
-      { export: 'fileStore', description: 'Pending actions as files.', input: obj({ dir: str }, ['dir']), code: [code('fs', 'Files.', 'FsBackend'), optional('decode', 'Reads records of another shape.')], returns: 'PendingStore' },
+      { export: 'fileStore', description: 'Pending actions as files. With decode and encode it reads and writes an older app\'s record shape; claim \'in_place\' keeps `<id>.json` and holds the claim in this process (default: a `.claimed` rename).', input: obj({ dir: str, claim: oneOf('rename', 'in_place') }, ['dir']), code: [code('fs', 'Files.', 'FsBackend'), optional('decode', 'Reads records of another shape.'), optional('encode', 'Writes records in that shape.')], returns: 'PendingStore' },
+      { export: 'chatPendingCodec', description: 'The decode and encode pair for Chat\'s `.pending-actions` records, byte for byte. Not yet used by an app.', input: obj({ formatVersion: num }), code: [], output: obj() },
     ],
     ports: [
       port('store', 'PendingStore', 'Keeps pending actions.'),
@@ -80,7 +81,7 @@ export const changeParts = [
     description: 'Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since.',
     kind: 'code',
     role: 'step',
-    implementation: { import: RUNTIME, exports: ['createChangeLog', 'adapterLogStore', 'undoKind'], types: ['Subject', 'ChangeEntry', 'LogRecord', 'ChangeLogStore', 'ChangeLog', 'ChangePreview', 'ChangeResult', 'UndoPreview', 'UndoOutcome', 'UndoRefusal'] },
+    implementation: { import: RUNTIME, exports: ['createChangeLog', 'adapterLogStore', 'fileLogStore', 'chatUndoCodec', 'undoKind'], types: ['Subject', 'ChangeEntry', 'LogRecord', 'ChangeLogStore', 'ChangeLog', 'ChangePreview', 'ChangeResult', 'UndoPreview', 'UndoOutcome', 'UndoRefusal', 'FileLogOptions', 'ChatUndoCodecOptions'] },
     operations: [
       { export: 'createChangeLog', description: 'The log of one kind of thing.', input: obj({ kind: str, ceiling: num }, ['kind']), code: [code('subject', 'Reads, writes and compares an item.', 'Subject'), code('store', 'Keeps the log.', 'ChangeLogStore'), optional('now', 'Clock.'), optional('newId', 'Id maker.')], returns: 'ChangeLog' },
       { export: 'createChangeLog', method: 'preview', description: 'What would change.', input: obj({ wanted: list(obj({ id: str, locator: anything })) }, ['wanted']), code: [code('next', 'On each wanted item: its new state, null to remove it.')], output: obj({ rows: list(obj()), unchanged: list(str), missing: list(str), overCeiling: bool, needsConfirmation: bool }), returns: 'ChangePreview' },
@@ -91,12 +92,15 @@ export const changeParts = [
       { export: 'createChangeLog', method: 'list', description: 'Records, newest first.', input: obj(), code: [], output: list(logRecord) },
       { export: 'createChangeLog', method: 'latestUndoable', description: 'The newest record that can be undone.', input: obj(), code: [], output: logRecord, returns: 'LogRecord' },
       { export: 'adapterLogStore', description: 'The log over a memory adapter.', input: obj({ prefix: str, retain: num }, ['prefix', 'retain']), code: [code('adapter', 'Storage.', 'MemoryAdapter')], returns: 'ChangeLogStore' },
+      { export: 'fileLogStore', description: 'The log as one JSON file per record, newest kept; encode and decode give it another shape.', input: obj({ dir: str, retain: num }, ['dir', 'retain']), code: [code('fs', 'Files.', 'FsBackend'), optional('decode', 'Reads a stored value as a record.'), optional('encode', 'The value written for a record.')], returns: 'ChangeLogStore' },
+      { export: 'chatUndoCodec', description: 'The decode and encode pair for Chat\'s `.undo-log` entries, byte for byte. Not yet used by an app.', input: obj({ formatVersion: num }), code: [], output: obj() },
       { export: 'undoKind', description: 'Undo as an approved action; payload {actionId}.', input: obj(), code: [code('log', 'The log.', 'ChangeLog')], returns: 'ActionKind' },
     ],
     ports: [
       port('subject', 'Subject', 'What an item is; parts.file_changes has one for text files.'),
       port('store', 'ChangeLogStore', 'Keeps the log.'),
       port('adapter', 'MemoryAdapter', 'For adapterLogStore.', { required: false, nodePort: 'storage' }),
+      port('fs', 'FsBackend', 'For fileLogStore.', { required: false, nodePort: 'files' }),
     ],
     effects: effects('reversible', ['the items of the subject; the log, which holds their prior content']),
     approval: 'caller',

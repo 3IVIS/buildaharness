@@ -9,6 +9,7 @@ import { ICONS, PLAN_LINE_PREFIX } from './cli-icons.js'
 import { PlanGraphPane } from './PlanGraphPane.js'
 import type { VizNode } from './plan-viz/types.js'
 import { stripTerminalControls } from '@buildaharness/app-node'
+import { classifyLogBlock, formatLivenessLabel, LIVENESS_COUNTER_AFTER_S, SettableViewStore, stripLeadingLabel } from '@buildaharness/runtime'
 import { renderMarkdownLine, renderDiffLine, renderNeedsApprovalLine } from './markdown-line.js'
 
 // "Indent everything coming from the assistant" — a uniform left margin on every assistant-reply
@@ -94,19 +95,12 @@ const ASSISTANT_REPLY_PREFIX = 'Aielia>'
 
 /** Classifies one already-merged, already-stream-tagged committed block into a `LineKind` — shared by every resulting split line, since a multi-line reply/tool/system block reads as one unit, not a mix of styles line to line. */
 function classifyLineKind(mergedText: string, streamedReplyWasOpen: boolean, stream: 'stdout' | 'stderr'): LineKind {
-  if (stream === 'stderr') return 'error'
-  if (mergedText.trimStart().startsWith(PLAN_LINE_PREFIX)) return 'plan'
-  // Streaming state alone would miss the non-streaming `console.log('\nAielia>…')` fallback path
-  // (harness_d2's non-one-loop path) that never opens a `'token'` stream at all — checked first
-  // since it's the more specific, unambiguous signal when it does apply.
-  if (streamedReplyWasOpen || mergedText.trimStart().startsWith(ASSISTANT_REPLY_PREFIX)) return 'assistant'
-  if (TOOL_STEP_PREFIXES.some((prefix) => mergedText.trimStart().startsWith(prefix))) return 'tool'
-  return 'system'
+  return classifyLogBlock(mergedText, streamedReplyWasOpen, stream, { planPrefix: PLAN_LINE_PREFIX, assistantPrefix: ASSISTANT_REPLY_PREFIX, toolPrefixes: TOOL_STEP_PREFIXES })
 }
 
 /** Strips {@link PLAN_LINE_PREFIX} the same way `stripAssistantLabel` strips `ASSISTANT_REPLY_PREFIX` — the marker exists only for `classifyLineKind` to match on, never shown. */
 function stripPlanLabel(text: string): string {
-  return text.replace(new RegExp(`^\\s*${PLAN_LINE_PREFIX}\\s*`), '')
+  return stripLeadingLabel(text, PLAN_LINE_PREFIX)
 }
 
 /**
@@ -119,7 +113,7 @@ function stripPlanLabel(text: string): string {
  * start the same way.
  */
 function stripAssistantLabel(text: string): string {
-  return text.replace(/^\s*Aielia>\s?/, '')
+  return stripLeadingLabel(text, 'Aielia>', 'one')
 }
 
 /**
@@ -351,22 +345,9 @@ export class PromptBridge implements Store<PendingPrompt> {
 }
 
 /** The status line's short indicator list (Phase 3 step 5) — polled from `CliInstance.getStatusIndicators()` after every dispatched line, since plan/spend-cap state only changes as a side effect of a turn. */
-export class StatusBridge implements Store<string[]> {
-  private indicators: string[] = []
-  private listeners = new Set<() => void>()
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  getSnapshot = (): string[] => this.indicators
-
-  set(indicators: string[]): void {
-    this.indicators = indicators
-    for (const listener of this.listeners) listener()
+export class StatusBridge extends SettableViewStore<string[]> {
+  constructor() {
+    super([])
   }
 }
 
@@ -614,15 +595,7 @@ const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', 
 /** How often the spinner advances a frame — fast enough to read as "alive," slow enough not to flood a redraw-on-every-frame terminal. */
 const SPINNER_INTERVAL_MS = 80
 
-/** Seconds without any new output before the liveness line starts counting — a short pause needs no number. */
-const LIVENESS_COUNTER_AFTER_S = 3
-
-/** "Thinking…" at first; once the wait is long enough to be worth noticing, "Working… 42s" — time since the turn's last sign of life. */
-export function formatLivenessLabel(elapsedMs: number, hasProgress: boolean): string {
-  const seconds = Math.max(0, Math.floor(elapsedMs / 1000))
-  if (seconds < LIVENESS_COUNTER_AFTER_S) return hasProgress ? 'Working…' : 'Thinking…'
-  return `Working… ${seconds}s`
-}
+export { formatLivenessLabel }
 
 /**
  * The liveness indicator: shown for as long as a turn is in flight and nothing is streaming, so a

@@ -359,6 +359,8 @@ Layer 2, `fact-memory-digest.ts`: one rolling handoff digest per conversation, k
 
 Layer 3, `fact-memory-reviewer.ts`: `proposeMemoryOps` reads only the user's own messages (memory block stripped, recent ones whole, older ones clipped) and proposes `upsert` or `retire` entries, each with the user's words as evidence; at most five, and a failed call proposes nothing. `verifyMemoryOps` checks each against the user's messages (supported, scope no broader than stated, not a one-off made into a rule) and fails open to `not_checked`. `ReviewTrigger(every)` fires on the Nth turn without a memory write. `MemoryReviewer(port, llm, model, getTranscript, { every, verifyEnabled })` runs one review off the turn: it stops when memory is off, checks an abort between every step and before the write, and hands the verified entries to `port.stageReviewerOps` (the app's pending queue). It never throws. The app's fact type, categories and staging stay in the app.
 
+Layer 4, `fact-memory-consolidation.ts`: `proposeConsolidationOps(input, llm, model, onUsage)` is one bounded call over the stored facts (each with a ref, its text, its source and its usage counters), the changes since the last pass and the budget; it proposes `merge`, `supersede` and `tighten` entries. Anything that names an unknown ref, repeats a ref, or has the wrong shape for its kind is dropped on its own; at most 50 come back; a failed or unusable call returns `undefined` so the caller changes nothing, not even its watermark. `findArchiveCandidates(facts, nowMs, windowDays)` is the one deterministic rule, over timestamps and never text: a live fact whose last injection (else its stated time) is older than the window; the default is `DEFAULT_MEMORY_RETENTION_DAYS` (90). The proposal and state types (`ConsolidationProposal`, `ConsolidationState`) are here too. Nothing here writes: staging, accept or dismiss, and the write through the app's one durable writer and its audit log (`appendAuditEntries`, `commitDurable` in layer 1) stay with the app, as does the flag that turns consolidation on (it ships off).
+
 ## Tool loop
 
 ```ts
@@ -436,11 +438,12 @@ const view = goalGraphView(record)                    // read-only: visibility b
 - **What it holds:** a record with `threads` (each: id, status READY / ACTIVE / BLOCKED / PAUSED / DONE / ABANDONED, mode, tasks, sibling links, `successCriteria`, optional next-step suggestions) and a focus pointer `activeThreadId`. The app's own record type is the type parameter: the functions need only `GoalThreadBase` and `GoalGraphBase`, and `makeThread(init)` builds the app's thread (`NewGoalThread`; the key order it uses is the stored file's).
 - **Scheduler:** `selectActiveThread` (a thread that has focus keeps it, else the READY thread that has waited longest), `forceActivateThread`, `focusThread` (the user's switch: READY, PAUSED or drafting threads only), `startThread` (a new goal takes focus; the old one is paused as a concurrent sibling), `syncThreadFromTaskGraph` (task statuses back onto a thread by id; DONE when every counted task is COMPLETE). These are the only writers of the pointer. At most one thread is ACTIVE.
 - **Other writes:** `mintConcurrentReadyThread` (a drafting READY thread, never given focus), `abandonThread`, `addThreadSuggestions`.
-- **Steering:** `reconcileSteering(record, message, scope, urgency, makeThread)` says what a mid-task message does. Classifying the message (scope and urgency) is the app's judgement.
+- **Steering:** `reconcileSteering(record, message, scope, urgency, makeThread)` says what a mid-task message does. `classifyScopeUrgency(message, { currentGoalDescription }, llm)` (`scope-urgency.ts`) judges the message in one call and returns what `reconcileSteering` takes: a correction to the task in flight (`SAME_TASK`) is always `IMMEDIATE`, and an unusable answer gives `FAIL_SAFE_CLASSIFICATION` (`SAME_GOAL_NEW_TASK`, `DEFERRED`), which queues the message instead of switching tasks.
+- **Next steps:** `proposeGoalNextSteps(thread, llm, enabled, model, onUsage, bigPicture, deps)` (`goal-next-step.ts`) proposes up to three steps for a DONE thread, each with a confidence that maps to a promotion (`high` auto, `medium` pending confirmation, `low` session only); `proposeTurnNextSteps` does the same at the end of a turn, ordered most confident first and never persisted. With `enabled` false, or a thread not DONE, no call is made; a failed call gives an empty list. `buildNextStepContext({ transcript, currentExchange, goalGraph, focusThreadId, sources })` builds the bounded bigger picture (last 8 messages, 8 goals, 8 tasks each, 12 steps). The goal record and sources are read structurally, so the app's types pass in; `deps` fixes the clock and ids.
 - **Matching:** `matchGoalIdentity` (one model call; no match on a failure, an unknown id or an ambiguous answer) and `chooseGoalForMessage` (match focuses, no match starts a thread, no open thread means no call). `GOAL_MATCH_PROMPT` is the default question.
 - **Store:** `createGoalTreeStore` keeps the record in memory and optionally as a file (the file wins on load; a corrupt file is logged and ignored); `migrateLegacy` builds a record from older state once.
 - **Effects:** the store writes memory and the file; everything else returns a new record and writes nothing. Time and ids come from `Date` and `crypto.randomUUID`.
-- **Not covered:** the scope and urgency judgement, next-step proposals, the plan record, and any screen.
+- **Not covered:** the plan record, the flag that switches suggestions on, and any screen.
 
 ## Harness turn
 
@@ -622,3 +625,97 @@ Pure functions for the local `claude -p` command. `buildClaudePrompt(messages)` 
 
 - Node ports are in app-node (`createNodeProcessRunner`, `createNodeToolGateHost`); a desktop shell supplies its own runner. The app owns the tool server and its environment.
 - For developer testing only, as the app's client. Support in the four frameworks: missing.
+
+## View text
+
+```ts
+formatTimestamp(message.date)                 // "today 09:35", "yesterday", "6 Oct 2026"; a bad value comes back unchanged
+searchSnippet(hit.content, query)             // one line around the first query word
+highlightSegments(hit.content, query)         // [{ text, match }]: draw the matches bold or marked
+clipAtWord(stripMarkdown(text), 200)
+formatLivenessLabel(Date.now() - since, hasProgress)   // "Thinking…", "Working… 42s"
+timestampedFileName('transcript', 'md')       // "transcript-2026-10-07T12-34-56-789Z.md"
+```
+
+- **Effects:** none. **Failure:** none. `formatTimestamp` uses the local time zone.
+- **Not covered:** the words of a surface (role names, labels) stay with the app.
+
+## View state
+
+```ts
+class StatusBridge extends SettableViewStore<string[]> { constructor() { super([]) } }
+useSyncExternalStore(store.subscribe, store.getSnapshot)
+const kind = classifyLogBlock(text, streamOpen, 'stdout', { planPrefix, assistantPrefix: 'Aielia>', toolPrefixes })
+```
+
+- **Rule:** `stderr` is `error`; then plan prefix, then an open stream or the assistant label, then a tool prefix, else `system`. `stripLeadingLabel` removes a label and the blank line before it.
+- **Effects:** `set` tells every listener, once each. **Failure:** a listener that throws throws from `set`.
+
+## List view
+
+```ts
+const rows = groupListRows(items, (i) => todayOrEarlier(i.date, now), (i) => i.id)
+const { start, end } = windowRange(scrollTop, viewportHeight, rowHeight, rows.length)
+const next = nextActive(rows, active, 'ArrowDown')      // skips header rows
+const ids = rangeKeys(rows, anchor, active, (item) => item.id)
+```
+
+- **Generic:** over any item type; a header row is part of the row sequence, so a window counts it. `scrollToRow` gives the scroll that shows a row with the least movement.
+- **Effects:** none.
+
+## Gesture log
+
+```ts
+settleSheet(fractionCovered, velocity)        // 'closed' | 'half' | 'full'
+swipeOutcome(dx)                              // 'archive' (right) | 'later' (left) | null under 80 px
+const { log: next, undone } = undoSwipe(log)  // reverse `undone` at the provider
+stepTodoFlow(startTodoFlow(queue), 'approve') // 'edit' holds the item until 'done-edit'
+```
+
+- **Effects:** none; every function returns a new value. Reversing a swipe is the caller's.
+
+## Responsive layout
+
+```ts
+layoutFor(window.innerWidth)                  // 'phone' < 640 <= 'tablet' < 960 <= 'desktop'
+layoutFromMedia((q) => window.matchMedia(q).matches)
+clampSide(dragPx, roomPx)                     // 260..640 by default
+readerPlacement('desktop', width, sideWidth, railPinned)   // 'beside' | 'below' | 'replace'
+```
+
+- **Numbers:** `DEFAULT_LAYOUT_METRICS`; every function takes a `LayoutMetrics` to change them. No media test reads as a phone.
+
+## Text edit buffer
+
+```ts
+const rows = wrapDraftIntoRows(value, columns - 4)
+const { row, col } = offsetToRowCol(rows, cursor)
+setCursor(rowColToOffset(rows, row - 1, col))   // one row up, same column
+computeViewportStart(prevStart, row, rows.length, maxRows)
+```
+
+- **Rule:** wrapping is by character; a wrap boundary puts the cursor at the start of the next row, a real line end keeps it. Home and End work on the logical line.
+- **Effects:** none.
+
+## Self-update
+
+```ts
+const code = await runUpdate({ manifestUrl, releasesApiUrl, tagPrefix: 'app-v', assetPrefix: 'app-', files: createNodeUpdateFiles(), cache: createFileUpdateCache(dataDir),
+  currentVersion, isSea, platformKey: 'linux-x64', platform: 'linux', execPath: process.execPath, log })
+const latest = await checkForUpdate({ ...sameSource, cache, currentVersion })   // passive, throttled, never throws
+```
+
+- **Rule:** https only (a redirect that ends on http is refused); the hash in the manifest is the trusted one and the sidecar next to the binary is a cross-check; the file is hashed again from disk before it is installed; no checksum means no install.
+- **Effects:** one download, then one atomic replace of the binary. A failed run removes the temporary file and leaves the old binary in place.
+- **Failure:** `runUpdate` returns 1 and says why; `checkForUpdate` returns nothing. The URLs, tag and asset naming and wording are the app's.
+
+## Advisor surfaces
+
+```ts
+checkCapabilityGrant(surface, ['layer_flag'])      // { ok } or { ok: false, reason }
+checkSurfaceValue(surface, true)
+isKernelPathIn(KERNEL_PATHS, 'packages/app/src/tool-policy.ts')
+```
+
+- **Rule:** a change uses only the scopes its surface declares; a value fits the schema; a kernel path is never a surface; only listed core keys are open.
+- **Not here:** consent, what is collected, redaction and sending. Those are the app's and stay off until the user turns them on.

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { formatTimestamp } from '../format-timestamp'
+import { clipAtWord, highlightSegments, stripMarkdown } from '@buildaharness/runtime'
 
 interface Props {
   /** Bound to assistant.searchTranscript — cross-session by design, same as the CLI's /search (see assistant.ts's doc comment on searchTranscript). */
@@ -13,42 +14,13 @@ function roleLabel(role: string): string {
   return role === 'assistant' ? 'Aielia' : role === 'user' ? 'You' : role
 }
 
-/** Drops markdown syntax (table pipes and separator rows, bold/italic markers, backticks, heading hashes) so snippets read as plain text. */
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*\|?\s*$/gm, ' ')
-    .replace(/\|/g, ' ')
-    .replace(/(\*\*|__|`)/g, '')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/** Cuts at a word boundary and marks the cut, so a long message never ends mid-word ("anywhere el") with no sign that more follows. */
-function clipAtWord(text: string, max: number): string {
-  if (text.length <= max) return text
-  const cut = text.slice(0, max)
-  const lastSpace = cut.lastIndexOf(' ')
-  return `${(lastSpace > max / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`
-}
-
-function escapeRegExp(term: string): string {
-  return term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 /**
- * Bolds the same query tokens scoring.ts's tokenizer would have matched on (lowercased
- * [a-z0-9]+ runs) — so what's highlighted here is never a promise the underlying ranking
- * didn't actually make. Deliberately not reusing formatSearchResults' snippet-centering: this
- * renders full/near-full content as real React nodes (for <mark> highlighting), not a single
- * plain-text line, so it isn't a fit for that CLI-oriented formatter.
+ * Bolds the query tokens the ranking would have matched on (see the runtime view_text `highlightSegments`), as real
+ * React nodes for <mark> highlighting.
  */
 function highlightMatches(content: string, query: string): React.ReactNode {
-  const terms = Array.from(new Set(query.toLowerCase().match(/[a-z0-9]+/g) ?? []))
-  if (terms.length === 0) return content
-  const pattern = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi')
-  const parts = content.split(pattern)
-  return parts.map((part, i) => (terms.includes(part.toLowerCase()) ? <mark key={i}>{part}</mark> : <span key={i}>{part}</span>))
+  if (!/[a-z0-9]/.test(query.toLowerCase())) return content
+  return highlightSegments(content, query).map((seg, i) => (seg.match ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>))
 }
 
 /**

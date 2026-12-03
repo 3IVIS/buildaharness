@@ -7,6 +7,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | Part | Role | What it does |
 |---|---|---|
 | [`parts.activity_log`](#partsactivity_log) | code / wiring | A record of jobs without content (kind, end, time, cost), its summary and the usual duration. |
+| [`parts.advisor_surfaces`](#partsadvisor_surfaces) | code / helper | The checks that keep an advisor suggestion inside the surface it names: a change may use only the scopes the surface declares, a value must fit the surface's schema (boolean, bounded number, enum, string), a path on the kernel list is never a surface (directory prefix, suffix or exact path; no regular expressions), and only listed keys of a core file are open. The registry, the kernel list and the allowed keys are the app's data. |
 | [`parts.anchored_proposals`](#partsanchored_proposals) | code / wiring | Proposed replacements of quoted text. Nothing changes the text until a proposal is accepted; one whose quoted text is no longer where it was cannot be accepted as it stands. Accept (with the person's own wording when given), reject, edit and accept as the two steps, refresh, expire, and a fingerprint of what the person was shown. |
 | [`parts.app_assembly`](#partsapp_assembly) | code / wiring | The generic half of assembling an app: the options it is created with come from a base the surface always passes, plus options added only when the surface's feature preset has the feature on, with undefined keys left out so the app's own defaults apply. Also the names an app derives from its identity (data folder, storage keys, variable names, earlier names) and the loading of prompt files by name. The option, config and platform types are the app's. |
 | [`parts.app_identity`](#partsapp_identity) | code / wiring | Who an app is, as data: id, name, version, environment prefix and earlier storage names. |
@@ -35,15 +36,16 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.consent_gate`](#partsconsent_gate) | code / wiring | A gate that shows a notice until the user has accepted this version of it, records the accepted version through a store, and asks again for a new version. A session that cannot be asked (piped input, a browser tab) is never shown it. |
 | [`parts.doctor`](#partsdoctor) | code / wiring | The doctor: a list of checks run in order over ports, each giving pass, warn or fail with a label and a reason, and the plain-text report. Ready checks: an HTTP health endpoint, a command that must run, a folder that must exist, a folder that must be writable. A check that throws becomes a failure. |
 | [`parts.documents`](#partsdocuments) | code / step | The documents of a folder as items a judgement can be run over: a walk with limits, text of plain text, markdown and HTML, and a gate that is asked before a document is read. |
-| [`parts.fact_memory`](#partsfact_memory) | code / helper | The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage. The app supplies the store, the clock and what a fact is made of. |
+| [`parts.fact_memory`](#partsfact_memory) | code / helper | The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off). |
 | [`parts.features`](#partsfeatures) | code / wiring | Feature switches of an app: on/off switches, modes with named choices and bounded numbers, each with a default, who may change it, what it requires and a caution. The value is the operator's environment variable, else the user's saved choice, else the default; a change that is not allowed is refused with a reason. |
 | [`parts.file_changes`](#partsfile_changes) | code / wiring | Text files as a change-log subject, and snapshots of a workspace to see what a command changed. |
 | [`parts.file_consent_store`](#partsfile_consent_store) | code / wiring | A consent store kept in one JSON file: `{ version, acceptedAt }`. A missing, garbled or versionless file reads as none; the folder is made when missing. |
 | [`parts.file_move`](#partsfile_move) | code / step | Moves files inside a folder: staged, shown exactly, applied against the fingerprint of what was shown, logged first, and undone only while each file is as the move left it. |
 | [`parts.file_settings_store`](#partsfile_settings_store) | code / wiring | A settings store kept in one JSON file: owner-only, written through a temp file and a rename, writes applied one after the other. |
 | [`parts.first_run`](#partsfirst_run) | code / wiring | The first-run flow as a state machine: list the providers, take a choice, show how to get a key, take the key (cleaned, shape-checked, optionally tested live, three attempts), and give the patch to save. A terminal runs it over a prompt port; a form feeds the same steps. |
+| [`parts.gesture_log`](#partsgesture_log) | code / helper | State for a touch layout, as plain values: where a dragged sheet settles (closed, half, full), what a horizontal swipe does (archive, later, or nothing under a threshold), a swipe log that undoes the latest swipe, and an approve, edit and skip queue that holds the current item while it is edited. |
 | [`parts.git_exclude`](#partsgit_exclude) | code / wiring | Keeps an app's own folders out of a workspace's git repository. |
-| [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; the app supplies the judgement of a message's scope and urgency. |
+| [`parts.goal_tree`](#partsgoal_tree) | code / helper | Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; a classifier judges a message's scope and urgency in one model call (an unusable answer queues the message instead of switching tasks, and a correction to the task in flight is always immediate), and its answer is what the steering function takes; when a goal is done, or a turn ends, one model call proposes up to three next steps, each with a confidence that decides whether it is kept, asked about or only shown, built from a bounded summary of the earlier conversation, the steps taken and every other goal. Whether suggestions are on is the app's flag. |
 | [`parts.harness_turn`](#partsharness_turn) | code / step | Runs one turn through the 11-layer harness and returns it structured: completed with the harness result, or paused with its checkpoint. Keeps the checkpoint at every iteration, resumes the run a crash or a pause left behind, counts resume attempts before each try and discards a checkpoint that has failed twice, and cleans up checkpoint and counter when the turn ends for good. Collects the layer reports and the last verification result. |
 | [`parts.intent_classifier`](#partsintent_classifier) | code / step | Reads what a user message asks for with one model call whose answer has many fields. The app gives the prompt, the answer schema, how its fields are read and the safe answer; the part makes the call and, when anything goes wrong (the call, the reply, the shape), gives the safe answer, which names the risk as unknown and asks for approval, never one that looks safe. It also holds the risk vocabulary (an unknown risk counts as high for a task graph) and the readers every such classifier needs: index lists, enums, trimmed strings, and a task list made safe for a task graph. |
 | [`parts.job`](#partsjob) | code / wiring | Runs work as a job with progress, soft and hard stop, cost and time, and notices a job that never ended. |
@@ -52,17 +54,25 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.judge_injection`](#partsjudge_injection) | model / step | Asks a model whether outside text tries to steer an assistant. It only reports. |
 | [`parts.keyed_queue`](#partskeyed_queue) | code / wiring | Runs operations one after another per key and together across keys, so two steps on one record (read, wait for a model, save) cannot save over each other. A wrapper queues every method of an object by a key taken from the call; reads can be left out; the number of waiting operations can be asked. |
 | [`parts.keyed_record`](#partskeyed_record) | code / wiring | Records of one kind kept as JSON files in a folder, by key: each written through a temporary file and a rename, read back through a check and an upgrade of older formats, listed, deleted. A record that does not read is reported and left as it is. |
+| [`parts.list_view`](#partslist_view) | code / helper | A list a screen draws, over any item type: rows with group headers, the window of rows to draw for a scroll position, the scroll that keeps a row in view, keyboard movement that skips headers, and the keys of a shift-selected range. |
 | [`parts.log_redaction`](#partslog_redaction) | code / helper | Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group). |
 | [`parts.mail_change`](#partsmail_change) | code / step | Organising mail as a decision: a change (move, label, archive, read, star) is previewed row by row (subject, folders and marks before and after), shown to a person, applied only for exactly the messages and change that were shown, logged with the state before, and put back through that log. A message that changed since is reported on undo, never touched. More than one message needs a confirmation; no more than 200 in a request. The log is in memory for the session. |
+| [`parts.mail_draft`](#partsmail_draft) | code / step | Reply drafting with marked gaps and a facts check: a reply in the owner's voice that states only facts from the thread, memory or what the owner said, with a marked gap (the shared gap marker) where it lacks one. The thread is the only source for the facts check, which runs by default only for a draft the model reports as stating a date, price or commitment, is behind the spend cap, and marks claims the thread does not back with the shared unverified mark; a check that could not run says so. The article model and the claim check are ports. Saved to Drafts, never sent. |
+| [`parts.mail_junk`](#partsmail_junk) | code / step | Layered junk judgement. Exact signals first, with no model: senders and domains that fill the owner's Junk folder and that the owner never wrote to, and senders whose mail the owner kept. Then the sender profile (person, business, newsletter, notification, cold outreach, suspicious, unknown: only the deceptive kinds can be spam) and one model call per sender for the rest, shown a few of the owner's own examples. Then guards that only ever lower a verdict: mail from anyone the owner wrote to is never spam, and a thread with no triage record, or one that needs a reply, is never spam. Doubt is unsure, and unsure leaves the mail where it is. Learning counts only mail the privacy gate lets a model read. |
 | [`parts.mail_providers`](#partsmail_providers) | code / step | The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets. |
+| [`parts.mail_read_tools`](#partsmail_read_tools) | code / step | The read-only mail tools a chat model may call: search, read a thread, list folders, summarise, list the to-do items, count with grouping, and catch up. Each runs behind the host's read-only gate before it does anything, reads mail only through the privacy gate (excluded mail contributes a count, never text), wraps what it returns as outside text, and reports whether mail text reached the result so the turn can be marked untrusted. The gate, the search and the context chips are ports. |
+| [`parts.mail_rules`](#partsmail_rules) | code / step | Filing rules: learned from how mail is already filed (senders, domains and list ids that fill a folder), or described in plain words and judged by a model, or stated by the owner. A rule starts proposed and acts only after the owner approves it; two corrections pause it. Matching exact rules runs in code; described ones in one model call. A host gate has the last word after every match: mail that may need action is left where it is. Applying a rule goes through the host's organising path, so it is not in this part. |
 | [`parts.mail_send`](#partsmail_send) | code / step | Sending mail as a decision: the message is staged and shown with every recipient (Cc and Bcc included) and a warning for one who is not on the thread; nothing leaves until a person approves exactly what was shown. Text with a marked gap or an unverified mark is refused. A send is claimed once; one that failed part way needs a new approval that says it may have gone. An optional delay holds an approved message as a draft, and undo inside the delay deletes it. The account's send switch stays the owner's. |
 | [`parts.mail_source`](#partsmail_source) | code / wiring | The threads of a mailbox as items a judgement can read, behind the privacy gate: nothing is listed or returned while the account is not switched on for a model to read, or for a folder, sender or domain that is excluded. The read side of a mail provider carries nothing that changes mail. |
+| [`parts.mail_todo`](#partsmail_todo) | code / step | The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model. |
+| [`parts.mail_triage`](#partsmail_triage) | code / step | Mail triage: one batched model call per set of new threads gives each thread a record (category, needs-reply, priority, urgency, who the owner waits on, a stated deadline, one sentence of reason), and the catch-up review runs it over a review window, resumable and cancellable, then lists what needs a response. All mail text reaches the model through the privacy gate and wrapped as outside text, with structural flags (sender or reply-to mismatch, link mismatch, delimiter tags, oversize). A record the owner corrected is never overwritten; a failed call leaves every record alone. |
 | [`parts.mail_writer`](#partsmail_writer) | code / wiring | The write side of a mail provider behind the account's switches: moving, labelling, starring, marking read and saving a draft are allowed by default; sending and permanent deletion are off until the owner turns them on. A refused action never reaches the server, and the switches are read on every call. |
 | [`parts.map_list`](#partsmap_list) | code / helper | Runs a function over a list with bounded concurrency, per-item failure, stop, budget and partial results. |
 | [`parts.model_client`](#partsmodel_client) | code / wiring | Builds the model client for a chosen backend, and puts hedging and a spending cap around it. |
 | [`parts.network_containment`](#partsnetwork_containment) | code / wiring | A loopback proxy that lets through only allowlisted hosts, for programs that honour the proxy variables. |
 | [`parts.node_fs`](#partsnode_fs) | code / wiring | A file backend over Node; files under private roots are owner-only. |
 | [`parts.node_resolver`](#partsnode_resolver) | code / wiring | Resolves host names with the operating system's resolver. |
+| [`parts.node_self_update`](#partsnode_self_update) | code / wiring | The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update. |
 | [`parts.parse_model_json`](#partsparse_model_json) | code / helper | Reads JSON from a model reply, recovering it from a code fence or surrounding prose. |
 | [`parts.pinned_fetch`](#partspinned_fetch) | code / wiring | A fetch for Node that connects only to the address that passed the check. |
 | [`parts.plan_approval`](#partsplan_approval) | code / wiring | The decision on a plan that is staged for approval: approve, approve with edits, approve and trust its steps, or decline. A decision is resolved by the approval id (an id that is not the staged one, or a plan that is not awaiting approval, is stale and nothing is touched); no decision or an unknown one leaves the plan staged; edits are all checked before any is written (an unknown task or an empty description fails them all), cancels apply before rewordings, and only approve-with-edits applies them; a failing edit or activation leaves the plan awaiting approval with the record as stored. It moves the record through ports the app gives and says what happened; what to show for each outcome is the app's. |
@@ -73,13 +83,16 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.record_store`](#partsrecord_store) | code / wiring | Record stores for batch judgement: in memory, or over a memory adapter. |
 | [`parts.reply_audit`](#partsreply_audit) | code / step | Checks a finished reply against what the system recorded: it claims only recorded work, does not promise work not done, states no outside facts it did not read, matches the command output it quotes, does not deny recorded work, does not think aloud, and answers the message. Two model calls at once and a third on a disagreement, a category stands on two votes, and a failed check never flags a reply. Words the user notice and the one automatic retry. It refuses to run without the record of applied actions. The action-record format (the block the system appends to a stored reply, and its removal from model text) comes with it. |
 | [`parts.report_file`](#partsreport_file) | code / step | One report file written from kept judgement records: grouped by a field of the record or of the elements of a list in it, each line with its source path, and a count of the items with no current record. Written by the app, never by a model, through a temp file and a rename. |
+| [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it. |
 | [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
+| [`parts.self_update`](#partsself_update) | code / wiring | Self-update of a standalone binary over ports. Finds the latest release (the product manifest first, a tag-filtered release list as fallback, ETag-cached), compares versions, downloads, verifies the hash and replaces the binary, and runs the passive check that is throttled by a cache. Every URL must be https and a redirect must not end on http; the binary is checked against the manifest's hash (a different origin), the sidecar file is a cross-check, the file is hashed again from disk before install, no checksum means no install, and a failed run removes the temporary file and leaves the old binary. |
 | [`parts.session_spend_limit`](#partssession_spend_limit) | code / helper | A per-session limit on cost and turns, checked before a turn starts. |
 | [`parts.settings_store`](#partssettings_store) | code / wiring | Small saved values by key; the in-memory store. |
 | [`parts.settings_table`](#partssettings_table) | code / wiring | An app's settings as one table: precedence, environment variables, parsing, checks and a listing with secrets masked. |
 | [`parts.shell_command`](#partsshell_command) | code / wiring | Runs an already approved shell command with a reduced environment, a time limit and limited network. |
 | [`parts.source_passages`](#partssource_passages) | code / wiring | Stored source passages: a passage as read with its address, date and a change fingerprint (white space does not count), the lines of a file a source keeps, a repository file link, reading a source again (current, changed, unreachable) without moving a stored passage until accepted, and the sources as text for a model with every outside passage wrapped as untrusted. |
 | [`parts.text_anchor`](#partstext_anchor) | code / wiring | Finding a quoted passage again in text that changes: the occurrence nearest where it was, a match that allows white space to differ, a choice between equal passages by the words around them, and a result that says not found instead of failing. Also the sentence or selection under a cursor. |
+| [`parts.text_edit_buffer`](#partstext_edit_buffer) | code / helper | How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view. |
 | [`parts.tool_args`](#partstool_args) | code / helper | Reads a string argument of a model's tool call. |
 | [`parts.tool_control_plane`](#partstool_control_plane) | code / helper | Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts. |
 | [`parts.tool_gate`](#partstool_gate) | code / wiring | Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call. |
@@ -88,6 +101,8 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.url_provenance`](#partsurl_provenance) | code / helper | Remembers which URLs the user typed, for a host that lets only those be fetched. |
 | [`parts.versioned_format`](#partsversioned_format) | code / wiring | A stored format with a version number: reads a stored value, runs the app's upgrade steps in order up to the current version, refuses a version newer than the app knows with a reason that says to update, keeps fields it does not know, and never loads partly. Repairs that belong to one version run after the check and are safe to run again. |
 | [`parts.versions`](#partsversions) | code / wiring | Saved versions of a text (snapshots): add one under retention rules (a kind of snapshot and how many of the newest to keep; published ones are kept for ever), restore an older one after saving the present state first, rename, and the line, word and display diffs between texts. Restoring may wait for an approval (a feature, off by default) that shows the version and is bound to the text it will replace. |
+| [`parts.view_state`](#partsview_state) | code / helper | State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the shape React and Ink take) that tells its listeners on every `set`, and the classing of a block of captured output as error, plan, assistant, tool or system from the prefixes the app gives. |
+| [`parts.view_text`](#partsview_text) | code / helper | Text a screen draws: a local timestamp ("today 09:35", "yesterday", "6 Oct 2026"), markdown stripped from a snippet, a clip at a word boundary, a search snippet around the first query word, query words marked as segments, the liveness label ("Thinking…", "Working… 42s") and a file name with a safe timestamp. |
 | [`parts.web_address`](#partsweb_address) | code / helper | Checks that a URL points to a public address. |
 | [`parts.web_html`](#partsweb_html) | code / helper | HTML as markdown, and the title of a page. |
 | [`parts.web_tools`](#partsweb_tools) | code / step | Web search and page fetch as two tools, with the address check on every redirect and size and type limits. |
@@ -136,6 +151,37 @@ const outcome = await job.done     // 'done' | 'stopped' | 'failed', with ms, us
 - **Interrupted:** `interrupted()` names a job that never ended; `clearInterrupted()` once told. Another open window's running job looks interrupted. The marker holds the label.
 - **Cost:** the difference of two spend readings, so jobs running together count each other's calls.
 - **Also:** `summarizeActivity`, `activityReport`, `typicalMs`, `usuallyText`, `checklistAt`, `stageSentence`, `elapsedText`, `recentResults`. Resuming work is not covered.
+
+## parts.advisor_surfaces
+
+The checks that keep an advisor suggestion inside the surface it names: a change may use only the scopes the surface declares, a value must fit the surface's schema (boolean, bounded number, enum, string), a path on the kernel list is never a surface (directory prefix, suffix or exact path; no regular expressions), and only listed keys of a core file are open. The registry, the kernel list and the allowed keys are the app's data.
+
+- **Import:** `@buildaharness/runtime`: `checkCapabilityGrant`, `checkSurfaceValue`, `isCoreKeyAllowed`, `isKernelPathIn`, `kernelOverlapsIn`, `findSurfaceIn`
+- **Types:** `SurfaceValueSchema`, `SurfaceLike`, `GrantCheck`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Every check answers ok or a reason; none throws.
+- **Limits:** No sending, collecting or storing: consent for sharing statistics, what is collected, its redaction and the send are other parts of an app and stay off until the user turns them on. The layer-flag registry and the kernel list are the app's data; a change to either is a kernel change.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `checkCapabilityGrant` | Ok when every needed scope is declared by the surface; otherwise the reason names the extra ones. | needed: array<string> | ok: boolean, reason?: string |
+| `checkSurfaceValue` | Ok when the value fits the surface's schema. | value: any | ok: boolean, reason?: string |
+| `isCoreKeyAllowed` | Whether a key of a core file is one of the open ones. | key: string | boolean |
+| `isKernelPathIn` | Whether a repository path is on the kernel list, optionally extended by a private list. | path: string, extra?: array<string> | boolean |
+| `kernelOverlapsIn` | The registry entries whose path is a kernel path; a sound registry has none. |  | array |
+| `findSurfaceIn` | The surface with an id, or nothing. | id: string | none |
+
+### Usage note
+
+```ts
+checkCapabilityGrant(surface, ['layer_flag'])      // { ok } or { ok: false, reason }
+checkSurfaceValue(surface, true)
+isKernelPathIn(KERNEL_PATHS, 'packages/app/src/tool-policy.ts')
+```
+
+- **Rule:** a change uses only the scopes its surface declares; a value fits the schema; a kernel path is never a surface; only listed core keys are open.
+- **Not here:** consent, what is collected, redaction and sending. Those are the app's and stay off until the user turns them on.
 
 ## parts.anchored_proposals
 
@@ -287,8 +333,8 @@ session.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerpr
 
 Approval bound to what was shown: an action is staged and previewed, and applied only against the fingerprint of that preview.
 
-- **Import:** `@buildaharness/runtime`: `createApprovals`, `memoryStore`, `fileStore`, `NotAppliedError`, `MAYBE_APPLIED_WARNING`
-- **Types:** `Shown`, `Pending`, `ActionKind`, `ApplyContext`, `PendingStore`, `ApproveResult`, `Approvals`
+- **Import:** `@buildaharness/runtime`: `createApprovals`, `memoryStore`, `fileStore`, `chatPendingCodec`, `NotAppliedError`, `MAYBE_APPLIED_WARNING`
+- **Types:** `Shown`, `Pending`, `ActionKind`, `ApplyContext`, `PendingStore`, `ApproveResult`, `Approvals`, `FileStoreOptions`, `ChatPendingCodecOptions`
 - **Model calls:** 0. **Approval:** built_in. **Effects:** irreversible; stores: pending actions; whatever the approved kind changes
 - **Ports it needs:** `store` (PendingStore, required): Keeps pending actions.; `fs` (FsBackend, optional): For fileStore.
 - **Failure:** reports. approve reports what happened; stage throws on an unknown kind or a bad payload. After outcome_unknown only a new approval runs it again. Statuses: `refused`, `unknown`, `in_progress`, `changed`, `invalid`, `not_applied`, `outcome_unknown`. Throws: `Error`.
@@ -306,7 +352,8 @@ Approval bound to what was shown: an action is staged and previewed, and applied
 | `createApprovals` | Drop old pending actions. | maxAgeMs: number | array |
 | `createApprovals` | Make an abandoned claimed action approvable again. | id: string | id: string, kind: string, payload?: any, basis?: any, shown: object, fingerprint: string, stagedAt?: string, origin?: "user" \| "untrusted" |
 | `memoryStore` | Pending actions in memory. |  | PendingStore |
-| `fileStore` | Pending actions as files. | dir: string | PendingStore |
+| `fileStore` | Pending actions as files. With decode and encode it reads and writes an older app's record shape; claim 'in_place' keeps `<id>.json` and holds the claim in this process (default: a `.claimed` rename). | dir: string, claim?: "rename" \| "in_place" | PendingStore |
+| `chatPendingCodec` | The decode and encode pair for Chat's `.pending-actions` records, byte for byte. Not yet used by an app. | formatVersion?: number |  |
 
 ### Usage note
 
@@ -485,10 +532,10 @@ meter.spentUsd(); meter.byType(); meter.unpricedModels()
 
 Makes a change, logs it first, and undoes it. Undo never overwrites an item that changed since.
 
-- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `undoKind`
-- **Types:** `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`
+- **Import:** `@buildaharness/runtime`: `createChangeLog`, `adapterLogStore`, `fileLogStore`, `chatUndoCodec`, `undoKind`
+- **Types:** `Subject`, `ChangeEntry`, `LogRecord`, `ChangeLogStore`, `ChangeLog`, `ChangePreview`, `ChangeResult`, `UndoPreview`, `UndoOutcome`, `UndoRefusal`, `FileLogOptions`, `ChatUndoCodecOptions`
 - **Model calls:** 0. **Approval:** caller. **Effects:** reversible; stores: the items of the subject; the log, which holds their prior content
-- **Ports it needs:** `subject` (Subject, required): What an item is; parts.file_changes has one for text files.; `store` (ChangeLogStore, required): Keeps the log.; `adapter` (MemoryAdapter, optional): For adapterLogStore.
+- **Ports it needs:** `subject` (Subject, required): What an item is; parts.file_changes has one for text files.; `store` (ChangeLogStore, required): Keeps the log.; `adapter` (MemoryAdapter, optional): For adapterLogStore.; `fs` (FsBackend, optional): For fileLogStore.
 - **Failure:** reports. Refusals and conflicts are results. Nothing is written if the change cannot be logged. record throws if it cannot store. Statuses: `partial`, `nothing`, `needs_confirmation`, `over_ceiling`, `failed`, `changed_since`, `not_found`, `already_undone`, `in_progress`, `unsettled`.
 - **Limits:** The subject is code. `confirmed` is only asked for above one item. One process.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
@@ -504,6 +551,8 @@ Makes a change, logs it first, and undoes it. Undo never overwrites an item that
 | `createChangeLog` | Records, newest first. |  | array |
 | `createChangeLog` | The newest record that can be undone. |  | actionId?: string, kind?: string, label?: string, at?: string, status?: string, entries?: array<object>, notUndoable?: array<object> |
 | `adapterLogStore` | The log over a memory adapter. | prefix: string, retain: number | ChangeLogStore |
+| `fileLogStore` | The log as one JSON file per record, newest kept; encode and decode give it another shape. | dir: string, retain: number | ChangeLogStore |
+| `chatUndoCodec` | The decode and encode pair for Chat's `.undo-log` entries, byte for byte. Not yet used by an app. | formatVersion?: number |  |
 | `undoKind` | Undo as an approved action; payload {actionId}. |  | ActionKind |
 
 ### Usage note
@@ -1113,13 +1162,13 @@ const input = await documentModelInput(folder, documents[0]!)   // { ok: true, t
 
 ## parts.fact_memory
 
-The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage. The app supplies the store, the clock and what a fact is made of.
+The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off).
 
-- **Import:** `@buildaharness/runtime`: `MEMORY_WRITE_MODES`, `DEFAULT_MEMORY_WRITE_MODE`, `factLine`, `isUnconfirmed`, `isNearDuplicateText`, `withoutBlankKey`, `sameKeyAs`, `admitCandidate`, `excludeInjectedBlock`, `resolveWriteRoute`, `resolveMemoryWriteMode`, `renderFactsBlock`, `planSupersession`, `appendAuditEntries`, `checkUndoable`, `undoGroupMembers`, `withholdForgotten`, `commitDurable`, `mergeFacts`, `mergeTurnFacts`, `sameFact`, `factId`, `DigestStore`, `callDigest`, `writeDigest`, `conversationDigestId`, `endConversation`, `executeRecallTool`, `recallPointerBlock`, `storeDigestReader`, `RECALL_MEMORY_TOOL`, `FactMemoryReviewer`, `FactReviewTrigger`, `digestSystemPrompt`, `InMemoryDigestReader`, `EPISODIC_KEY_PREFIX`, `EPISODIC_INDEX_KEY`, `EPISODIC_CONVERSATION_PREFIX`, `DEFAULT_RETENTION_DAYS`, `DIGEST_SYSTEM_MARKER`, `DEFAULT_FACT_CATEGORIES`, `RECALL_TOOLS`, `RECALL_INDEX_LIMIT`, `RECALL_POINTER_LINE`, `DEFAULT_REVIEW_EVERY`, `MAX_REVIEW_OPS`, `proposeMemoryOps`, `verifyMemoryOps`, `buildUserDigest`
-- **Types:** `MemoryFactShape`, `FactStorePort`, `AdmitDecision`, `RenderedFacts`, `RenderOptions`, `SupersessionInput`, `AuditEntryOf`, `AuditDraftOf`, `SessionDigest`, `DigestReader`, `ReviewOp`, `VerifiedReviewOp`, `ReviewerMemoryPort`
+- **Import:** `@buildaharness/runtime`: `MEMORY_WRITE_MODES`, `DEFAULT_MEMORY_WRITE_MODE`, `factLine`, `isUnconfirmed`, `isNearDuplicateText`, `withoutBlankKey`, `sameKeyAs`, `admitCandidate`, `excludeInjectedBlock`, `resolveWriteRoute`, `resolveMemoryWriteMode`, `renderFactsBlock`, `planSupersession`, `appendAuditEntries`, `checkUndoable`, `undoGroupMembers`, `withholdForgotten`, `commitDurable`, `mergeFacts`, `mergeTurnFacts`, `sameFact`, `factId`, `DigestStore`, `callDigest`, `writeDigest`, `conversationDigestId`, `endConversation`, `executeRecallTool`, `recallPointerBlock`, `storeDigestReader`, `RECALL_MEMORY_TOOL`, `FactMemoryReviewer`, `FactReviewTrigger`, `digestSystemPrompt`, `InMemoryDigestReader`, `EPISODIC_KEY_PREFIX`, `EPISODIC_INDEX_KEY`, `EPISODIC_CONVERSATION_PREFIX`, `DEFAULT_RETENTION_DAYS`, `DIGEST_SYSTEM_MARKER`, `DEFAULT_FACT_CATEGORIES`, `RECALL_TOOLS`, `RECALL_INDEX_LIMIT`, `RECALL_POINTER_LINE`, `DEFAULT_REVIEW_EVERY`, `MAX_REVIEW_OPS`, `proposeMemoryOps`, `verifyMemoryOps`, `buildUserDigest`, `proposeConsolidationOps`, `findArchiveCandidates`, `CONSOLIDATION_SYSTEM_PROMPT`, `DEFAULT_MEMORY_RETENTION_DAYS`, `MAX_CONSOLIDATION_PROPOSALS`, `MAX_PROPOSAL_TEXT`
+- **Types:** `MemoryFactShape`, `FactStorePort`, `AdmitDecision`, `RenderedFacts`, `RenderOptions`, `SupersessionInput`, `AuditEntryOf`, `AuditDraftOf`, `SessionDigest`, `DigestReader`, `ReviewOp`, `VerifiedReviewOp`, `ReviewerMemoryPort`, `ProposalKind`, `ConsolidationProposal`, `ConsolidationState`, `RawProposal`, `ConsolidationInput`
 - **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the app's fact lists, through its store
 - **Failure:** reports. The rules do not throw for a fact of the right shape; a missing judgement fails closed (session, not durable). commitDurable throws what the store throws. Throws: `Error`.
-- **Limits:** Layers 1 to 3: no extraction of facts from a turn, no consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.
+- **Limits:** Layers 1 to 4: no extraction of facts from a turn, no applying of a consolidation proposal (the app's durable writer does that), and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -1133,6 +1182,8 @@ The rules of a memory of facts about the user, without the storage: the write ga
 | `executeRecallTool` | The read-only recall tool over the digests: with no id an index of the newest, with an id that digest. Everything recalled is wrapped as untrusted context, and a bad id or a failing reader comes back as an error text, never a throw. | input: any | string |
 | `proposeMemoryOps` | One bounded model call over the user's own messages of a session (the injected memory block removed) that proposes what to remember or retire because of what held across turns. Nothing from the assistant's replies is a claim, a single one-off request is not a preference, and a failed call proposes nothing. | transcript: array<object>, injectedBlock: string, existingFacts: array<object>, digests?: array<string> | array |
 | `verifyMemoryOps` | One bounded model call that checks each proposed entry against what the user actually said: supported, no broader than they stated, not a one-off turned into a rule. A failed call leaves the entries unchecked. | ops: array, transcript: array, injectedBlock: string, existingFacts: array | array |
+| `proposeConsolidationOps` | One bounded model call over the stored facts (each with a ref, text, source and usage counters), the changes since the last pass and the budget; proposes merges (two or more facts that overlap), supersessions (obsolete facts replaced in meaning by another) and tightenings (one fact, fewer words). A proposal that names an unknown or reused ref, or has the wrong shape for its kind, is dropped on its own; at most 50 come back. Nothing is written. A failed or unusable call gives undefined, so the caller changes nothing and retries next time. | facts: array<object>, recentChanges: array<object>, budget: object, model?: string | array |
+| `findArchiveCandidates` | The facts to propose archiving: live ones whose last injection (else the time they were stated) is older than the retention window. Reads timestamps only, never text; "injected" means it was in a prompt, which is weaker than used. | facts: array<object>, nowMs: number, windowDays: number | array |
 | `commitDurable` | The one way the durable list changes: replace it and record the change. | durableKey: string, next: array, drafts: array<object> |  |
 
 ### Usage note
@@ -1324,6 +1375,37 @@ const result = await runFirstRun(
 - **Effects:** `save` is called once with the patch, only on `saved`. Nothing else is written. Whether to run at all (already configured, not interactive) is the caller's decision.
 - **Failure:** a throwing port throws.
 
+## parts.gesture_log
+
+State for a touch layout, as plain values: where a dragged sheet settles (closed, half, full), what a horizontal swipe does (archive, later, or nothing under a threshold), a swipe log that undoes the latest swipe, and an approve, edit and skip queue that holds the current item while it is edited.
+
+- **Import:** `@buildaharness/runtime`: `settleSheet`, `swipeOutcome`, `emptySwipeLog`, `applySwipe`, `undoSwipe`, `startTodoFlow`, `currentTodo`, `stepTodoFlow`, `SWIPE_THRESHOLD`
+- **Types:** `SheetState`, `SwipeAction`, `SwipeRecord`, `SwipeLog`, `TodoFlowItem`, `TodoFlow`, `TodoFlowStep`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Cannot fail on typed input; a step on an empty queue changes nothing.
+- **Limits:** Reversing a swipe at the provider is the caller's; the log only says what to reverse. Touch handling itself is the screen's.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `settleSheet` | Where a sheet settles, from the covered fraction (0 to 1) and the release velocity (positive upward). | fraction: number, velocity?: number | string |
+| `swipeOutcome` | The action of a horizontal drag: right archives, left sets aside, a short drag nothing. | dx: number, threshold?: number | string |
+| `applySwipe` | The log with a swipe added; the undone list is cleared. | log: object, rec: object | done: array<object>, undone: array<object> |
+| `undoSwipe` | The log without the latest swipe, and that swipe for the caller to reverse. | log: object | log: object, undone?: object |
+| `startTodoFlow` | A queue of items to approve, edit or skip. | queue: array<object> | queue: array<object>, approved: array<string>, skipped: array<string>, editing?: string |
+| `stepTodoFlow` | The queue after approve, edit, skip or done-edit; approve and skip move on, edit holds the current item. | f: object, step: "approve" \| "edit" \| "skip" \| "done-edit" | queue: array<object>, approved: array<string>, skipped: array<string>, editing?: string |
+
+### Usage note
+
+```ts
+settleSheet(fractionCovered, velocity)        // 'closed' | 'half' | 'full'
+swipeOutcome(dx)                              // 'archive' (right) | 'later' (left) | null under 80 px
+const { log: next, undone } = undoSwipe(log)  // reverse `undone` at the provider
+stepTodoFlow(startTodoFlow(queue), 'approve') // 'edit' holds the item until 'done-edit'
+```
+
+- **Effects:** none; every function returns a new value. Reversing a swipe is the caller's.
+
 ## parts.git_exclude
 
 Keeps an app's own folders out of a workspace's git repository.
@@ -1339,14 +1421,14 @@ Keeps an app's own folders out of a workspace's git repository.
 
 ## parts.goal_tree
 
-Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; the app supplies the judgement of a message's scope and urgency.
+Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; a classifier judges a message's scope and urgency in one model call (an unusable answer queues the message instead of switching tasks, and a correction to the task in flight is always immediate), and its answer is what the steering function takes; when a goal is done, or a turn ends, one model call proposes up to three next steps, each with a confidence that decides whether it is kept, asked about or only shown, built from a bounded summary of the earlier conversation, the steps taken and every other goal. Whether suggestions are on is the app's flag.
 
-- **Import:** `@buildaharness/runtime`: `getActiveThread`, `tasksForGoal`, `readyThreads`, `mintConcurrentReadyThread`, `abandonThread`, `addThreadSuggestions`, `selectActiveThread`, `forceActivateThread`, `focusThread`, `startThread`, `syncThreadFromTaskGraph`, `classifyThreadVisibility`, `summarizeGoalTasks`, `goalThreadView`, `goalGraphView`, `createGoalTreeStore`, `matchGoalIdentity`, `chooseGoalForMessage`, `reconcileSteering`, `GOAL_MATCH_PROMPT`
-- **Types:** `GoalStatus`, `GoalSiblingRelation`, `GoalMode`, `GoalTaskStatus`, `GoalTask`, `GoalSuggestion`, `GoalThreadBase`, `GoalGraphBase`, `NewGoalThreadInit`, `SchedulerSelection`, `TaskGraphTask`, `GoalThreadVisibility`, `GoalTaskSummary`, `GoalThreadView`, `GoalGraphView`, `GoalTreeStoreOptions`, `GoalTreeStore`, `GoalCandidate`, `GoalIdentityMatchResult`, `SteeringScope`, `SteeringUrgency`, `SteeringDecision`
-- **Model calls:** 0, or 1 for each goal match. **Approval:** none. **Effects:** reversible; stores: one goal record per session in memory and, optionally, a file
+- **Import:** `@buildaharness/runtime`: `getActiveThread`, `tasksForGoal`, `readyThreads`, `mintConcurrentReadyThread`, `abandonThread`, `addThreadSuggestions`, `selectActiveThread`, `forceActivateThread`, `focusThread`, `startThread`, `syncThreadFromTaskGraph`, `classifyThreadVisibility`, `summarizeGoalTasks`, `goalThreadView`, `goalGraphView`, `createGoalTreeStore`, `matchGoalIdentity`, `chooseGoalForMessage`, `reconcileSteering`, `GOAL_MATCH_PROMPT`, `classifyScopeUrgency`, `FAIL_SAFE_CLASSIFICATION`, `proposeGoalNextSteps`, `proposeTurnNextSteps`, `classifySuggestionPromotion`, `suggestionLanguage`, `summarizeNextStepConversation`, `summarizeNextStepGoals`, `summarizeNextStepSources`, `buildNextStepContext`
+- **Types:** `GoalStatus`, `GoalSiblingRelation`, `GoalMode`, `GoalTaskStatus`, `GoalTask`, `GoalSuggestion`, `GoalThreadBase`, `GoalGraphBase`, `NewGoalThreadInit`, `SchedulerSelection`, `TaskGraphTask`, `GoalThreadVisibility`, `GoalTaskSummary`, `GoalThreadView`, `GoalGraphView`, `GoalTreeStoreOptions`, `GoalTreeStore`, `GoalCandidate`, `GoalIdentityMatchResult`, `SteeringScope`, `SteeringUrgency`, `SteeringDecision`, `ScopeRelation`, `Urgency`, `ScopeUrgencyClassification`, `ScopeUrgencyContext`, `NextStepContext`, `NextStepGoalRecord`, `NextStepSource`, `NextStepThread`, `NextStepDeps`, `SuggestionConfidence`, `SuggestionPromotion`, `NextStepSuggestion`, `SuggestedNextStepNode`
+- **Model calls:** 0, or 1 for each goal match, steering classification or next-step proposal. **Approval:** none. **Effects:** reversible; stores: one goal record per session in memory and, optionally, a file
 - **Ports it needs:** `memory` (MemoryAdapter, required): Where each session's record is kept.; `llmClient` (ILLMClient, required): The model that matches a message to a goal.
 - **Failure:** reports. The scheduler, view and reconcile functions return a new record and do not throw on a well-formed one. A failed goal match, an unknown id and an ambiguous answer all mean no match. A failed file write is logged and the memory record is still written. Statuses: `no match`. Throws: `Error`.
-- **Limits:** Judging a message's scope and urgency, next-step proposals and the plan record are the app's. Time and ids come from Date and crypto.randomUUID, so a test fixes them. One writer at a time per session: no lock.
+- **Limits:** The plan record is the app's, and so is the flag for suggestions. Time and ids come from Date and crypto.randomUUID, so a test fixes them. One writer at a time per session: no lock.
 - **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
 
 | Operation | What it does | Input | Output |
@@ -1365,6 +1447,15 @@ Goals kept as threads with a status, a mode, tasks and links to their siblings, 
 | `goalGraphView` | A read-only view of the record: each thread with its visibility bucket (suggested, done, fresh, carried over), task counts and suggestions; the empty view for none. | record?: object | GoalGraphView |
 | `reconcileSteering` | What a message that arrives mid-task does to the goals, given its scope and urgency: note it in the running turn, run it later, make a new goal (with focus at once when urgent and eligible), or cancel the current one. | record: object, message: string, scope: "SAME_TASK" \| "SAME_GOAL_NEW_TASK" \| "NEW_GOAL" \| "CANCEL_CURRENT", urgency: "IMMEDIATE" \| "DEFERRED" | to: "note" \| "later", record?: object, cancelCurrent?: boolean |
 | `matchGoalIdentity` | Whether a message continues one of the candidate goals. One model call, only when there is a candidate. | message: string, candidates: array<object>, model?: string, system?: string | matchedGoalId: string,null, ambiguous: boolean |
+| `classifyScopeUrgency` | Judges a message that arrives mid-task along two axes: how it relates to the task in flight (same task, new task under the same goal, new goal, cancel) and how urgent it is. One model call. A correction to the task in flight is always immediate; an unusable answer or an unknown value gives same-goal new task, deferred, so the message is queued instead of switching tasks. The answer is what reconcileSteering takes. | message: string, currentGoalDescription: string,null, model?: string | scopeRelation: "SAME_TASK" \| "SAME_GOAL_NEW_TASK" \| "NEW_GOAL" \| "CANCEL_CURRENT", urgency: "IMMEDIATE" \| "DEFERRED" |
+| `proposeGoalNextSteps` | Up to three next steps for a goal that is DONE, with the bigger picture when given; each has a confidence that decides its promotion (high kept, medium asked about, low only shown). No call when suggestions are off or the thread is not DONE; a failed call gives an empty list. | thread: object, enabled: boolean, model?: string, bigPicture?: object | array |
+| `proposeTurnNextSteps` | Up to three options shown under a reply, each a message the user could send as it is, most confident first; nothing is kept past the turn. No call when suggestions are off or the request or reply is empty. | turn: object, enabled: boolean, model?: string, bigPicture?: object | array |
+| `classifySuggestionPromotion` | The promotion for a confidence: high auto, medium pending confirmation, low session only. | confidence: "high" \| "medium" \| "low" | string |
+| `suggestionLanguage` | The language the suggestions are written in: English is named when the user's own text has at least two common English words, otherwise the language of the user's messages. | userTexts: array<string> | string |
+| `summarizeNextStepConversation` | The last eight user and assistant messages, oldest first, each cut to 500 characters; tool and empty messages are skipped and the exchange being suggested for is dropped. | transcript: array<object>, currentExchange?: object | array |
+| `summarizeNextStepGoals` | Every goal thread but the abandoned ones with its tasks (cancelled left out), the focus thread and unfinished ones first, at most eight goals; other goals carry up to three of the next steps already proposed for them. | record: object, focusThreadId?: string | array |
+| `summarizeNextStepSources` | The files read and searches made while producing a reply, as "tool path" lines, at most twelve. | sources?: array<object> | array |
+| `buildNextStepContext` | The bigger picture for a proposal: bounded conversation, goals and steps, each left out when empty. | transcript?: array<object>, currentExchange?: object, goalGraph?: object, focusThreadId?: string, sources?: array<object> | conversation?: array<object>, goals?: array, stepsThisTurn?: array<string> |
 | `chooseGoalForMessage` | Which goal a message belongs to: a match gives that thread focus, no match or an ambiguous one starts a new thread, no open thread means no model call. Returns the thread and the record to save (none when nothing changed). | record: object, message: string | threadId?: string, record?: object |
 | `createGoalTreeStore` | The record of each session kept in memory and, optionally, as a file (the file wins on load; a corrupt file is logged and ignored); an older kind of state is migrated once. | logPrefix?: string, noun?: string | GoalTreeStore |
 | `createGoalTreeStore` | A session's record, or null. | sessionId: string | none |
@@ -1384,11 +1475,12 @@ const view = goalGraphView(record)                    // read-only: visibility b
 - **What it holds:** a record with `threads` (each: id, status READY / ACTIVE / BLOCKED / PAUSED / DONE / ABANDONED, mode, tasks, sibling links, `successCriteria`, optional next-step suggestions) and a focus pointer `activeThreadId`. The app's own record type is the type parameter: the functions need only `GoalThreadBase` and `GoalGraphBase`, and `makeThread(init)` builds the app's thread (`NewGoalThread`; the key order it uses is the stored file's).
 - **Scheduler:** `selectActiveThread` (a thread that has focus keeps it, else the READY thread that has waited longest), `forceActivateThread`, `focusThread` (the user's switch: READY, PAUSED or drafting threads only), `startThread` (a new goal takes focus; the old one is paused as a concurrent sibling), `syncThreadFromTaskGraph` (task statuses back onto a thread by id; DONE when every counted task is COMPLETE). These are the only writers of the pointer. At most one thread is ACTIVE.
 - **Other writes:** `mintConcurrentReadyThread` (a drafting READY thread, never given focus), `abandonThread`, `addThreadSuggestions`.
-- **Steering:** `reconcileSteering(record, message, scope, urgency, makeThread)` says what a mid-task message does. Classifying the message (scope and urgency) is the app's judgement.
+- **Steering:** `reconcileSteering(record, message, scope, urgency, makeThread)` says what a mid-task message does. `classifyScopeUrgency(message, { currentGoalDescription }, llm)` (`scope-urgency.ts`) judges the message in one call and returns what `reconcileSteering` takes: a correction to the task in flight (`SAME_TASK`) is always `IMMEDIATE`, and an unusable answer gives `FAIL_SAFE_CLASSIFICATION` (`SAME_GOAL_NEW_TASK`, `DEFERRED`), which queues the message instead of switching tasks.
+- **Next steps:** `proposeGoalNextSteps(thread, llm, enabled, model, onUsage, bigPicture, deps)` (`goal-next-step.ts`) proposes up to three steps for a DONE thread, each with a confidence that maps to a promotion (`high` auto, `medium` pending confirmation, `low` session only); `proposeTurnNextSteps` does the same at the end of a turn, ordered most confident first and never persisted. With `enabled` false, or a thread not DONE, no call is made; a failed call gives an empty list. `buildNextStepContext({ transcript, currentExchange, goalGraph, focusThreadId, sources })` builds the bounded bigger picture (last 8 messages, 8 goals, 8 tasks each, 12 steps). The goal record and sources are read structurally, so the app's types pass in; `deps` fixes the clock and ids.
 - **Matching:** `matchGoalIdentity` (one model call; no match on a failure, an unknown id or an ambiguous answer) and `chooseGoalForMessage` (match focuses, no match starts a thread, no open thread means no call). `GOAL_MATCH_PROMPT` is the default question.
 - **Store:** `createGoalTreeStore` keeps the record in memory and optionally as a file (the file wins on load; a corrupt file is logged and ignored); `migrateLegacy` builds a record from older state once.
 - **Effects:** the store writes memory and the file; everything else returns a new record and writes nothing. Time and ids come from `Date` and `crypto.randomUUID`.
-- **Not covered:** the scope and urgency judgement, next-step proposals, the plan record, and any screen.
+- **Not covered:** the plan record, the flag that switches suggestions on, and any screen.
 
 ## parts.harness_turn
 
@@ -1647,6 +1739,39 @@ Records of one kind kept as JSON files in a folder, by key: each written through
 
 `createKeyedRecordStore({ backend, dir, suffix, validate?, upgrade?, versionField? })` keeps one JSON file per key, `<dir>/<safeFileStem(key)><suffix>`. `put` makes the folder and writes through a temporary file and a rename (`atomicWriteText`; a plain write when the backend cannot rename), indented two spaces with no trailing newline. `get` returns `ok`, `missing` or `corrupt` (`invalid`: parsed but `validate` said no; `unreadable`: could not be read, is not JSON, or `upgrade`/`validate` threw); a corrupt file is never rewritten or deleted, so a hand edit can be mended. `upgrade(value, version)` runs before `validate`, with the value of `versionField` when one is set; reading does not rewrite the file. `list()` reads every file with the suffix. `safeFileStem` keeps a safe id and gives one that needed rewriting a hash of the original, so two ids never share a file. One writer per key: there is no lock.
 
+## parts.list_view
+
+A list a screen draws, over any item type: rows with group headers, the window of rows to draw for a scroll position, the scroll that keeps a row in view, keyboard movement that skips headers, and the keys of a shift-selected range.
+
+- **Import:** `@buildaharness/runtime`: `groupListRows`, `dayKey`, `todayOrEarlier`, `windowRange`, `scrollToRow`, `itemIndices`, `nextActive`, `rangeKeys`
+- **Types:** `ListRow`, `WindowRange`, `NavKey`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Cannot fail on typed input; an empty list gives no active row.
+- **Limits:** Sorting, threading and what a row shows are the app's; this is the row list and how it moves.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `groupListRows` | Rows for the items in order, with a header row before each new group. |  | array |
+| `todayOrEarlier` | "Today" for a date on or after the day of `now`, else "Earlier". | iso: string | string |
+| `windowRange` | The rows to draw for a scroll position: the visible ones plus an overscan. | scrollTop: number, viewport: number, rowHeight: number, total: number, overscan?: number | start: number, end: number |
+| `scrollToRow` | The scroll position that shows a row with the least movement. | scrollTop: number, viewport: number, rowHeight: number, index: number | number |
+| `itemIndices` | The indexes of the item rows. |  | array |
+| `nextActive` | The next active row for ArrowDown, ArrowUp, Home or End, skipping headers. | active?: number, key: "ArrowDown" \| "ArrowUp" \| "Home" \| "End" | number |
+| `rangeKeys` | The keys of the item rows between two row indexes, in either order. | a: number, b: number | array |
+
+### Usage note
+
+```ts
+const rows = groupListRows(items, (i) => todayOrEarlier(i.date, now), (i) => i.id)
+const { start, end } = windowRange(scrollTop, viewportHeight, rowHeight, rows.length)
+const next = nextActive(rows, active, 'ArrowDown')      // skips header rows
+const ids = rangeKeys(rows, anchor, active, (item) => item.id)
+```
+
+- **Generic:** over any item type; a header row is part of the row sequence, so a window counts it. `scrollToRow` gives the scroll that shows a row with the least movement.
+- **Effects:** none.
+
 ## parts.log_redaction
 
 Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group).
@@ -1708,6 +1833,68 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
+## parts.mail_draft
+
+Reply drafting with marked gaps and a facts check: a reply in the owner's voice that states only facts from the thread, memory or what the owner said, with a marked gap (the shared gap marker) where it lacks one. The thread is the only source for the facts check, which runs by default only for a draft the model reports as stating a date, price or commitment, is behind the spend cap, and marks claims the thread does not back with the shared unverified mark; a check that could not run says so. The article model and the claim check are ports. Saved to Drafts, never sent.
+
+- **Import:** `@buildaharness/runtime/mail`: `draftReplyWith`, `saveReplyDraftOf`, `replyRecipients`, `replySubject`, `unverifiedSpan`, `draftThreadSources`, `DRAFT_SYSTEM_PROMPT`
+- **Types:** `DraftPorts`, `DraftReplyInputOf`, `DraftResultOf`, `EmailReplyDraftOf`, `DraftModel`, `DraftFlag`, `FactsRun`, `DraftThreadSource`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: a draft in the provider's Drafts folder, only when saved; network: the model behind the model function
+- **Ports it needs:** `ports` (DraftPorts, required): The record the draft is kept in and the facts check; the model is a text function in the input.
+- **Failure:** reports. Returns ok false with a reason when there is no thread, the thread is excluded, or the answer cannot be read.
+- **Limits:** The text still carries marks until the owner clears them: the send path refuses a gap or an unverified mark.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `draftReplyWith` | Write the draft and run the facts check when it is due. |  | DraftResultOf |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_junk
+
+Layered junk judgement. Exact signals first, with no model: senders and domains that fill the owner's Junk folder and that the owner never wrote to, and senders whose mail the owner kept. Then the sender profile (person, business, newsletter, notification, cold outreach, suspicious, unknown: only the deceptive kinds can be spam) and one model call per sender for the rest, shown a few of the owner's own examples. Then guards that only ever lower a verdict: mail from anyone the owner wrote to is never spam, and a thread with no triage record, or one that needs a reply, is never spam. Doubt is unsure, and unsure leaves the mail where it is. Learning counts only mail the privacy gate lets a model read.
+
+- **Import:** `@buildaharness/runtime/mail`: `classifyJunk`, `learnJunkSignals`, `exactJunkVerdict`, `overrideJunk`, `parseJunkAnswer`, `newestInboundSender`, `InMemoryJunkStore`, `JUNK_SYSTEM_PROMPT`, `buildSenderProfiles`, `classifySenders`, `setSenderKind`, `parseSenderAnswer`, `InMemorySenderStore`, `SENDER_SYSTEM_PROMPT`, `SPAM_KINDS`, `SENDER_KIND_LABEL`
+- **Types:** `JunkVerdict`, `JunkStore`, `JunkSignals`, `JunkModel`, `ClassifyJunkOptions`, `ClassifyJunkResult`, `SenderProfile`, `SenderRecord`, `SenderStore`, `SenderKind`, `SenderModel`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the verdict and sender records in the stores given; network: the model behind the model function
+- **Ports it needs:** `o` (ClassifyJunkOptions, required): The account, the signals, the stores and the model function (text in, text out).
+- **Failure:** reports. A thread with no usable answer keeps no verdict, which leaves it in the inbox; a failed call is counted.
+- **Limits:** It only judges: moving mail to Junk is a separate, previewed decision (the mail change part), never done here. A verdict the owner set by hand is never changed.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `classifyJunk` | Judge threads: learned signals, sender profiles, then the model, then the guards. |  | ClassifyJunkResult |
+| `learnJunkSignals` | Count the owner's own history into exact signals; structure only, no model. |  | JunkSignals |
+| `classifySenders` | Settle what kind of sender each address is: structure first, one model look per sender it cannot place. |  | ClassifySendersResult |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
 ## parts.mail_providers
 
 The three mail backends behind the one provider interface: Gmail and Microsoft Graph over a fetch-like network port and a token source, and IMAP over a transport port, with their pure protocol helpers (MIME header and body coding, IMAP wire parsing, provider presets). Credentials never enter the part: the token source and the transport are ports the host writes over its secret store and its sockets.
@@ -1725,6 +1912,68 @@ The three mail backends behind the one provider interface: Gmail and Microsoft G
 | `createGmailProvider` | The Gmail provider for an account, over the Gmail REST API. |  | EmailProvider |
 | `createGraphProvider` | The Microsoft Graph provider (Outlook mail) for an account. |  | EmailProvider |
 | `createImapProvider` | The IMAP provider for an account, over a transport that runs raw commands. |  | EmailProvider |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_read_tools
+
+The read-only mail tools a chat model may call: search, read a thread, list folders, summarise, list the to-do items, count with grouping, and catch up. Each runs behind the host's read-only gate before it does anything, reads mail only through the privacy gate (excluded mail contributes a count, never text), wraps what it returns as outside text, and reports whether mail text reached the result so the turn can be marked untrusted. The gate, the search and the context chips are ports.
+
+- **Import:** `@buildaharness/runtime/mail`: `runMailReadTool`, `isMailReadTool`, `MAIL_READ_TOOL_NAMES`, `MAIL_SUMMARISE_SYSTEM_PROMPT`, `SEARCH_SCOPES`
+- **Types:** `MailReadPorts`, `MailReadToolDeps`, `MailToolResult`, `MailToolCitation`, `MailSummariser`, `ReadToolGate`, `SearchScope`
+- **Model calls:** 0. **Approval:** none. **Effects:** read; network: the model behind the summariser
+- **Ports it needs:** `ports` (MailReadPorts, required): The read-only gate and the search, written by the host.
+- **Failure:** reports. A refused gate or an unknown tool returns ok false with the reason and reads nothing.
+- **Outside text:** [{"field":"text","wrapped":true}]
+- **Limits:** Mail text in a result is wrapped; thread subjects and reasons are written from mail. No tool here changes mail.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `runMailReadTool` | Run one read-only tool call behind the gate. | name: string | text?: string |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_rules
+
+Filing rules: learned from how mail is already filed (senders, domains and list ids that fill a folder), or described in plain words and judged by a model, or stated by the owner. A rule starts proposed and acts only after the owner approves it; two corrections pause it. Matching exact rules runs in code; described ones in one model call. A host gate has the last word after every match: mail that may need action is left where it is. Applying a rule goes through the host's organising path, so it is not in this part.
+
+- **Import:** `@buildaharness/runtime/mail`: `RuleStore`, `learnExactRules`, `proposeDescribedRules`, `proposeRules`, `proposeUserStatedRule`, `approveRule`, `pauseRule`, `rejectRule`, `describeRule`, `matchActiveRules`, `exactMatch`, `recordUserMove`, `markFiledNeedsAction`, `RULE_PROPOSE_SYSTEM_PROMPT`, `RULE_JUDGE_SYSTEM_PROMPT`
+- **Types:** `RuleModel`, `RuleGate`, `GateReason`, `GateVerdict`, `RuleMatchDeps`, `RuleMatches`, `RuleLeak`, `FilingRecord`, `RuleCorrection`
+- **Model calls:** 0. **Approval:** built_in. **Effects:** reversible; stores: the rule store given; network: the model behind the model function
+- **Ports it needs:** `d` (RuleMatchDeps, required): The gate that decides, from records, whether mail may be touched by a rule, and a model function (text in, text out) for described rules.
+- **Failure:** reports. A failed or unreadable model answer proposes or matches nothing.
+- **Limits:** Only the owner's decisions change a rule's state. The store is in memory; the host keeps it where it wants.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `matchActiveRules` | Which messages the active rules match, behind the gate. |  | RuleMatches |
+| `learnExactRules` | Propose exact rules from a sample of filed mail; nothing is stored. |  | FilingRule |
 
 ### Usage note
 
@@ -1796,6 +2045,66 @@ The threads of a mailbox as items a judgement can read, behind the privacy gate:
 | `senderExcluded` | Is a sender excluded, by address or @domain? | excludedSenders: array<string>, sender: string | boolean |
 | `folderExcluded` | Is a folder excluded, by id or name? | excludedFolders: array<string>, folder: string | boolean |
 | `loadMailPrivacy` | The privacy settings of an account; off when never set. | accountId: string | MailPrivacy |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_todo
+
+The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or "not urgent" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model.
+
+- **Import:** `@buildaharness/runtime/mail`: `buildTodoList`, `scoreTriage`, `groupFor`, `recordCorrection`, `sortTodo`, `groupTodo`, `TODO_GROUPS`, `TODO_GROUP_LABEL`, `replyItemId`, `waitingItemId`
+- **Types:** `TodoInputs`, `ScoredTodo`, `TodoCorrection`, `TodoGroup`, `Scores`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** reports. Does not fail; a record whose thread is missing is left out.
+- **Limits:** The item ids (todo:reply:<thread>, todo:wait:<thread>) are stored by hosts; they stay as they are.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `buildTodoList` | Build the list; deterministic for the same inputs. |  | ScoredTodo |
+
+### Usage note
+
+```ts
+import { mailSourceOf, mailThreadSource, mailWriterOf, createMemoryMailbox } from '@buildaharness/runtime/mail'
+const source = mailThreadSource(mailSourceOf(provider))          // ItemSource<Thread>: lists only what the privacy gate lets a model read
+const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: false }))   // refuses a switched-off action before the server
+```
+
+- **One interface:** `EmailProvider` is what every backend implements. `MailSource` is its read side, `MailWriter` its write side, so a part that only reads is given nothing that changes mail.
+- **Privacy gate:** off until the owner switches the account on; folders, senders and `@domain`s can be excluded. A thread with one refused message is not listed and not returned by id.
+- **Switches:** move, label, star, mark read and draft are on; send and permanent delete are off. Read on every call, so a change takes effect at once.
+- **`ItemSource<I>`:** `id`, `list`, `get`, optional `changes`; `documentItemSource(folder)` is the folder's. `createMemoryMailbox` is an in-memory provider for tests.
+- A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
+
+## parts.mail_triage
+
+Mail triage: one batched model call per set of new threads gives each thread a record (category, needs-reply, priority, urgency, who the owner waits on, a stated deadline, one sentence of reason), and the catch-up review runs it over a review window, resumable and cancellable, then lists what needs a response. All mail text reaches the model through the privacy gate and wrapped as outside text, with structural flags (sender or reply-to mismatch, link mismatch, delimiter tags, oversize). A record the owner corrected is never overwritten; a failed call leaves every record alone.
+
+- **Import:** `@buildaharness/runtime/mail`: `triageThreads`, `parseTriageAnswer`, `overrideTriage`, `triageRecords`, `InMemoryTriageStore`, `TRIAGE_SYSTEM_PROMPT`, `runCatchUp`, `estimateCatchUp`, `threadsToReview`, `needsResponse`, `catchUpParts`, `catchUpSummary`, `buildMailModelInput`, `structuralMailFlags`, `assessMail`, `MAIL_UNTRUSTED_PROMPT`
+- **Types:** `TriageModel`, `TriageStore`, `TriageThread`, `TriageOptions`, `TriageRunResult`, `CatchUpDeps`, `CatchUpResult`, `ReviewCache`, `MailFlag`
+- **Model calls:** 0. **Approval:** none. **Effects:** reversible; stores: the triage records in the store given; network: the model behind the model function
+- **Ports it needs:** `opts` (TriageOptions, required): The account, the model function (text in, text out, on the cheaper automatic model; the part never sees a client) and the record store.
+- **Failure:** reports. A failed or unparseable model call leaves the records alone and is counted in failedCalls; a thread the model may not read is skipped and named.
+- **Limits:** The one-sentence reasons and the thread subjects are written from mail: wrap them before another model reads them. Records are in the store the host gives; the part keeps none.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `triageThreads` | Triage a set of threads with one batched model call per batch. |  | TriageRunResult |
+| `runCatchUp` | Review every thread of a window that has no record yet, then say what needs a response. |  | CatchUpResult |
 
 ### Usage note
 
@@ -1919,6 +2228,23 @@ Resolves host names with the operating system's resolver.
 | Operation | What it does | Input | Output |
 |---|---|---|---|
 | `nodeResolver` | The resolver. |  | AddressResolver |
+
+## parts.node_self_update
+
+The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update.
+
+- **Import:** `@buildaharness/app-node`: `createNodeUpdateFiles`, `createFileUpdateCache`, `replaceBinary`, `cleanupStaleUpdateFiles`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: the running binary, replaced; the temporary download and the `.old` copy; the cache file; network: the download in createNodeUpdateFiles().download
+- **Failure:** closed. A failed download, hash read or rename throws; `runUpdate` turns that into a failed result and removes the temporary file. cleanupStaleUpdateFiles and the cache never throw. Throws: `Error`.
+- **Limits:** Which file to install and whether it was verified are `runUpdate`'s decisions; this part trusts its caller to have verified.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createNodeUpdateFiles` | The file port for `runUpdate`. |  | none |
+| `createFileUpdateCache` | The throttle cache as `<dataDir>/update-check.json`; an unreadable file is no cache, an unwritable directory is ignored. | dataDir: string, fileName?: string | none |
+| `replaceBinary` | Install the verified file over the binary; rolls back on Windows when the second rename fails. | execPath: string, newFile: string, platform?: string |  |
+| `cleanupStaleUpdateFiles` | Remove a previous update's leftovers; never throws. | execPath?: string |  |
 
 ## parts.parse_model_json
 
@@ -2251,6 +2577,35 @@ const r = await writeReport(documents, documentJudgeParts(folder), store, {
 - **Failure:** throws for a bad file name or folder, a target that is a folder, or a write that fails (the temp file is removed).
 - **Not covered:** other formats, several files, reports of anything but kept judgement records.
 
+## parts.responsive_layout
+
+Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it.
+
+- **Import:** `@buildaharness/runtime`: `layoutFor`, `layoutFromMedia`, `clampSide`, `readerPlacement`, `DEFAULT_LAYOUT_METRICS`
+- **Types:** `LayoutMode`, `LayoutMetrics`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Cannot fail on typed input.
+- **Limits:** Reading the real window width or media query is the screen's (it supplies `matches`).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `layoutFor` | The layout of a width. | width: number | string |
+| `layoutFromMedia` | The layout from a media-query test; no test reads as a phone. |  | string |
+| `clampSide` | The side column width within its minimum, its maximum and the room there is. | px: number, room?: number | number |
+| `readerPlacement` | Beside, below or replacing the list. | mode: "phone" \| "tablet" \| "desktop", viewportWidth: number, sideWidth: number, railPinned: boolean | string |
+
+### Usage note
+
+```ts
+layoutFor(window.innerWidth)                  // 'phone' < 640 <= 'tablet' < 960 <= 'desktop'
+layoutFromMedia((q) => window.matchMedia(q).matches)
+clampSide(dragPx, roomPx)                     // 260..640 by default
+readerPlacement('desktop', width, sideWidth, railPinned)   // 'beside' | 'below' | 'replace'
+```
+
+- **Numbers:** `DEFAULT_LAYOUT_METRICS`; every function takes a `LayoutMetrics` to change them. No media test reads as a phone.
+
 ## parts.sample_mode
 
 Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data.
@@ -2280,6 +2635,41 @@ chooseDataSource({ sample: false, liveAvailable: false, fallbackToSample: true }
 ```
 
 - **Effects:** none; nothing leaves the machine. The invented data and its text are the app's.
+
+## parts.self_update
+
+Self-update of a standalone binary over ports. Finds the latest release (the product manifest first, a tag-filtered release list as fallback, ETag-cached), compares versions, downloads, verifies the hash and replaces the binary, and runs the passive check that is throttled by a cache. Every URL must be https and a redirect must not end on http; the binary is checked against the manifest's hash (a different origin), the sidecar file is a cross-check, the file is hashed again from disk before install, no checksum means no install, and a failed run removes the temporary file and leaves the old binary.
+
+- **Import:** `@buildaharness/runtime`: `runUpdate`, `checkForUpdate`, `fetchLatestRelease`, `verifyDownloadHashes`, `parseSidecarHash`, `parseManifest`, `parseGithubReleases`, `assetKeyFromName`, `parseUpdateCache`, `compareVersions`, `assertHttps`, `shouldRunPassiveUpdateCheck`, `updateAvailableNotice`, `DEFAULT_CHECK_INTERVAL_MS`, `UPDATE_REQUEST_TIMEOUT_MS`, `UPDATE_DOWNLOAD_TIMEOUT_MS`
+- **Types:** `ReleaseAsset`, `ReleaseInfo`, `UpdateCheckCache`, `ReleaseSource`, `FetchOptions`, `GithubRelease`, `UpdateCheckResult`, `UpdateCacheStore`, `UpdateWording`, `UpdateFiles`, `RunUpdateInput`
+- **Model calls:** 0. **Approval:** caller. **Effects:** irreversible; stores: the binary at execPath, replaced after verification; the temporary file next to it, removed on failure; the throttle cache; network: one GET of the manifest (a second of the release list on fallback); one GET of the binary and one of its sidecar hash, in runUpdate
+- **Ports it needs:** `files` (UpdateFiles, required): The machine: streamed download with a hash, hash of the file on disk, remove, make a directory, atomic replace with rollback.; `cache` (UpdateCacheStore, required): The throttle cache.; `fetchFn` (fetch, optional): The network.
+- **Failure:** reports. runUpdate and checkForUpdate report failure as a result (exit code 1, or nothing) and never throw. fetchLatestRelease, verifyDownloadHashes and assertHttps throw with the reason. Throws: `Error`.
+- **Limits:** The URLs, tag and asset naming, wording and data directory are the app's. The signed hash comes from the manifest; this part does not sign anything. Whether the running copy is a standalone binary is the caller's answer.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `runUpdate` | The `update [--dry-run]` command: fresh check, compare, download, verify, replace. Returns the exit code (0 up to date, updated or dry run; 1 refused or failed) and reports through `log`. | dryRun?: boolean | number |
+| `checkForUpdate` | The passive check: served from the cache inside the interval, otherwise one lookup. Never throws; any failure is nothing. |  | latestVersion: string, latestTag?: string, updateAvailable: boolean |
+| `fetchLatestRelease` | The latest release: manifest first, release list as fallback; a 304 to the cached ETag means unchanged. | etag?: string | none |
+| `verifyDownloadHashes` | The hash decision: no checksum, a file changed on disk, a mismatch or a sidecar that disagrees each throws; otherwise returns. | asset?: string, sidecar: string, actual: string, onDisk: string |  |
+| `compareVersions` | Numeric major.minor.patch order; a prerelease sorts below its release. | a: string, b: string | number |
+| `assertHttps` | Throws unless the URL is https (http only with the test override). | url: string, allowInsecureHttp?: boolean |  |
+| `shouldRunPassiveUpdateCheck` | Whether the unsolicited check may run: not opted out, a terminal, not a scripted run. | updateCheck?: "enabled" \| "disabled", env: object, stdinIsTty: boolean | boolean |
+| `updateAvailableNotice` | One line telling the user to run the update command or the npm command, by how this copy was installed. | latestVersion: string, currentVersion: string, isSea: boolean | string |
+
+### Usage note
+
+```ts
+const code = await runUpdate({ manifestUrl, releasesApiUrl, tagPrefix: 'app-v', assetPrefix: 'app-', files: createNodeUpdateFiles(), cache: createFileUpdateCache(dataDir),
+  currentVersion, isSea, platformKey: 'linux-x64', platform: 'linux', execPath: process.execPath, log })
+const latest = await checkForUpdate({ ...sameSource, cache, currentVersion })   // passive, throttled, never throws
+```
+
+- **Rule:** https only (a redirect that ends on http is refused); the hash in the manifest is the trusted one and the sidecar next to the binary is a cross-check; the file is hashed again from disk before it is installed; no checksum means no install.
+- **Effects:** one download, then one atomic replace of the binary. A failed run removes the temporary file and leaves the old binary in place.
+- **Failure:** `runUpdate` returns 1 and says why; `checkForUpdate` returns nothing. The URLs, tag and asset naming and wording are the app's.
 
 ## parts.session_spend_limit
 
@@ -2419,6 +2809,38 @@ Finding a quoted passage again in text that changes: the occurrence nearest wher
 ### Usage note
 
 `findNearest(text, quote, hint)` is the occurrence of a quote nearest where it was (the first on a tie; -1 when absent or empty). `findTolerant` allows any run of white space in the text to stand for any run in the quote. `findWithContext(text, anchor)` chooses between equal passages by the words remembered before and after (`contextAround` takes them). `locateAnchor(text, anchor, rules?)` tries exact, then context, then tolerant, and reports `found` with `how`, or not found; `rules` limits it, so an app whose stored anchors were made by the exact rule alone passes `['exact']`. `refreshAnchors(items, text, { anchorOf, settle })` returns a list of the same length: `settle` is given each item and where its anchor is now, and keeps it (Write marks a comment `outdated` and a suggestion `stale`; nothing is dropped). `sentenceAround` and `textUnitAt` find the sentence or selection under a cursor. All pure.
+
+## parts.text_edit_buffer
+
+How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view.
+
+- **Import:** `@buildaharness/runtime`: `wrapDraftIntoRows`, `offsetToRowCol`, `rowColToOffset`, `homeOffset`, `endOffset`, `computeViewportStart`
+- **Types:** `DraftRow`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Cannot fail on typed input; a width below one counts as one.
+- **Limits:** Key handling, history and drawing the cursor are the surface's. Wrapping is by character, not by word.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `wrapDraftIntoRows` | The visual rows of a draft at a column width; a row says whether the next continues its line. | value: string, columns: number | array |
+| `offsetToRowCol` | The row and column of a cursor offset; a wrap boundary snaps to the next row, a line end stays. | cursor: number | row: number, col: number |
+| `rowColToOffset` | The offset of a row and column, clamped into range (for moving a row up or down). | row: number, col: number | number |
+| `homeOffset` | The start of the cursor's logical line. | value: string, cursor: number | number |
+| `endOffset` | The end of the cursor's logical line. | value: string, cursor: number | number |
+| `computeViewportStart` | The first visible row of a window of `maxRows`, scrolled the least needed to show the cursor row. | prevStart: number, cursorRow: number, totalRows: number, maxRows: number | number |
+
+### Usage note
+
+```ts
+const rows = wrapDraftIntoRows(value, columns - 4)
+const { row, col } = offsetToRowCol(rows, cursor)
+setCursor(rowColToOffset(rows, row - 1, col))   // one row up, same column
+computeViewportStart(prevStart, row, rows.length, maxRows)
+```
+
+- **Rule:** wrapping is by character; a wrap boundary puts the cursor at the start of the next row, a real line end keeps it. Home and End work on the logical line.
+- **Effects:** none.
 
 ## parts.tool_args
 
@@ -2630,6 +3052,70 @@ Saved versions of a text (snapshots): add one under retention rules (a kind of s
 ### Usage note
 
 Saved versions of a text. `addSnapshot(list, snapshot, rules)` adds one and drops, for each `RetentionRule { match, max }`, the oldest matching ones beyond `max`; a snapshot no rule matches (a published one) is kept for ever. `restoreVersion(list, index, { present, rules, restore })` makes an older snapshot the working state: the app builds `present` (the state now, labelled by the app) and says in `restore` what carries over; `present` is added first under the same retention, nothing is rewritten, and an unknown index is `{ ok: false, reason: 'No version N.' }`. `relabelSnapshot`, `freezeDeep` and `frozenCopy` (a snapshot cannot change afterwards). `diffLines`, `isLargeChange` (5 changed lines and 40% of the longer text), `inlineDiff` and `diffForDisplay` are the text diffs. Restore approval: the feature `RESTORE_NEEDS_APPROVAL` (`restoreNeedsApproval`, default off); when the app turns it on, `stageRestore(list, index, presentText)` gives what to show and a fingerprint bound to the version and the text it will replace, and `restoreApproved(...)` is true only for that fingerprint. What a snapshot holds is the app's type. Stored form is the app's; Write keeps its `versions/NNNN.json`.
+
+## parts.view_state
+
+State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the shape React and Ink take) that tells its listeners on every `set`, and the classing of a block of captured output as error, plan, assistant, tool or system from the prefixes the app gives.
+
+- **Import:** `@buildaharness/runtime`: `SettableViewStore`, `createViewStore`, `classifyLogBlock`, `stripLeadingLabel`
+- **Types:** `ViewStore`, `LineKind`, `LineClassRules`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Cannot fail on typed input; a listener that throws throws from `set`.
+- **Limits:** The app's own state (which lines exist, when a turn starts) is its own; this is the store and the class rule.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `createViewStore` | A store holding one value. |  | SettableViewStore |
+| `createViewStore` | Replace the value and tell every listener. |  |  |
+| `classifyLogBlock` | The kind of a merged output block: standard error is `error`; a plan marker `plan`; an open stream or the assistant label `assistant`; a tool prefix `tool`; else `system`. | mergedText: string, streamedReplyWasOpen: boolean, stream: "stdout" \| "stderr" | string |
+| `stripLeadingLabel` | The text without a leading label, the blank line before it and the white space after it (one space only with `spaceAfter: "one"`). | text: string, label: string, spaceAfter?: "one" \| "all" | string |
+
+### Usage note
+
+```ts
+class StatusBridge extends SettableViewStore<string[]> { constructor() { super([]) } }
+useSyncExternalStore(store.subscribe, store.getSnapshot)
+const kind = classifyLogBlock(text, streamOpen, 'stdout', { planPrefix, assistantPrefix: 'Aielia>', toolPrefixes })
+```
+
+- **Rule:** `stderr` is `error`; then plan prefix, then an open stream or the assistant label, then a tool prefix, else `system`. `stripLeadingLabel` removes a label and the blank line before it.
+- **Effects:** `set` tells every listener, once each. **Failure:** a listener that throws throws from `set`.
+
+## parts.view_text
+
+Text a screen draws: a local timestamp ("today 09:35", "yesterday", "6 Oct 2026"), markdown stripped from a snippet, a clip at a word boundary, a search snippet around the first query word, query words marked as segments, the liveness label ("Thinking…", "Working… 42s") and a file name with a safe timestamp.
+
+- **Import:** `@buildaharness/runtime`: `formatTimestamp`, `stripMarkdown`, `clipAtWord`, `highlightSegments`, `searchSnippet`, `formatLivenessLabel`, `timestampedFileName`, `LIVENESS_COUNTER_AFTER_S`
+- **Types:** `TextSegment`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Total on typed input; a bad date is returned unchanged.
+- **Limits:** Strings in, strings out; the wording of a surface (labels, names of roles) is its own. `formatTimestamp` uses the local time zone.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `formatTimestamp` | A local timestamp for a list row; a value that is not a date comes back unchanged. | iso: string | string |
+| `stripMarkdown` | Plain text from markdown: table pipes, emphasis markers, backticks and heading hashes dropped, white space collapsed. | text: string | string |
+| `clipAtWord` | The text cut at a word boundary within `max` characters, with an ellipsis when cut. | text: string, max: number | string |
+| `highlightSegments` | The content split into segments, those that equal a query word (lowercase letters and digits) marked. | content: string, query: string | array |
+| `searchSnippet` | A one-line snippet around the first query word of a long text. | content: string, query: string, maxLen?: number | string |
+| `formatLivenessLabel` | The label of a running turn: "Thinking…" or "Working…" at first, "Working… 42s" once the wait passes three seconds. | elapsedMs: number, hasProgress: boolean | string |
+| `timestampedFileName` | A file name `<prefix>-<time>.<extension>` with colons and dots of the time written as dashes. | prefix: string, extension: string | string |
+
+### Usage note
+
+```ts
+formatTimestamp(message.date)                 // "today 09:35", "yesterday", "6 Oct 2026"; a bad value comes back unchanged
+searchSnippet(hit.content, query)             // one line around the first query word
+highlightSegments(hit.content, query)         // [{ text, match }]: draw the matches bold or marked
+clipAtWord(stripMarkdown(text), 200)
+formatLivenessLabel(Date.now() - since, hasProgress)   // "Thinking…", "Working… 42s"
+timestampedFileName('transcript', 'md')       // "transcript-2026-10-07T12-34-56-789Z.md"
+```
+
+- **Effects:** none. **Failure:** none. `formatTimestamp` uses the local time zone.
+- **Not covered:** the words of a surface (role names, labels) stay with the app.
 
 ## parts.web_address
 

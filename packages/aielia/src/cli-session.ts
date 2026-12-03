@@ -1,6 +1,6 @@
 import type { NextStepSuggestion } from './next-step-proposer.js'
 import { AI_PROVENANCE_COMMENT } from './terms-text.js'
-import type { ChatMessage, TokenUsage } from '@buildaharness/runtime'
+import { searchSnippet, timestampedFileName, type ChatMessage, type TokenUsage } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 import { formatConfigListing } from './cli-config.js'
 import type { MemorySummary, MemoryExport, TranscriptSearchHit, PendingFact, FactCategory, MemoryPendingOutcome } from './assistant.js'
@@ -219,17 +219,7 @@ export function formatMemoryExport(data: MemoryExport): string {
   return JSON.stringify(data, null, 2)
 }
 
-/** Truncates `content` to a snippet around the first matching term when possible, else the leading `maxLen` chars — full messages can be long, and a search result list is meant to be scannable, not a second transcript view. */
-function snippet(content: string, query: string, maxLen = 160): string {
-  const normalized = content.replace(/\s+/g, ' ').trim()
-  if (normalized.length <= maxLen) return normalized
-  const firstTerm = query.split(/\s+/).find((t) => t.length > 0)
-  const matchAt = firstTerm ? normalized.toLowerCase().indexOf(firstTerm.toLowerCase()) : -1
-  if (matchAt === -1) return `${normalized.slice(0, maxLen)}…`
-  const start = Math.max(0, matchAt - maxLen / 2)
-  const end = Math.min(normalized.length, start + maxLen)
-  return `${start > 0 ? '…' : ''}${normalized.slice(start, end)}${end < normalized.length ? '…' : ''}`
-}
+const snippet = searchSnippet
 
 /** Renders `/search <query>`'s results — each hit is one message (session id short form, timestamp, role, snippet), ranked by relevance, never the whole session it came from. An empty list is an explicit "no results" line, never a silent blank output. */
 export function formatSearchResults(hits: TranscriptSearchHit[], query: string): string {
@@ -308,12 +298,12 @@ export function formatTranscriptMarkdown(transcript: ChatMessage[]): string {
 
 /** Default /export filename when none is given — mirrors Claude Code's own /export default-name convention. Colons/dots are filesystem-unsafe on some platforms, so the ISO timestamp is sanitized. */
 export function defaultExportFilename(now: Date = new Date()): string {
-  return `assistant-transcript-${now.toISOString().replace(/[:.]/g, '-')}.md`
+  return timestampedFileName('assistant-transcript', 'md', now)
 }
 
 /** Default /memory export filename when none is given — same sanitized-ISO-timestamp convention as defaultExportFilename, JSON instead of markdown. */
 export function defaultMemoryExportFilename(now: Date = new Date()): string {
-  return `assistant-memory-${now.toISOString().replace(/[:.]/g, '-')}.json`
+  return timestampedFileName('assistant-memory', 'json', now)
 }
 
 export interface CostSummaryInfo {

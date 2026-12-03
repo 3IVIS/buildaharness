@@ -16,8 +16,9 @@ import type { TriageStore } from './triage.js'
 
 export const NO_ACTION_CATEGORIES: ReadonlySet<Triage['category']> = new Set<Triage['category']>(['newsletter', 'receipt', 'notification', 'promotion'])
 
-export type GateReason = 'no_triage' | 'needs_reply' | 'deadline' | 'waiting_on' | 'category' | 'you_wrote_in_thread' | 'correspondent'
-export type GateVerdict = { eligible: true } | { eligible: false; reason: GateReason }
+// The gate's verdict types live with the rules in @buildaharness/runtime/mail.
+export type { GateReason, GateVerdict, RuleGate } from '../mail-contract.js'
+import type { GateReason, GateVerdict, RuleGate } from '../mail-contract.js'
 
 export const GATE_REASON_TEXT: Record<GateReason, string> = {
   no_triage: 'it has not been reviewed yet',
@@ -28,8 +29,6 @@ export const GATE_REASON_TEXT: Record<GateReason, string> = {
   you_wrote_in_thread: 'you have written in this thread',
   correspondent: 'it involves someone you write to',
 }
-
-export interface RuleGate { check(m: Message): Promise<GateVerdict> }
 
 export interface GateRecords {
   triage: TriageStore

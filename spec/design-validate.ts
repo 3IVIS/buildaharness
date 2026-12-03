@@ -96,6 +96,14 @@ const SECRET_PATTERNS = [
 ]
 const CONDITION = /^\$\.state\.([A-Za-z_][A-Za-z0-9_]*)\s*(==|!=)\s*(true|false|-?\d+(\.\d+)?|'[^']*'|"[^"]*")$/
 const STATE_REF = /^\$\.state\.([A-Za-z_][A-Za-z0-9_]*)$/
+const EXPORT_REFUSAL: Record<string, string> = {
+  loops: 'a tool loop (parts.tool_loop, tool_control_plane) is not supported in any framework yet (support: missing)',
+  memory: 'fact memory (parts.fact_memory) is not supported in any framework yet (support: missing)',
+  plans: 'durable plans (parts.plans, plan_approval) are not supported in any framework yet (support: missing)',
+  goals: 'the goal tree (parts.goal_tree) is not supported in any framework yet (support: missing)',
+  turn: 'a turn (parts.turn_sequencer, intent_classifier, reply_audit) is not supported in any framework yet (support: missing)',
+  commands: 'a command table, first run and consent gate (parts.command_table, first_run, provider_setup, consent_gate) are not supported in any framework yet (support: missing)',
+}
 const SUPPORTED_NODE_TYPES = ['input', 'output', 'registered_node', 'condition', 'transform']
 /** Folders a move may never use, in any spelling of case. */
 const NEVER_MOVE_INTO = ['node_modules', '.git', '.pending-actions', '.undo-log', '.changes']
@@ -251,6 +259,12 @@ class Checker {
     this.settings()
     this.features()
     this.tools()
+    this.loops()
+    this.memory()
+    this.plans()
+    this.goals()
+    this.turns()
+    this.commands()
     this.model()
     this.ports()
     this.records()
@@ -283,6 +297,8 @@ class Checker {
       ['decisions', Object.keys(this.d.decisions ?? {})],
       ['app_steps', Object.keys(this.d.app_steps ?? {})],
       ['custom_actions', Object.keys(this.d.custom_actions ?? {})],
+      ['loops', Object.keys(this.d.loops ?? {})],
+      ['turn', Object.keys(this.d.turn ?? {})],
     ]
     for (const [group, names] of groups) {
       const seen = new Map<string, string>()
@@ -308,6 +324,205 @@ class Checker {
       if (tool.effect === 'outward' && !tool.stage) this.bad(at, 'is outward (it leaves the machine, destroys, writes files or runs code), so it needs `stage`: the decision that holds the call until a person approves it')
       if (tool.stage && !this.d.decisions?.[tool.stage.decision]) this.bad(`${at}.stage.decision`, `"${tool.stage.decision}" is not one of the design's decisions`)
       if (tool.enabled_by && !this.d.features?.some((f) => f.id === tool.enabled_by)) this.bad(`${at}.enabled_by`, `"${tool.enabled_by}" is not one of the design's features`)
+    }
+  }
+
+  // -- loops, memory, plans, goals, turn, commands -------------------------------------
+
+  /** A reference to a feature: it must exist, and be a switch (or, with `kinds`, one of these kinds). */
+  private featureRef(id: string | undefined, at: string, kinds: readonly string[] = ['switch']): void {
+    if (id === undefined) return
+    const f = this.d.features?.find((x) => x.id === id)
+    if (!f) this.bad(at, `"${id}" is not a feature of the design`)
+    else if (!kinds.includes(f.kind)) this.bad(at, `"${id}" is a ${f.kind}, not a ${kinds.join(' or ')}`)
+  }
+
+  /** A boolean-or-feature value: a string must name a switch. */
+  private onOrFeature(value: boolean | string | undefined, at: string): void {
+    if (typeof value === 'string') this.featureRef(value, at)
+  }
+
+  /** A section's `store`: a records store that survives a restart. */
+  private persistedStore(name: string, at: string, what: string): void {
+    const r = this.d.records?.[name]
+    if (!r) this.bad(at, `"${name}" is not in records`)
+    else if (!r.persist) this.bad(at, `${what} must survive a restart: records.${name} needs persist: true`)
+  }
+
+  /** The parts a section is written with must be described in the catalogue: otherwise nothing says what they are. */
+  private partsFor(section: string, ids: readonly string[]): void {
+    for (const id of ids) if (!this.part(id)) this.bad(section, `the part descriptions have no ${id}, which this section is written with, so this design cannot be generated`)
+  }
+
+  private loops(): void {
+    const loops = this.d.loops
+    if (!loops) return
+    this.partsFor('loops', ['parts.tool_loop', 'parts.tool_control_plane', 'parts.tool_gate'])
+    if (!this.d.tools) this.bad('loops', 'a loop calls the design\'s `tools`, and the design has none')
+    for (const [name, loop] of Object.entries(loops)) {
+      const at = `loops.${name}`
+      const seen = new Set<string>()
+      let outward = false
+      let staged = false
+      for (const [i, t] of loop.tools.entries()) {
+        const tool = this.d.tools?.[t]
+        if (seen.has(t)) this.bad(`${at}.tools[${i}]`, `"${t}" is listed twice`)
+        seen.add(t)
+        if (!tool) {
+          if (this.d.tools) this.bad(`${at}.tools[${i}]`, `"${t}" is not one of the design's tools`)
+          continue
+        }
+        if (tool.effect === 'outward') outward = true
+        if (tool.stage) staged = true
+      }
+      if (outward && !loop.gate) this.bad(`${at}.gate`, 'the loop has an outward tool (it leaves the machine, destroys, writes files or runs code), so it needs `gate`: how each call is decided before it runs')
+      if (staged && !loop.pause) this.bad(`${at}.pause`, 'a tool of this loop is held for approval, so the run must be kept while it waits: give `pause.records`')
+      if (loop.pause) this.persistedStore(loop.pause.records, `${at}.pause.records`, 'a paused loop')
+      this.onOrFeature(loop.gate?.control_state, `${at}.gate.control_state`)
+    }
+  }
+
+  private memory(): void {
+    const m = this.d.memory
+    if (!m) return
+    this.partsFor('memory', ['parts.fact_memory'])
+    this.persistedStore(m.store, 'memory.store', 'memory')
+    this.featureRef(m.write_mode_feature, 'memory.write_mode_feature', ['mode'])
+    const mode = m.write_mode_feature ? this.d.features?.find((f) => f.id === m.write_mode_feature) : undefined
+    if (mode?.choices) {
+      const bad = mode.choices.filter((c) => !['auto', 'staged', 'user_only'].includes(c))
+      if (bad.length) this.bad('memory.write_mode_feature', `the choices ${bad.map((c) => JSON.stringify(c)).join(', ')} are not write modes (auto, staged, user_only)`)
+      if (typeof mode.default === 'string' && !['auto', 'staged', 'user_only'].includes(mode.default)) this.bad('memory.write_mode_feature', `the default ${JSON.stringify(mode.default)} is not a write mode`)
+    }
+    if (m.write_mode !== undefined && m.write_mode_feature !== undefined) this.bad('memory.write_mode', 'is given with write_mode_feature too: say the mode in one of them')
+    this.onOrFeature(m.write_gate, 'memory.write_gate')
+    this.onOrFeature(m.audit_log, 'memory.audit_log')
+    // a layer that writes on its own is a choice a person makes: it ships off
+    for (const key of ['digest', 'reviewer'] as const) {
+      const layer = m[key]
+      if (!layer) continue
+      this.featureRef(layer.feature, `memory.${key}.feature`)
+      const f = this.d.features?.find((x) => x.id === layer.feature)
+      if (f && f.default === true) this.bad(`memory.${key}.feature`, `"${layer.feature}" is on by default, but the ${key} writes memory without being asked: it must be off by default`)
+      if (f && f.locked) this.bad(`memory.${key}.feature`, `"${layer.feature}" is locked: a person could never turn the ${key} on`)
+    }
+  }
+
+  private plans(): void {
+    const p = this.d.plans
+    if (!p) return
+    this.partsFor('plans', ['parts.plans', 'parts.plan_approval'])
+    this.persistedStore(p.store, 'plans.store', 'plans')
+    this.featureRef(p.feature, 'plans.feature', ['switch', 'mode'])
+    if (this.d.goals && p.store === this.d.goals.store) this.bad('plans.store', 'is also the store of goals: give each its own records store')
+  }
+
+  private goals(): void {
+    const g = this.d.goals
+    if (!g) return
+    this.partsFor('goals', ['parts.goal_tree'])
+    this.persistedStore(g.store, 'goals.store', 'goals')
+    this.featureRef(g.feature, 'goals.feature')
+  }
+
+  private turns(): void {
+    const turns = this.d.turn
+    if (!turns) return
+    this.partsFor('turn', ['parts.turn_sequencer'])
+    for (const [name, turn] of Object.entries(turns)) {
+      const at = `turn.${name}`
+      if (turn.classifier) this.partsFor(`${at}.classifier`, ['parts.intent_classifier'])
+      if (turn.audit) this.partsFor(`${at}.audit`, ['parts.reply_audit'])
+      this.featureRef(turn.audit?.feature, `${at}.audit.feature`)
+      const ids = new Set<string>()
+      let uses = 0
+      for (const [i, stage] of turn.stages.entries()) {
+        const here = `${at}.stages[${i}]`
+        if (ids.has(stage.id)) this.bad(`${here}.id`, `"${stage.id}" is a stage of this turn already`)
+        ids.add(stage.id)
+        if (stage.id === 'respond') this.bad(`${here}.id`, '"respond" is the stage every turn ends with; it is added for you')
+        const use = stage.use
+        const builtin: Record<string, string[]> = { classify: [], memory: [], plans: ['needs_plan_approval'], goals: [], audit: [] }
+        let pauses: string[] | undefined
+        if (use in builtin) {
+          pauses = builtin[use]
+          if (use === 'classify' && !turn.classifier) this.bad(`${here}.use`, '"classify" needs the turn\'s `classifier`')
+          if (use === 'audit' && !turn.audit) this.bad(`${here}.use`, '"audit" needs the turn\'s `audit`')
+          if (use === 'memory' && !this.d.memory) this.bad(`${here}.use`, '"memory" needs the design\'s `memory` section')
+          if (use === 'plans' && !this.d.plans) this.bad(`${here}.use`, '"plans" needs the design\'s `plans` section')
+          if (use === 'goals' && !this.d.goals) this.bad(`${here}.use`, '"goals" needs the design\'s `goals` section')
+        } else if (use.startsWith('loop:')) {
+          const loop = use.slice('loop:'.length)
+          if (!this.d.loops?.[loop]) this.bad(`${here}.use`, `"${loop}" is not one of the design's loops`)
+          pauses = ['needs_approval', 'escalated']
+        } else if (use.startsWith('app:')) {
+          if (!/^[a-z][a-zA-Z0-9_]*$/.test(use.slice('app:'.length))) this.bad(`${here}.use`, `"${use}" must be app: and a name that starts with a lower-case letter`)
+          pauses = undefined // the app's own function may end the turn with any status
+        } else {
+          this.bad(`${here}.use`, `"${use}" is not a stage: use classify, loop:<name>, memory, plans, goals, audit or app:<name>`)
+          continue
+        }
+        uses++
+        for (const [j, status] of (stage.pauses ?? []).entries()) {
+          if (pauses && !pauses.includes(status)) this.bad(`${here}.pauses[${j}]`, `"${use}" ${pauses.length ? `can end the turn only with ${pauses.map((x) => `"${x}"`).join(' or ')}` : 'never ends the turn'}`)
+        }
+      }
+      if (uses === 0) this.bad(`${at}.stages`, 'has no usable stage')
+      const reply = turn.stages.some((s) => s.use.startsWith('loop:') || s.use.startsWith('app:'))
+      if (!reply) this.bad(`${at}.stages`, 'has no stage that produces a reply: add a `loop:<name>` stage or an `app:<name>` stage')
+      const order = turn.stages.map((s) => s.use)
+      const audit = order.indexOf('audit')
+      const producing = order.findIndex((u) => u.startsWith('loop:') || u.startsWith('app:'))
+      if (audit >= 0 && producing >= 0 && audit < producing) this.bad(`${at}.stages`, 'the audit comes before the stage that makes the reply: there would be nothing to check')
+      if (turn.classifier && new Set(turn.classifier.intents).size !== turn.classifier.intents.length) this.bad(`${at}.classifier.intents`, 'has an intent twice')
+    }
+  }
+
+  private commands(): void {
+    const c = this.d.commands
+    if (!c) return
+    this.partsFor('commands', ['parts.command_table', ...(c.first_run ? ['parts.first_run', 'parts.provider_setup'] : []), ...(c.consent ? ['parts.consent_gate'] : [])])
+    const surfaces = new Set(c.surfaces)
+    if (surfaces.size !== c.surfaces.length) this.bad('commands.surfaces', 'names a surface twice')
+    const keys = new Map<string, string>()
+    const names = new Set<string>()
+    c.table.forEach((row, i) => {
+      const at = `commands.table[${i}]`
+      if (names.has(row.name)) this.bad(`${at}.name`, `"${row.name}" is in the table already`)
+      names.add(row.name)
+      if (row.surfaces !== 'both') {
+        const m = /^([a-z][a-z0-9]*)-only$/.exec(row.surfaces)
+        if (!m || !surfaces.has(m[1]!)) this.bad(`${at}.surfaces`, `${JSON.stringify(row.surfaces)} is not "both" or "<surface>-only" for one of the surfaces (${c.surfaces.join(', ')})`)
+        else if (!row.reason) this.bad(`${at}.reason`, `${row.name} is only on ${m[1]}: say why the other surface does not have it`)
+      } else if (row.reason) this.bad(`${at}.reason`, 'a command on both surfaces needs no reason')
+      const key = row.name.split(' ')[0]!
+      for (const alias of row.aliases ?? []) {
+        const other = keys.get(alias)
+        if (other) this.bad(`${at}.aliases`, `"${alias}" is already the key of ${other}`)
+        keys.set(alias, row.name)
+      }
+      if (row.name.split(' ').length === 1) {
+        const other = keys.get(key)
+        if (other && other !== row.name) this.bad(`${at}.name`, `"${key}" is already the alias of ${other}`)
+        keys.set(key, row.name)
+      }
+    })
+    const bare = new Set(c.table.map((r) => r.name.split(' ')[0]!))
+    c.table.forEach((row, i) => {
+      for (const alias of row.aliases ?? []) if (bare.has(alias)) this.bad(`commands.table[${i}].aliases`, `"${alias}" is another command's key`)
+    })
+    if (c.first_run && !c.providers) this.bad('commands.first_run', 'a first run offers providers: give `commands.providers`')
+    const ids = new Set<string>()
+    for (const [i, p] of (c.providers ?? []).entries()) {
+      if (ids.has(p.id)) this.bad(`commands.providers[${i}].id`, `"${p.id}" is a provider already`)
+      ids.add(p.id)
+    }
+    if (c.first_run) {
+      for (const key of ['backend_setting', 'key_setting'] as const) {
+        const s = this.d.settings[c.first_run[key]]
+        if (!s) this.bad(`commands.first_run.${key}`, `"${c.first_run[key]}" is not one of the design's settings`)
+        else if (key === 'key_setting' && !s.secret) this.bad(`commands.first_run.${key}`, `"${c.first_run[key]}" holds a key, so it must be a setting with \`secret: true\``)
+      }
     }
   }
 
@@ -1032,6 +1247,10 @@ class Checker {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
     if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
+    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['turn', this.d.turn], ['commands', this.d.commands]]
+    for (const [name, value] of sections) {
+      if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
+    }
     if (this.d.features) this.bad('features', 'exports do not carry features: an exported flow has no settings of its own to switch them with. Remove `features` (and `needs_features`) to export, or use the generated project')
     if (Object.keys(this.d.app_steps ?? {}).length) this.bad('app_steps', 'exports refuse a hand-written step: an export is made from the design alone, and would lack it')
     for (const name of Object.keys(this.d.custom_actions ?? {})) this.bad(`custom_actions.${name}`, 'exports refuse a hand-written action: an export is made from the design alone, and would lack its body')

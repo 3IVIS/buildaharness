@@ -18,6 +18,20 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
   overwritten; exports refuse it) and, for the step config of a part's code template, the kinds `setting`, `text`,
   `list_field` and `group_field` and a list of `optional` keys (used by `parts.report_file`). Both additive.
 
+### Added — loops, memory, plans, goals, turn and commands in the app design file (G, chat sections)
+
+- Six optional top-level sections and one field. `tools.<name>.input` (what the model passes, scalar properties); `loops` (a tool-calling
+  loop: `system`, `tools`, `max_steps`, `gate.control_state`, `guards.on_out_of_steps`, `pause.records`); `memory` (`store`, `write_mode`
+  `auto|staged|user_only` default `staged`, `write_mode_feature`, `write_gate`, `budget_chars`, `audit_log`, `digest`, `reviewer`; the write
+  gate and audit log default off, a digest or reviewer needs a feature that is off by default); `plans` (`store`, `feature`, `max_tasks`);
+  `goals` (`store`, `feature`); `turn` (a map of turns: `classifier`, `audit`, ordered `stages` that `use` `classify`, `loop:<name>`, `memory`,
+  `plans`, `goals`, `audit` or `app:<name>`, each with the `pauses` it may end the turn with); `commands` (`surfaces`, a command `table` with
+  `both` or `<surface>-only` and a reason, `providers`, `first_run`, `consent`). The validator checks that every reference exists (tools,
+  decisions, features, record stores that persist, loops), that an outward tool has a gate and a staged tool a pause store, that a feature is
+  the right kind, and that the parts named are described. Exports refuse a design that uses any of them (the parts are `support: missing`). All
+  additive: a design without them is unchanged and generates the same files. The generator writes `src/loops.ts`, `memory.ts`, `plans.ts`,
+  `goals.ts`, `turn.ts`, `commands.ts` and a test for each.
+
 ### Added — `features` in the app design file (G1)
 
 - Top-level `features`: a list of switches, modes (`choices`) and budgets (`min`, `max`, optionally `integer`), each with an `id`

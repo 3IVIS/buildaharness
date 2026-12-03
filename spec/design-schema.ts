@@ -355,11 +355,167 @@ const Tool = z
     enabled_by: FeatureId.optional().describe('A feature that must be on for the tool to exist.'),
     stage: z.object({ decision: Ident }).strict().optional().describe('The decision that holds the call until a person approves it. An outward tool needs one.'),
     use: z.object({ app: z.string().min(1) }).strict().optional().describe('A hand-written function that runs the tool. Refused by exports.'),
+    input: ObjectSchema.optional().describe('What the model passes when it calls the tool (scalar properties). A loop offers it to the model; without it the tool takes no arguments.'),
   })
   .strict()
 
 /** The `tools` section as a whole. */
 const ToolsSection = z.record(Ident, Tool)
+
+// ---------------------------------------------------------------------------
+// Loops, memory, plans, goals, turn, commands (the shared parts of a chat assistant as data)
+// ---------------------------------------------------------------------------
+
+/** On or off for good, or on while a switch feature is on. */
+const OnOrFeature = z.union([z.boolean(), FeatureId])
+
+/**
+ * A tool-calling loop over declared tools: the model asks for a tool, the gate decides (and holds an outward call for a person's yes),
+ * the result goes back, and the loop ends with an answer, a pause for approval or an escalation. Written with `parts.tool_loop` and
+ * `parts.tool_control_plane`. The model, the tool bodies and the place a pause is kept are ports the app gives.
+ */
+const Loop = z
+  .object({
+    description: z.string().min(1).optional(),
+    system: z.string().min(1).describe('The instructions the loop gives the model.'),
+    tools: z.array(Ident).min(1).describe('Names from the design\'s `tools` that the model may call in this loop.'),
+    max_steps: z.number().int().min(1).max(50).describe('The most model calls in one run. Then the loop asks for a summary or escalates (see `guards`).'),
+    gate: z
+      .object({
+        control_state: OnOrFeature.optional().describe('Feed every tool outcome into a live control state that denies a retry loop. Default true; a feature id turns it on while that switch is on.'),
+      })
+      .strict()
+      .optional()
+      .describe('How a call is decided before it runs. A loop with an outward tool needs it.'),
+    guards: z.object({ on_out_of_steps: z.enum(['summarize', 'escalate']).optional().describe('Default `summarize`: one last call without tools that says what was done.') }).strict().optional(),
+    pause: z.object({ records: Ident }).strict().optional().describe('Where a run that waits for approval is kept: a `records` store with `persist: true`. Needed when a tool has a `stage`.'),
+  })
+  .strict()
+
+/**
+ * What the app remembers about a person as facts (`parts.fact_memory`): a store, who may write a lasting fact (`write_mode`), a gate
+ * that checks a candidate first, a budget for the block shown to the model, and an audit log with pre-images. Digests and the
+ * reviewer are cross-turn writers behind a feature that must be off by default.
+ */
+const Memory = z
+  .object({
+    store: Ident.describe('A `records` store with `persist: true` that holds the facts. The app gives a settings-style store for it.'),
+    write_mode: z.enum(['auto', 'staged', 'user_only']).optional().describe('Default `staged`: a fact a model infers waits for a person unless it is stated outright.'),
+    write_mode_feature: FeatureId.optional().describe('A mode feature (choices auto, staged, user_only) that overrides `write_mode` while it is set.'),
+    write_gate: OnOrFeature.optional().describe('Check each model-inferred fact for secrets and instructions before it is kept. Default off, as in the memory flags.'),
+    budget_chars: z.number().int().min(200).max(100000).optional().describe('The most characters of the facts block. Default 4000.'),
+    audit_log: OnOrFeature.optional().describe('Record every change with its pre-image, for undo. Default off.'),
+    digest: z.object({ feature: FeatureId }).strict().optional().describe('Session digests at the end of a conversation, behind a switch that is off by default.'),
+    reviewer: z.object({ feature: FeatureId, every: z.number().int().min(1).max(100).optional() }).strict().optional().describe('A post-turn reviewer that proposes memory changes every `every` turns, behind a switch that is off by default.'),
+  })
+  .strict()
+
+/** Durable plans with approval (`parts.plans`, `plan_approval`): staged, approved or declined by a person, then run step by step. */
+const Plans = z
+  .object({
+    store: Ident.describe('A `records` store with `persist: true` that holds each session\'s plan.'),
+    feature: FeatureId.optional().describe('The feature that turns plans on: a switch (on) or a mode (anything but its first choice).'),
+    max_tasks: z.number().int().min(1).max(100).optional().describe('The most steps a plan may have. Default 12.'),
+  })
+  .strict()
+
+/** The goal tree (`parts.goal_tree`): goals as threads with a status and tasks, one in focus at a time. */
+const Goals = z
+  .object({
+    store: Ident.describe('A `records` store with `persist: true` that holds each session\'s goals.'),
+    feature: FeatureId.optional().describe('The switch that turns goal threads on. Without it they are always on.'),
+  })
+  .strict()
+
+/**
+ * One stage of a turn. `use`: `classify`, `loop:<name>`, `memory`, `plans`, `goals`, `audit` or `app:<name>` (a function the app writes).
+ * `pauses` names the statuses at which this stage may end the turn to wait: what a screen or a resume path can expect.
+ */
+const TurnStage = z
+  .object({
+    id: Ident,
+    use: z.string().min(1),
+    pauses: z.array(Ident).optional(),
+  })
+  .strict()
+
+/** The stage order of one turn as data (`parts.turn_sequencer`), with the classifier (`intent_classifier`) and the reply audit (`reply_audit`) it may use. */
+const Turn = z
+  .object({
+    description: z.string().min(1).optional(),
+    classifier: z
+      .object({
+        system: z.string().min(1).describe('What the classifier is asked. It answers an intent, a risk level and whether a person must approve.'),
+        intents: z.array(Ident).min(1).describe('The intents it may answer with.'),
+      })
+      .strict()
+      .optional(),
+    audit: z
+      .object({
+        audit_prompt: z.string().min(1).describe('Asks whether the reply claims work that was not recorded; answers six true/false keys.'),
+        responds_prompt: z.string().min(1).describe('Asks whether the reply answers the message at all.'),
+        feature: FeatureId.optional().describe('A switch that turns the audit on. Without it the audit always runs.'),
+      })
+      .strict()
+      .optional(),
+    stages: z.array(TurnStage).min(1),
+  })
+  .strict()
+
+/** One command of the table: the first word is the dispatch key. */
+const CommandRow = z
+  .object({
+    name: z.string().regex(/^\/[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$/, 'must be a slash and lower-case words, such as "/memory forget"'),
+    usage: z.string().min(1).describe('What help prints, arguments included.'),
+    description: z.string().min(1),
+    aliases: z.array(z.string().regex(/^\/[a-z][a-z0-9-]*$/, 'must be a slash and one lower-case word')).optional(),
+    surfaces: z.string().min(1).describe('`both`, or `<surface>-only`.'),
+    reason: z.string().min(1).optional().describe('Required unless `surfaces` is `both`: why the other surface does not have it.'),
+  })
+  .strict()
+
+/** An AI provider a person may bring a key for: how its key looks, how to get one, and a free request that checks it. */
+const KeyProviderDef = z
+  .object({
+    id: z.string().regex(/^[a-z][a-z0-9-]*$/, 'must be lower-case words joined by hyphens'),
+    name: z.string().min(1),
+    blurb: z.string().min(1).describe('One line on who this is for and what it costs.'),
+    key_prefix: z.string().min(1).describe('What a valid key starts with.'),
+    rejects: z.array(z.object({ prefix: z.string().min(1), message: z.string().min(1).optional() }).strict()).optional().describe('Prefixes that belong to another provider: a key that starts with one is refused.'),
+    wrong_message: z.string().min(1).describe('Shown when the key does not start with `key_prefix`.'),
+    steps: z.array(z.string().min(1)).min(1).describe('A numbered walkthrough for someone with no account yet.'),
+    test: z.object({ url: z.string().regex(/^https:\/\//, 'must be an https address'), headers: z.record(z.string(), z.string()) }).strict().optional().describe('A free, read-only request that tells whether the key is accepted. `{key}` in a header value is replaced by the key.'),
+  })
+  .strict()
+
+/** The first-run flow: choose a provider, paste a key, check it, save the choice. */
+const FirstRun = z
+  .object({
+    backend_setting: Ident.describe('The setting that receives the chosen provider\'s id.'),
+    key_setting: Ident.describe('The secret setting that receives the key.'),
+    copy: z
+      .object({
+        app_name: z.string().min(1),
+        welcome: z.array(z.string()).min(1),
+        skipped: z.array(z.string()),
+        no_key: z.array(z.string()).describe('`{provider}` stands for the provider\'s id.'),
+        saved: z.array(z.string()).describe('`{provider}` stands for the provider\'s name.'),
+      })
+      .strict(),
+    max_key_attempts: z.number().int().min(1).max(10).optional(),
+  })
+  .strict()
+
+/** The commands a person types, which surface handles each, the first run with provider setup, and the terms a person accepts once. */
+const Commands = z
+  .object({
+    surfaces: z.array(z.string().regex(/^[a-z][a-z0-9]*$/, 'must be one lower-case word')).min(1).describe('The places commands are typed (`cli`, `window`).'),
+    table: z.array(CommandRow).min(1),
+    providers: z.array(KeyProviderDef).min(1).optional(),
+    first_run: FirstRun.optional(),
+    consent: z.object({ version: z.string().min(1).describe('The version of the terms. A new version asks once more.') }).strict().optional(),
+  })
+  .strict()
 
 export const AppDesign = z
   .object({
@@ -369,6 +525,12 @@ export const AppDesign = z
     settings: z.record(Ident, Setting),
     features: z.array(Feature).min(1).optional().describe('Features a person or an operator can switch, with defaults, limits and what each needs.'),
     tools: ToolsSection.optional().describe('The tools the model may call: each one\'s effect, harness class and approval.'),
+    loops: z.record(Ident, Loop).optional().describe('Tool-calling loops over the declared tools.'),
+    memory: Memory.optional().describe('Fact memory: store, write mode, write gate, budget, audit log.'),
+    plans: Plans.optional().describe('Durable plans with approval.'),
+    goals: Goals.optional().describe('The goal tree.'),
+    turn: z.record(Ident, Turn).optional().describe('The stage order of a turn.'),
+    commands: Commands.optional().describe('The command table, first run, provider setup and consent.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
     judgements: z.record(Ident, Judgement).optional(),
@@ -391,6 +553,15 @@ export type DesignMailboxPort = z.infer<typeof MailboxPort>
 export type DesignJudgement = z.infer<typeof Judgement>
 export type DesignDecision = z.infer<typeof Decision>
 export type DesignTool = z.infer<typeof Tool>
+export type DesignLoop = z.infer<typeof Loop>
+export type DesignMemory = z.infer<typeof Memory>
+export type DesignPlans = z.infer<typeof Plans>
+export type DesignGoals = z.infer<typeof Goals>
+export type DesignTurn = z.infer<typeof Turn>
+export type DesignTurnStage = z.infer<typeof TurnStage>
+export type DesignCommands = z.infer<typeof Commands>
+export type DesignCommandRow = z.infer<typeof CommandRow>
+export type DesignKeyProvider = z.infer<typeof KeyProviderDef>
 export type DesignMoveDecision = z.infer<typeof MoveDecision>
 export type DesignUndoDecision = z.infer<typeof UndoDecision>
 export type DesignSendDecision = z.infer<typeof SendDecision>

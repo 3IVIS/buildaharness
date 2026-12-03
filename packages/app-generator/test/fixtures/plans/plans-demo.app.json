@@ -1,0 +1,20 @@
+{
+  "design_version": "0.1",
+  "identity": { "id": "plans-demo", "name": "Plans demo", "version": "0.1.0", "envPrefix": "PLANSDEMO" },
+  "settings": { "label": { "type": "string", "default": "demo" } },
+  "features": [
+    { "id": "plan-mode", "description": "How durable plans run: legacy makes no new plans, gated drafts, asks, then runs.", "kind": "mode", "choices": ["legacy", "gated"], "default": "legacy", "who": "user" },
+    { "id": "goal-graph", "description": "Goals are kept as threads and one has focus.", "kind": "switch", "default": true, "who": "user" }
+  ],
+  "records": { "planRecords": { "persist": true }, "goalRecords": { "persist": true } },
+  "plans": { "store": "planRecords", "feature": "plan-mode", "max_tasks": 6 },
+  "goals": { "store": "goalRecords", "feature": "goal-graph" },
+  "actions": {},
+  "custom_actions": {
+    "plan": {
+      "description": "Draft a plan for a request.",
+      "input": { "type": "object", "properties": { "request": { "type": "string" } }, "required": ["request"] },
+      "output": { "type": "object", "properties": { "steps": { "type": "number" } } }
+    }
+  }
+}

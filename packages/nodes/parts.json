@@ -266,6 +266,241 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.advisor_surfaces",
+      "description": "The checks that keep an advisor suggestion inside the surface it names: a change may use only the scopes the surface declares, a value must fit the surface's schema (boolean, bounded number, enum, string), a path on the kernel list is never a surface (directory prefix, suffix or exact path; no regular expressions), and only listed keys of a core file are open. The registry, the kernel list and the allowed keys are the app's data.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "checkCapabilityGrant",
+          "checkSurfaceValue",
+          "isCoreKeyAllowed",
+          "isKernelPathIn",
+          "kernelOverlapsIn",
+          "findSurfaceIn"
+        ],
+        "types": [
+          "SurfaceValueSchema",
+          "SurfaceLike",
+          "GrantCheck"
+        ]
+      },
+      "operations": [
+        {
+          "export": "checkCapabilityGrant",
+          "description": "Ok when every needed scope is declared by the surface; otherwise the reason names the extra ones.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "needed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "needed"
+            ]
+          },
+          "code": [
+            {
+              "name": "surface",
+              "description": "The surface (id and scope).",
+              "required": true,
+              "type": "SurfaceLike"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "GrantCheck"
+        },
+        {
+          "export": "checkSurfaceValue",
+          "description": "Ok when the value fits the surface's schema.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {}
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "code": [
+            {
+              "name": "surface",
+              "description": "The surface (value schema).",
+              "required": true,
+              "type": "SurfaceLike"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "returns": "GrantCheck"
+        },
+        {
+          "export": "isCoreKeyAllowed",
+          "description": "Whether a key of a core file is one of the open ones.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "allowlist",
+              "description": "The open keys.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "isKernelPathIn",
+          "description": "Whether a repository path is on the kernel list, optionally extended by a private list.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "extra": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "code": [
+            {
+              "name": "kernelPaths",
+              "description": "The kernel patterns.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "kernelOverlapsIn",
+          "description": "The registry entries whose path is a kernel path; a sound registry has none.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "registry",
+              "description": "The surfaces.",
+              "required": true
+            },
+            {
+              "name": "kernelPaths",
+              "description": "The kernel patterns.",
+              "required": true
+            },
+            {
+              "name": "extra",
+              "description": "A private list.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "findSurfaceIn",
+          "description": "The surface with an id, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "registry",
+              "description": "The surfaces.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Every check answers ok or a reason; none throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "No sending, collecting or storing: consent for sharing statistics, what is collected, its redaction and the send are other parts of an app and stay off until the user turns them on. The layer-flag registry and the kernel list are the app's data; a change to either is a kernel change.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Advisor surfaces"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.anchored_proposals",
       "description": "Proposed replacements of quoted text. Nothing changes the text until a proposal is accepted; one whose quoted text is no longer where it was cannot be accepted as it stands. Accept (with the person's own wording when given), reject, edit and accept as the two steps, refresh, expire, and a fingerprint of what the person was shown.",
       "kind": "code",
@@ -1721,6 +1956,7 @@
           "createApprovals",
           "memoryStore",
           "fileStore",
+          "chatPendingCodec",
           "NotAppliedError",
           "MAYBE_APPLIED_WARNING"
         ],
@@ -1731,7 +1967,9 @@
           "ApplyContext",
           "PendingStore",
           "ApproveResult",
-          "Approvals"
+          "Approvals",
+          "FileStoreOptions",
+          "ChatPendingCodecOptions"
         ]
       },
       "operations": [
@@ -2380,12 +2618,19 @@
         },
         {
           "export": "fileStore",
-          "description": "Pending actions as files.",
+          "description": "Pending actions as files. With decode and encode it reads and writes an older app's record shape; claim 'in_place' keeps `<id>.json` and holds the claim in this process (default: a `.claimed` rename).",
           "input": {
             "type": "object",
             "properties": {
               "dir": {
                 "type": "string"
+              },
+              "claim": {
+                "type": "string",
+                "enum": [
+                  "rename",
+                  "in_place"
+                ]
               }
             },
             "required": [
@@ -2403,9 +2648,31 @@
               "name": "decode",
               "description": "Reads records of another shape.",
               "required": false
+            },
+            {
+              "name": "encode",
+              "description": "Writes records in that shape.",
+              "required": false
             }
           ],
           "returns": "PendingStore"
+        },
+        {
+          "export": "chatPendingCodec",
+          "description": "The decode and encode pair for Chat's `.pending-actions` records, byte for byte. Not yet used by an app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "formatVersion": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
         }
       ],
       "failure": {
@@ -3029,6 +3296,13 @@
           "description": "For adapterLogStore.",
           "required": false,
           "nodePort": "storage"
+        },
+        {
+          "name": "fs",
+          "type": "FsBackend",
+          "description": "For fileLogStore.",
+          "required": false,
+          "nodePort": "files"
         }
       ],
       "modelCalls": "0",
@@ -3055,6 +3329,8 @@
         "exports": [
           "createChangeLog",
           "adapterLogStore",
+          "fileLogStore",
+          "chatUndoCodec",
           "undoKind"
         ],
         "types": [
@@ -3067,7 +3343,9 @@
           "ChangeResult",
           "UndoPreview",
           "UndoOutcome",
-          "UndoRefusal"
+          "UndoRefusal",
+          "FileLogOptions",
+          "ChatUndoCodecOptions"
         ]
       },
       "operations": [
@@ -3593,6 +3871,61 @@
             }
           ],
           "returns": "ChangeLogStore"
+        },
+        {
+          "export": "fileLogStore",
+          "description": "The log as one JSON file per record, newest kept; encode and decode give it another shape.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dir": {
+                "type": "string"
+              },
+              "retain": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "dir",
+              "retain"
+            ]
+          },
+          "code": [
+            {
+              "name": "fs",
+              "description": "Files.",
+              "required": true,
+              "type": "FsBackend"
+            },
+            {
+              "name": "decode",
+              "description": "Reads a stored value as a record.",
+              "required": false
+            },
+            {
+              "name": "encode",
+              "description": "The value written for a record.",
+              "required": false
+            }
+          ],
+          "returns": "ChangeLogStore"
+        },
+        {
+          "export": "chatUndoCodec",
+          "description": "The decode and encode pair for Chat's `.undo-log` entries, byte for byte. Not yet used by an app.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "formatVersion": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
         },
         {
           "export": "undoKind",
@@ -7306,7 +7639,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.fact_memory",
-      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage. The app supplies the store, the clock and what a fact is made of.",
+      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off).",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -7360,7 +7693,13 @@
           "MAX_REVIEW_OPS",
           "proposeMemoryOps",
           "verifyMemoryOps",
-          "buildUserDigest"
+          "buildUserDigest",
+          "proposeConsolidationOps",
+          "findArchiveCandidates",
+          "CONSOLIDATION_SYSTEM_PROMPT",
+          "DEFAULT_MEMORY_RETENTION_DAYS",
+          "MAX_CONSOLIDATION_PROPOSALS",
+          "MAX_PROPOSAL_TEXT"
         ],
         "types": [
           "MemoryFactShape",
@@ -7375,7 +7714,12 @@
           "DigestReader",
           "ReviewOp",
           "VerifiedReviewOp",
-          "ReviewerMemoryPort"
+          "ReviewerMemoryPort",
+          "ProposalKind",
+          "ConsolidationProposal",
+          "ConsolidationState",
+          "RawProposal",
+          "ConsolidationInput"
         ]
       },
       "operations": [
@@ -8281,6 +8625,180 @@
           }
         },
         {
+          "export": "proposeConsolidationOps",
+          "description": "One bounded model call over the stored facts (each with a ref, text, source and usage counters), the changes since the last pass and the budget; proposes merges (two or more facts that overlap), supersessions (obsolete facts replaced in meaning by another) and tightenings (one fact, fewer words). A proposal that names an unknown or reused ref, or has the wrong shape for its kind, is dropped on its own; at most 50 come back. Nothing is written. A failed or unusable call gives undefined, so the caller changes nothing and retries next time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "facts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "injectedCount": {
+                      "type": "number"
+                    },
+                    "lastInjectedAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "text",
+                    "source"
+                  ]
+                }
+              },
+              "recentChanges": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "op",
+                    "text"
+                  ]
+                }
+              },
+              "budget": {
+                "type": "object",
+                "properties": {
+                  "usedChars": {
+                    "type": "number"
+                  },
+                  "budgetChars": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "usedChars",
+                  "budgetChars"
+                ]
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "facts",
+              "recentChanges",
+              "budget"
+            ]
+          },
+          "code": [
+            {
+              "name": "llmClient",
+              "description": "The model.",
+              "required": true
+            },
+            {
+              "name": "onUsage",
+              "description": "Receives the token usage.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "merge",
+                    "supersede",
+                    "tighten"
+                  ]
+                },
+                "refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "text": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "refs",
+                "reason"
+              ]
+            }
+          }
+        },
+        {
+          "export": "findArchiveCandidates",
+          "description": "The facts to propose archiving: live ones whose last injection (else the time they were stated) is older than the retention window. Reads timestamps only, never text; \"injected\" means it was in a prompt, which is weaker than used.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "facts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "extractedAt": {
+                      "type": "string"
+                    },
+                    "lastInjectedAt": {
+                      "type": "string"
+                    },
+                    "retiredAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "extractedAt"
+                  ]
+                }
+              },
+              "nowMs": {
+                "type": "number"
+              },
+              "windowDays": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "facts",
+              "nowMs",
+              "windowDays"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
           "export": "commitDurable",
           "description": "The one way the durable list changes: replace it and record the change.",
           "input": {
@@ -8358,7 +8876,7 @@
           "Error"
         ]
       },
-      "limits": "Layers 1 to 3: no extraction of facts from a turn, no consolidation, and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.",
+      "limits": "Layers 1 to 4: no extraction of facts from a turn, no applying of a consolidation proposal (the app's durable writer does that), and no tiers (the app names its own). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Fact memory core"
@@ -9855,6 +10373,587 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.gesture_log",
+      "description": "State for a touch layout, as plain values: where a dragged sheet settles (closed, half, full), what a horizontal swipe does (archive, later, or nothing under a threshold), a swipe log that undoes the latest swipe, and an approve, edit and skip queue that holds the current item while it is edited.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "settleSheet",
+          "swipeOutcome",
+          "emptySwipeLog",
+          "applySwipe",
+          "undoSwipe",
+          "startTodoFlow",
+          "currentTodo",
+          "stepTodoFlow",
+          "SWIPE_THRESHOLD"
+        ],
+        "types": [
+          "SheetState",
+          "SwipeAction",
+          "SwipeRecord",
+          "SwipeLog",
+          "TodoFlowItem",
+          "TodoFlow",
+          "TodoFlowStep"
+        ]
+      },
+      "operations": [
+        {
+          "export": "settleSheet",
+          "description": "Where a sheet settles, from the covered fraction (0 to 1) and the release velocity (positive upward).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fraction": {
+                "type": "number"
+              },
+              "velocity": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "fraction"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "half",
+              "full"
+            ]
+          }
+        },
+        {
+          "export": "swipeOutcome",
+          "description": "The action of a horizontal drag: right archives, left sets aside, a short drag nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dx": {
+                "type": "number"
+              },
+              "threshold": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "dx"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "archive",
+              "later"
+            ]
+          }
+        },
+        {
+          "export": "applySwipe",
+          "description": "The log with a swipe added; the undone list is cleared.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "log": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "messageId": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "archive",
+                            "later"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "messageId",
+                        "action"
+                      ]
+                    }
+                  },
+                  "undone": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "messageId": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "archive",
+                            "later"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "messageId",
+                        "action"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "done",
+                  "undone"
+                ]
+              },
+              "rec": {
+                "type": "object",
+                "properties": {
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "archive",
+                      "later"
+                    ]
+                  }
+                },
+                "required": [
+                  "messageId",
+                  "action"
+                ]
+              }
+            },
+            "required": [
+              "log",
+              "rec"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "messageId": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "archive",
+                        "later"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "messageId",
+                    "action"
+                  ]
+                }
+              },
+              "undone": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "messageId": {
+                      "type": "string"
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "archive",
+                        "later"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "messageId",
+                    "action"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "done",
+              "undone"
+            ]
+          },
+          "returns": "SwipeLog"
+        },
+        {
+          "export": "undoSwipe",
+          "description": "The log without the latest swipe, and that swipe for the caller to reverse.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "log": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "messageId": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "archive",
+                            "later"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "messageId",
+                        "action"
+                      ]
+                    }
+                  },
+                  "undone": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "messageId": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "archive",
+                            "later"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "messageId",
+                        "action"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "done",
+                  "undone"
+                ]
+              }
+            },
+            "required": [
+              "log"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "log": {
+                "type": "object",
+                "properties": {
+                  "done": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "messageId": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "archive",
+                            "later"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "messageId",
+                        "action"
+                      ]
+                    }
+                  },
+                  "undone": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "messageId": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "archive",
+                            "later"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "messageId",
+                        "action"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "done",
+                  "undone"
+                ]
+              },
+              "undone": {
+                "type": "object",
+                "properties": {
+                  "messageId": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "archive",
+                      "later"
+                    ]
+                  }
+                },
+                "required": [
+                  "messageId",
+                  "action"
+                ]
+              }
+            },
+            "required": [
+              "log"
+            ]
+          }
+        },
+        {
+          "export": "startTodoFlow",
+          "description": "A queue of items to approve, edit or skip.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "queue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "queue"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "queue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title"
+                  ]
+                }
+              },
+              "approved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "editing": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "queue",
+              "approved",
+              "skipped"
+            ]
+          },
+          "returns": "TodoFlow"
+        },
+        {
+          "export": "stepTodoFlow",
+          "description": "The queue after approve, edit, skip or done-edit; approve and skip move on, edit holds the current item.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "f": {
+                "type": "object",
+                "properties": {
+                  "queue": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title"
+                      ]
+                    }
+                  },
+                  "approved": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "skipped": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "editing": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "queue",
+                  "approved",
+                  "skipped"
+                ]
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "edit",
+                  "skip",
+                  "done-edit"
+                ]
+              }
+            },
+            "required": [
+              "f",
+              "step"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "queue": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title"
+                  ]
+                }
+              },
+              "approved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "editing": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "queue",
+              "approved",
+              "skipped"
+            ]
+          },
+          "returns": "TodoFlow"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Cannot fail on typed input; a step on an empty queue changes nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Reversing a swipe at the provider is the caller's; the log only says what to reverse. Touch handling itself is the screen's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Gesture log"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "reversible",
         "network": [],
         "storage": [
@@ -9940,7 +11039,7 @@
           "nodePort": "model"
         }
       ],
-      "modelCalls": "0, or 1 for each goal match",
+      "modelCalls": "0, or 1 for each goal match, steering classification or next-step proposal",
       "effects": {
         "level": "reversible",
         "network": [],
@@ -9956,7 +11055,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.goal_tree",
-      "description": "Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; the app supplies the judgement of a message's scope and urgency.",
+      "description": "Goals kept as threads with a status, a mode, tasks and links to their siblings, and one focus pointer: the scheduler that gives one thread focus (at most one is ACTIVE), the read view over the record, what a message that arrives mid-task does to the goals (note, later, new goal, cancel), and which goal a message belongs to. The app's goal record type is a parameter; a classifier judges a message's scope and urgency in one model call (an unusable answer queues the message instead of switching tasks, and a correction to the task in flight is always immediate), and its answer is what the steering function takes; when a goal is done, or a turn ends, one model call proposes up to three next steps, each with a confidence that decides whether it is kept, asked about or only shown, built from a bounded summary of the earlier conversation, the steps taken and every other goal. Whether suggestions are on is the app's flag.",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -9981,7 +11080,17 @@
           "matchGoalIdentity",
           "chooseGoalForMessage",
           "reconcileSteering",
-          "GOAL_MATCH_PROMPT"
+          "GOAL_MATCH_PROMPT",
+          "classifyScopeUrgency",
+          "FAIL_SAFE_CLASSIFICATION",
+          "proposeGoalNextSteps",
+          "proposeTurnNextSteps",
+          "classifySuggestionPromotion",
+          "suggestionLanguage",
+          "summarizeNextStepConversation",
+          "summarizeNextStepGoals",
+          "summarizeNextStepSources",
+          "buildNextStepContext"
         ],
         "types": [
           "GoalStatus",
@@ -10005,7 +11114,20 @@
           "GoalIdentityMatchResult",
           "SteeringScope",
           "SteeringUrgency",
-          "SteeringDecision"
+          "SteeringDecision",
+          "ScopeRelation",
+          "Urgency",
+          "ScopeUrgencyClassification",
+          "ScopeUrgencyContext",
+          "NextStepContext",
+          "NextStepGoalRecord",
+          "NextStepSource",
+          "NextStepThread",
+          "NextStepDeps",
+          "SuggestionConfidence",
+          "SuggestionPromotion",
+          "NextStepSuggestion",
+          "SuggestedNextStepNode"
         ]
       },
       "operations": [
@@ -13177,6 +14299,842 @@
           "returns": "GoalIdentityMatchResult"
         },
         {
+          "export": "classifyScopeUrgency",
+          "description": "Judges a message that arrives mid-task along two axes: how it relates to the task in flight (same task, new task under the same goal, new goal, cancel) and how urgent it is. One model call. A correction to the task in flight is always immediate; an unusable answer or an unknown value gives same-goal new task, deferred, so the message is queued instead of switching tasks. The answer is what reconcileSteering takes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "currentGoalDescription": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "currentGoalDescription"
+            ]
+          },
+          "code": [
+            {
+              "name": "llmClient",
+              "description": "The model.",
+              "required": true
+            },
+            {
+              "name": "onUsage",
+              "description": "Receives the token usage.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "scopeRelation": {
+                "type": "string",
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT"
+                ]
+              },
+              "urgency": {
+                "type": "string",
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED"
+                ]
+              }
+            },
+            "required": [
+              "scopeRelation",
+              "urgency"
+            ]
+          },
+          "returns": "ScopeUrgencyClassification"
+        },
+        {
+          "export": "proposeGoalNextSteps",
+          "description": "Up to three next steps for a goal that is DONE, with the bigger picture when given; each has a confidence that decides its promotion (high kept, medium asked about, low only shown). No call when suggestions are off or the thread is not DONE; a failed call gives an empty list.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "successCriteria": {
+                    "type": "string"
+                  },
+                  "rationale": {
+                    "type": "string"
+                  },
+                  "tasks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "description": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "description"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "status",
+                  "successCriteria",
+                  "rationale",
+                  "tasks"
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "model": {
+                "type": "string"
+              },
+              "bigPicture": {
+                "type": "object",
+                "properties": {
+                  "conversation": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "content": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "role",
+                        "content"
+                      ]
+                    }
+                  },
+                  "goals": {
+                    "type": "array",
+                    "items": {}
+                  },
+                  "stepsThisTurn": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "thread",
+              "enabled"
+            ]
+          },
+          "code": [
+            {
+              "name": "llmClient",
+              "description": "The model.",
+              "required": true
+            },
+            {
+              "name": "onUsage",
+              "description": "Receives the token usage.",
+              "required": false
+            },
+            {
+              "name": "deps",
+              "description": "The clock and id source: { now, mintId }.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "rationale": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                "promotion": {
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "pending_confirm",
+                    "session_only"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "description",
+                "rationale",
+                "confidence",
+                "promotion",
+                "createdAt"
+              ]
+            }
+          }
+        },
+        {
+          "export": "proposeTurnNextSteps",
+          "description": "Up to three options shown under a reply, each a message the user could send as it is, most confident first; nothing is kept past the turn. No call when suggestions are off or the request or reply is empty.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "turn": {
+                "type": "object",
+                "properties": {
+                  "userMessage": {
+                    "type": "string"
+                  },
+                  "reply": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "userMessage",
+                  "reply"
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "model": {
+                "type": "string"
+              },
+              "bigPicture": {
+                "type": "object",
+                "properties": {
+                  "conversation": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "content": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "role",
+                        "content"
+                      ]
+                    }
+                  },
+                  "goals": {
+                    "type": "array",
+                    "items": {}
+                  },
+                  "stepsThisTurn": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "turn",
+              "enabled"
+            ]
+          },
+          "code": [
+            {
+              "name": "llmClient",
+              "description": "The model.",
+              "required": true
+            },
+            {
+              "name": "onUsage",
+              "description": "Receives the token usage.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "string",
+                  "enum": [
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                "rationale": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "description",
+                "confidence",
+                "rationale"
+              ]
+            }
+          }
+        },
+        {
+          "export": "classifySuggestionPromotion",
+          "description": "The promotion for a confidence: high auto, medium pending confirmation, low session only.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "confidence": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              }
+            },
+            "required": [
+              "confidence"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "pending_confirm",
+              "session_only"
+            ]
+          }
+        },
+        {
+          "export": "suggestionLanguage",
+          "description": "The language the suggestions are written in: English is named when the user's own text has at least two common English words, otherwise the language of the user's messages.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "userTexts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "userTexts"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "summarizeNextStepConversation",
+          "description": "The last eight user and assistant messages, oldest first, each cut to 500 characters; tool and empty messages are skipped and the exchange being suggested for is dropped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "transcript": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              },
+              "currentExchange": {
+                "type": "object",
+                "properties": {
+                  "userMessage": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "userMessage"
+                ]
+              }
+            },
+            "required": [
+              "transcript"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "role",
+                "content"
+              ]
+            }
+          }
+        },
+        {
+          "export": "summarizeNextStepGoals",
+          "description": "Every goal thread but the abandoned ones with its tasks (cancelled left out), the focus thread and unfinished ones first, at most eight goals; other goals carry up to three of the next steps already proposed for them.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "record": {
+                "type": "object",
+                "properties": {
+                  "threads": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "ACTIVE",
+                            "BLOCKED",
+                            "PAUSED",
+                            "DONE",
+                            "ABANDONED"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "drafting",
+                            "awaiting_approval",
+                            "active",
+                            "done",
+                            "abandoned"
+                          ]
+                        },
+                        "successCriteria": {
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "type": "array",
+                          "items": {}
+                        },
+                        "suggestions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": "string"
+                              },
+                              "confidence": {
+                                "type": "string",
+                                "enum": [
+                                  "high",
+                                  "medium",
+                                  "low"
+                                ]
+                              },
+                              "promotion": {
+                                "type": "string",
+                                "enum": [
+                                  "auto",
+                                  "pending_confirm",
+                                  "session_only"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "description",
+                              "rationale",
+                              "confidence",
+                              "promotion",
+                              "createdAt"
+                            ]
+                          }
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status",
+                        "mode",
+                        "successCriteria",
+                        "tasks",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "activeThreadId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "updatedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "threads",
+                  "activeThreadId",
+                  "createdAt",
+                  "updatedAt"
+                ]
+              },
+              "focusThreadId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "record"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "summarizeNextStepSources",
+          "description": "The files read and searches made while producing a reply, as \"tool path\" lines, at most twelve.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tool",
+                    "path"
+                  ]
+                }
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "buildNextStepContext",
+          "description": "The bigger picture for a proposal: bounded conversation, goals and steps, each left out when empty.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "transcript": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              },
+              "currentExchange": {
+                "type": "object",
+                "properties": {
+                  "userMessage": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "userMessage"
+                ]
+              },
+              "goalGraph": {
+                "type": "object",
+                "properties": {
+                  "threads": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "READY",
+                            "ACTIVE",
+                            "BLOCKED",
+                            "PAUSED",
+                            "DONE",
+                            "ABANDONED"
+                          ]
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "drafting",
+                            "awaiting_approval",
+                            "active",
+                            "done",
+                            "abandoned"
+                          ]
+                        },
+                        "successCriteria": {
+                          "type": "string"
+                        },
+                        "tasks": {
+                          "type": "array",
+                          "items": {}
+                        },
+                        "suggestions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "rationale": {
+                                "type": "string"
+                              },
+                              "confidence": {
+                                "type": "string",
+                                "enum": [
+                                  "high",
+                                  "medium",
+                                  "low"
+                                ]
+                              },
+                              "promotion": {
+                                "type": "string",
+                                "enum": [
+                                  "auto",
+                                  "pending_confirm",
+                                  "session_only"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "description",
+                              "rationale",
+                              "confidence",
+                              "promotion",
+                              "createdAt"
+                            ]
+                          }
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status",
+                        "mode",
+                        "successCriteria",
+                        "tasks",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "activeThreadId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "updatedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "threads",
+                  "activeThreadId",
+                  "createdAt",
+                  "updatedAt"
+                ]
+              },
+              "focusThreadId": {
+                "type": "string"
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tool",
+                    "path"
+                  ]
+                }
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "conversation": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "assistant"
+                      ]
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "content"
+                  ]
+                }
+              },
+              "goals": {
+                "type": "array",
+                "items": {}
+              },
+              "stepsThisTurn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
           "export": "chooseGoalForMessage",
           "description": "Which goal a message belongs to: a match gives that thread focus, no match or an ambiguous one starts a new thread, no open thread means no model call. Returns the thread and the record to save (none when nothing changed).",
           "input": {
@@ -13812,7 +15770,7 @@
           "Error"
         ]
       },
-      "limits": "Judging a message's scope and urgency, next-step proposals and the plan record are the app's. Time and ids come from Date and crypto.randomUUID, so a test fixes them. One writer at a time per session: no lock.",
+      "limits": "The plan record is the app's, and so is the flag for suggestions. Time and ids come from Date and crypto.randomUUID, so a test fixes them. One writer at a time per session: no lock.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Goal tree"
@@ -15563,6 +17521,290 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.list_view",
+      "description": "A list a screen draws, over any item type: rows with group headers, the window of rows to draw for a scroll position, the scroll that keeps a row in view, keyboard movement that skips headers, and the keys of a shift-selected range.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "groupListRows",
+          "dayKey",
+          "todayOrEarlier",
+          "windowRange",
+          "scrollToRow",
+          "itemIndices",
+          "nextActive",
+          "rangeKeys"
+        ],
+        "types": [
+          "ListRow",
+          "WindowRange",
+          "NavKey"
+        ]
+      },
+      "operations": [
+        {
+          "export": "groupListRows",
+          "description": "Rows for the items in order, with a header row before each new group.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The items.",
+              "required": true
+            },
+            {
+              "name": "groupOf",
+              "description": "The group name of an item.",
+              "required": true
+            },
+            {
+              "name": "keyOf",
+              "description": "The row key of an item.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          },
+          "returns": "ListRow"
+        },
+        {
+          "export": "todayOrEarlier",
+          "description": "\"Today\" for a date on or after the day of `now`, else \"Earlier\".",
+          "input": {
+            "type": "object",
+            "properties": {
+              "iso": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "iso"
+            ]
+          },
+          "code": [
+            {
+              "name": "now",
+              "description": "The current time (Date).",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string",
+            "enum": [
+              "Today",
+              "Earlier"
+            ]
+          }
+        },
+        {
+          "export": "windowRange",
+          "description": "The rows to draw for a scroll position: the visible ones plus an overscan.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scrollTop": {
+                "type": "number"
+              },
+              "viewport": {
+                "type": "number"
+              },
+              "rowHeight": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              },
+              "overscan": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "scrollTop",
+              "viewport",
+              "rowHeight",
+              "total"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "number"
+              },
+              "end": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ]
+          },
+          "returns": "WindowRange"
+        },
+        {
+          "export": "scrollToRow",
+          "description": "The scroll position that shows a row with the least movement.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scrollTop": {
+                "type": "number"
+              },
+              "viewport": {
+                "type": "number"
+              },
+              "rowHeight": {
+                "type": "number"
+              },
+              "index": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "scrollTop",
+              "viewport",
+              "rowHeight",
+              "index"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "itemIndices",
+          "description": "The indexes of the item rows.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The rows.",
+              "required": true,
+              "type": "ListRow"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        {
+          "export": "nextActive",
+          "description": "The next active row for ArrowDown, ArrowUp, Home or End, skipping headers.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "number"
+              },
+              "key": {
+                "type": "string",
+                "enum": [
+                  "ArrowDown",
+                  "ArrowUp",
+                  "Home",
+                  "End"
+                ]
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The rows.",
+              "required": true,
+              "type": "ListRow"
+            }
+          ],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "rangeKeys",
+          "description": "The keys of the item rows between two row indexes, in either order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "number"
+              },
+              "b": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "a",
+              "b"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The rows.",
+              "required": true,
+              "type": "ListRow"
+            },
+            {
+              "name": "keyOf",
+              "description": "The key of an item; the row key by default.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Cannot fail on typed input; an empty list gives no active row.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Sorting, threading and what a row shows are the app's; this is the row list and how it moves.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "List view"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.log_redaction",
       "description": "Redaction of secrets in text that is logged or shown. URL credentials and query values are masked; the app adds its own patterns as data (a regular expression and what replaces it, optionally only a named group).",
       "kind": "code",
@@ -15927,6 +18169,249 @@
       "version": 1,
       "ports": [
         {
+          "name": "ports",
+          "type": "DraftPorts",
+          "description": "The record the draft is kept in and the facts check; the model is a text function in the input.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model behind the model function"
+        ],
+        "storage": [
+          "a draft in the provider's Drafts folder, only when saved"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_draft",
+      "description": "Reply drafting with marked gaps and a facts check: a reply in the owner's voice that states only facts from the thread, memory or what the owner said, with a marked gap (the shared gap marker) where it lacks one. The thread is the only source for the facts check, which runs by default only for a draft the model reports as stating a date, price or commitment, is behind the spend cap, and marks claims the thread does not back with the shared unverified mark; a check that could not run says so. The article model and the claim check are ports. Saved to Drafts, never sent.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "draftReplyWith",
+          "saveReplyDraftOf",
+          "replyRecipients",
+          "replySubject",
+          "unverifiedSpan",
+          "draftThreadSources",
+          "DRAFT_SYSTEM_PROMPT"
+        ],
+        "types": [
+          "DraftPorts",
+          "DraftReplyInputOf",
+          "DraftResultOf",
+          "EmailReplyDraftOf",
+          "DraftModel",
+          "DraftFlag",
+          "FactsRun",
+          "DraftThreadSource"
+        ]
+      },
+      "operations": [
+        {
+          "export": "draftReplyWith",
+          "description": "Write the draft and run the facts check when it is due.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "input",
+              "description": "The account, the thread, memory, what the owner told, the voice text, the model function.",
+              "required": true,
+              "type": "DraftReplyInputOf"
+            },
+            {
+              "name": "ports",
+              "description": "The record the draft is kept in and the facts check.",
+              "required": true,
+              "type": "DraftPorts"
+            }
+          ],
+          "returns": "DraftResultOf"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Returns ok false with a reason when there is no thread, the thread is excluded, or the answer cannot be read.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The text still carries marks until the owner clears them: the send path refuses a gap or an unverified mark.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "o",
+          "type": "ClassifyJunkOptions",
+          "description": "The account, the signals, the stores and the model function (text in, text out).",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model behind the model function"
+        ],
+        "storage": [
+          "the verdict and sender records in the stores given"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_junk",
+      "description": "Layered junk judgement. Exact signals first, with no model: senders and domains that fill the owner's Junk folder and that the owner never wrote to, and senders whose mail the owner kept. Then the sender profile (person, business, newsletter, notification, cold outreach, suspicious, unknown: only the deceptive kinds can be spam) and one model call per sender for the rest, shown a few of the owner's own examples. Then guards that only ever lower a verdict: mail from anyone the owner wrote to is never spam, and a thread with no triage record, or one that needs a reply, is never spam. Doubt is unsure, and unsure leaves the mail where it is. Learning counts only mail the privacy gate lets a model read.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "classifyJunk",
+          "learnJunkSignals",
+          "exactJunkVerdict",
+          "overrideJunk",
+          "parseJunkAnswer",
+          "newestInboundSender",
+          "InMemoryJunkStore",
+          "JUNK_SYSTEM_PROMPT",
+          "buildSenderProfiles",
+          "classifySenders",
+          "setSenderKind",
+          "parseSenderAnswer",
+          "InMemorySenderStore",
+          "SENDER_SYSTEM_PROMPT",
+          "SPAM_KINDS",
+          "SENDER_KIND_LABEL"
+        ],
+        "types": [
+          "JunkVerdict",
+          "JunkStore",
+          "JunkSignals",
+          "JunkModel",
+          "ClassifyJunkOptions",
+          "ClassifyJunkResult",
+          "SenderProfile",
+          "SenderRecord",
+          "SenderStore",
+          "SenderKind",
+          "SenderModel"
+        ]
+      },
+      "operations": [
+        {
+          "export": "classifyJunk",
+          "description": "Judge threads: learned signals, sender profiles, then the model, then the guards.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The threads with their messages.",
+              "required": true,
+              "type": "TriageThread"
+            },
+            {
+              "name": "o",
+              "description": "The account, the signals, the stores and the model function.",
+              "required": true,
+              "type": "ClassifyJunkOptions"
+            }
+          ],
+          "returns": "ClassifyJunkResult"
+        },
+        {
+          "export": "learnJunkSignals",
+          "description": "Count the owner's own history into exact signals; structure only, no model.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "messages",
+              "description": "The cached messages.",
+              "required": true,
+              "type": "Message"
+            },
+            {
+              "name": "folders",
+              "description": "The folders.",
+              "required": true,
+              "type": "Folder"
+            },
+            {
+              "name": "ownAddresses",
+              "description": "The owner's addresses.",
+              "required": true
+            }
+          ],
+          "returns": "JunkSignals"
+        },
+        {
+          "export": "classifySenders",
+          "description": "Settle what kind of sender each address is: structure first, one model look per sender it cannot place.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "profiles",
+              "description": "The sender profiles.",
+              "required": true,
+              "type": "SenderProfile"
+            },
+            {
+              "name": "o",
+              "description": "The account, the model function and the store.",
+              "required": true,
+              "type": "ClassifySendersOptions"
+            }
+          ],
+          "returns": "ClassifySendersResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A thread with no usable answer keeps no verdict, which leaves it in the inbox; a failed call is counted.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It only judges: moving mail to Junk is a separate, previewed decision (the mail change part), never done here. A verdict the owner set by hand is never changed.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "network",
           "type": "NetworkPort",
           "description": "A fetch-like request function, written by the host (the page fetch, or a native one).",
@@ -16093,6 +18578,246 @@
         ]
       },
       "limits": "Wrap the provider in the guarded provider so a switched-off action never reaches a server. Mail text is outside text. Reading the mail already on this computer (Apple Mail) is not in this part yet.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "MailReadPorts",
+          "description": "The read-only gate and the search, written by the host.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "read",
+        "network": [
+          "the model behind the summariser"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_read_tools",
+      "description": "The read-only mail tools a chat model may call: search, read a thread, list folders, summarise, list the to-do items, count with grouping, and catch up. Each runs behind the host's read-only gate before it does anything, reads mail only through the privacy gate (excluded mail contributes a count, never text), wraps what it returns as outside text, and reports whether mail text reached the result so the turn can be marked untrusted. The gate, the search and the context chips are ports.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "runMailReadTool",
+          "isMailReadTool",
+          "MAIL_READ_TOOL_NAMES",
+          "MAIL_SUMMARISE_SYSTEM_PROMPT",
+          "SEARCH_SCOPES"
+        ],
+        "types": [
+          "MailReadPorts",
+          "MailReadToolDeps",
+          "MailToolResult",
+          "MailToolCitation",
+          "MailSummariser",
+          "ReadToolGate",
+          "SearchScope"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runMailReadTool",
+          "description": "Run one read-only tool call behind the gate.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [
+            {
+              "name": "deps",
+              "description": "The account, a cache, the context chips and the optional summariser, to-do and catch-up functions.",
+              "required": true,
+              "type": "MailReadToolDeps"
+            },
+            {
+              "name": "ports",
+              "description": "The gate, the search, the context and the local-account check.",
+              "required": true,
+              "type": "MailReadPorts"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "returns": "MailToolResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A refused gate or an unknown tool returns ok false with the reason and reads nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "outsideText": [
+        {
+          "field": "text",
+          "wrapped": true
+        }
+      ],
+      "limits": "Mail text in a result is wrapped; thread subjects and reasons are written from mail. No tool here changes mail.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "d",
+          "type": "RuleMatchDeps",
+          "description": "The gate that decides, from records, whether mail may be touched by a rule, and a model function (text in, text out) for described rules.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model behind the model function"
+        ],
+        "storage": [
+          "the rule store given"
+        ]
+      },
+      "approval": "built_in",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_rules",
+      "description": "Filing rules: learned from how mail is already filed (senders, domains and list ids that fill a folder), or described in plain words and judged by a model, or stated by the owner. A rule starts proposed and acts only after the owner approves it; two corrections pause it. Matching exact rules runs in code; described ones in one model call. A host gate has the last word after every match: mail that may need action is left where it is. Applying a rule goes through the host's organising path, so it is not in this part.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "RuleStore",
+          "learnExactRules",
+          "proposeDescribedRules",
+          "proposeRules",
+          "proposeUserStatedRule",
+          "approveRule",
+          "pauseRule",
+          "rejectRule",
+          "describeRule",
+          "matchActiveRules",
+          "exactMatch",
+          "recordUserMove",
+          "markFiledNeedsAction",
+          "RULE_PROPOSE_SYSTEM_PROMPT",
+          "RULE_JUDGE_SYSTEM_PROMPT"
+        ],
+        "types": [
+          "RuleModel",
+          "RuleGate",
+          "GateReason",
+          "GateVerdict",
+          "RuleMatchDeps",
+          "RuleMatches",
+          "RuleLeak",
+          "FilingRecord",
+          "RuleCorrection"
+        ]
+      },
+      "operations": [
+        {
+          "export": "matchActiveRules",
+          "description": "Which messages the active rules match, behind the gate.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "messages",
+              "description": "The messages.",
+              "required": true,
+              "type": "Message"
+            },
+            {
+              "name": "d",
+              "description": "The account, the gate, the folders, the store and an optional model function.",
+              "required": true,
+              "type": "RuleMatchDeps"
+            }
+          ],
+          "returns": "RuleMatches"
+        },
+        {
+          "export": "learnExactRules",
+          "description": "Propose exact rules from a sample of filed mail; nothing is stored.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "account",
+              "description": "The account.",
+              "required": true,
+              "type": "Account"
+            },
+            {
+              "name": "folders",
+              "description": "The folders.",
+              "required": true,
+              "type": "Folder"
+            },
+            {
+              "name": "filed",
+              "description": "The sample.",
+              "required": true,
+              "type": "Message"
+            },
+            {
+              "name": "store",
+              "description": "The rule store.",
+              "required": true,
+              "type": "RuleStore"
+            }
+          ],
+          "returns": "FilingRule"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failed or unreadable model answer proposes or matches nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Only the owner's decisions change a rule's state. The store is in memory; the host keeps it where it wants.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -16665,6 +19390,196 @@
         }
       ],
       "limits": "Subjects and bodies are outside text: wrap them before a model reads them. The gate is checked on every listing and every get; a message of a thread that fails it hides the whole thread.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_todo",
+      "description": "The scored to-do list built from triage records: threads that need a reply plus threads the owner waits on. Priority and urgency are two scores from named signals, four groups come from the scores, every item has a readable reason. A drag or \"not urgent\" is a correction that wins; items complete when the reply is sent and reappear when the other person writes again. Pure functions, no model.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "buildTodoList",
+          "scoreTriage",
+          "groupFor",
+          "recordCorrection",
+          "sortTodo",
+          "groupTodo",
+          "TODO_GROUPS",
+          "TODO_GROUP_LABEL",
+          "replyItemId",
+          "waitingItemId"
+        ],
+        "types": [
+          "TodoInputs",
+          "ScoredTodo",
+          "TodoCorrection",
+          "TodoGroup",
+          "Scores"
+        ]
+      },
+      "operations": [
+        {
+          "export": "buildTodoList",
+          "description": "Build the list; deterministic for the same inputs.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "inp",
+              "description": "Triage records, threads, the owner's addresses, corrections, earlier items and the clock.",
+              "required": true,
+              "type": "TodoInputs"
+            }
+          ],
+          "returns": "ScoredTodo"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Does not fail; a record whose thread is missing is left out.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The item ids (todo:reply:<thread>, todo:wait:<thread>) are stored by hosts; they stay as they are.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "opts",
+          "type": "TriageOptions",
+          "description": "The account, the model function (text in, text out, on the cheaper automatic model; the part never sees a client) and the record store.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model behind the model function"
+        ],
+        "storage": [
+          "the triage records in the store given"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_triage",
+      "description": "Mail triage: one batched model call per set of new threads gives each thread a record (category, needs-reply, priority, urgency, who the owner waits on, a stated deadline, one sentence of reason), and the catch-up review runs it over a review window, resumable and cancellable, then lists what needs a response. All mail text reaches the model through the privacy gate and wrapped as outside text, with structural flags (sender or reply-to mismatch, link mismatch, delimiter tags, oversize). A record the owner corrected is never overwritten; a failed call leaves every record alone.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "triageThreads",
+          "parseTriageAnswer",
+          "overrideTriage",
+          "triageRecords",
+          "InMemoryTriageStore",
+          "TRIAGE_SYSTEM_PROMPT",
+          "runCatchUp",
+          "estimateCatchUp",
+          "threadsToReview",
+          "needsResponse",
+          "catchUpParts",
+          "catchUpSummary",
+          "buildMailModelInput",
+          "structuralMailFlags",
+          "assessMail",
+          "MAIL_UNTRUSTED_PROMPT"
+        ],
+        "types": [
+          "TriageModel",
+          "TriageStore",
+          "TriageThread",
+          "TriageOptions",
+          "TriageRunResult",
+          "CatchUpDeps",
+          "CatchUpResult",
+          "ReviewCache",
+          "MailFlag"
+        ]
+      },
+      "operations": [
+        {
+          "export": "triageThreads",
+          "description": "Triage a set of threads with one batched model call per batch.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The threads with their messages.",
+              "required": true,
+              "type": "TriageThread"
+            },
+            {
+              "name": "opts",
+              "description": "The account, the model function, the record store and the batch size.",
+              "required": true,
+              "type": "TriageOptions"
+            }
+          ],
+          "returns": "TriageRunResult"
+        },
+        {
+          "export": "runCatchUp",
+          "description": "Review every thread of a window that has no record yet, then say what needs a response.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "deps",
+              "description": "The account, a cache, the store, the model function and the window.",
+              "required": true,
+              "type": "CatchUpDeps"
+            }
+          ],
+          "returns": "CatchUpResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failed or unparseable model call leaves the records alone and is counted in failedCalls; a thread the model may not read is skipped and named.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The one-sentence reasons and the thread subjects are written from mail: wrap them before another model reads them. Records are in the store the host gives; the part keeps none.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -17340,6 +20255,130 @@
           "Error"
         ]
       },
+      "docs": {
+        "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [
+          "the download in createNodeUpdateFiles().download"
+        ],
+        "storage": [
+          "the running binary, replaced",
+          "the temporary download and the `.old` copy",
+          "the cache file"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.node_self_update",
+      "description": "The Node side of self-update: a streamed download that refuses to write through anything already at the path and hashes exactly the bytes written, the hash of the file on disk, an atomic replace of the running binary (rename on Unix; on Windows rename aside to `.old` and roll back if the second rename fails), the throttle cache file, and the clean-up of leftovers from an earlier update.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/app-node",
+        "exports": [
+          "createNodeUpdateFiles",
+          "createFileUpdateCache",
+          "replaceBinary",
+          "cleanupStaleUpdateFiles"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createNodeUpdateFiles",
+          "description": "The file port for `runUpdate`.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "createFileUpdateCache",
+          "description": "The throttle cache as `<dataDir>/update-check.json`; an unreadable file is no cache, an unwritable directory is ignored.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dataDir": {
+                "type": "string"
+              },
+              "fileName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dataDir"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "replaceBinary",
+          "description": "Install the verified file over the binary; rolls back on Windows when the second rename fails.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "execPath": {
+                "type": "string"
+              },
+              "newFile": {
+                "type": "string"
+              },
+              "platform": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "execPath",
+              "newFile"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "cleanupStaleUpdateFiles",
+          "description": "Remove a previous update's leftovers; never throws.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "execPath": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A failed download, hash read or rename throws; `runUpdate` turns that into a failed result and removes the temporary file. cleanupStaleUpdateFiles and the cache never throw.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Which file to install and whether it was verified are `runUpdate`'s decisions; this part trusts its caller to have verified.",
       "docs": {
         "file": "packages/app-node/README.md"
       }
@@ -19402,6 +22441,191 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.responsive_layout",
+      "description": "Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "layoutFor",
+          "layoutFromMedia",
+          "clampSide",
+          "readerPlacement",
+          "DEFAULT_LAYOUT_METRICS"
+        ],
+        "types": [
+          "LayoutMode",
+          "LayoutMetrics"
+        ]
+      },
+      "operations": [
+        {
+          "export": "layoutFor",
+          "description": "The layout of a width.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "width"
+            ]
+          },
+          "code": [
+            {
+              "name": "m",
+              "description": "Breakpoints and sizes (LayoutMetrics).",
+              "required": false,
+              "type": "LayoutMetrics"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "tablet",
+              "desktop"
+            ]
+          }
+        },
+        {
+          "export": "layoutFromMedia",
+          "description": "The layout from a media-query test; no test reads as a phone.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "matches",
+              "description": "A function from a media query to whether it matches.",
+              "required": false
+            },
+            {
+              "name": "m",
+              "description": "LayoutMetrics.",
+              "required": false,
+              "type": "LayoutMetrics"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "tablet",
+              "desktop"
+            ]
+          }
+        },
+        {
+          "export": "clampSide",
+          "description": "The side column width within its minimum, its maximum and the room there is.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "px": {
+                "type": "number"
+              },
+              "room": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "px"
+            ]
+          },
+          "code": [
+            {
+              "name": "m",
+              "description": "LayoutMetrics.",
+              "required": false,
+              "type": "LayoutMetrics"
+            }
+          ],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "readerPlacement",
+          "description": "Beside, below or replacing the list.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "phone",
+                  "tablet",
+                  "desktop"
+                ]
+              },
+              "viewportWidth": {
+                "type": "number"
+              },
+              "sideWidth": {
+                "type": "number"
+              },
+              "railPinned": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "mode",
+              "viewportWidth",
+              "sideWidth",
+              "railPinned"
+            ]
+          },
+          "code": [
+            {
+              "name": "m",
+              "description": "LayoutMetrics.",
+              "required": false,
+              "type": "LayoutMetrics"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "enum": [
+              "beside",
+              "below",
+              "replace"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Cannot fail on typed input.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Reading the real window width or media query is the screen's (it supplies `matches`).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Responsive layout"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.sample_mode",
       "description": "Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data.",
       "kind": "code",
@@ -19535,6 +22759,430 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Sample mode"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "files",
+          "type": "UpdateFiles",
+          "description": "The machine: streamed download with a hash, hash of the file on disk, remove, make a directory, atomic replace with rollback.",
+          "required": true
+        },
+        {
+          "name": "cache",
+          "type": "UpdateCacheStore",
+          "description": "The throttle cache.",
+          "required": true
+        },
+        {
+          "name": "fetchFn",
+          "type": "fetch",
+          "description": "The network.",
+          "required": false
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [
+          "one GET of the manifest (a second of the release list on fallback)",
+          "one GET of the binary and one of its sidecar hash, in runUpdate"
+        ],
+        "storage": [
+          "the binary at execPath, replaced after verification",
+          "the temporary file next to it, removed on failure",
+          "the throttle cache"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.self_update",
+      "description": "Self-update of a standalone binary over ports. Finds the latest release (the product manifest first, a tag-filtered release list as fallback, ETag-cached), compares versions, downloads, verifies the hash and replaces the binary, and runs the passive check that is throttled by a cache. Every URL must be https and a redirect must not end on http; the binary is checked against the manifest's hash (a different origin), the sidecar file is a cross-check, the file is hashed again from disk before install, no checksum means no install, and a failed run removes the temporary file and leaves the old binary.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runUpdate",
+          "checkForUpdate",
+          "fetchLatestRelease",
+          "verifyDownloadHashes",
+          "parseSidecarHash",
+          "parseManifest",
+          "parseGithubReleases",
+          "assetKeyFromName",
+          "parseUpdateCache",
+          "compareVersions",
+          "assertHttps",
+          "shouldRunPassiveUpdateCheck",
+          "updateAvailableNotice",
+          "DEFAULT_CHECK_INTERVAL_MS",
+          "UPDATE_REQUEST_TIMEOUT_MS",
+          "UPDATE_DOWNLOAD_TIMEOUT_MS"
+        ],
+        "types": [
+          "ReleaseAsset",
+          "ReleaseInfo",
+          "UpdateCheckCache",
+          "ReleaseSource",
+          "FetchOptions",
+          "GithubRelease",
+          "UpdateCheckResult",
+          "UpdateCacheStore",
+          "UpdateWording",
+          "UpdateFiles",
+          "RunUpdateInput"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runUpdate",
+          "description": "The `update [--dry-run]` command: fresh check, compare, download, verify, replace. Returns the exit code (0 up to date, updated or dry run; 1 refused or failed) and reports through `log`.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "dryRun": {
+                "type": "boolean"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "files",
+              "description": "Download, hash, remove, make directory, replace (UpdateFiles).",
+              "required": true,
+              "type": "UpdateFiles"
+            },
+            {
+              "name": "cache",
+              "description": "The throttle cache (UpdateCacheStore).",
+              "required": true,
+              "type": "UpdateCacheStore"
+            },
+            {
+              "name": "manifestUrl",
+              "description": "The product manifest URL.",
+              "required": true
+            },
+            {
+              "name": "releasesApiUrl",
+              "description": "The release list URL.",
+              "required": true
+            },
+            {
+              "name": "tagPrefix",
+              "description": "Release tags start with this.",
+              "required": true
+            },
+            {
+              "name": "assetPrefix",
+              "description": "Asset files start with this.",
+              "required": true
+            },
+            {
+              "name": "currentVersion",
+              "description": "The running version.",
+              "required": true
+            },
+            {
+              "name": "isSea",
+              "description": "Whether this copy is a standalone binary.",
+              "required": true
+            },
+            {
+              "name": "platformKey",
+              "description": "`<platform>-<arch>`.",
+              "required": true
+            },
+            {
+              "name": "platform",
+              "description": "The platform.",
+              "required": true
+            },
+            {
+              "name": "execPath",
+              "description": "Path of the running binary.",
+              "required": true
+            },
+            {
+              "name": "log",
+              "description": "Receives each line to show.",
+              "required": true
+            },
+            {
+              "name": "fetchFn",
+              "description": "The fetch to use.",
+              "required": false
+            },
+            {
+              "name": "wording",
+              "description": "App name and npm hint (UpdateWording).",
+              "required": false,
+              "type": "UpdateWording"
+            }
+          ],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "checkForUpdate",
+          "description": "The passive check: served from the cache inside the interval, otherwise one lookup. Never throws; any failure is nothing.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "cache",
+              "description": "The throttle cache.",
+              "required": true,
+              "type": "UpdateCacheStore"
+            },
+            {
+              "name": "currentVersion",
+              "description": "The running version.",
+              "required": true
+            },
+            {
+              "name": "manifestUrl",
+              "description": "The product manifest URL.",
+              "required": true
+            },
+            {
+              "name": "releasesApiUrl",
+              "description": "The release list URL.",
+              "required": true
+            },
+            {
+              "name": "tagPrefix",
+              "description": "Tag prefix.",
+              "required": true
+            },
+            {
+              "name": "assetPrefix",
+              "description": "Asset prefix.",
+              "required": true
+            },
+            {
+              "name": "fetchFn",
+              "description": "The fetch to use.",
+              "required": false
+            },
+            {
+              "name": "now",
+              "description": "The clock.",
+              "required": false
+            },
+            {
+              "name": "intervalMs",
+              "description": "The throttle, default 24 hours.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "latestVersion": {
+                "type": "string"
+              },
+              "latestTag": {
+                "type": "string"
+              },
+              "updateAvailable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latestVersion",
+              "updateAvailable"
+            ]
+          },
+          "returns": "UpdateCheckResult"
+        },
+        {
+          "export": "fetchLatestRelease",
+          "description": "The latest release: manifest first, release list as fallback; a 304 to the cached ETag means unchanged.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "etag": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "Sources, prefixes and fetch (ReleaseSource and FetchOptions).",
+              "required": true,
+              "type": "ReleaseSource"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "verifyDownloadHashes",
+          "description": "The hash decision: no checksum, a file changed on disk, a mismatch or a sidecar that disagrees each throws; otherwise returns.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "asset": {
+                "type": "string"
+              },
+              "sidecar": {
+                "type": "string"
+              },
+              "actual": {
+                "type": "string"
+              },
+              "onDisk": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sidecar",
+              "actual",
+              "onDisk"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "compareVersions",
+          "description": "Numeric major.minor.patch order; a prerelease sorts below its release.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "string"
+              },
+              "b": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "a",
+              "b"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "assertHttps",
+          "description": "Throws unless the URL is https (http only with the test override).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "allowInsecureHttp": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "shouldRunPassiveUpdateCheck",
+          "description": "Whether the unsolicited check may run: not opted out, a terminal, not a scripted run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "updateCheck": {
+                "type": "string",
+                "enum": [
+                  "enabled",
+                  "disabled"
+                ]
+              },
+              "env": {
+                "type": "object",
+                "properties": {}
+              },
+              "stdinIsTty": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "env",
+              "stdinIsTty"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "updateAvailableNotice",
+          "description": "One line telling the user to run the update command or the npm command, by how this copy was installed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "latestVersion": {
+                "type": "string"
+              },
+              "currentVersion": {
+                "type": "string"
+              },
+              "isSea": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latestVersion",
+              "currentVersion",
+              "isSea"
+            ]
+          },
+          "code": [
+            {
+              "name": "wording",
+              "description": "App name and npm hint.",
+              "required": false,
+              "type": "UpdateWording"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "runUpdate and checkForUpdate report failure as a result (exit code 1, or nothing) and never throw. fetchLatestRelease, verifyDownloadHashes and assertHttps throw with the reason.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "The URLs, tag and asset naming, wording and data directory are the app's. The signed hash comes from the manifest; this part does not sign anything. Whether the running copy is a standalone binary is the caller's answer.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Self-update"
       }
     },
     {
@@ -20794,6 +24442,246 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Text anchor"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.text_edit_buffer",
+      "description": "How a draft is laid out for a fixed-width text box and how the cursor moves in it: character wrapping into rows, offset to row and column and back, Home and End of the logical line, and the scroll window that keeps the cursor row in view.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "wrapDraftIntoRows",
+          "offsetToRowCol",
+          "rowColToOffset",
+          "homeOffset",
+          "endOffset",
+          "computeViewportStart"
+        ],
+        "types": [
+          "DraftRow"
+        ]
+      },
+      "operations": [
+        {
+          "export": "wrapDraftIntoRows",
+          "description": "The visual rows of a draft at a column width; a row says whether the next continues its line.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "columns": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "columns"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "start": {
+                  "type": "number"
+                },
+                "end": {
+                  "type": "number"
+                },
+                "wraps": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "text",
+                "start",
+                "end",
+                "wraps"
+              ]
+            }
+          },
+          "returns": "DraftRow"
+        },
+        {
+          "export": "offsetToRowCol",
+          "description": "The row and column of a cursor offset; a wrap boundary snaps to the next row, a line end stays.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "cursor": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "cursor"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The rows.",
+              "required": true,
+              "type": "DraftRow"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "row": {
+                "type": "number"
+              },
+              "col": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "row",
+              "col"
+            ]
+          }
+        },
+        {
+          "export": "rowColToOffset",
+          "description": "The offset of a row and column, clamped into range (for moving a row up or down).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "row": {
+                "type": "number"
+              },
+              "col": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "row",
+              "col"
+            ]
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "The rows.",
+              "required": true,
+              "type": "DraftRow"
+            }
+          ],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "homeOffset",
+          "description": "The start of the cursor's logical line.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "cursor": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "cursor"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "endOffset",
+          "description": "The end of the cursor's logical line.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "cursor": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "cursor"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "computeViewportStart",
+          "description": "The first visible row of a window of `maxRows`, scrolled the least needed to show the cursor row.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "prevStart": {
+                "type": "number"
+              },
+              "cursorRow": {
+                "type": "number"
+              },
+              "totalRows": {
+                "type": "number"
+              },
+              "maxRows": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "prevStart",
+              "cursorRow",
+              "totalRows",
+              "maxRows"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Cannot fail on typed input; a width below one counts as one.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Key handling, history and drawing the cursor are the surface's. Wrapping is by character, not by word.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text edit buffer"
       }
     },
     {
@@ -22401,6 +26289,398 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Versions"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.view_state",
+      "description": "State a screen subscribes to: a store with `subscribe` and `getSnapshot` (the shape React and Ink take) that tells its listeners on every `set`, and the classing of a block of captured output as error, plan, assistant, tool or system from the prefixes the app gives.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "SettableViewStore",
+          "createViewStore",
+          "classifyLogBlock",
+          "stripLeadingLabel"
+        ],
+        "types": [
+          "ViewStore",
+          "LineKind",
+          "LineClassRules"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createViewStore",
+          "description": "A store holding one value.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "initial",
+              "description": "The first value.",
+              "required": true
+            }
+          ],
+          "returns": "SettableViewStore"
+        },
+        {
+          "export": "createViewStore",
+          "method": "set",
+          "description": "Replace the value and tell every listener.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "value",
+              "description": "The new value.",
+              "required": true
+            }
+          ]
+        },
+        {
+          "export": "classifyLogBlock",
+          "description": "The kind of a merged output block: standard error is `error`; a plan marker `plan`; an open stream or the assistant label `assistant`; a tool prefix `tool`; else `system`.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mergedText": {
+                "type": "string"
+              },
+              "streamedReplyWasOpen": {
+                "type": "boolean"
+              },
+              "stream": {
+                "type": "string",
+                "enum": [
+                  "stdout",
+                  "stderr"
+                ]
+              }
+            },
+            "required": [
+              "mergedText",
+              "streamedReplyWasOpen",
+              "stream"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "The three prefixes (LineClassRules).",
+              "required": true,
+              "type": "LineClassRules"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant",
+              "tool",
+              "error",
+              "system",
+              "margin",
+              "plan",
+              "approval"
+            ]
+          }
+        },
+        {
+          "export": "stripLeadingLabel",
+          "description": "The text without a leading label, the blank line before it and the white space after it (one space only with `spaceAfter: \"one\"`).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "spaceAfter": {
+                "type": "string",
+                "enum": [
+                  "one",
+                  "all"
+                ]
+              }
+            },
+            "required": [
+              "text",
+              "label"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Cannot fail on typed input; a listener that throws throws from `set`.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The app's own state (which lines exist, when a turn starts) is its own; this is the store and the class rule.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "View state"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.view_text",
+      "description": "Text a screen draws: a local timestamp (\"today 09:35\", \"yesterday\", \"6 Oct 2026\"), markdown stripped from a snippet, a clip at a word boundary, a search snippet around the first query word, query words marked as segments, the liveness label (\"Thinking…\", \"Working… 42s\") and a file name with a safe timestamp.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "formatTimestamp",
+          "stripMarkdown",
+          "clipAtWord",
+          "highlightSegments",
+          "searchSnippet",
+          "formatLivenessLabel",
+          "timestampedFileName",
+          "LIVENESS_COUNTER_AFTER_S"
+        ],
+        "types": [
+          "TextSegment"
+        ]
+      },
+      "operations": [
+        {
+          "export": "formatTimestamp",
+          "description": "A local timestamp for a list row; a value that is not a date comes back unchanged.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "iso": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "iso"
+            ]
+          },
+          "code": [
+            {
+              "name": "now",
+              "description": "The current time (Date).",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "stripMarkdown",
+          "description": "Plain text from markdown: table pipes, emphasis markers, backticks and heading hashes dropped, white space collapsed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "clipAtWord",
+          "description": "The text cut at a word boundary within `max` characters, with an ellipsis when cut.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "max": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "text",
+              "max"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "highlightSegments",
+          "description": "The content split into segments, those that equal a query word (lowercase letters and digits) marked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "content",
+              "query"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "match": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "text",
+                "match"
+              ]
+            }
+          },
+          "returns": "TextSegment"
+        },
+        {
+          "export": "searchSnippet",
+          "description": "A one-line snippet around the first query word of a long text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "maxLen": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "content",
+              "query"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "formatLivenessLabel",
+          "description": "The label of a running turn: \"Thinking…\" or \"Working…\" at first, \"Working… 42s\" once the wait passes three seconds.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "elapsedMs": {
+                "type": "number"
+              },
+              "hasProgress": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "elapsedMs",
+              "hasProgress"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "timestampedFileName",
+          "description": "A file name `<prefix>-<time>.<extension>` with colons and dots of the time written as dashes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "prefix": {
+                "type": "string"
+              },
+              "extension": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "prefix",
+              "extension"
+            ]
+          },
+          "code": [
+            {
+              "name": "now",
+              "description": "The current time (Date).",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input; a bad date is returned unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Strings in, strings out; the wording of a surface (labels, names of roles) is its own. `formatTimestamp` uses the local time zone.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "View text"
       }
     },
     {
