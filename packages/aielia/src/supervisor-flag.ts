@@ -15,17 +15,27 @@
  * falsy value is the escape hatch. An unrecognized value falls back to the default with a warning
  * (the typo-tolerance convention normalizeOneLoopMode/normalizeAskMode use).
  */
+import { resolveFeatures, type FeatureDef } from '@buildaharness/runtime'
+
 export const SUPERVISOR_ENV = 'HARNESS_TRAJECTORY_SUPERVISOR'
 export const DEFAULT_SUPERVISOR_ENABLED = true
 
-const TRUTHY = new Set(['1', 'true', 'yes', 'on', 'enabled'])
-const FALSY = new Set(['0', 'false', 'no', 'off', 'disabled'])
+/** The switch as data for the shared `features` part; a value that is neither on nor off reads as the default, with a warning. */
+const SUPERVISOR_FEATURE: FeatureDef = {
+  id: 'supervisor',
+  description: 'The Trajectory Supervisor decides on a stall',
+  kind: 'switch',
+  default: DEFAULT_SUPERVISOR_ENABLED,
+  who: 'user',
+  env: SUPERVISOR_ENV,
+  badPin: 'default',
+}
 
 export function resolveSupervisorEnabled(env: Record<string, string | undefined> = process.env): boolean {
   const raw = (env[SUPERVISOR_ENV] ?? '').trim().toLowerCase()
-  if (raw === '') return DEFAULT_SUPERVISOR_ENABLED
-  if (TRUTHY.has(raw)) return true
-  if (FALSY.has(raw)) return false
-  console.error(`[warning] ${SUPERVISOR_ENV}="${env[SUPERVISOR_ENV]}" is not a recognized on/off value — using the default (${DEFAULT_SUPERVISOR_ENABLED ? 'enabled' : 'disabled'}).`)
-  return DEFAULT_SUPERVISOR_ENABLED
+  // "enabled" and "disabled" are this flag's own words; the part reads on/off.
+  const pin = raw === 'enabled' ? '1' : raw === 'disabled' ? '0' : raw
+  const state = resolveFeatures([SUPERVISOR_FEATURE], {}, { [SUPERVISOR_ENV]: pin })[0]
+  if (state.reason) console.error(`[warning] ${SUPERVISOR_ENV}="${env[SUPERVISOR_ENV]}" is not a recognized on/off value — using the default (${DEFAULT_SUPERVISOR_ENABLED ? 'enabled' : 'disabled'}).`)
+  return state.value === true
 }

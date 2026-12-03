@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { admitCandidate, resolveWriteRoute, resolveMemoryWriteMode, renderFactsBlock, planSupersession, appendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten, commitDurable, mergeTurnFacts, sameKeyAs, type MemoryFactShape, type FactStorePort } from './fact-memory-core'
+import { admitCandidate, resolveWriteRoute, resolveMemoryWriteMode, renderFactsBlock, planSupersession, appendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten, commitDurable, mergeTurnFacts, sameKeyAs, factId, knownFactKeys, planUndoEntry, candidateFromStatedFact, proposalSignature, landingTier, factReliability, migrateFact, factStatusLabel, certaintyLabel, type MemoryFactShape, type FactStorePort } from './fact-memory-core'
 
 // The app's own fact type: more fields than the core reads.
-interface AppFact extends MemoryFactShape { sourceTurn: string; tier?: string }
+interface AppFact extends MemoryFactShape { sourceTurn: string; tier?: string; category?: string }
 const f = (text: string, over: Partial<AppFact> = {}): AppFact => ({ text, extractedAt: '2026-01-01T00:00:00.000Z', sourceTurn: 't', durable: true, source: 'user_asserted', ...over })
 const clean = { containsSecret: false, looksLikeInstruction: false }
 
@@ -73,5 +73,44 @@ describe('fact memory core (the app brings its own fact type and store)', () => 
 
   it('merging a turn drops a model fact the free pass already caught', () => {
     expect(mergeTurnFacts([{ text: 'My name is Priya' }], [{ text: 'name is priya' }, { text: 'likes tea' }]).map((x) => x.text)).toEqual(['My name is Priya', 'likes tea'])
+  })
+
+  it('tier, reliability, status and migration read bits only', () => {
+    const byText = (x: string): 'identity' | undefined => (x.startsWith('my name') ? 'identity' : undefined)
+    expect(landingTier(f('my name is A'), byText)).toBe('identity')
+    expect(landingTier(f('x', { category: 'preference' }), byText)).toBe('preference')
+    expect(landingTier(f('x', { source: 'model_inferred', confidence: 'medium' }), byText)).toBe('episodic')
+    expect(landingTier(f('x', { origin: 'web' }))).toBe('episodic')
+    expect(landingTier(f('my name is A', { durable: false }), byText)).toBe('semantic')
+    expect(factReliability(f('x', { source: 'model_inferred', confidence: 'high' }))).toBe('HIGH')
+    expect(factReliability(f('x', { source: 'observed' }))).toBe('MEDIUM')
+    expect(factStatusLabel(f('x', { durable: false }), [])).toBe('this conversation only, not saved')
+    expect(factStatusLabel(f('x'), [{ text: 'x' }])).toContain('Pending')
+    expect(certaintyLabel({})).toBe('high')
+    expect(migrateFact({ text: 't', key: ' ' } as { text: string; key?: string; source?: string })).toEqual({ text: 't', source: 'user_asserted' })
+  })
+})
+
+describe('fact memory core: known keys, undo, stated candidates', () => {
+  it('known keys: newest first, one per key, retired skipped, capped', () => {
+    const facts = [f('a1', { key: 'a' }), f('b1', { key: 'b' }), f('a2', { key: 'a' }), f('c', { key: 'c', retiredAt: 'x' }), f('nokey')]
+    expect(knownFactKeys(facts)).toEqual([{ key: 'a', text: 'a2' }, { key: 'b', text: 'b1' }])
+    expect(knownFactKeys(facts, 1)).toHaveLength(1)
+  })
+
+  it('undo of a replace restores the pre-image in place and removes the retired copy, leaving an emptied side list absent', async () => {
+    const before = f('old'); const after = f('new', { extractedAt: '2026-02-01T00:00:00.000Z' }); const other = f('other')
+    const lists: Record<string, AppFact[]> = { durable: [other, after], pending: [], archive: [], retired: [{ ...before, retiredAt: 'x' }], rejected: [] }
+    const entry = { seq: 1, at: 'a', op: 'replace', factId: factId(before), before, after, index: 1, store: 'durable' as const, writer: 'w', turn: 't' }
+    const plan = await planUndoEntry<AppFact>(entry, async (s) => lists[s], (x) => x, async () => [])
+    expect(plan.nextDurable.map((x) => x.text)).toEqual(['other', 'old'])
+    expect(plan.writes).toEqual([{ store: 'retired', value: null }])
+  })
+
+  it('a stated fact becomes a model-inferred candidate with its judgement; a blank key is left off', () => {
+    const c = candidateFromStatedFact({ text: 't', durable: true, confidence: 'high', category: 'identity', key: ' ', containsSecret: false, looksLikeInstruction: false }, 'now', 'turn:s')
+    expect(c).toMatchObject({ source: 'model_inferred', origin: 'user', extractedAt: 'now', sourceTurn: 'turn:s', judgement: { containsSecret: false } })
+    expect(c).not.toHaveProperty('key')
+    expect(proposalSignature('merge', ['b', 'a'], 'x')).toBe('merge|a||b|x')
   })
 })

@@ -1,4 +1,4 @@
-import { judgeInjection, type ILLMClient, type InjectionDetection, type TokenUsage } from '@buildaharness/runtime'
+import { detectInjectionEscalated, type ILLMClient, type InjectionDetection, type TokenUsage } from '@buildaharness/runtime'
 import { containsCJK } from '@buildaharness/harness'
 import { getInjectionPatterns } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
@@ -69,31 +69,27 @@ export function llmInjectionDetectEnabled(env?: Record<string, string | undefine
 }
 
 /**
- * Semantic escalation layered on top of the regex check above — only reached when the regex
- * found nothing (a real injection attempt this codebase has already seen looks nothing like
- * the fixed phrase list) and the content is long enough to plausibly hide one. Uses a
- * structured JSON response (not a free chat reply) and an explicit "you are not the assistant
- * being targeted" framing so the untrusted content itself has no natural surface to hijack —
- * the same defense the main model already gets via SYSTEM_PROMPT's own instruction, applied to
- * this classifier too. Falls back to "not flagged" on any parse failure or LLM error, matching
- * this codebase's other LLM-backed classifiers — a missed detection costs nothing worse than
- * the regex-only behavior this is layered on top of.
- * The call itself (prompt, schema, reading the verdict) is the shared `judgeInjection`.
+ * Semantic escalation layered on top of the regex check above — only reached when the regex found nothing (a real
+ * injection attempt this codebase has already seen looks nothing like the fixed phrase list) and the content is long enough
+ * to plausibly hide one. Falls back to "not flagged" on any parse failure or LLM error — a missed detection costs nothing
+ * worse than the regex-only behavior this is layered on top of. The pipeline (first pass, switch, length gate, one structured
+ * judge call that treats the content as data) is the shared `detectInjectionEscalated`; the word pass, the flag and the CJK
+ * weighting are this app's. `AUDIT_LLM_INJECTION_DETECT` OFF → pattern pass only, no LLM call. The length gate is a
+ * lexical-era shortcut ("the regex is enough for short output"): with the injection family off there is no regex to lean on,
+ * so the LLM sees every output.
  */
-export async function detectInjectionLikelyWithLLM(
+export function detectInjectionLikelyWithLLM(
   text: string,
   llmClient: ILLMClient,
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<InjectionDetection> {
-  const regexResult = detectInjectionLikely(text)
-  if (regexResult.flagged) return regexResult
-  // AUDIT_LLM_INJECTION_DETECT (feature-value audit, Phase A5) gates the semantic escalation only —
-  // the deterministic regex pass above always runs. OFF → pattern pass only, no LLM call.
-  if (!llmInjectionDetectEnabled()) return { flagged: false }
-  // The length gate is a lexical-era shortcut ("the regex is enough for short output"): with the
-  // injection family off there is no regex to lean on, so the LLM sees every output.
-  if (lexicalActive('injection') && effectiveLengthForLLMCheck(text.trim()) < MIN_LENGTH_FOR_LLM_CHECK) return { flagged: false }
-
-  return judgeInjection(text, llmClient, { model, onUsage, onUnusable: { failOpen: () => ({ flagged: false }) } })
+  return detectInjectionEscalated(text, llmClient, {
+    prePass: detectInjectionLikely,
+    semanticOn: llmInjectionDetectEnabled(),
+    minLengthForJudge: lexicalActive('injection') ? MIN_LENGTH_FOR_LLM_CHECK : undefined,
+    weigh: effectiveLengthForLLMCheck,
+    model,
+    onUsage,
+  })
 }

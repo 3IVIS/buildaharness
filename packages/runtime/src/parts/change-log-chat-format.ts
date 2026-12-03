@@ -1,5 +1,5 @@
 // Chat's `.undo-log/<id>.json` entries as a codec for `fileLogStore`. Two flat shapes, compact JSON:
-//   write: {id, appliedActionId, kind:'write', path, [previousContent,] appliedAt, undoable, [reason]}
+//   write: {id, appliedActionId, kind:'write', path, appliedAt, undoable, previousContent | reason}
 //   shell: {id, appliedActionId, kind:'shell', command, appliedAt, undoable, added, modified, deleted, unsnapshottableChanges | reason}
 // Read into a LogRecord (id -> actionId, appliedAt -> at, items -> entries with `locator.change`, the rest in `extra`) and written
 // back byte for byte. Chat's entries record no state after the change, so every entry is `unchecked`. Not used by any app yet;
@@ -50,7 +50,7 @@ export function chatUndoCodec(opts: ChatUndoCodecOptions = {}): { decode(raw: un
         const path = r.label
         if (!undoable) return { ...head, kind: 'write', path, appliedAt: r.at, undoable: false, reason: r.notUndoable[0]!.reason }
         const e = r.entries[0]
-        return { ...head, kind: 'write', path, previousContent: e ? e.before : null, appliedAt: r.at, undoable: true }
+        return { ...head, kind: 'write', path, appliedAt: r.at, undoable: true, previousContent: e ? e.before : null }
       }
       if (r.kind === 'shell') {
         if (!undoable) return { ...head, kind: 'shell', command: r.label, appliedAt: r.at, undoable: false, reason: r.notUndoable[0]!.reason }

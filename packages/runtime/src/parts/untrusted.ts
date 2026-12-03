@@ -106,3 +106,25 @@ export function buildModelInput<I, R extends string = string>(item: I, mayRead: 
   if (decision.ok !== true) return { ok: false, reason: decision.reason }
   return { ok: true, text: wrapUntrusted(render(item)) }
 }
+
+export interface EscalatedInjectionOptions {
+  /** A free first pass (the app's own, e.g. a word list). A flag from it is final and costs no call. Absent: no first pass. */
+  prePass?: (text: string) => InjectionDetection
+  /** Whether the model judge runs at all. Default true. Off: the first pass is the only check. */
+  semanticOn?: boolean
+  /** Text whose effective length (see `weigh`) is below this skips the judge; absent: the judge sees every text. */
+  minLengthForJudge?: number
+  /** Effective length of the trimmed text. Default its length; an app weights scripts that hold more content per character. */
+  weigh?: (text: string) => number
+  model?: string
+  onUsage?: (usage: TokenUsage) => void
+}
+
+/** The first pass, then (only if it found nothing, the judge is on and the text is long enough to hide an attempt) one model judgement. Any judge failure reads as not flagged: a missed detection costs no more than having only the first pass. */
+export async function detectInjectionEscalated(text: string, client: ILLMClient, options: EscalatedInjectionOptions = {}): Promise<InjectionDetection> {
+  const first = options.prePass?.(text)
+  if (first?.flagged) return first
+  if (options.semanticOn === false) return { flagged: false }
+  if (options.minLengthForJudge !== undefined && (options.weigh ?? ((t: string) => t.length))(text.trim()) < options.minLengthForJudge) return { flagged: false }
+  return judgeInjection(text, client, { model: options.model, onUsage: options.onUsage, onUnusable: { failOpen: () => ({ flagged: false }) } })
+}

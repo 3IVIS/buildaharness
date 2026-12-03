@@ -128,3 +128,24 @@ describe('sumUsage', () => {
     expect(sumUsage([{ inputTokens: 1, outputTokens: 2 }])).toEqual({ inputTokens: 1, outputTokens: 2, costUsd: undefined, cachedInputTokens: undefined })
   })
 })
+
+describe('turn entry and log line', () => {
+  it('classifies the kinds of entry', async () => {
+    const { classifyTurnEntry } = await import('./turn-guard')
+    expect(classifyTurnEntry({})).toEqual({ isGateRetry: false, isNewMessage: true, startsMessage: true })
+    expect(classifyTurnEntry({ approved: true })).toEqual({ isGateRetry: true, isNewMessage: false, startsMessage: false })
+    expect(classifyTurnEntry({ approved: true, pendingClarificationId: 'c' })).toEqual({ isGateRetry: false, isNewMessage: true, startsMessage: true })
+    expect(classifyTurnEntry({ pendingActionId: 'a', approved: true })).toEqual({ isGateRetry: false, isNewMessage: false, startsMessage: false })
+    expect(classifyTurnEntry({ auditRetry: true })).toEqual({ isGateRetry: false, isNewMessage: false, startsMessage: false })
+  })
+  it('joins notices, notes the cache and adds usage', async () => {
+    const { appendNotice, cacheNote, replyLogLine, foldUsage } = await import('./turn-guard')
+    expect(appendNotice(undefined, 'a')).toBe('a')
+    expect(appendNotice('a', 'b')).toBe('a\nb')
+    expect(cacheNote({ inputTokens: 10, outputTokens: 1 })).toBe('')
+    expect(replyLogLine({ status: 'ok', riskLevel: 'LOW', usage: { inputTokens: 10, outputTokens: 1, cachedInputTokens: 4 }, text: 'hi' })).toBe('[ok] (LOW) [cached: 4/10 input tokens] hi')
+    expect(replyLogLine({ status: 'ok', text: 'hi' })).toBe('[ok] hi')
+    expect(foldUsage(undefined, [])).toBeUndefined()
+    expect(foldUsage(undefined, [{ inputTokens: 1, outputTokens: 2 }, { inputTokens: 3, outputTokens: 4, costUsd: 1 }])).toEqual({ inputTokens: 4, outputTokens: 6, costUsd: 1, cachedInputTokens: undefined })
+  })
+})

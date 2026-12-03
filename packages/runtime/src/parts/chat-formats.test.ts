@@ -32,8 +32,8 @@ const PENDING: Record<string, string> = {
   chainedTail: `{"id":"c2","stagedAt":"${AT}","chainedFrom":true,"kind":"shell","command":"pwd","cwd":"/ws"}`,
 }
 const UNDO: Record<string, string> = {
-  writeUndoable: `{"id":"u1","appliedActionId":"w1","kind":"write","path":"a.md","previousContent":"old","appliedAt":"${AT}","undoable":true}`,
-  writeCreated: `{"id":"u2","appliedActionId":"w2","kind":"write","path":"n.md","previousContent":null,"appliedAt":"${AT}","undoable":true}`,
+  writeUndoable: `{"id":"u1","appliedActionId":"w1","kind":"write","path":"a.md","appliedAt":"${AT}","undoable":true,"previousContent":"old"}`,
+  writeCreated: `{"id":"u2","appliedActionId":"w2","kind":"write","path":"n.md","appliedAt":"${AT}","undoable":true,"previousContent":null}`,
   writeNot: `{"id":"u3","appliedActionId":"w3","kind":"write","path":"b.bin","appliedAt":"${AT}","undoable":false,"reason":"binary file"}`,
   shellUndoable: `{"id":"u4","appliedActionId":"s1","kind":"shell","command":"make","appliedAt":"${AT}","undoable":true,"added":["out.txt"],"modified":[{"path":"m.txt","previousContent":"m0"}],"deleted":[{"path":"d.txt","previousContent":"d0"}],"unsnapshottableChanges":[]}`,
   shellNot: `{"id":"u5","appliedActionId":"s2","kind":"shell","command":"find /","appliedAt":"${AT}","undoable":false,"reason":"workspace too large to snapshot"}`,

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { ChatMessage, ILLMClient, LLMStructuredResponse } from '../llm-client'
-import { buildModelInput, judgeInjection, withInjectionWarning, wrapUntrusted, type InjectionDetection } from './untrusted'
+import { buildModelInput, detectInjectionEscalated, judgeInjection, withInjectionWarning, wrapUntrusted, type InjectionDetection } from './untrusted'
 
 describe('wrapUntrusted', () => {
   it('wraps content in the untrusted-content delimiter', () => {
@@ -110,5 +110,21 @@ describe('buildModelInput', () => {
     const render = vi.fn(() => 'secret')
     expect(() => buildModelInput(mail, () => { throw new Error('no settings') }, render)).toThrow('no settings')
     expect(render).not.toHaveBeenCalled()
+  })
+})
+
+describe('detectInjectionEscalated', () => {
+  const verdict = JSON.stringify({ flagged: true, reason: 'fake system message' })
+  it('stops at a first-pass flag without a call; short text and a switched-off judge skip the call', async () => {
+    const llm = new StructuredOnlyLLMClient(verdict)
+    expect(await detectInjectionEscalated(longText, llm, { prePass: () => ({ flagged: true, reason: 'word' }) })).toEqual({ flagged: true, reason: 'word' })
+    expect(await detectInjectionEscalated('short', llm, { minLengthForJudge: 200 })).toEqual({ flagged: false })
+    expect(await detectInjectionEscalated(longText, llm, { semanticOn: false })).toEqual({ flagged: false })
+    expect(llm.calls).toBe(0)
+  })
+  it('judges long text (weighted length counts) and reads a failing judge as not flagged', async () => {
+    const llm = new StructuredOnlyLLMClient(verdict)
+    expect(await detectInjectionEscalated('abcd', llm, { minLengthForJudge: 8, weigh: (t) => t.length * 3 })).toMatchObject({ flagged: true })
+    expect(await detectInjectionEscalated(longText, new ThrowingLLMClient())).toEqual({ flagged: false })
   })
 })

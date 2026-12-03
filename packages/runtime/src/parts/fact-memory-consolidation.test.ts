@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage, ILLMClient } from '../llm-client'
-import { proposeConsolidationOps, findArchiveCandidates, CONSOLIDATION_SYSTEM_PROMPT, DEFAULT_MEMORY_RETENTION_DAYS, MAX_PROPOSALS, type ConsolidationInput } from './fact-memory-consolidation'
+import { proposeConsolidationOps, findArchiveCandidates, planProposalApplication, CONSOLIDATION_SYSTEM_PROMPT, DEFAULT_MEMORY_RETENTION_DAYS, MAX_PROPOSALS, type ConsolidationInput } from './fact-memory-consolidation'
 
 function client(answer: string | 'throw') {
   const calls: ChatMessage[][] = []
@@ -58,5 +58,26 @@ describe('findArchiveCandidates', () => {
       { id: 4, extractedAt: 'bad' },
     ]
     expect(findArchiveCandidates(facts, now, DEFAULT_MEMORY_RETENTION_DAYS).map((f) => f.id)).toEqual([1])
+  })
+})
+
+describe('planProposalApplication', () => {
+  const fact = (text: string, extra: Record<string, unknown> = {}): any => ({ text, extractedAt: `2026-01-0${text.length}T00:00:00.000Z`, sourceTurn: 't', durable: true, source: 'model_inferred', ...extra })
+  const admit = (c: any): any => ({ action: 'admit', fact: c })
+  it('merge: originals retired in one group, replacement keeps user_asserted when a source had it, order recorded', () => {
+    const a = fact('a'); const b = fact('bb', { source: 'user_asserted', key: 'k' }); const z = fact('zzz')
+    const out = planProposalApplication({ id: 'c1', kind: 'merge', factIds: [], text: 'ab', reason: 'r', createdAt: 'n', touchesUserAsserted: true }, [a, z, b], [a, b], { retiredAt: 'R', turn: 's', admit })
+    if (!out.ok) throw new Error('refused')
+    expect(out.next.map((x: any) => x.text)).toEqual(['zzz', 'ab'])
+    expect(out.next[1]).toMatchObject({ source: 'user_asserted', origin: 'user' })
+    expect(out.drafts.map((d) => [d.op, d.index, d.group])).toEqual([['retire', 0, 'consolidation:c1'], ['replace', 1, 'consolidation:c1']])
+    expect(out.retiredNow.every((x: any) => x.retiredAt === 'R')).toBe(true)
+  })
+  it('archive sets aside without a replacement; a gate refusal changes nothing', () => {
+    const a = fact('a')
+    const out = planProposalApplication({ id: 'c2', kind: 'archive', factIds: [], reason: 'r', createdAt: 'n', touchesUserAsserted: false }, [a], [a], { retiredAt: 'R', turn: 's', admit })
+    expect(out).toMatchObject({ ok: true, next: [], archivedNow: [{ text: 'a', retiredAt: 'R' }] })
+    const refused = planProposalApplication({ id: 'c3', kind: 'tighten', factIds: [], text: 'x', reason: 'r', createdAt: 'n', touchesUserAsserted: false }, [a], [a], { retiredAt: 'R', turn: 's', admit: (c: any) => ({ action: 'drop', fact: c }) })
+    expect(refused.ok).toBe(false)
   })
 })

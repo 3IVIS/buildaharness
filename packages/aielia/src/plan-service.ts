@@ -1,4 +1,4 @@
-import type { MemoryAdapter } from '@buildaharness/runtime'
+import { summarisePlanTasks, type MemoryAdapter } from '@buildaharness/runtime'
 import type { TaskStatus } from '@buildaharness/harness'
 import type { Plan } from './plan-builder.js'
 import {
@@ -110,20 +110,7 @@ export class PlanService {
     return {
       plan: updated,
       completionPct,
-      planStatus: {
-        templateName: updated.templateName,
-        successCriteria: updated.successCriteria,
-        completionPct,
-        tasks: updated.tasks.map((t) => ({
-          id: t.id,
-          description: t.description,
-          status: t.status,
-          ...(t.statusNote ? { note: t.statusNote } : {}),
-          ...(t.depends_on.length > 0 ? { dependsOn: t.depends_on } : {}),
-          ...(t.cancelled ? { cancelled: true } : {}),
-          ...(t.riskLevel ? { riskLevel: t.riskLevel } : {}),
-        })),
-      },
+      planStatus: { templateName: updated.templateName, successCriteria: updated.successCriteria, completionPct, tasks: summarisePlanTasks(updated.tasks) },
     }
   }
 }

@@ -459,9 +459,9 @@ describe.skipIf(problem)('gap 7: the held write, shell command and email are gen
     const entry = (text: string, pending: string): Record<string, unknown> => JSON.parse(text.replace(UUID_RE, (id) => (id === pending ? '<pending>' : '<id>')))
     expect(entry(ub[1], held.pendingActionId)).toEqual(entry(ua[1], staged.id))
     expect(entry(ub[1], held.pendingActionId)).toEqual({ id: '<id>', appliedActionId: '<pending>', kind: 'write', path: 'f.txt', previousContent: start, appliedAt: '2026-03-01T00:00:00.000Z', undoable: true })
-    // D-A1: the key order of the undo entry (Aielia writes the previous content last; the shared codec writes it before the time)
-    expect(Object.keys(JSON.parse(ub[1]))).not.toEqual(Object.keys(JSON.parse(ua[1])))
-    expect(Object.keys(JSON.parse(ub[1])).sort()).toEqual(Object.keys(JSON.parse(ua[1])).sort())
+    // the key order too: the shared codec writes a write entry in Aielia's own order (id, appliedActionId, kind, path, appliedAt, undoable, previousContent)
+    expect(Object.keys(JSON.parse(ub[1]))).toEqual(Object.keys(JSON.parse(ua[1])))
+    expect(Object.keys(JSON.parse(ub[1]))).toEqual(['id', 'appliedActionId', 'kind', 'path', 'appliedAt', 'undoable', 'previousContent'])
   })
 
   it('a write to a new file has previousContent null in the undo entry, and a declined write leaves no file and no held action', async () => {

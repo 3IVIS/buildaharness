@@ -1,5 +1,6 @@
-import { createPlanStore, formatPlanProgress as formatPlanProgressPart, hasPlanTasks, nextPendingTask as nextPendingTaskPart, planCompletionPct as planCompletionPctPart, computePlanPosition as computePlanPositionPart, updatePlanFromRun as updatePlanFromRunPart, type FsBackend, type MemoryAdapter, type PlanStore } from '@buildaharness/runtime'
+import { createPlanStore, migrateLegacyPlanRecord, newDraftPlanRecord, renderPlanFileMarkdown, formatPlanProgress as formatPlanProgressPart, hasPlanTasks, nextPendingTask as nextPendingTaskPart, planCompletionPct as planCompletionPctPart, computePlanPosition as computePlanPositionPart, updatePlanFromRun as updatePlanFromRunPart, type FsBackend, type MemoryAdapter, type PlanStore } from '@buildaharness/runtime'
 import { containsCJK, tokenize, type TaskStatus } from '@buildaharness/harness'
+import type { LegacyPlanRecordShape as LegacyPlanRecordShapeOf } from '@buildaharness/runtime'
 import type { Plan } from './plan-builder.js'
 import { getTaskCancelPatterns, testAny } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
@@ -85,38 +86,14 @@ export interface PlanRecord {
 }
 
 /** Pre-P0 persisted shape: `status` instead of `mode`, no `rationale`/`executingOnPlan`. */
-interface LegacyPlanRecordShape {
-  templateName: string
-  successCriteria: string
-  tasks: PlanTaskRecord[]
-  status: 'active' | 'done' | 'abandoned'
-  createdAt: string
-  updatedAt: string
-}
-
-function isLegacyShape(record: PlanRecord | LegacyPlanRecordShape): record is LegacyPlanRecordShape {
-  return !('mode' in record) && 'status' in record
-}
+type LegacyPlanRecordShape = LegacyPlanRecordShapeOf<PlanTaskRecord>
 
 /**
- * Maps a persisted record — old 3-value `status` shape or the current 5-value `mode` shape — to
- * the current PlanRecord shape, same "default pre-existing records without demoting a real value"
- * convention fact-extraction.ts's migrateFact already uses elsewhere in this package. A migrated
- * `active` plan gets `executingOnPlan: true` so an in-flight plan from before this change keeps
- * progressing rather than silently stalling.
+ * Maps a persisted record — old 3-value `status` shape or the current 5-value `mode` shape — to the current PlanRecord shape
+ * (shared `plans` part). A migrated `active` plan gets `executingOnPlan: true` so an in-flight plan keeps progressing.
  */
 export function migratePlanRecord(record: PlanRecord | LegacyPlanRecordShape): PlanRecord {
-  if (!isLegacyShape(record)) return record
-  return {
-    templateName: record.templateName,
-    successCriteria: record.successCriteria,
-    rationale: '',
-    tasks: record.tasks,
-    mode: record.status,
-    executingOnPlan: record.status === 'active',
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  }
+  return migrateLegacyPlanRecord<PlanTaskRecord, PlanRecord>(record)
 }
 
 /**
@@ -146,36 +123,13 @@ function planStore(memory: MemoryAdapter, fsPersistence?: PlanFsPersistence): Pl
           // safeFileStem (strips anything that could traverse out of the plans directory, hash appended when it had to rewrite).
           dir: `${fsPersistence.workspaceRoot}/.buildaharness/plans`,
           jsonSuffix: '.plan.json',
-          view: { suffix: '.plan.md', render: formatPlanFileMarkdown },
+          view: { suffix: '.plan.md', render: renderPlanFileMarkdown },
         }
       : undefined,
     validate: hasPlanShape,
     upgrade: (value) => migratePlanRecord(value as PlanRecord | LegacyPlanRecordShape),
     label: 'plan-store',
   })
-}
-
-/**
- * Human-readable file view alongside the JSON — reuses formatPlanProgress's exact task-status
- * rendering rather than re-deriving it, and appends the fields formatPlanProgress doesn't cover
- * (rationale, review notes, verification timestamp). Purely generated: explicitly not parsed
- * back in if hand-edited (the plan document's own non-goal) — the JSON file next to it is the
- * one editable-and-reloadable artifact.
- */
-function formatPlanFileMarkdown(plan: PlanRecord): string {
-  const lines = [
-    `# Plan: ${plan.templateName ?? '(custom)'}`,
-    '',
-    `_Mode: ${plan.mode} — generated ${plan.updatedAt}. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._`,
-    '',
-    '```',
-    formatPlanProgress(plan),
-    '```',
-  ]
-  if (plan.rationale) lines.push('', '## Rationale', plan.rationale)
-  if (plan.reviewNotes && plan.reviewNotes.length > 0) lines.push('', '## Review notes', ...plan.reviewNotes.map((n) => `- ${n}`))
-  if (plan.verifiedAt) lines.push('', `_Verified at: ${plan.verifiedAt}_`)
-  return `${lines.join('\n')}\n`
 }
 
 /** A memory that holds nothing: the file operations of the store never touch it. */
@@ -265,17 +219,7 @@ export async function savePlan(memory: MemoryAdapter, sessionId: string, plan: P
  * once P2 approval flips the record to `active`) and `mode` starts `'drafting'`, not `'active'`.
  */
 export function createDraftPlanRecord(templateName: string | null): PlanRecord {
-  const now = new Date().toISOString()
-  return {
-    templateName,
-    successCriteria: '',
-    rationale: '',
-    tasks: [],
-    mode: 'drafting',
-    executingOnPlan: false,
-    createdAt: now,
-    updatedAt: now,
-  }
+  return newDraftPlanRecord(templateName)
 }
 
 export async function abandonPlan(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, fsPersistence?: PlanFsPersistence): Promise<void> {

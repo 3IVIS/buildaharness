@@ -1,7 +1,5 @@
 import { containsActionRecord, stripActionRecord } from './action-record.js'
 import {
-  Budget,
-  validateInvestigationTools,
   type ToolExecutorContext,
   type HarnessPauseSignal,
   type InvestigationRequestData,
@@ -17,9 +15,13 @@ import type {
   ReminderStore,
 } from '@buildaharness/runtime'
 import {
-  mapList, wrapUntrusted, withInjectionWarning,
+  wrapUntrusted, withInjectionWarning,
   stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
   EMPTY_REPLY_NUDGE, type ToolLoopStepPorts, type StageOutcome,
+  batchItemPrompt, deadEndStopRule, resolutionFromSubLoop, batchProbeCount, projectBatch, batchConfirmationReason,
+  resolveRemainingBatchItems as resolveRemainingItems, synthesizeBatchReply as synthesizeReply, runInvestigation,
+  buildBatchBudgetTrace, BATCH_PROBE_ITEM_CAP,
+  type GenericBatchItemResolution, type BatchBudgetTrace,
 } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
 import type { DebugLogEntry } from './debug-log.js'
@@ -27,7 +29,7 @@ import type { TraceEvent } from './trace-events.js'
 import type { TurnIntentClassification, RiskLevel } from './turn-intent-classifier.js'
 import { evaluateToolPolicy, isDeclaredTool } from './tool-policy.js'
 import { createTurnControlPlaneState, recordToolOutcome, moreRestrictiveControlState, controlStateToolPolicyEnabled, type TurnControlPlaneState } from './tool-control-plane.js'
-import { classifyToolYield, type ToolYield } from './tool-yield-classifier.js'
+import { classifyToolYield } from './tool-yield-classifier.js'
 import { FILE_TOOLS, executeFileTool, readCurrentFileContent, workspaceRelative, ToolNotFoundError, type FileToolsContext } from './file-tools.js'
 import { formatWriteDiff } from './diff-format.js'
 import { WEB_TOOLS, executeWebTool, type WebToolsContext } from './web-tools.js'
@@ -123,64 +125,11 @@ export class OneLoopPause extends Error implements HarnessPauseSignal {
   }
 }
 
-// Batch-research tuning constants (dynamic tool-call budget for batch research tasks): a
-// self-calibrating alternative to the flat maxSteps cap for the one task shape that needs it —
-// an explicit list of N similar lookup targets in one turn. See
-// the internal plan for the reasoning behind each value.
-const BATCH_PROBE_ITEM_CAP = 10 // generous fixed cap for the probe items, before calibration exists yet
-const BATCH_PER_ITEM_FLOOR = 2 // never project a per-item budget below this — a cheap probe item can't starve the rest
-const BATCH_SLACK_FACTOR = 1.4 // headroom multiplier over the calibrated average
-const BATCH_LARGE_PROJECTION_THRESHOLD = 25 // a projection above this needs confirmation before spending it
-const BATCH_ABSOLUTE_TURN_CEILING = 40 // hard stop regardless of how favorable calibration looks
-const BATCH_DEAD_END_WINDOW = 3 // consecutive dead_end web_search/fetch_url results (see classifyToolYield) before an item's sub-loop gives up early instead of spending its whole per-item budget on a dead page
+// Batch-research budget arithmetic, the trace and the investigation walk live in the shared tool_batch part (runtime); re-exported so callers keep their import.
+export { trimmedAverage, nextItemBudget, buildBatchBudgetTrace, type BatchBudgetState, type BatchBudgetTrace } from '@buildaharness/runtime'
 
-const INVESTIGATION_WALK_CAP = 20 // hard ceiling on a supervisor investigation's total tool calls, regardless of req.budget
-const INVESTIGATION_WALK_MAX_DEPTH = 3 // how many directory levels the workspace walk descends
-
-/** Per-item calibration inputs — see nextItemBudget. */
-export interface BatchBudgetState {
-  callsPerItemHistory: number[]
-  perItemFloor: number
-  slackFactor: number
-  absoluteTurnCeiling: number
-}
-
-/**
- * Drops one min and one max before averaging once there are enough samples for that to be
- * meaningful (fewer than 3 just averages plain) — so a single unusually cheap or expensive item
- * can't swing the projection to either extreme on its own.
- */
-export function trimmedAverage(counts: number[]): number {
-  if (counts.length === 0) return 0
-  if (counts.length < 3) return counts.reduce((sum, c) => sum + c, 0) / counts.length
-  const sorted = [...counts].sort((a, b) => a - b)
-  const trimmed = sorted.slice(1, -1)
-  return trimmed.reduce((sum, c) => sum + c, 0) / trimmed.length
-}
-
-/** Budget for the next item to resolve — floored so a suspiciously cheap item can't starve the
- * rest, with slack headroom on top of the calibrated average. */
-export function nextItemBudget(state: BatchBudgetState): number {
-  const average = Math.max(state.perItemFloor, trimmedAverage(state.callsPerItemHistory))
-  return Math.ceil(average * state.slackFactor)
-}
-
-/**
- * One batch item's outcome from its own per-item sub-loop (see resolveBatchItem). `exhausted`
- * means the sub-loop ran out of its budget without the model producing a final answer for this
- * item. `status` distinguishes *why* a non-'found' outcome happened: 'not_found' covers both the
- * item-scoped dead-end window tripping early (BATCH_DEAD_END_WINDOW consecutive dead_end tool
- * results) and a needs_approval bail-out; 'truncated_while_productive' means the budget ran out
- * while the trailing window was still turning up plausibly-relevant content.
- */
-export interface BatchItemResolution {
-  item: string
-  content: string
-  callsUsed: number
-  exhausted: boolean
-  status: 'found' | 'not_found' | 'truncated_while_productive'
-  sources: AssistantSource[]
-}
+/** One batch item's outcome from its own per-item sub-loop (see resolveBatchItem), with this app's source type. */
+export type BatchItemResolution = GenericBatchItemResolution<AssistantSource>
 
 /**
  * Persisted across the confirmation round trip (see runBatchToolLoop's confirmation gate and
@@ -198,35 +147,6 @@ export interface BatchPendingState {
    * resume/decline paths can report the same number in the batch trace instead of re-deriving
    * it (or leaving it absent) after the fact. */
   projectedTotal: number
-}
-
-/**
- * Present only when the batch-research path (batch-list-detector.ts / runBatchToolLoop) drove
- * this turn — absent otherwise, same "absent when unused" convention as sources/usage. Turns
- * `should we raise the ceiling/floor/slack factor` from a guess into a measurement.
- */
-export interface BatchBudgetTrace {
-  itemCount: number
-  callsPerItemHistory: number[]
-  projectedTotal: number
-  totalCallsUsed: number
-  perItemOutcomes: { item: string; status: 'found' | 'not_found' | 'truncated_while_productive'; callsUsed: number }[]
-}
-
-/** Builds a batch trace from a batch turn's resolved items — shared by runBatchToolLoop's direct
- * path and both resolvePendingBatchConfirmation outcomes (see ActionApprovalService). */
-export function buildBatchBudgetTrace(
-  itemCount: number,
-  projectedTotal: number,
-  resolutions: BatchItemResolution[],
-): BatchBudgetTrace {
-  return {
-    itemCount,
-    callsPerItemHistory: resolutions.map((r) => r.callsUsed),
-    projectedTotal,
-    totalCallsUsed: resolutions.reduce((sum, r) => sum + r.callsUsed, 0),
-    perItemOutcomes: resolutions.map((r) => ({ item: r.item, status: r.status, callsUsed: r.callsUsed })),
-  }
 }
 
 /**
@@ -617,7 +537,7 @@ export class AgentLoop {
     sources: AssistantSource[]
     getBatchBudget: () => BatchBudgetTrace | undefined
   } {
-    const probeCount = items.length === 3 ? 1 : 2
+    const probeCount = batchProbeCount(items.length)
     const probeItems = items.slice(0, probeCount)
     const remainingItems = items.slice(probeCount)
 
@@ -646,11 +566,10 @@ export class AgentLoop {
           )
         }
 
-        const callsPerItemHistory = probeResolutions.map((r) => r.callsUsed)
-        const callsPerItem = Math.max(BATCH_PER_ITEM_FLOOR, trimmedAverage(callsPerItemHistory))
-        projectedTotal = callsPerItem * remainingItems.length * BATCH_SLACK_FACTOR
+        const projection = projectBatch(probeResolutions, remainingItems.length)
+        projectedTotal = projection.projectedTotal
 
-        if (remainingItems.length > 0 && projectedTotal > BATCH_LARGE_PROJECTION_THRESHOLD) {
+        if (projection.needsConfirmation) {
           const pendingActionId = crypto.randomUUID()
           const pendingState: BatchPendingState = {
             userMessage,
@@ -664,9 +583,7 @@ export class AgentLoop {
           phase = 'done'
           throw new OneLoopPause({
             kind: 'needs_approval',
-            reason:
-              `This looks like it'll take ~${Math.ceil(projectedTotal)} more searches to cover the remaining ` +
-              `${remainingItems.length} item(s) — continue, or should I do a quick pass first?`,
+            reason: batchConfirmationReason(projectedTotal, remainingItems.length),
             pendingActionId,
             pendingActionKind: 'batch',
           })
@@ -1255,54 +1172,22 @@ export class AgentLoop {
       ...REMINDER_TOOLS,
       ...this.recallTools(),
     ]
-    const itemPrompt =
-      `You are working through one item from a batch research request covering ${batchItems.length} similar ` +
-      `items in total. Find the requested information for just this one item, using the available tools as ` +
-      `needed:\n\n"${item}"\n\nAnswer only for this item — a separate pass handles the others. Be concise and ` +
-      'ground your answer in what the tools actually returned; say plainly if nothing could be found.'
+    const itemPrompt = batchItemPrompt(item, batchItems.length)
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: itemPrompt },
     ]
 
-    const toolYields: ToolYield[] = []
-    const trackYield = (toolName: string, resultText: string): 'continue' | 'stop' => {
-      if (toolName !== 'web_search' && toolName !== 'fetch_url') return 'continue'
-      toolYields.push(classifyToolYield(toolName, resultText))
-      const trailing = toolYields.slice(-BATCH_DEAD_END_WINDOW)
-      return trailing.length === BATCH_DEAD_END_WINDOW && trailing.every((y) => y === 'dead_end') ? 'stop' : 'continue'
-    }
+    const trackYield = deadEndStopRule(
+      (toolName) => toolName === 'web_search' || toolName === 'fetch_url',
+      (toolName, resultText) => classifyToolYield(toolName as 'web_search' | 'fetch_url', resultText) === 'dead_end',
+    )
 
     const { result, iterationsUsed, deadEndStopped } = await this.runToolIterations(
       messages, budget, tools, sessionId, itemPrompt, undefined, onToolStep, onUsage, trackYield, undefined, controlPlaneState,
     )
 
-    if (deadEndStopped) {
-      const sources = result.kind === 'final' ? result.sources : []
-      return {
-        item,
-        content:
-          `No results found for "${item}" after ${BATCH_DEAD_END_WINDOW} consecutive unproductive searches — ` +
-          'treating as not found rather than continuing to spend this item\'s budget.',
-        callsUsed: iterationsUsed,
-        exhausted: false,
-        status: 'not_found',
-        sources,
-      }
-    }
-    if (result.kind === 'final') {
-      return { item, content: result.content, callsUsed: iterationsUsed, exhausted: false, status: 'found', sources: result.sources }
-    }
-    if (result.kind === 'escalated') {
-      // maxIterations was reached without a final answer, but the dead-end window above never
-      // tripped — this item was still turning up plausibly-relevant content when its budget ran
-      // out, not stuck on a dead page.
-      return { item, content: `(Could not resolve within budget: ${result.reason})`, callsUsed: iterationsUsed, exhausted: true, status: 'truncated_while_productive', sources: [] }
-    }
-    // 'needs_approval': a write_file/run_shell_command call inside a batch item is out of scope
-    // for a batch-research turn (there is no per-item place to route an approval prompt) — surfaced
-    // as an unresolved item rather than silently dropping the request or applying it unreviewed.
-    return { item, content: `(Could not resolve — this item's tool call needs approval: ${result.reason})`, callsUsed: iterationsUsed, exhausted: true, status: 'not_found', sources: [] }
+    return resolutionFromSubLoop<AssistantSource>(item, { result, iterationsUsed, deadEndStopped })
   }
 
   /**
@@ -1323,42 +1208,11 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<{ resolutions: BatchItemResolution[]; notAttempted: string[] }> {
-    const resolutions: BatchItemResolution[] = [...probedResults]
-    const budgetState: BatchBudgetState = {
-      callsPerItemHistory: probedResults.map((r) => r.callsUsed),
-      perItemFloor: BATCH_PER_ITEM_FLOOR,
-      slackFactor: BATCH_SLACK_FACTOR,
-      absoluteTurnCeiling: BATCH_ABSOLUTE_TURN_CEILING,
-    }
-    // Aggregate turn-wide ceiling, tracked via the generic Budget type (packages/harness) rather
-    // than a bare counter compared against the module constant — same isExhausted()/consume()
-    // shape as adapter/harness/recovery.py's RecoveryBudget. Only the `calls` dimension is used
-    // here; cost/time/parallelism stay at their default-unbounded value since batch-research
-    // doesn't track those today.
-    const turnBudget = new Budget({ maxCalls: BATCH_ABSOLUTE_TURN_CEILING }).consume({
-      calls: budgetState.callsPerItemHistory.reduce((sum, c) => sum + c, 0),
-    })
-    const allItems = [...probedResults.map((r) => r.item), ...remainingItems]
-
-    // One item at a time (each item's allowance is calibrated on the ones before it); an item that throws fails the turn.
-    // Nothing is reserved up front: what an item really spent is charged when it finishes.
-    await mapList<string, BatchItemResolution>(
+    return resolveRemainingItems<AssistantSource>(
+      probedResults,
       remainingItems,
-      {
-        onItemError: 'throw',
-        budget: { budget: turnBudget, reserve: () => ({}), charge: (o) => ({ calls: o.status === 'done' ? o.value.callsUsed : 0 }) },
-      },
-      async (item, _index, context) => {
-        const budget = Math.max(1, Math.min(nextItemBudget(budgetState), context.budget!.remaining('calls')))
-        const resolution = await this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState)
-        resolutions.push(resolution)
-        budgetState.callsPerItemHistory.push(resolution.callsUsed)
-        return resolution
-      },
+      (item, budget, allItems) => this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
     )
-
-    const notAttempted = remainingItems.slice(resolutions.length - probedResults.length)
-    return { resolutions, notAttempted }
   }
 
   /**
@@ -1384,31 +1238,7 @@ export class AgentLoop {
     onToken?: (token: string) => void,
     onUsage?: (usage: TokenUsage) => void,
   ): Promise<string> {
-    const findingsBlock = resolutions.map((r) => `### ${r.item}\n${r.content}`).join('\n\n')
-    const notAttemptedNote =
-      notAttempted.length > 0
-        ? `\n\nThe following items were not attempted this turn (ran out of room) and are appended to the reply ` +
-          `separately — do not mention them yourself: ${notAttempted.join(', ')}`
-        : ''
-    const synthesisPrompt =
-      `The user's original batch research request: "${userMessage}"\n\n` +
-      `Per-item findings gathered so far:\n${findingsBlock}${notAttemptedNote}\n\n` +
-      "Write one well-organized reply covering every item above. For any item whose findings couldn't be " +
-      'resolved, say so plainly — never invent or guess a value.'
-
-    let finalContent = ''
-    for await (const token of this.llmClient.callChat(
-      [{ role: 'system', content: systemPrompt }, { role: 'user', content: synthesisPrompt }],
-      { model: this.model(), onUsage },
-    )) {
-      finalContent += token
-      onToken?.(token)
-    }
-
-    if (notAttempted.length === 0) return finalContent
-    const guaranteedNotAttempted = `\n\nNot yet checked this turn (ran out of room): ${notAttempted.join(', ')}`
-    onToken?.(guaranteedNotAttempted)
-    return finalContent + guaranteedNotAttempted
+    return synthesizeReply(this.llmClient, { userMessage, systemPrompt, resolutions, notAttempted, options: { model: this.model(), onUsage }, onToken })
   }
 
   /**
@@ -1429,7 +1259,7 @@ export class AgentLoop {
   ): Promise<ToolLoopResult> {
     // Probe phase: N==3 probes just item[0] so at least one item stays unprobed even for the
     // smallest qualifying batch; larger batches probe the first two.
-    const probeCount = items.length === 3 ? 1 : 2
+    const probeCount = batchProbeCount(items.length)
     const probeItems = items.slice(0, probeCount)
     const remainingItems = items.slice(probeCount)
 
@@ -1439,15 +1269,13 @@ export class AgentLoop {
     }
 
     // Calibrate.
-    const callsPerItemHistory = probeResolutions.map((r) => r.callsUsed)
-    const callsPerItem = Math.max(BATCH_PER_ITEM_FLOOR, trimmedAverage(callsPerItemHistory))
-    const projectedTotal = callsPerItem * remainingItems.length * BATCH_SLACK_FACTOR
+    const { projectedTotal, needsConfirmation } = projectBatch(probeResolutions, remainingItems.length)
 
     // Confirmation gate: a large projection pauses instead of silently spending it, reusing the
     // same needs_approval shape risk-classifier.ts's bulk-reminder gate already established.
     // Probed results are persisted (not discarded) so approving resumes without re-probing, and
     // declining still returns them as real findings.
-    if (remainingItems.length > 0 && projectedTotal > BATCH_LARGE_PROJECTION_THRESHOLD) {
+    if (needsConfirmation) {
       const pendingActionId = crypto.randomUUID()
       const pendingState: BatchPendingState = {
         userMessage,
@@ -1460,9 +1288,7 @@ export class AgentLoop {
       await this.memory.set(`batch-pending:${pendingActionId}`, pendingState)
       return {
         kind: 'needs_approval',
-        reason:
-          `This looks like it'll take ~${Math.ceil(projectedTotal)} more searches to cover the remaining ` +
-          `${remainingItems.length} item(s) — continue, or should I do a quick pass first?`,
+        reason: batchConfirmationReason(projectedTotal, remainingItems.length),
         pendingActionId,
         pendingActionKind: 'batch',
       }
@@ -1555,74 +1381,19 @@ export class AgentLoop {
       riskHint: 'LOW',
     },
   ): Promise<InvestigationFinding[]> {
-    const { allowed } = validateInvestigationTools(req.suggested_tools)
-    const question = String(req.question ?? '').trim()
-    if (!question) return []
-
-    // Budget is immutable — consume() returns a new instance (see state/budget.ts).
-    // Shared across every branch below (web/reminder single calls + the workspace walk).
-    let budget = new Budget({ maxCalls: Math.max(0, Math.min(req.budget ?? 5, INVESTIGATION_WALK_CAP)) })
-    const findings: InvestigationFinding[] = []
-
-    const gated = (tool: string): boolean => {
-      const policy = evaluateToolPolicy({ toolName: tool, riskHint: opts.riskHint, controlState: opts.controlState })
-      if (policy.decision !== 'ALLOW') {
-        this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} skipped — ${policy.reason}` })
-        return false
-      }
-      return true
-    }
-    const call = async (tool: string, input: Record<string, unknown>): Promise<string> => {
-      budget = budget.consume({ calls: 1 })
-      try {
-        return (await this.executeToolCall(tool, input, question)).trim()
-      } catch (err) {
-        this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} errored — ${err instanceof Error ? err.message : String(err)}` })
-        return ''
-      }
-    }
-
-    // Single-shot tools we can build from a bare question string.
-    for (const tool of allowed) {
-      if (budget.isExhausted()) break
-      if (tool === 'web_search' && this.webTools && gated('web_search')) {
-        const text = await call('web_search', { query: question })
-        if (text) findings.push({ content: text.slice(0, 800), tool, reliability: 'MEDIUM' })
-      } else if (tool === 'list_reminders' && gated('list_reminders')) {
-        const text = await call('list_reminders', {})
-        if (text) findings.push({ content: text.slice(0, 800), tool, reliability: 'MEDIUM' })
-      }
-    }
-
-    // Workspace walk — the question rarely names a path, so a bounded breadth-first
-    // read of the sandboxed workspace is how a file-lookup stall gets its missing fact.
-    // list_directory can't distinguish a file from a subdir, so each entry is tried as a
-    // file first and treated as a directory on failure. Bounded by the shared call
-    // budget + INVESTIGATION_WALK_MAX_DEPTH; workspaces in practice are a handful of files.
-    const wantsFiles = allowed.includes('read_file') || allowed.includes('list_directory')
-    if (wantsFiles && this.fileTools && gated('list_directory') && gated('read_file')) {
-      const queue: Array<{ path: string; depth: number }> = [{ path: '.', depth: 0 }]
-      const seen = new Set<string>(['.'])
-      while (queue.length > 0 && !budget.isExhausted()) {
-        const { path, depth } = queue.shift()!
-        const listing = await call('list_directory', { path })
-        if (!listing) continue
-        for (const name of listing.split('\n').map(s => s.trim()).filter(Boolean)) {
-          if (budget.isExhausted()) break
-          const child = path === '.' ? name : `${path}/${name}`
-          if (seen.has(child)) continue
-          seen.add(child)
-          const content = await call('read_file', { path: child })
-          if (content) {
-            findings.push({ content: `${child}:\n${content}`.slice(0, 800), tool: 'read_file', reliability: 'MEDIUM' })
-          } else if (depth + 1 < INVESTIGATION_WALK_MAX_DEPTH) {
-            queue.push({ path: child, depth: depth + 1 })
-          }
+    return runInvestigation(req, {
+      call: (tool, input, question) => this.executeToolCall(tool, input, question),
+      has: (tool) => (tool === 'web_search' ? !!this.webTools : tool === 'file' ? !!this.fileTools : true),
+      allowed: (tool) => {
+        const policy = evaluateToolPolicy({ toolName: tool, riskHint: opts.riskHint, controlState: opts.controlState })
+        if (policy.decision !== 'ALLOW') {
+          this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} skipped — ${policy.reason}` })
+          return false
         }
-      }
-    }
-
-    return findings
+        return true
+      },
+      onError: (tool, message) => this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} errored — ${message}` }),
+    })
   }
 }
 

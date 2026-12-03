@@ -191,4 +191,11 @@ describe('createFeatures', () => {
     expect(parseFeatureValue(cap, '5000000')).toEqual({ ok: true, value: 5000000 })
     expect(parseFeatureValue({ ...cap, minExclusive: false, min: 2 }, '1')).toMatchObject({ reason: '"cap" is at least 2, not 1.' })
   })
+
+  it('a switch with badPin default reads as its default, with a reason, when its pin is neither on nor off', () => {
+    const def: FeatureDef = { id: 'sup', description: 'x', kind: 'switch', default: true, who: 'user', env: 'SUP', badPin: 'default' }
+    expect(resolveFeatures([def], {}, { SUP: 'maybe' })[0]).toMatchObject({ value: true, source: 'default', reason: 'SUP="maybe" is not on or off; the default is used.' })
+    expect(resolveFeatures([def], {}, { SUP: 'off' })[0]).toMatchObject({ value: false, source: 'pinned' })
+    expect(resolveFeatures([{ ...def, badPin: undefined }], {}, { SUP: 'maybe' })[0]).toMatchObject({ value: false, source: 'pinned' })
+  })
 })

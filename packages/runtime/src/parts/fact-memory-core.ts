@@ -56,6 +56,55 @@ export function factId(f: { text: string; extractedAt: string }): string {
   return `${f.text}|${f.extractedAt}`
 }
 
+// ── status, migration, tier and reliability (structural: they read bits, never wording) ──
+
+/** The classifier's confidence for display: a fact with no gradient (user-asserted, observed, externally verified) is exactly as certain as a stated fact gets, so it shows `high`. Never used for promotion or tier logic, which read `confidence` directly. */
+export function certaintyLabel<C extends string>(fact: { confidence?: C }): C | 'high' {
+  return fact.confidence ?? 'high'
+}
+
+/** What to say next to a remembered fact that is not stored: held for confirmation, or kept for this conversation only. A stored (durable) fact needs no note: undefined. */
+export function factStatusLabel(fact: { text: string; durable: boolean }, pending: readonly { text: string }[] = []): string | undefined {
+  if (pending.some((p) => p.text === fact.text)) return 'not saved yet: waiting in Pending confirmation'
+  if (!fact.durable) return 'this conversation only, not saved'
+  return undefined
+}
+
+/** A fact read back from disk: a blank key is dropped, and one written before facts carried a `source` reads as user-asserted (it came from the lexical pass or the old auto-trusted path), without demoting one already `durable`. */
+export function migrateFact<T extends { key?: string; source?: string }>(fact: T): T {
+  const keyed = withoutBlankKey(fact)
+  return keyed.source ? keyed : { ...keyed, source: 'user_asserted' }
+}
+
+export type FactTier = 'episodic' | 'semantic' | 'preference' | 'identity'
+
+/**
+ * The durable tier a fact lands in. A non-user origin, an observed claim and a model guess that is not both durable and high
+ * confidence stay `episodic`. Otherwise a durable fact goes by the classifier's `category` (identity, preference, else semantic);
+ * one with no category asks `byText` (the app's own reading of its wording, if it has one); everything else is `semantic`.
+ * Total: every fact maps to exactly one tier.
+ */
+export function landingTier(fact: { origin?: string; source: string; durable: boolean; confidence?: string; category?: string; text: string }, byText?: (text: string) => FactTier | undefined): FactTier {
+  if (fact.origin !== undefined && fact.origin !== 'user') return 'episodic'
+  if (fact.source === 'observed') return 'episodic'
+  if (fact.source === 'model_inferred' && !(fact.durable && fact.confidence === 'high')) return 'episodic'
+  if (fact.durable) {
+    if (fact.category !== undefined) {
+      if (fact.category === 'identity') return 'identity'
+      if (fact.category === 'preference') return 'preference'
+      return 'semantic'
+    }
+    return byText?.(fact.text) ?? 'semantic'
+  }
+  return 'semantic'
+}
+
+/** The reliability a world model gives this fact's belief: HIGH for a user-stated or externally verified fact and for a guess that cleared the durable + high-confidence bar; MEDIUM otherwise, so an unconfirmed guess never reads as established. */
+export function factReliability(fact: { source: string; durable: boolean; confidence?: string }): 'HIGH' | 'MEDIUM' {
+  if (fact.source === 'model_inferred') return fact.durable && fact.confidence === 'high' ? 'HIGH' : 'MEDIUM'
+  return fact.source === 'user_asserted' || fact.source === 'externally_verified' ? 'HIGH' : 'MEDIUM'
+}
+
 // ── write gate ──
 
 /** Outcome of `admitCandidate()` for one candidate. `session` = kept session-scoped only, never durable or pending. */
@@ -321,6 +370,110 @@ export function withholdForgotten<F extends { text: string; extractedAt: string 
     const { before, after, ...rest } = e
     return { ...rest, factId: `withheld:${e.seq}`, withheld: true, ...(before && !isForgotten(before) ? { before } : {}), ...(after && !isForgotten(after) ? { after } : {}) }
   })
+}
+
+// ── known keys, undo and proposals (pure: lists in, lists out) ──
+
+/** Live keyed durable facts as `{key, text}`, newest first, one per key, capped: what the classifier is shown so a changed attribute reuses its stored key instead of a variant that would miss supersession. */
+export function knownFactKeys(durable: readonly { key?: string; text: string; retiredAt?: string }[], limit = 30): { key: string; text: string }[] {
+  const seen = new Set<string>()
+  const out: { key: string; text: string }[] = []
+  for (const f of [...durable].reverse()) {
+    if (!f.key || f.retiredAt || seen.has(f.key)) continue
+    seen.add(f.key)
+    out.push({ key: f.key, text: f.text })
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+/** The id a consolidation proposal is remembered by once dismissed, so it is not raised again. */
+export function proposalSignature(kind: string, ids: readonly string[], text?: string): string {
+  return `${kind}|${[...ids].sort().join('||')}|${text ?? ''}`
+}
+
+export type UndoStore = 'durable' | 'pending' | 'archive' | 'retired' | 'rejected'
+
+/** What undoing one audit entry changes: lists to write (null removes the list, so an undo of the change that created a side store leaves it absent, not empty) and the durable list to commit when the entry concerned it. */
+export interface UndoPlan<F> {
+  writes: { store: Exclude<UndoStore, 'durable'>; value: unknown[] | null }[]
+  nextDurable: F[]
+}
+
+/**
+ * The lists after undoing `entry` (restores its pre-image exactly and removes what it added). Reads the lists it needs through
+ * `read`, in a fixed order; nothing is written. A `rejected` list is rows with their own shape, so `rejectedWithout` removes the
+ * one a `reject` entry made. `migrate` is the app's read-back rule for durable rows.
+ */
+export async function planUndoEntry<F extends { text: string; extractedAt: string; retiredAt?: string }>(
+  entry: AuditEntryOf<F>,
+  read: (store: UndoStore) => Promise<F[]>,
+  migrate: (f: F) => F,
+  rejectedWithout: (text: string) => Promise<unknown[]>,
+): Promise<UndoPlan<F>> {
+  const strip = (f: F): F => { const { retiredAt: _r, ...rest } = f; return rest as F }
+  const withoutFact = (list: F[], f?: F): F[] => (f ? list.filter((x) => !sameFact(x, f)) : list)
+  const insertAt = (list: F[], f: F, index?: number): F[] => {
+    if (index === undefined || index < 0 || index > list.length) return [...list, f]
+    return [...list.slice(0, index), f, ...list.slice(index)]
+  }
+  const setOrClear = (store: Exclude<UndoStore, 'durable'>, list: F[]): UndoPlan<F>['writes'][number] => ({ store, value: list.length === 0 ? null : list })
+  const writes: UndoPlan<F>['writes'] = []
+  const durable = (await read('durable')).map(migrate)
+  const pending = await read('pending')
+  let nextDurable = durable
+  if (entry.store === 'durable') {
+    nextDurable = withoutFact(durable, entry.after)
+    if (entry.op === 'restore') {
+      // Undoing a restore puts the entry back in the archive.
+      const archive = await read('archive')
+      if (entry.before) writes.push({ store: 'archive', value: [...withoutFact(archive, entry.before), entry.before] })
+    } else if (entry.before && entry.op !== 'confirm') {
+      nextDurable = insertAt(withoutFact(nextDurable, entry.before), strip(entry.before), entry.index)
+    }
+    if (entry.op === 'replace' || entry.op === 'retire') writes.push(setOrClear('retired', withoutFact(await read('retired'), entry.before)))
+    if (entry.op === 'archive') writes.push(setOrClear('archive', withoutFact(await read('archive'), entry.before)))
+    if (entry.op === 'confirm' && entry.before) writes.push({ store: 'pending', value: [...withoutFact(pending, entry.before), entry.before] })
+  } else if (entry.store === 'pending') {
+    writes.push({ store: 'pending', value: entry.before ? [...withoutFact(pending, entry.before), entry.before] : withoutFact(pending, entry.after) })
+    if (entry.op === 'reject' && entry.before) writes.push({ store: 'rejected', value: await rejectedWithout(entry.before.text) })
+  }
+  return { writes, nextDurable }
+}
+
+// ── a stated fact becoming a candidate ──
+
+/** What the classifier says about one fact in a message (the fields a candidate is built from). */
+export interface StatedFactShape {
+  text: string
+  durable: boolean
+  confidence?: string
+  category?: string
+  key?: string
+  evidence?: string
+  containsSecret?: boolean
+  redactedText?: string
+  looksLikeInstruction?: boolean
+}
+
+/** One classifier-stated fact as a model-inferred candidate of this turn, still carrying its judgement for the write gate. A blank key is left off. */
+export function candidateFromStatedFact<S extends StatedFactShape>(stated: S, at: string, turn: string): {
+  text: string; extractedAt: string; sourceTurn: string; source: 'model_inferred'; durable: boolean; confidence: S['confidence']; category: S['category']
+  key?: string; origin: 'user'; evidence?: string; judgement: FactJudgement
+} {
+  return {
+    text: stated.text,
+    extractedAt: at,
+    sourceTurn: turn,
+    source: 'model_inferred',
+    durable: stated.durable,
+    confidence: stated.confidence,
+    category: stated.category,
+    ...(stated.key?.trim() ? { key: stated.key } : {}),
+    origin: 'user' as const,
+    ...(stated.evidence ? { evidence: stated.evidence } : {}),
+    judgement: { containsSecret: stated.containsSecret, redactedText: stated.redactedText, looksLikeInstruction: stated.looksLikeInstruction },
+  }
 }
 
 // ── the one writer of the durable list ──

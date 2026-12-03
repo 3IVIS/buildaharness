@@ -2,6 +2,7 @@ import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySe
 import {
   admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, factLine, mergeFacts, mergeTurnFacts,
   sameFact, factId, isUnconfirmed, sameKeyAs, planSupersession, appendAuditEntries as coreAppendAuditEntries, checkUndoable, undoGroupMembers, withholdForgotten as coreWithholdForgotten,
+  knownFactKeys, proposalSignature, planUndoEntry, planProposalApplication, candidateFromStatedFact, decisionEvent as coreDecisionEvent, stampEvents, appendToEventLog,
   type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
 } from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient, TokenUsage, ChatMessage } from '@buildaharness/runtime'
@@ -11,7 +12,7 @@ import { checkForContradictions, semanticContradictionEnabled, type BeliefCandid
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
 import { SUMMARY_HEADER } from './transcript-compaction.js'
 import type { StatedFact, FactCategory, FactConfidence } from './turn-intent-classifier.js'
-import { eventFromAudit, factKey, scrubForgotten, trimEvents, filterEvents, MEMORY_EVENTS_KEY, type EventSink, type EventFilter, type MemoryEvent, type MemoryEventDraft, type ReasonCode } from './memory-events.js'
+import { eventFromAudit, factKey, filterEvents, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type EventSink, type EventFilter, type MemoryEvent, type MemoryEventDraft, type ReasonCode } from './memory-events.js'
 import { KeyValueFactRepository, FactTransaction, type FactRepository } from './fact-repository.js'
 import { withMemoryWriteLock } from './memory-write-lock.js'
 import { DEFAULT_MEMORY_WRITE_MODE, resolveWriteRoute, type MemoryWriteMode, type CrossTurnWriter } from './memory-governance.js'
@@ -232,16 +233,7 @@ export interface RecordFactsResult {
 
 /** Live keyed durable facts as `{key, text}`, newest first, one per key, capped; empty when keyed supersession is off. */
 function knownKeysOf(durable: UserFact[], limit = 30): { key: string; text: string }[] {
-  if (!memoryBudgetedRenderEnabled()) return []
-  const seen = new Set<string>()
-  const out: { key: string; text: string }[] = []
-  for (const f of [...durable].reverse()) {
-    if (!f.key || f.retiredAt || seen.has(f.key)) continue
-    seen.add(f.key)
-    out.push({ key: f.key, text: f.text })
-    if (out.length >= limit) break
-  }
-  return out
+  return memoryBudgetedRenderEnabled() ? knownFactKeys(durable, limit) : []
 }
 
 /**
@@ -335,25 +327,9 @@ export function buildTurnFacts(sessionId: string, userMessage: string, statedFac
   // AL8a: `policyEnabled` is the layer policy's verdict for model_inferred_facts (default true =
   // today's behaviour); an explicit AUDIT_MODEL_INFERRED_FACTS value still wins over it.
   const llmFacts: UserFact[] = (explicitEnvOverride('AUDIT_MODEL_INFERRED_FACTS') ?? policyEnabled) && modelInferredFactsEnabled()
-    ? statedFacts.map((fact) => ({
-        text: fact.text,
-        extractedAt: now(),
-        sourceTurn: `turn:${sessionId}`,
-        source: 'model_inferred',
-        durable: fact.durable,
-        confidence: fact.confidence,
-        category: fact.category,
-        ...(fact.key?.trim() ? { key: fact.key } : {}),
-        origin: 'user' as const,
-        ...(fact.evidence ? { evidence: fact.evidence } : {}),
-        judgement: { containsSecret: fact.containsSecret, redactedText: fact.redactedText, looksLikeInstruction: fact.looksLikeInstruction },
-      }))
+    ? statedFacts.map((fact) => candidateFromStatedFact(fact, now(), `turn:${sessionId}`))
     : []
   return mergeTurnFacts(lexicalFacts, llmFacts)
-}
-
-function proposalSignature(kind: string, ids: string[], text?: string): string {
-  return `${kind}|${[...ids].sort().join('||')}|${text ?? ''}`
 }
 
 function toBeliefCandidates(facts: UserFact[], prefix: string): BeliefCandidate[] {
@@ -659,15 +635,10 @@ export class MemoryService {
   private async emitEvents(drafts: MemoryEventDraft[], repo: MemoryTransaction): Promise<void> {
     const stored = memoryEventsEnabled()
     if (drafts.length === 0 || (!stored && this.eventSinks.length === 0)) return
-    const at = this.clock()
     const log = stored ? (await repo.list<MemoryEvent>(MEMORY_EVENTS_KEY)) : []
-    let seq = Math.max(log.length > 0 ? log[log.length - 1].seq : 0, this.eventSeqLocal)
-    const events = drafts.map((d) => ({ ...d, seq: ++seq, at }))
-    this.eventSeqLocal = seq
-    if (stored) {
-      const forgotten = new Set(events.filter((e) => e.kind === 'forget').map((e) => e.factId))
-      repo.put(MEMORY_EVENTS_KEY, trimEvents(scrubForgotten([...log, ...events], forgotten)))
-    }
+    const { events, lastSeq } = stampEvents(drafts, log, this.eventSeqLocal, this.clock())
+    this.eventSeqLocal = lastSeq
+    if (stored) repo.put(MEMORY_EVENTS_KEY, appendToEventLog(log, events, MEMORY_EVENTS_KEEP))
     repo.events.push(...events)
   }
 
@@ -679,11 +650,7 @@ export class MemoryService {
 
   /** A decision that wrote nothing (a promotion declined, a duplicate, a contradiction found) still leaves an event. */
   private decisionEvent(kind: MemoryEventDraft['kind'], reason: ReasonCode, fact: UserFact, turn: string, extra: Partial<MemoryEventDraft> = {}): MemoryEventDraft {
-    return {
-      session: turn, turn, kind, factId: factKey(fact), ...(fact.key ? { attributeKey: fact.key } : {}), store: 'session', reason,
-      sources: [{ type: 'user_message', ref: fact.sourceTurn }], decidedBy: fact.source === 'user_asserted' ? 'rule' : 'classifier',
-      ...(fact.confidence ? { confidence: fact.confidence } : {}), ...extra,
-    }
+    return coreDecisionEvent(kind, reason, fact, turn, extra)
   }
 
   private async appendAuditEntries(drafts: AuditDraft[], repo: MemoryTransaction): Promise<void> {
@@ -724,50 +691,16 @@ export class MemoryService {
     return { ok: true, message: `Undid #${seq} and ${members.length - 1} related change(s) (${entry.group}).` }
   }
 
-  /** Undo of the change that created a side store must leave it absent again, not an empty array (exact restoration). */
-  private setOrClear(repo: MemoryTransaction, key: string, list: UserFact[]): void {
-    if (list.length === 0) repo.remove(key)
-    else repo.put(key, list)
-  }
-
   private async undoEntry(repo: MemoryTransaction, entry: AuditEntry, sessionId: string): Promise<void> {
-    const strip = (f: UserFact): UserFact => { const { retiredAt: _r, ...rest } = f; return rest }
-    const withoutFact = <T extends UserFact>(list: T[], f?: UserFact): T[] => (f ? list.filter((x) => !sameFact(x, f)) : list)
-    const insertAt = (list: UserFact[], f: UserFact, index?: number): UserFact[] => {
-      if (index === undefined || index < 0 || index > list.length) return [...list, f]
-      return [...list.slice(0, index), f, ...list.slice(index)]
-    }
-    const durable = (await repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-    const pending = (await repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-    let nextDurable = durable
-    if (entry.store === 'durable') {
-      nextDurable = withoutFact(durable, entry.after)
-      if (entry.op === 'restore') {
-        // Undoing a restore puts the entry back in the archive.
-        const archive = (await repo.list<UserFact>(ARCHIVED_FACTS_KEY))
-        if (entry.before) repo.put(ARCHIVED_FACTS_KEY, [...withoutFact(archive, entry.before), entry.before])
-      } else if (entry.before && entry.op !== 'confirm') {
-        nextDurable = insertAt(withoutFact(nextDurable, entry.before), strip(entry.before), entry.index)
-      }
-      if (entry.op === 'replace' || entry.op === 'retire') {
-        const retired = (await repo.list<UserFact>(RETIRED_FACTS_KEY))
-        this.setOrClear(repo, RETIRED_FACTS_KEY, withoutFact(retired, entry.before))
-      }
-      if (entry.op === 'archive') {
-        const archive = (await repo.list<UserFact>(ARCHIVED_FACTS_KEY))
-        this.setOrClear(repo, ARCHIVED_FACTS_KEY, withoutFact(archive, entry.before))
-      }
-      if (entry.op === 'confirm' && entry.before) repo.put(PENDING_CONFIRMATION_KEY, [...withoutFact(pending, entry.before), entry.before])
-    } else if (entry.store === 'pending') {
-      const restored = entry.before ? [...withoutFact(pending, entry.before), entry.before as PendingFact] : withoutFact(pending, entry.after)
-      repo.put(PENDING_CONFIRMATION_KEY, restored)
-      if (entry.op === 'reject' && entry.before) {
-        const rejected = (await repo.list<RejectedFact>(REJECTED_FACTS_KEY))
-        repo.put(REJECTED_FACTS_KEY, rejected.filter((r) => r.text !== entry.before!.text))
-      }
+    const keys = { durable: DURABLE_FACTS_KEY, pending: PENDING_CONFIRMATION_KEY, archive: ARCHIVED_FACTS_KEY, retired: RETIRED_FACTS_KEY, rejected: REJECTED_FACTS_KEY } as const
+    // What each store's undo changes is the shared `planUndoEntry`; this applies it to this app's keys.
+    const plan = await planUndoEntry<UserFact>(entry, (store) => repo.list<UserFact>(keys[store]), migrateFact, async (text) => (await repo.list<RejectedFact>(REJECTED_FACTS_KEY)).filter((r) => r.text !== text))
+    for (const w of plan.writes) {
+      if (w.value === null) repo.remove(keys[w.store])
+      else repo.put(keys[w.store], w.value)
     }
     const draft: AuditDraft = { op: 'undo', factId: entry.factId, before: entry.after, after: entry.before, store: entry.store, writer: 'undo', turn: sessionId, undoes: entry.seq }
-    if (entry.store === 'durable') await this.commitDurable(repo, nextDurable, [draft])
+    if (entry.store === 'durable') await this.commitDurable(repo, plan.nextDurable, [draft])
     else await this.appendAudit([draft], repo)
   }
 
@@ -1269,51 +1202,10 @@ export class MemoryService {
       return { ok: false, message: `Proposal #${index + 1} is stale (a fact it touches has changed); dropped.` }
     }
     const facts = sources as UserFact[]
-    const retiredAt = this.clock()
-    const group = `consolidation:${p.id}`
-    let next = durable
-    const drafts: AuditDraft[] = []
-    const retiredNow: UserFact[] = []
-    const archivedNow: UserFact[] = []
-    const take = (f: UserFact): number => { const i = next.findIndex((x) => sameFact(x, f)); next = next.filter((x) => !sameFact(x, f)); return i }
-    let replacement: UserFact | undefined
-    if (p.kind === 'merge' || p.kind === 'tighten') {
-      const lastSource = facts[facts.length - 1]
-      const sharedKey = facts.every((f) => f.key && f.key === facts[0].key) ? facts[0].key : undefined
-      const injected = facts.reduce((n, f) => n + (f.injectedCount ?? 0), 0)
-      const lastInjectedAt = facts.map((f) => f.lastInjectedAt).filter((x): x is string => !!x).sort().pop()
-      const candidate: UserFact = {
-        text: p.text ?? lastSource.text,
-        extractedAt: facts.map((f) => f.extractedAt).sort().pop()!,
-        sourceTurn: lastSource.sourceTurn,
-        // The user accepting the proposal is the confirmation (same re-sourcing as /memory confirm); a user_asserted source keeps its protection.
-        source: facts.some((f) => f.source === 'user_asserted') ? 'user_asserted' : 'externally_verified',
-        durable: true,
-        ...(facts[0].category ? { category: facts[0].category } : {}),
-        ...(facts[0].project !== undefined ? { project: facts[0].project } : {}),
-        ...(sharedKey ? { key: sharedKey } : {}),
-        ...(injected > 0 ? { injectedCount: injected } : {}),
-        ...(lastInjectedAt ? { lastInjectedAt } : {}),
-        origin: 'user',
-      }
-      const decision = admitCandidate(candidate, memoryWriteGateEnabled())
-      if (decision.action !== 'admit') return { ok: false, message: 'The write gate did not admit the consolidated text; nothing changed.' }
-      replacement = decision.fact
-    }
-    facts.forEach((f, i) => {
-      const idx = take(f)
-      const id = factId(f)
-      if (p.kind === 'archive') {
-        const archived = { ...f, retiredAt }
-        archivedNow.push(archived)
-        drafts.push({ op: 'archive', factId: id, before: f, after: archived, index: idx, store: 'durable', writer: 'consolidation:archive', turn: sessionId, group })
-        return
-      }
-      retiredNow.push({ ...f, retiredAt })
-      const isLast = i === facts.length - 1
-      drafts.push({ op: isLast && replacement ? 'replace' : 'retire', factId: id, before: f, ...(isLast && replacement ? { after: replacement } : {}), index: idx, store: 'durable', writer: `consolidation:${p.kind}`, turn: sessionId, group })
-    })
-    if (replacement) next = [...next, replacement]
+    // What accepting changes (merged text, group, positions, what is retired or archived) is the shared `planProposalApplication`; the write gate is this app's.
+    const applied = planProposalApplication<UserFact>(p, durable, facts, { retiredAt: this.clock(), turn: sessionId, admit: (candidate) => admitCandidate(candidate, memoryWriteGateEnabled()) })
+    if (!applied.ok) return { ok: false, message: applied.message }
+    const { next, drafts, retiredNow, archivedNow, group } = applied
     if (retiredNow.length > 0) repo.put(RETIRED_FACTS_KEY, [...(await repo.list<UserFact>(RETIRED_FACTS_KEY)), ...retiredNow])
     if (archivedNow.length > 0) repo.put(ARCHIVED_FACTS_KEY, [...(await repo.list<UserFact>(ARCHIVED_FACTS_KEY)), ...archivedNow])
     await this.commitDurable(repo, next, drafts)

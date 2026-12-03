@@ -10,11 +10,10 @@
  *
  * This file is plain Node ESM, not TypeScript: it's spawned directly via `node`
  * by ClaudeCliLLMClient, independent of this package's vite build, so it can't
- * statically import file-tools.ts's/trust-tagging.ts's compiled output. It re-implements
- * the same sandboxing algorithm as file-tools.ts's resolveInWorkspace/assertRealPathInWorkspace
- * and the same untrusted-content wrapping/injection heuristic as trust-tagging.ts — keep them
- * in sync if either changes (the `--test` self-check below guards against them silently
- * drifting). Web fetch and search are not copies: they come from @buildaharness/runtime/web.
+ * statically import file-tools.ts's/trust-tagging.ts's compiled output. The path guard, the
+ * untrusted-content wrapper, the pending-action writer and web fetch/search are not copies: they come
+ * from @buildaharness/runtime (approval, web), the same code the app uses (the SEA build bundles them
+ * into this file). Only the injection heuristic's pattern JSON is read here.
  *
  * web_search is registered only when BRAVE_SEARCH_API_KEY is set in the env (the
  * CLI sets it whenever `enableWeb` is on for the claude-cli backend) — gated the
@@ -105,6 +104,14 @@ import {
   formatSearchResults,
   PrivateNetworkTargetError,
 } from '@buildaharness/runtime/web'
+import {
+  assertRealPathInWorkspace as assertRealPathInWorkspaceWith,
+  chatPendingCodec,
+  fileStore,
+  PathOutsideWorkspaceError,
+  resolveInWorkspace,
+} from '@buildaharness/runtime/approval'
+import { wrapUntrusted } from '@buildaharness/runtime'
 
 // Resolves lexical pattern JSON files relative to this script's own location — see the
 // fact-markers/injection-patterns reads below (this file is a standalone script copied verbatim
@@ -115,75 +122,41 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const PENDING_ACTIONS_DIR = '.pending-actions'
 const REMINDERS_KEY = 'reminders'
 
-export class PathOutsideWorkspaceError extends Error {
-  constructor(requestedPath) {
-    super(`Path "${requestedPath}" resolves outside the workspace root.`)
-    this.name = 'PathOutsideWorkspaceError'
-  }
+// The workspace path guard is the shared one (@buildaharness/runtime/approval), the same code file-tools.ts uses; only the
+// Node file backend it runs on is defined here.
+export { PathOutsideWorkspaceError, resolveInWorkspace }
+
+function isEnoent(err) {
+  return err?.code === 'ENOENT'
 }
 
-// Mirrors file-tools.ts's normalizePath: splits on both `/` and `\`, and treats a Windows drive-letter
-// prefix as absolute — otherwise a backslash-style `..\..\x` is one opaque segment here that never
-// pops, yet the real OS resolves it as a traversal.
-function normalizePath(path) {
-  const driveMatch = /^([A-Za-z]:)[\\/]/.exec(path)
-  const absolute = driveMatch !== null || path.startsWith('/') || path.startsWith('\\')
-  const prefix = driveMatch ? driveMatch[1] : ''
-  const rest = driveMatch ? path.slice(driveMatch[0].length) : path
-  const segments = []
-  for (const part of rest.split(/[\\/]/)) {
-    if (part === '' || part === '.') continue
-    if (part === '..') {
-      if (segments.length > 0 && segments[segments.length - 1] !== '..') segments.pop()
-      else if (!absolute) segments.push('..')
-    } else {
-      segments.push(part)
+/** The shared parts' file seam on node:fs: platform plumbing, nothing else. */
+const nodeFs = {
+  async readTextFile(path) {
+    try {
+      return await readFile(path, 'utf-8')
+    } catch (err) {
+      if (isEnoent(err)) return undefined
+      throw err
     }
-  }
-  return prefix + (absolute ? '/' : '') + segments.join('/')
+  },
+  writeTextFile: (path, contents) => writeFile(path, contents, 'utf-8'),
+  removeFile: (path) => rm(path, { force: true }),
+  mkdir: async (path) => {
+    await mkdir(path, { recursive: true })
+  },
+  readDir: (path) => readdir(path),
+  realpath: (path) => fsRealpath(path),
 }
 
-export function resolveInWorkspace(workspaceRoot, requestedPath) {
-  const root = normalizePath(workspaceRoot)
-  const requestedIsAbsolute = /^[A-Za-z]:[\\/]/.test(requestedPath) || requestedPath.startsWith('/') || requestedPath.startsWith('\\')
-  const combined = requestedIsAbsolute ? requestedPath : `${root}/${requestedPath}`
-  const resolved = normalizePath(combined)
-  if (resolved !== root && !resolved.startsWith(`${root}/`)) {
-    throw new PathOutsideWorkspaceError(requestedPath)
-  }
-  return resolved
-}
-
-async function realpathOfNearestExistingAncestor(path) {
-  try {
-    return await fsRealpath(path)
-  } catch {
-    const parent = path.slice(0, path.lastIndexOf('/')) || '/'
-    if (parent === path) return path
-    // Something is there but cannot be followed (a link to a missing target): where it leads is unknown, so refuse.
-    const entries = await readdir(parent).catch(() => [])
-    if (entries.includes(path.slice(path.lastIndexOf('/') + 1))) throw new PathOutsideWorkspaceError(path)
-    const realParent = await realpathOfNearestExistingAncestor(parent)
-    return `${realParent}${path.slice(parent.length)}`
-  }
-}
-
-export async function assertRealPathInWorkspace(workspaceRoot, resolvedPath) {
-  const realRoot = await fsRealpath(workspaceRoot).catch(() => workspaceRoot)
-  const realTarget = await realpathOfNearestExistingAncestor(resolvedPath)
-  if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}/`)) {
-    throw new PathOutsideWorkspaceError(resolvedPath)
-  }
+export function assertRealPathInWorkspace(workspaceRoot, resolvedPath) {
+  return assertRealPathInWorkspaceWith(nodeFs, workspaceRoot, resolvedPath)
 }
 
 async function resolveAndVerify(workspaceRoot, requestedPath) {
   const resolved = resolveInWorkspace(workspaceRoot, requestedPath)
   await assertRealPathInWorkspace(workspaceRoot, resolved)
   return resolved
-}
-
-function isEnoent(err) {
-  return err?.code === 'ENOENT'
 }
 
 // Tracks the most recently staged action *within this MCP server process* (one process per
@@ -216,6 +189,8 @@ async function stagePendingActionNow(workspaceRoot, payload) {
   if (lastStagedIdThisProcess) {
     const prevPath = `${dir}/${lastStagedIdThisProcess}.json`
     try {
+      // Read, set one key, write back: every other field of the earlier record is kept as it is, including ones this
+      // server does not know (a later format version), as plans/approvals_migration_plan.md section 4 rule 2 requires.
       const prevRecord = JSON.parse(await readFile(prevPath, 'utf-8'))
       prevRecord.nextPendingActionId = id
       await writeFile(prevPath, JSON.stringify(prevRecord), 'utf-8')
@@ -228,8 +203,18 @@ async function stagePendingActionNow(workspaceRoot, payload) {
       // before this one staged — nothing to link, this one just becomes its own chain head.
     }
   }
-  const record = { id, stagedAt: new Date().toISOString(), ...(chainedFrom ? { chainedFrom: true } : {}), ...payload }
-  await writeFile(`${dir}/${id}.json`, JSON.stringify(record), 'utf-8')
+  // The record itself is written by the shared store in Chat's own shape (`{id, stagedAt, [chainedFrom,] kind, ...payload}`).
+  const { kind, ...rest } = payload
+  await fileStore(nodeFs, dir, { ...chatPendingCodec(), claim: 'in_place' }).put({
+    id,
+    kind,
+    payload: rest,
+    basis: null,
+    shown: { summary: kind, reversible: false },
+    fingerprint: '',
+    stagedAt: new Date().toISOString(),
+    ...(chainedFrom ? { chainedFrom: true } : {}),
+  })
   lastStagedIdThisProcess = id
   return { id }
 }
@@ -404,22 +389,10 @@ function doRequestToolGate(port, payload, options) {
   })
 }
 
-// ── Trust boundary for fetched content — mirrors trust-tagging.ts ──────────
+// ── Trust boundary for fetched content ──────────
 
-export function wrapUntrusted(text) {
-  // Same defanging as trust-tagging.ts: content cannot close (or re-open) the boundary itself.
-  // String scan, not a regex: this is a structural delimiter check, not a natural-language gate.
-  const safe = text
-    .split('<')
-    .map((part, i) => {
-      if (i === 0) return part
-      let rest = part.trimStart()
-      if (rest.startsWith('/')) rest = rest.slice(1).trimStart()
-      return rest.toLowerCase().startsWith('untrusted_external_content') ? '&lt;' + part : '<' + part
-    })
-    .join('')
-  return `<untrusted_external_content>\n${safe}\n</untrusted_external_content>`
-}
+// The shared wrapper (@buildaharness/runtime), the same one trust-tagging.ts uses.
+export { wrapUntrusted }
 
 // Reads the same canonical JSON trust-tagging.ts's own INJECTION_PATTERNS compiles from
 // (packages/aielia/src/lexical/patterns/injection-patterns.json).

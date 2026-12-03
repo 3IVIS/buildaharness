@@ -40,6 +40,11 @@ export interface FeatureDef {
    * value and the state says it does nothing while the requirement is off (Aielia's reasoning layers), and it can still be changed.
    */
   requiresWarn?: boolean
+  /**
+   * A switch whose pin is neither on nor off: by default it is held off (fail closed). `default`: it reads as its default, with the reason
+   * (an app whose long-standing rule is "a typo falls back to the default with a warning").
+   */
+  badPin?: 'off' | 'default'
   /** A feature with no switch of its own: its value, source and default are those of this switch. */
   follows?: string
 }
@@ -144,6 +149,7 @@ function readPin(def: FeatureDef, env: Readonly<Record<string, string | undefine
   const parsed = parseFeatureValue(def, raw)
   if (parsed.ok) return { value: parsed.value }
   // Fail closed: a switch whose pin is not clearly on is off. A mode or budget with a pin that cannot be read is left to the rest.
+  if (def.kind === 'switch' && def.badPin === 'default') return { reason: `${def.env}=${JSON.stringify(raw)} is not on or off; the default is used.` }
   if (def.kind === 'switch') return { value: false, reason: `${def.env}=${JSON.stringify(raw)} is not on or off; the switch is held off.` }
   return { reason: `${def.env}=${JSON.stringify(raw)} is ignored: ${parsed.reason}` }
 }

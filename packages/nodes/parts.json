@@ -7907,7 +7907,7 @@
         "microsoft_agent_framework": "missing"
       },
       "id": "parts.fact_memory",
-      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off).",
+      "description": "The rules of a memory of facts about the user, without the storage: the write gate that redacts secrets and holds instruction-shaped claims, the route a candidate takes (durable, pending or session) by mode, a keyed fact replacing the one before it, rendering under a character budget, and an audit log with pre-images that can be undone; then a handoff digest of each conversation with a read-only recall tool over the digests, and a reviewer that, after a turn, proposes what held across turns, has it verified and hands it to the app to stage; then consolidation, one bounded model pass that proposes merges, supersessions and tightenings of the stored facts, plus a rule that proposes archiving a fact whose last sign of use is older than a retention window (it reads timestamps, never text). Proposals are only staged for the user; applying one is the app's write, through the one durable writer and its audit log. Also here: the repository over a key-value store with the transaction that lands several lists at once and the one-writer-at-a-time lock, the transition events (built from the audit entries, scrubbed when a fact is forgotten, replayed to check the log), the undo of one audit entry and the application of one accepted proposal as pure list changes, and the structural reading of a fact (tier it lands in, reliability, status label, migration of an old record). The app supplies the store, the clock and what a fact is made of, and reads the flag that turns consolidation on (it ships off).",
       "kind": "code",
       "role": "helper",
       "implementation": {
@@ -7967,7 +7967,33 @@
           "CONSOLIDATION_SYSTEM_PROMPT",
           "DEFAULT_MEMORY_RETENTION_DAYS",
           "MAX_CONSOLIDATION_PROPOSALS",
-          "MAX_PROPOSAL_TEXT"
+          "MAX_PROPOSAL_TEXT",
+          "KeyValueFactRepository",
+          "FactTransaction",
+          "VersionConflictError",
+          "createWriteLock",
+          "eventFromAudit",
+          "decisionEvent",
+          "stampEvents",
+          "appendToEventLog",
+          "factKey",
+          "foldDurable",
+          "formatMemoryEvents",
+          "certaintyLabel",
+          "factStatusLabel",
+          "migrateFact",
+          "landingTier",
+          "factReliability",
+          "knownFactKeys",
+          "proposalSignature",
+          "planUndoEntry",
+          "candidateFromStatedFact",
+          "planProposalApplication",
+          "keyOfFactId",
+          "scrubForgotten",
+          "trimEvents",
+          "filterEvents",
+          "InMemoryEventSink"
         ],
         "types": [
           "MemoryFactShape",
@@ -17483,7 +17509,7 @@
           "nodePort": "model"
         }
       ],
-      "modelCalls": "1",
+      "modelCalls": "0 or 1",
       "effects": {
         "level": "none",
         "network": [],
@@ -17503,11 +17529,13 @@
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
-          "judgeInjection"
+          "judgeInjection",
+          "detectInjectionEscalated"
         ],
         "types": [
           "JudgeInjectionOptions",
-          "InjectionDetection"
+          "InjectionDetection",
+          "EscalatedInjectionOptions"
         ]
       },
       "operations": [
@@ -17550,6 +17578,50 @@
               "name": "signal",
               "description": "Aborting ends the wait.",
               "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "flagged": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "flagged"
+            ]
+          },
+          "returns": "InjectionDetection"
+        },
+        {
+          "export": "detectInjectionEscalated",
+          "description": "The app's own free first pass, then (only if it found nothing, the judge is on and the text is long enough to hide an attempt) one judgement. A flag from the first pass is final and costs no call; a failing judge reads as not flagged.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "client",
+              "description": "The model.",
+              "required": true,
+              "type": "ILLMClient"
+            },
+            {
+              "name": "options",
+              "description": "The first pass, whether the judge is on, the length below which it is skipped and how length is weighed.",
+              "required": true,
+              "type": "EscalatedInjectionOptions"
             }
           ],
           "output": {
@@ -21768,7 +21840,17 @@
           "abandonedPlan",
           "cancelledTaskPlan",
           "editedTaskPlan",
-          "hasPlanTasks"
+          "hasPlanTasks",
+          "validatePlanTaskGraph",
+          "verifyPlanDraft",
+          "sketchPlan",
+          "personalisePlanTemplate",
+          "defaultOnFlag",
+          "buildStepInstruction",
+          "migrateLegacyPlanRecord",
+          "newDraftPlanRecord",
+          "renderPlanFileMarkdown",
+          "summarisePlanTasks"
         ],
         "types": [
           "PlanTaskStatus",
@@ -21778,7 +21860,12 @@
           "PlanPositionOf",
           "PlanFileMirror",
           "PlanStoreOptions",
-          "PlanStore"
+          "PlanStore",
+          "PlanVerificationOutcome",
+          "PlanSketchResult",
+          "PlanTemplateSkeleton",
+          "PersonalisedPlan",
+          "LegacyPlanRecordShape"
         ]
       },
       "operations": [
@@ -22240,6 +22327,292 @@
           "output": {
             "type": "boolean"
           }
+        },
+        {
+          "export": "validatePlanTaskGraph",
+          "description": "Errors of a task list's dependency graph: duplicate ids, a dependency on an unknown task, and cycles. Empty when valid.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "depends_on": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "depends_on"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "tasks"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "verifyPlanDraft",
+          "description": "The graph check first (a structural error fails fast), then one bounded model call asking what the plan misses or carries too much of; a failed call gives no notes, never an error.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tasks": {},
+              "successCriteria": {
+                "type": "string"
+              },
+              "rationale": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tasks",
+              "successCriteria",
+              "rationale"
+            ]
+          },
+          "code": [
+            {
+              "name": "client",
+              "description": "The model client (ILLMClient).",
+              "required": true,
+              "type": "ILLMClient"
+            },
+            {
+              "name": "onUsage",
+              "description": "Called with the usage of the call.",
+              "required": false
+            },
+            {
+              "name": "now",
+              "description": "The time stamp of the verification.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "graph_invalid",
+                  "verified"
+                ]
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "reviewNotes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "verifiedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "returns": "PlanVerificationOutcome"
+        },
+        {
+          "export": "sketchPlan",
+          "description": "One plain-text sketch of a plan for a request, optionally grounded; nothing is stored. A thrown error or an empty reply gives null.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "request": {
+                "type": "string"
+              },
+              "groundingContext": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "request"
+            ]
+          },
+          "code": [
+            {
+              "name": "client",
+              "description": "The model client (ILLMClient).",
+              "required": true,
+              "type": "ILLMClient"
+            },
+            {
+              "name": "onUsage",
+              "description": "Called with the usage of the call.",
+              "required": false
+            }
+          ],
+          "output": {},
+          "returns": "PlanSketchResult"
+        },
+        {
+          "export": "personalisePlanTemplate",
+          "description": "One model call personalising a template's task skeleton to a message; each task's risk is the template's. Fewer than two usable tasks, or any failure, gives null.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "template": {},
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "template"
+            ]
+          },
+          "code": [
+            {
+              "name": "client",
+              "description": "The model client (ILLMClient).",
+              "required": true,
+              "type": "ILLMClient"
+            },
+            {
+              "name": "onUsage",
+              "description": "Called with the usage of the call.",
+              "required": false
+            }
+          ],
+          "output": {},
+          "returns": "PersonalisedPlan"
+        },
+        {
+          "export": "defaultOnFlag",
+          "description": "Whether a gate value is on: 0, false, off, no and disabled are off; anything else, and empty, on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "buildStepInstruction",
+          "description": "The instruction that makes one step of an approved plan a distinct piece of work.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "description"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "migrateLegacyPlanRecord",
+          "description": "A stored record in the old format (status instead of mode) mapped to the current shape; an active one keeps going. A current record is returned as it is.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "record": {}
+            },
+            "required": [
+              "record"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "newDraftPlanRecord",
+          "description": "A fresh, empty drafting record.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "templateName": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "now",
+              "description": "The time stamp.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "renderPlanFileMarkdown",
+          "description": "The text view written next to a plan's JSON: progress, then rationale, review notes and verification time when there are any. Never read back.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {}
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "summarisePlanTasks",
+          "description": "The summary of a plan's tasks a turn result carries: id, text and status, with note, dependencies, cancelled and risk only when set.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tasks": {}
+            },
+            "required": [
+              "tasks"
+            ]
+          },
+          "code": [],
+          "output": {}
         }
       ],
       "failure": {
@@ -26940,7 +27313,27 @@
           "fallbackFinalReply",
           "EMPTY_REPLY_NUDGE",
           "OUT_OF_STEPS_NUDGE",
-          "UNPARSED_TOOL_CALL_PATTERN"
+          "UNPARSED_TOOL_CALL_PATTERN",
+          "trimmedAverage",
+          "nextItemBudget",
+          "buildBatchBudgetTrace",
+          "batchItemPrompt",
+          "deadEndStopRule",
+          "resolutionFromSubLoop",
+          "batchProbeCount",
+          "projectBatch",
+          "batchConfirmationReason",
+          "resolveRemainingBatchItems",
+          "synthesizeBatchReply",
+          "runInvestigation",
+          "BATCH_PROBE_ITEM_CAP",
+          "BATCH_PER_ITEM_FLOOR",
+          "BATCH_SLACK_FACTOR",
+          "BATCH_LARGE_PROJECTION_THRESHOLD",
+          "BATCH_ABSOLUTE_TURN_CEILING",
+          "BATCH_DEAD_END_WINDOW",
+          "INVESTIGATION_WALK_CAP",
+          "INVESTIGATION_WALK_MAX_DEPTH"
         ],
         "types": [
           "ToolLoopStepPorts",
@@ -26951,7 +27344,13 @@
           "ToolLoopGateDecision",
           "StageOutcome",
           "PausedResult",
-          "PauseStore"
+          "PauseStore",
+          "BatchBudgetState",
+          "BatchItemStatus",
+          "GenericBatchItemResolution",
+          "BatchBudgetTrace",
+          "BatchSubLoopResult",
+          "InvestigationPorts"
         ]
       },
       "operations": [
@@ -27144,6 +27543,351 @@
           "output": {
             "type": "string"
           }
+        },
+        {
+          "export": "trimmedAverage",
+          "description": "The average of per-item call counts, one lowest and one highest dropped once there are three, so one odd item cannot swing the projection.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "counts": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "counts"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "nextItemBudget",
+          "description": "The allowance of the next batch item: the calibrated average, floored, with slack on top.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "callsPerItemHistory": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "perItemFloor": {
+                "type": "number"
+              },
+              "slackFactor": {
+                "type": "number"
+              },
+              "absoluteTurnCeiling": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "callsPerItemHistory",
+              "perItemFloor",
+              "slackFactor",
+              "absoluteTurnCeiling"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "buildBatchBudgetTrace",
+          "description": "The measurement of a batch turn (calls per item, projected and used totals, each item's outcome), for tuning the ceiling, floor and slack.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "itemCount": {
+                "type": "number"
+              },
+              "projectedTotal": {
+                "type": "number"
+              },
+              "resolutions": {}
+            },
+            "required": [
+              "itemCount",
+              "projectedTotal",
+              "resolutions"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "returns": "BatchBudgetTrace"
+        },
+        {
+          "export": "batchItemPrompt",
+          "description": "The prompt that scopes a sub-loop to one item of a batch.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string"
+              },
+              "totalItems": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "item",
+              "totalItems"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "deadEndStopRule",
+          "description": "The stop rule of one item's sub-loop: after each tool result, stop once the last window results of the tracked tools were all dead ends. Its state is its own.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "window": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "isTracked",
+              "description": "Whether a tool's results count.",
+              "required": true
+            },
+            {
+              "name": "isDeadEnd",
+              "description": "Whether a result is a dead end.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "resolutionFromSubLoop",
+          "description": "A sub-loop's result as the item's resolution: found, not found (dead end, or a call that needs approval), or truncated while still productive.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string"
+              },
+              "outcome": {},
+              "window": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "item",
+              "outcome"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "returns": "GenericBatchItemResolution"
+        },
+        {
+          "export": "batchProbeCount",
+          "description": "How many items a batch probes first: one of three, otherwise two.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "itemCount": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "itemCount"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "number"
+          }
+        },
+        {
+          "export": "projectBatch",
+          "description": "The projection of the remaining items from the probes' real cost, and whether it is large enough to need confirmation first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "probes": {},
+              "remainingCount": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "probes",
+              "remainingCount"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "projectedTotal": {
+                "type": "number"
+              },
+              "needsConfirmation": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "projectedTotal",
+              "needsConfirmation"
+            ]
+          }
+        },
+        {
+          "export": "batchConfirmationReason",
+          "description": "The confirmation question for a large projection.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "projectedTotal": {
+                "type": "number"
+              },
+              "remainingCount": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "projectedTotal",
+              "remainingCount"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "resolveRemainingBatchItems",
+          "description": "Every remaining item in its own sub-loop, one at a time, each allowance recalibrated on the ones before, stopping once the turn-wide ceiling is spent. Gives every resolution and the items never attempted.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "probedResults": {},
+              "remainingItems": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "probedResults",
+              "remainingItems"
+            ]
+          },
+          "code": [
+            {
+              "name": "resolveItem",
+              "description": "Resolves one item within a budget: (item, budget, allItems) -> resolution.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "resolutions": {},
+              "notAttempted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "resolutions",
+              "notAttempted"
+            ]
+          }
+        },
+        {
+          "export": "synthesizeBatchReply",
+          "description": "One final reply from every item's findings; items never attempted are appended as a plain list so none is dropped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "userMessage": {
+                "type": "string"
+              },
+              "systemPrompt": {
+                "type": "string"
+              },
+              "resolutions": {},
+              "notAttempted": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "options": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "userMessage",
+              "systemPrompt",
+              "resolutions",
+              "notAttempted",
+              "options"
+            ]
+          },
+          "code": [
+            {
+              "name": "llm",
+              "description": "The model (callChat).",
+              "required": true
+            },
+            {
+              "name": "onToken",
+              "description": "Receives the reply as it is written.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "runInvestigation",
+          "description": "A bounded, strictly read-only investigation: one web search and one reminder listing from the question alone, then a bounded breadth-first read of the workspace. A throwing or empty call is skipped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "req": {}
+            },
+            "required": [
+              "req"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "call, has, allowed and an optional onError.",
+              "required": true,
+              "type": "InvestigationPorts"
+            }
+          ],
+          "output": {}
         }
       ],
       "failure": {
@@ -27429,7 +28173,12 @@
           "scopeOfMessage",
           "ApprovalMemory",
           "checkAmbiguity",
-          "AMBIGUITY_CONTEXT_TURNS"
+          "AMBIGUITY_CONTEXT_TURNS",
+          "classifyTurnEntry",
+          "appendNotice",
+          "cacheNote",
+          "replyLogLine",
+          "foldUsage"
         ],
         "types": [
           "MessageGateDecision",
@@ -27439,7 +28188,9 @@
           "TurnGuardHandlers",
           "StartTurnWork",
           "RetryBudget",
-          "CorrectionHooks"
+          "CorrectionHooks",
+          "TurnEntryFields",
+          "TurnEntry"
         ]
       },
       "operations": [
@@ -27583,6 +28334,161 @@
             },
             "required": [
               "parts"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "inputTokens": {
+                "type": "number"
+              },
+              "outputTokens": {
+                "type": "number"
+              },
+              "costUsd": {
+                "type": "number"
+              },
+              "cachedInputTokens": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        {
+          "export": "classifyTurnEntry",
+          "description": "What kind of entry a call into a turn is, from its own fields: a gate retry (the same message run again after a message-level approval), a new message (not logged or counted before), and whether it starts a fresh message for the correction budget.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "pendingActionId": {
+                "type": "string"
+              },
+              "pendingClarificationId": {
+                "type": "string"
+              },
+              "planApprovalId": {
+                "type": "string"
+              },
+              "approved": {
+                "type": "boolean"
+              },
+              "auditRetry": {
+                "type": "boolean"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "isGateRetry": {
+                "type": "boolean"
+              },
+              "isNewMessage": {
+                "type": "boolean"
+              },
+              "startsMessage": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "isGateRetry",
+              "isNewMessage",
+              "startsMessage"
+            ]
+          },
+          "returns": "TurnEntry"
+        },
+        {
+          "export": "appendNotice",
+          "description": "A notice added to one already there, on a separate line, or just the new one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "existing": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "notice"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "cacheNote",
+          "description": "The note on a log line that shows whether the backend reports prompt-cache hits; empty until a call reports cached tokens.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "usage": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "replyLogLine",
+          "description": "The log line of a delivered turn: status, risk, cache note, text.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "riskLevel": {
+                "type": "string"
+              },
+              "usage": {
+                "type": "object",
+                "properties": {}
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "foldUsage",
+          "description": "The usage of extra calls added to a turn's own usage; absent stays absent until some call reports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "base": {
+                "type": "object",
+                "properties": {}
+              },
+              "extra": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            },
+            "required": [
+              "extra"
             ]
           },
           "code": [],

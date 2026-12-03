@@ -235,3 +235,57 @@ export async function checkAmbiguity(params: { client: ILLMClient; prompt: strin
     onUnusable: { failOpen: () => notAmbiguous },
   })
 }
+
+// -- how a turn begins and what its log line says ---------------------------------------------------------------------------------------
+// A call into a turn is a new message, the resumption of a turn that paused (a staged action, a question, a plan), the same message run again
+// after a message-level approval, or the correction of a reply that was already delivered. What each of them counts, logs and resets follows from
+// the call's own fields, so it is decided once here and not by each caller.
+
+/** The fields of a call that tell what kind of entry it is. */
+export interface TurnEntryFields {
+  pendingActionId?: string
+  pendingClarificationId?: string
+  planApprovalId?: string
+  approved?: boolean
+  auditRetry?: boolean
+}
+
+export interface TurnEntry {
+  /** The same message run again after a message-level approval (not a staged action, question or plan). */
+  isGateRetry: boolean
+  /** The turn's message was not logged or counted before: not a resumed action, not a gate retry, not a correction. */
+  isNewMessage: boolean
+  /** The call starts a fresh message for the correction budget and the action record: any call but a resumption of a staged action, a correction or a gate retry. */
+  startsMessage: boolean
+}
+
+export function classifyTurnEntry(fields: TurnEntryFields): TurnEntry {
+  const isGateRetry = fields.approved === true && !fields.pendingActionId && !fields.pendingClarificationId && !fields.planApprovalId
+  return {
+    isGateRetry,
+    isNewMessage: !fields.pendingActionId && !isGateRetry && !fields.auditRetry,
+    startsMessage: !fields.pendingActionId && !fields.auditRetry && !(fields.approved === true && !fields.pendingClarificationId && !fields.planApprovalId),
+  }
+}
+
+/** A notice added to one already there: the two on separate lines, or just the new one. */
+export function appendNotice(existing: string | undefined, notice: string): string {
+  return existing ? `${existing}\n${notice}` : notice
+}
+
+/** The note on a log line that shows whether the backend reports prompt-cache hits: empty until a call reports cached tokens. */
+export function cacheNote(usage: TokenUsage | undefined): string {
+  return usage?.cachedInputTokens !== undefined ? ` [cached: ${usage.cachedInputTokens}/${usage.inputTokens} input tokens]` : ''
+}
+
+/** The log line of a delivered turn: `[status] (risk) [cache note] text`. */
+export function replyLogLine(params: { status: string; riskLevel?: string; usage?: TokenUsage; text: string }): string {
+  return `[${params.status}]${params.riskLevel ? ` (${params.riskLevel})` : ''}${cacheNote(params.usage)} ${params.text}`
+}
+
+/** Usage of `extra` calls added to a turn's own usage (absent stays absent until some call reports). */
+export function foldUsage(base: TokenUsage | undefined, extra: readonly TokenUsage[]): TokenUsage | undefined {
+  let total = base
+  for (const u of extra) total = addUsage(total, u)
+  return total
+}

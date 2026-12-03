@@ -24,7 +24,11 @@ import {
   type ReminderStore,
   type TokenUsage,
   createUsageAccumulator,
-  addUsage,
+  classifyTurnEntry,
+  appendNotice,
+  replyLogLine,
+  foldUsage,
+  listBlock,
   createTurnGuard,
   admitTurn,
   attemptCorrection,
@@ -741,7 +745,8 @@ export class PersonalAssistant {
     const writesBefore = this.memoryService.writeCount
     this.onTrace?.({ kind: 'turn_start', sessionId, message: userMessage })
     this.replyLoggedEarly = false
-    if (!options.pendingActionId && !options.auditRetry && !(options.approved === true && !options.pendingClarificationId && !options.planApprovalId)) {
+    const entry = classifyTurnEntry(options)
+    if (entry.startsMessage) {
       // Two attempts at most: the first for any finding, the second only when the correction itself came back unfinished or as a non-answer.
       this.auditRetryBudget.reset()
       this.userMessageActionsStart = this.actionApproval.appliedActions.length
@@ -750,9 +755,8 @@ export class PersonalAssistant {
     // started (it only carries that message along), so logging it again duplicated every
     // approved turn's user_message in the activity log.
     // A message-level approval re-runs the same message with approved: true; that is likewise not a new user message.
-    const isMessageGateRetry = options.approved === true && !options.pendingActionId && !options.pendingClarificationId && !options.planApprovalId
-    if (!options.pendingActionId && !isMessageGateRetry && !options.auditRetry) this.onDebugLog?.({ kind: 'user_message', sessionId, content: userMessage })
-    if (isMessageGateRetry) this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'approved message-level gate' })
+    if (entry.isNewMessage) this.onDebugLog?.({ kind: 'user_message', sessionId, content: userMessage })
+    if (entry.isGateRetry) this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'approved message-level gate' })
 
     // Pre-turn only, never mid-turn — a turn already in flight always finishes (see
     // spend-cap.ts's checkSpendCap doc comment). A pendingActionId call is a continuation of a
@@ -794,11 +798,10 @@ export class PersonalAssistant {
       // confirm, from a real live response, whether a given backend/model is actually reporting
       // prompt-cache hits at all (several OpenAI-compatible providers, OpenRouter included, only
       // populate usage.prompt_tokens_details.cached_tokens for some underlying models).
-      const cacheNote = result.usage?.cachedInputTokens !== undefined ? ` [cached: ${result.usage.cachedInputTokens}/${result.usage.inputTokens} input tokens]` : ''
       if (!this.replyLoggedEarly || result.status !== 'ok') this.onDebugLog?.({
         kind: 'assistant_reply',
         sessionId,
-        content: `[${result.status}]${result.riskLevel ? ` (${result.riskLevel})` : ''}${cacheNote} ${result.reply ?? (result.questions?.length ? formatAskQuestions(result.questions) : result.reason) ?? '(no reply)'}`,
+        content: replyLogLine({ status: result.status, riskLevel: result.riskLevel, usage: result.usage, text: result.reply ?? (result.questions?.length ? formatAskQuestions(result.questions) : result.reason) ?? '(no reply)' }),
       })
       // Reply audit: claims of work the system did not record, promises of work not done, unverified outside facts.
       if (this.replyAuditOn && result.status === 'ok' && result.reply && result.reply.trim() !== '') {
@@ -854,7 +857,7 @@ export class PersonalAssistant {
           )
           if (retried) return retried
           if (auditNotice) {
-            result.auditNotice = result.auditNotice ? `${result.auditNotice}\n${auditNotice}` : auditNotice
+            result.auditNotice = appendNotice(result.auditNotice, auditNotice)
             this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice}` })
           }
           // Spend was recorded above; the flagged reply is the turn's answer, so close the turn the way the normal path does.
@@ -863,10 +866,10 @@ export class PersonalAssistant {
           return result
         }
         if (auditNotice) {
-          result.auditNotice = result.auditNotice ? `${result.auditNotice}\n${auditNotice}` : auditNotice
+          result.auditNotice = appendNotice(result.auditNotice, auditNotice)
           this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice}` })
         }
-        for (const u of auditUsage) result.usage = addUsage(result.usage, u)
+        if (auditUsage.length > 0) result.usage = foldUsage(result.usage, auditUsage)
       }
       // Every return path leaves proposerKind unset — stamp the one runTurn resolved (defaults
       // to 'posthoc'). A path that already set it explicitly (the spend-cap early return above)
@@ -883,7 +886,7 @@ export class PersonalAssistant {
           result.nextSteps = nextSteps
           this.onDebugLog?.({ kind: 'next_steps', sessionId, content: nextSteps.map((s, i) => `${i + 1}. ${s.description} [${s.confidence}]`).join('\n') })
         }
-        for (const u of extra) result.usage = addUsage(result.usage, u)
+        if (extra.length > 0) result.usage = foldUsage(result.usage, extra)
       }
       if (result.status === 'ok') await this.session.recordSpend(sessionId, result.usage)
       if (result.status === 'ok' && !options.pendingActionId) this.maybeStartMemoryReview(sessionId, result, this.memoryService.writeCount !== writesBefore, options)
@@ -1564,7 +1567,7 @@ export class PersonalAssistant {
       // confirmed "keep every reply to two sentences" was itself three (it was written before the rule was recorded).
       if (semanticConstraintCheckEnabled()) {
         const inForce = await this.session.getStandingConstraints(sessionId)
-        if (inForce.length > 0) systemPrompt += `\n\n[Standing instructions from the user for this conversation — follow them in this reply too, including a reply that just acknowledges them:\n${inForce.map((c) => `- ${c}`).join('\n')}]`
+        systemPrompt += listBlock({ lead: '\n\n[Standing instructions from the user for this conversation — follow them in this reply too, including a reply that just acknowledges them:\n', items: inForce, tail: ']' })
       }
 
       // A message that only asks about the active plan is answered from the plan's recorded state; the

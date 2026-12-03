@@ -1,5 +1,6 @@
 import type { ILLMClient, TokenUsage } from '../llm-client'
 import { parseModelJson } from './model-json'
+import { factId, sameFact, type AdmitDecision, type AuditDraftOf, type MemoryFactShape } from './fact-memory-core'
 
 /**
  * Layer 4 of `parts.fact_memory`: consolidation and staged archive proposals (M5 of the agent memory framework plan).
@@ -141,4 +142,80 @@ export function findArchiveCandidates<F extends { extractedAt: string; lastInjec
     const ref = Date.parse(f.lastInjectedAt ?? f.extractedAt)
     return Number.isFinite(ref) && ref < cutoff
   })
+}
+
+/** The facts a proposal touches as the app stores them, plus the fields the replacement text is built from. */
+export type ApplicableFact = MemoryFactShape & { sourceTurn: string; category?: string; injectedCount?: number }
+
+export type ProposalApplication<F> =
+  | { ok: false; message: string }
+  | {
+      ok: true
+      /** The durable list after the change. */
+      next: F[]
+      /** One audit draft per touched fact, all in one group so an undo reverts the whole change. */
+      drafts: AuditDraftOf<F, 'archive' | 'replace' | 'retire'>[]
+      /** Originals that merge/supersede/tighten set aside (stamped `retiredAt`). */
+      retiredNow: F[]
+      /** Originals that archive set aside (stamped `retiredAt`). */
+      archivedNow: F[]
+      group: string
+    }
+
+/**
+ * What accepting one staged proposal does to the durable list (the user's yes is the confirmation: a merged fact keeps `user_asserted`
+ * when any source had it, otherwise it is `externally_verified`). Pure: `facts` are the proposal's facts in its order, `admit` is the
+ * app's write gate for the replacement text. Position of each original is recorded so an undo restores order exactly. Nothing is deleted.
+ */
+export function planProposalApplication<F extends ApplicableFact>(
+  proposal: ConsolidationProposal,
+  durable: F[],
+  facts: F[],
+  opts: { retiredAt: string; turn: string; admit: (candidate: F) => AdmitDecision<F> },
+): ProposalApplication<F> {
+  const p = proposal
+  const group = `consolidation:${p.id}`
+  let next = durable
+  const drafts: AuditDraftOf<F, 'archive' | 'replace' | 'retire'>[] = []
+  const retiredNow: F[] = []
+  const archivedNow: F[] = []
+  const take = (f: F): number => { const i = next.findIndex((x) => sameFact(x, f)); next = next.filter((x) => !sameFact(x, f)); return i }
+  let replacement: F | undefined
+  if (p.kind === 'merge' || p.kind === 'tighten') {
+    const lastSource = facts[facts.length - 1]
+    const sharedKey = facts.every((f) => f.key && f.key === facts[0].key) ? facts[0].key : undefined
+    const injected = facts.reduce((n, f) => n + (f.injectedCount ?? 0), 0)
+    const lastInjectedAt = facts.map((f) => f.lastInjectedAt).filter((x): x is string => !!x).sort().pop()
+    const candidate = {
+      text: p.text ?? lastSource.text,
+      extractedAt: facts.map((f) => f.extractedAt).sort().pop()!,
+      sourceTurn: lastSource.sourceTurn,
+      source: facts.some((f) => f.source === 'user_asserted') ? 'user_asserted' : 'externally_verified',
+      durable: true,
+      ...(facts[0].category ? { category: facts[0].category } : {}),
+      ...(facts[0].project !== undefined ? { project: facts[0].project } : {}),
+      ...(sharedKey ? { key: sharedKey } : {}),
+      ...(injected > 0 ? { injectedCount: injected } : {}),
+      ...(lastInjectedAt ? { lastInjectedAt } : {}),
+      origin: 'user',
+    } as unknown as F
+    const decision = opts.admit(candidate)
+    if (decision.action !== 'admit') return { ok: false, message: 'The write gate did not admit the consolidated text; nothing changed.' }
+    replacement = decision.fact
+  }
+  facts.forEach((f, i) => {
+    const idx = take(f)
+    const id = factId(f)
+    if (p.kind === 'archive') {
+      const archived = { ...f, retiredAt: opts.retiredAt }
+      archivedNow.push(archived)
+      drafts.push({ op: 'archive', factId: id, before: f, after: archived, index: idx, store: 'durable', writer: 'consolidation:archive', turn: opts.turn, group })
+      return
+    }
+    retiredNow.push({ ...f, retiredAt: opts.retiredAt })
+    const isLast = i === facts.length - 1
+    drafts.push({ op: isLast && replacement ? 'replace' : 'retire', factId: id, before: f, ...(isLast && replacement ? { after: replacement } : {}), index: idx, store: 'durable', writer: `consolidation:${p.kind}`, turn: opts.turn, group })
+  })
+  if (replacement) next = [...next, replacement]
+  return { ok: true, next, drafts, retiredNow, archivedNow, group }
 }

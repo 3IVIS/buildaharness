@@ -2,7 +2,7 @@ import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { requireStringArg } from '@buildaharness/runtime/tool-args'
 // Share-or-keep: the workspace path guard is the shared part in `@buildaharness/runtime/approval`
 // (`workspace-path.ts`), which this file used to copy line for line. Shared; re-exported under the same names.
-import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace } from '@buildaharness/runtime/approval'
+import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
 import type { EmailMessage, SendEmail, SendEmailResult } from './email.js'
 import { checkOutgoingText } from './outgoing-text-check.js'
 import {
@@ -141,15 +141,12 @@ export async function executeFileTool(ctx: FileToolsContext, toolName: string, i
 // ── Pending-action staging (generalized from pending-write staging, T2 of the file-tools plan) ──
 
 /*
- * Share-or-keep (2026-12-02): KEPT in Chat, not moved onto `createApprovals`/`fileStore` (@buildaharness/runtime/approval).
- * Why: (1) the record here is `{id, stagedAt, kind, ...payload}`; the shared one is `{id, kind, payload, basis, shown,
- * fingerprint, stagedAt}`, so writing the same files would need an encode hook that drops fields and a decode hook that
- * invents them. (2) The shared approve step binds approval to a fingerprint of a re-computed preview; Chat applies by id
- * after the person said yes in the conversation, so adopting it would change what approval means, not only the format.
- * (3) The shared store claims by renaming `<id>.json` to `<id>.claimed`; the claude-cli MCP server, the sweep and chained
- * records only know `.json`, so stored data and in-flight sessions would change. (4) `file-tools-mcp-server.mjs` is plain
- * .mjs and writes these files itself, so it cannot import the shared part anyway. The stored formats are pinned by
- * `stored-formats.test.ts`; revisit only together with an agreed, versioned migration of both writers.
+ * Share-or-keep (W10-C, rollout R1-R2 of plans/approvals_migration_plan.md): the staging store is now the shared
+ * `fileStore` (`@buildaharness/runtime/approval`) with `chatPendingCodec()` and `claim: 'in_place'`, so Chat's
+ * `{id, stagedAt, kind, ...payload}` files are read and written by the shared part, byte for byte, with no `.claimed`
+ * or temp files (pinned by `stored-formats.test.ts`). KEPT in Chat until R3 (owner's yes): approval by id after the
+ * person said yes in the conversation (the shared fingerprint flow would change what approval means), and the format
+ * version (no `formatVersion` is written). `file-tools-mcp-server.mjs` writes and chains the same files itself.
  */
 
 export type PendingActionPayload =
@@ -203,16 +200,22 @@ export type ApplyPendingActionResult =
 
 const PENDING_ACTIONS_DIR = '.pending-actions'
 
+const chatCodec = chatPendingCodec()
+
 function pendingActionsDir(workspaceRoot: string): string {
   return `${workspaceRoot}/${PENDING_ACTIONS_DIR}`
 }
 
-function pendingActionPath(workspaceRoot: string, id: string): string {
-  // An id is only ever a UUID minted by stagePendingAction; reject anything that could climb out of
-  // `.pending-actions/` (e.g. "../../x") before it is used to read or delete a file.
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid pending action id "${id}"`)
-  return `${pendingActionsDir(workspaceRoot)}/${id}.json`
+function pendingStore(backend: FsBackend, workspaceRoot: string): PendingStore {
+  return fileStore(backend, pendingActionsDir(workspaceRoot), { ...chatCodec, claim: 'in_place' })
 }
+
+/** An id is only ever a UUID minted by stagePendingAction; reject anything that could climb out of `.pending-actions/` (e.g. "../../x") before it is used to read or delete a file. */
+function assertSafePendingId(id: string): void {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid pending action id "${id}"`)
+}
+
+const recordOf = (p: Pending): PendingActionRecord => chatCodec.encode(p) as PendingActionRecord
 
 /**
  * Stages an action for later approval. `id` is a random UUID, not derived from the session — see
@@ -235,15 +238,23 @@ export async function stagePendingAction(
   payload: PendingActionPayload,
 ): Promise<{ id: string }> {
   const id = crypto.randomUUID()
-  const record: PendingActionRecord = { id, stagedAt: new Date().toISOString(), ...payload }
-  await backend.mkdir(pendingActionsDir(workspaceRoot))
-  await backend.writeTextFile(pendingActionPath(workspaceRoot, id), JSON.stringify(record))
+  const { kind, ...rest } = payload
+  await pendingStore(backend, workspaceRoot).put({
+    id,
+    kind,
+    payload: rest,
+    basis: null,
+    shown: { summary: kind, reversible: false },
+    fingerprint: '',
+    stagedAt: new Date().toISOString(),
+  })
   return { id }
 }
 
 export async function loadPendingAction(backend: FsBackend, workspaceRoot: string, id: string): Promise<PendingActionRecord | undefined> {
-  const raw = await backend.readTextFile(pendingActionPath(workspaceRoot, id))
-  return raw === undefined ? undefined : (JSON.parse(raw) as PendingActionRecord)
+  assertSafePendingId(id)
+  const pending = await pendingStore(backend, workspaceRoot).get(id)
+  return pending && recordOf(pending)
 }
 
 /**
@@ -282,7 +293,7 @@ export async function applyPendingAction(
       await backend.removeFile(resolved)
     }
     await deleteUndoLogEntry(backend, workspaceRoot, record.revertedEntryId)
-    await backend.removeFile(pendingActionPath(workspaceRoot, id))
+    await pendingStore(backend, workspaceRoot).remove(id)
     return record as ApplyPendingActionResult
   }
 
@@ -318,7 +329,7 @@ export async function applyPendingAction(
     } catch (err) {
       console.error('[undo-log] could not record the undo entry for an applied write:', err)
     }
-    await backend.removeFile(pendingActionPath(workspaceRoot, id))
+    await pendingStore(backend, workspaceRoot).remove(id)
     // `snapshot.previousContent` is `string | null` when undoable (null meaning "new file, no
     // prior content"); collapsed to `undefined` here since both that case and !undoable (binary,
     // couldn't capture) mean the same thing to a diff: nothing to diff against.
@@ -344,7 +355,7 @@ export async function applyPendingAction(
     if (record.cc) message.cc = record.cc
     if (record.bcc) message.bcc = record.bcc
     const delivery = await options.sendEmail(message)
-    await backend.removeFile(pendingActionPath(workspaceRoot, id))
+    await pendingStore(backend, workspaceRoot).remove(id)
     return { ...record, delivery }
   }
 
@@ -373,13 +384,14 @@ export async function applyPendingAction(
   } catch (err) {
     console.error('[undo-log] could not record the undo entry for an applied shell command:', err)
   }
-  await backend.removeFile(pendingActionPath(workspaceRoot, id))
+  await pendingStore(backend, workspaceRoot).remove(id)
   return { ...record, execution }
 }
 
 /** Deletes a staged action without applying it. Used when the user declines. No-op if `id` isn't staged. */
 export async function discardPendingAction(backend: FsBackend, workspaceRoot: string, id: string): Promise<void> {
-  await backend.removeFile(pendingActionPath(workspaceRoot, id))
+  assertSafePendingId(id)
+  await pendingStore(backend, workspaceRoot).remove(id)
 }
 
 /**
@@ -403,23 +415,12 @@ export async function sweepAbandonedPendingActions(
   workspaceRoot: string,
   now: number = Date.now(),
 ): Promise<{ swept: string[] }> {
-  const dir = pendingActionsDir(workspaceRoot)
-  const names = await backend.readDir(dir)
+  const store = pendingStore(backend, workspaceRoot)
   const swept: string[] = []
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue
-    const path = `${dir}/${name}`
-    const raw = await backend.readTextFile(path)
-    if (raw === undefined) continue
-    let record: PendingActionRecord
-    try {
-      record = JSON.parse(raw) as PendingActionRecord
-    } catch {
-      continue
-    }
-    if (now - new Date(record.stagedAt).getTime() > PENDING_ACTION_MAX_AGE_MS) {
-      await backend.removeFile(path)
-      swept.push(record.id)
+  for (const pending of await store.list()) {
+    if (now - new Date(pending.stagedAt).getTime() > PENDING_ACTION_MAX_AGE_MS) {
+      await store.remove(pending.id)
+      swept.push(pending.id)
     }
   }
   return { swept }
