@@ -3,7 +3,7 @@ import { acceptedReport, checkedReport, countReport, resolveAllFlow, suggestionR
 
 describe('resolveAllFlow', () => {
   const order = ['a', 'b', 'c'] as const
-  const one = async (category: string) => ({ category, done: 1, note: category })
+  const one = async <C extends string>(category: C) => ({ category, done: 1, note: category as string })
   it('runs the wanted categories in order and reports progress', async () => {
     const seen: string[] = []
     const r = await resolveAllFlow(order, 'z', { categories: ['c', 'a'], onProgress: (d, t, c) => seen.push(`${d}/${t} ${c}`) }, one)
