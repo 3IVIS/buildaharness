@@ -12,40 +12,13 @@ import {
   DEEPSEEK_DEFAULT_MODEL,
   FileSystemAdapter,
   FileSystemExperienceStore,
-  runConfigCommand,
-  runLayersCommand,
-  runMemoryCommand,
-  parseModelCommand,
+  createCliHandlers,
   createSessionState,
-  noteNoTrace,
-  resetForNewSession,
   explainInputOf,
-  explainBlock,
-  planBlock,
-  routePlanCommand,
-  planSketchRequest,
-  planSketchReply,
   createTurnDriver,
   createLineDispatcher,
-  planGraphMissingText,
-  planGraphUnavailableText,
-  planGraphStaticView,
   narrowPlanNodes,
-  runCheckpointCommand,
-  runStatusCommand,
-  exportPath,
-  planTranscriptExport,
-  planMemoryExport,
-  exportFailedText,
-  runUndoCommand,
-  runUndoActionCommand,
-  runCostCommand,
-  runMemoryShow,
-  runSearchCommand,
-  runGoalsCommand,
-  runDoctorCommand,
   type SessionState,
-  type FileExportRequest,
   InMemoryReminderStore,
   type ILLMClient,
   type TokenUsage,
@@ -517,24 +490,6 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     return explainInputOf(session, assistant.getLastMemoryInjection())
   }
 
-  /** The plan as one block led by PLAN_LINE_PREFIX when one is drafted (the TUI draws it as a bordered box), else the explainer's own words. */
-  function printPlan(goalGraph?: GoalGraphState): void {
-    printSafe(planBlock(session, (g) => explainPlan({ ...lastTurnExplainInput(), goalGraph: g as GoalGraphState | undefined }), PLAN_LINE_PREFIX, goalGraph))
-  }
-
-  /** `/plan sketch <request>`: one bounded, advisory call that prints a proposed task list; nothing is staged. The reply is marked as an assistant reply so the TUI renders its markdown. */
-  async function handlePlanSketch(args: string[]): Promise<void> {
-    const request = planSketchRequest(args)
-    if (request.kind === 'usage') {
-      printSafe(request.text)
-      return
-    }
-    printSafe(request.intro)
-    const result = await assistant.sketchPlan('cli', request.request)
-    printSafe(planSketchReply(result.reply))
-    if (result.usage) session.lastTurnUsage = priceUsage(result.usage)
-  }
-
   /**
    * The choices a staged whole-plan approval offers — the CLI counterpart to chat-ui's `PlanApprovalCard` buttons, resolved through the exact same
    * `PlanApprovalService`. `'d'` ("decide later") is CLI-specific: a plan is a document worth reading before signing off, so returning control to the
@@ -554,247 +509,6 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     if (!record) return undefined
     return narrowPlanNodes(planToSnapshot(record, live ?? []).nodes, threadId)
   }
-
-  /** `/plan graph [thread-id]` — read-only plan graph. TUI: opens the pane. Plain CLI: one static render at the terminal width (checklist when it cannot be drawn). */
-  async function handlePlanGraph(args: string[]): Promise<void> {
-    const nodes = await loadPlanGraphNodes(undefined, args[0])
-    if (!nodes) {
-      printSafe(planGraphMissingText(args[0]))
-      return
-    }
-    if (options.openPlanGraph) {
-      const probe = renderPlan(nodes, { maxCols: 80 })
-      if (probe.ok) {
-        options.openPlanGraph(nodes)
-        return
-      }
-      printSafe(planGraphUnavailableText(probe.message))
-      printPlan()
-      return
-    }
-    const cols = process.stdout.columns || 80
-    const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR
-    const view = planGraphStaticView(nodes, renderPlan(nodes, { maxCols: cols, color }), cols)
-    for (const block of view.blocks) printSafe(block)
-    if (view.checklist) printPlan()
-  }
-
-  async function handlePlan(args: string[]): Promise<void> {
-    const route = routePlanCommand(args, isPlanGraphEnabled(config.planGraphMode))
-    switch (route.kind) {
-      case 'graph': return handlePlanGraph(route.args)
-      case 'sketch': return handlePlanSketch(route.args)
-      case 'approval': return driver.handlePlanApprovalCommand(route.sub)
-      case 'show': {
-        // A plan staged for approval is what "/plan" shows while it is pending (the "Decide later" option points here).
-        if (session.pendingPlanApproval?.snapshot) {
-          driver.printPlanApproval(session.pendingPlanApproval.snapshot)
-          return
-        }
-        // No drafted plan, but the request may still have been worked as tracked goal tasks (explainPlan words that).
-        printPlan(session.lastPlanStatus ? undefined : await assistant.getGoalGraphState('cli'))
-      }
-    }
-  }
-
-  function printWhy(): void {
-    printSafe(explainBlock(explainWhy(lastTurnExplainInput())))
-  }
-
-  function printLayers(): void {
-    printSafe(explainBlock(explainLayers(lastTurnExplainInput())))
-  }
-
-  function printSources(): void {
-    printSafe(explainBlock(explainSources(lastTurnExplainInput())))
-  }
-
-  function printSteps(): void {
-    printSafe(explainBlock(explainSteps(lastTurnExplainInput())))
-  }
-
-  function printHelp(): void {
-    printSafe(`\n${formatCommandHelp(CLI_COMMANDS)}\n`)
-  }
-
-  /** Ends the current conversation: clears transcript/facts/plan state and resets the display state so /why, /sources, /plan reflect the fresh session. */
-  async function handleClear(): Promise<void> {
-    await assistant.clearSession('cli')
-    resetForNewSession(session)
-    approvalMemory.clear()
-    printSafe('\n✓ Started a fresh conversation.\n')
-  }
-
-  /** `/checkpoint` inspects a stuck harness checkpoint; `/checkpoint clear` discards it (a scoped alternative to `/clear`). The words are the shared `runCheckpointCommand`'s. */
-  async function handleCheckpoint(args: string[]): Promise<void> {
-    printSafe(await runCheckpointCommand(args, { clear: () => assistant.clearCheckpoint('cli'), status: () => assistant.getCheckpointStatus('cli') }))
-  }
-
-  async function printStatus(): Promise<void> {
-    printSafe(
-      await runStatusCommand(session, {
-        transcriptLength: async () => (await assistant.getTranscript('cli')).length,
-        undoLogEntries: () => assistant.listUndoLogEntries(),
-        spendCapLine: spendCapStatusLine,
-        format: (info) => formatStatus({ config, overriddenKeys, ...info }),
-      }),
-    )
-  }
-
-
-  /** Shared by /status and /cost (plan T2 step 5: "not a separate display") — undefined when no ceiling is configured. */
-  async function spendCapStatusLine(): Promise<string | undefined> {
-    if (config.sessionCostLimitUsd === undefined && config.sessionCallLimit === undefined) return undefined
-    const state = await assistant.getSpendState('cli')
-    return formatSpendCapStatus(state, { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit })
-  }
-
-  /** Carries out an export the shared handlers planned: the file write is the CLI's; a failed write is reported, not thrown. */
-  async function carryOutExport(plan: { kind: 'nothing'; text: string } | FileExportRequest): Promise<void> {
-    if (plan.kind === 'nothing') {
-      printSafe(plan.text)
-      return
-    }
-    try {
-      await writeFile(plan.path, plan.content(), 'utf-8')
-      printSafe(plan.doneText)
-    } catch (err) {
-      printSafe(exportFailedText(classifyError(err).message))
-    }
-  }
-
-  /** Writes the session transcript to a markdown file — an explicit argument overrides the default filename, resolved relative to process.cwd() if not absolute. */
-  async function handleExport(args: string[]): Promise<void> {
-    const transcript = await assistant.getTranscript('cli')
-    await carryOutExport(planTranscriptExport(transcript.length, exportPath(args, process.cwd(), defaultExportFilename, resolvePath), () => formatTranscriptMarkdown(transcript)))
-  }
-
-  /**
-   * Removes the last exchange from conversation history. Only affects what the model remembers — a real write_file/run_shell_command effect from the
-   * undone turn is not reversed, and a created reminder stays active; the shared `runUndoCommand` words that caveat.
-   */
-  async function handleUndo(): Promise<void> {
-    printSafe(await runUndoCommand(session, { transcript: () => assistant.getTranscript('cli'), plan: planUndo, undoLast: () => assistant.undoLastTurn('cli') }))
-  }
-
-  /**
-   * `/undo-action` with no argument lists real filesystem effects still on record as revertible. `/undo-action <id>` stages a revert of that entry as its
-   * own approval-gated action: staging happens synchronously here, so the confirmation prompt is driven directly rather than via handleTurn's needs_approval branch.
-   */
-  async function handleUndoAction(args: string[]): Promise<void> {
-    const outcome = await runUndoActionCommand(args, {
-      parse: parseUndoActionCommand,
-      list: () => assistant.listUndoLogEntries(),
-      formatListing: formatUndoLogListing,
-      stage: (id) => assistant.stageUndoAction(id),
-    })
-    if (outcome.kind === 'text') {
-      printSafe(outcome.text)
-      return
-    }
-    printSafe(outcome.header)
-    const confirmed = await askYesNo(outcome.question)
-    noteNoTrace(session, NO_TRACE.stagedAction('revert', confirmed ? 'approved' : 'declined'))
-    await driver.handleTurn('', confirmed, outcome.pendingActionId)
-  }
-
-
-  function memoryShowText(): Promise<string> {
-    return runMemoryShow({
-      summary: () => assistant.getMemorySummary('cli'),
-      digestCount: async () => (await assistant.listSessionDigests()).length,
-      status: () => assistant.getMemoryStatus('cli'),
-      formatStatus: formatMemoryStatus,
-      formatSummary: formatMemorySummary,
-    })
-  }
-
-  /**
-   * `/memory export [file]` — writes the full, unbounded learned-experience contents (every
-   * strategy weight/decomposition/recovery sequence, not just the 20-entry preview `/memory`
-   * prints) plus facts/reminders to a JSON file. Mirrors handleExport's shape: explicit
-   * argument overrides the default filename, resolved relative to process.cwd() if not
-   * absolute, a failed write is reported rather than thrown. Read-only over already-persisted
-   * data — never an LLM call or network request.
-   */
-  async function handleMemoryExport(args: string[]): Promise<void> {
-    const data = await assistant.exportMemory('cli')
-    await carryOutExport(planMemoryExport(exportPath(args, process.cwd(), defaultMemoryExportFilename, resolvePath), () => formatMemoryExport(data)))
-  }
-
-  /** `/memory ...`: routed and worded by the shared `runMemoryCommand`; this runs the requests against the assistant and prints the text. */
-  async function handleMemory(args: string[]): Promise<void> {
-    const text = await runMemoryCommand(args, {
-      exportMemory: handleMemoryExport,
-      show: memoryShowText,
-      confirmPendingFact: (selector) => assistant.confirmPendingFact(selector),
-      rejectPendingFact: (selector) => assistant.rejectPendingFact(selector),
-      forgetFact: (selector, erase) => assistant.forgetFact(selector, 'cli', erase),
-      forgetDigests: (id) => assistant.forgetDigests(id),
-      memoryEvents: (limit, filter) => assistant.memoryEvents(limit, filter),
-      memoryHistory: () => assistant.memoryHistory(),
-      memoryStatus: () => assistant.getMemoryStatus('cli'),
-      forgetArchivedFact: (selector) => assistant.forgetArchivedFact(selector),
-      restoreArchivedMemory: (selector) => assistant.restoreArchivedMemory(selector, 'cli'),
-      listArchivedFacts: () => assistant.listArchivedFacts(),
-      restorableArchiveCount: () => assistant.restorableArchiveCount(),
-      setMemoryEnabled: (on) => assistant.setMemoryEnabled(on),
-      undoMemoryChange: (selector) => assistant.undoMemoryChange(selector, 'cli'),
-      acceptMemoryProposal: (selector) => assistant.acceptMemoryProposal(selector, 'cli'),
-      dismissMemoryProposal: (selector) => assistant.dismissMemoryProposal(selector),
-      // Runs whichever consolidator is registered (PersonalAssistant registers M5's), then the proposals are listed.
-      consolidateMemory: () => assistant.consolidateMemory('cli'),
-      memoryProposals: () => assistant.memoryProposals(),
-      auditLogEnabled: memoryAuditLogEnabled,
-      format: { pendingOutcome: formatMemoryPendingOutcome, events: formatMemoryEvents, history: formatMemoryHistory, status: formatMemoryStatus, archive: formatMemoryArchive },
-    })
-    if (text !== undefined) printSafe(text)
-  }
-
-  /** `/search <query>` — ranked search over past messages (see PersonalAssistant.searchTranscript), never an LLM call or network request. A query with no terms is treated the same as no results, not an error. */
-  async function handleSearch(args: string[]): Promise<void> {
-    printSafe(await runSearchCommand(args, { search: (query) => assistant.searchTranscript(query), format: formatSearchResults }))
-  }
-
-  /** `/goals` — R5's review surface: every known goal thread this session, tagged with its visibility bucket. A pure read; works whether or not goalGraphMode is enabled. */
-  async function handleGoals(): Promise<void> {
-    printSafe(await runGoalsCommand({ state: () => assistant.getGoalGraphState('cli'), format: formatGoalGraphState }))
-  }
-
-  async function printCost(): Promise<void> {
-    printSafe(
-      await runCostCommand(session, {
-        spendCapLine: spendCapStatusLine,
-        spendState: () => assistant.getSpendState('cli'),
-        format: (info) => formatCostSummary({ ...info, backend: config.llmBackend }),
-      }),
-    )
-  }
-
-  async function handleDoctor(): Promise<void> {
-    printSafe(
-      await runDoctorCommand({
-        checks: async () => {
-          const workspaceRoot = config.workspaceRoot ?? process.cwd()
-          return Promise.all([
-            // Backend-specific checks only run for the backend actually in use — skipped, not reported as failing, for the one that is inactive.
-            ...(config.llmBackend === 'proxy' ? [checkProxyHealth(config.proxyUrl)] : []),
-            ...(config.llmBackend === 'claude-cli' ? [checkClaudeCli(process.env.CLAUDE_PATH ?? 'claude')] : []),
-            checkWorkspaceRoot(workspaceRoot),
-            checkDataDirWritable(backend, dataDir),
-            ...checkMemoryHealth(await assistant.getMemoryStatus('cli')),
-            // Informational only (always ok:true) — one command to confirm the active backend and flags.
-            { label: `llmBackend: ${config.llmBackend}`, ok: true },
-            { label: `enableShell: ${config.enableShell ?? false}, enableWeb: ${config.enableWeb ?? false}`, ok: true },
-            // Provider API keys are stored plaintext in config.json, not an OS keychain.
-            { label: 'provider keys stored: plaintext in config.json (no OS keychain integration)', ok: true },
-          ])
-        },
-        format: formatDoctorReport,
-      }),
-    )
-  }
-
 
   let lastProgressLineLength = 0
   function writeProgress(progress: AssistantProgress): void {
@@ -879,80 +593,6 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     assistant = options.assistant ?? (await buildAssistant(config, { dataDir, backend, remindersFile }))
   }
 
-  /** `/config`: decided by the shared `runConfigCommand`; this supplies the settings store and prints the blocks. */
-  async function handleConfigCommand(args: string[]): Promise<void> {
-    const blocks = await runConfigCommand(args, {
-      keys: CONFIG_KEYS,
-      isKey: isConfigKey,
-      pinnedBy: (key) => (isConfigKey(key) && overriddenKeys.has(key) ? String(ENV_VAR_FOR_CONFIG_KEY[key]) : undefined),
-      listing: () => formatConfigListing(config, overriddenKeys),
-      parse: (key, raw) => parseConfigValue(key as (typeof CONFIG_KEYS)[number], raw),
-      validateSet: (patch) => validateConfig(patch as Partial<AssistantConfig>, config),
-      validateReset: async (key) => {
-        // The reset must not leave a configuration that cannot start (e.g. dropping the apiKey of an API backend): the
-        // next launch would refuse to run at all, and /config could no longer be used to repair it.
-        const remaining: Partial<AssistantConfig> = { ...(await configStore.load()) }
-        for (const k of key ? [key] : CONFIG_KEYS) delete remaining[k as keyof AssistantConfig]
-        validateConfig({}, resolveConfig(remaining, envOverrides).config)
-      },
-      save: (patch) => configStore.save(patch as Partial<AssistantConfig>),
-      // Takes effect immediately and can silently break the active session (e.g. reverting llmBackend mid-conversation), so a reset asks first; /config set is a single explicit value the user just typed.
-      confirm: askYesNo,
-      reload: reloadAssistant,
-      describeError: (err) => (err instanceof ConfigValueParseError || err instanceof ConfigValidationError ? err.message : undefined),
-    })
-    for (const block of blocks) printSafe(block)
-  }
-
-  /**
-   * `/layers settings|on|off|reset` — list the reasoning layers and switch one on or off (bare `/layers` is printLayers' last-turn view). Persists `config.layers` through the same store as /config and
-   * re-applies the flags immediately; approval staging is locked, a follower layer has no switch of its own, and an operator-set AUDIT_* flag is reported as pinned.
-   */
-  async function handleLayers(args: string[]): Promise<void> {
-    const blocks = await runLayersCommand(args, {
-      choices: () => sanitizeLayerChoices(config.layers),
-      listing: (choices) => formatLayerListing(choices, layerPins, process.env),
-      withChoice: withLayerChoice,
-      save: (patch) => configStore.save(patch),
-      reload: reloadAssistant,
-      isPinned: (id) => layerPins.has(id),
-      warnings: () => layerWarnings(sanitizeLayerChoices(config.layers), layerPins, process.env),
-      describeError: (err) => (err instanceof LayerSettingError ? err.message : undefined),
-    })
-    for (const block of blocks) printSafe(block)
-  }
-
-  /** Thin convenience wrapper over /config set model — not a second mechanism. Bare /model shows the current value. */
-  async function handleModel(args: string[]): Promise<void> {
-    const command = parseModelCommand(args, config.model, "(using each backend's default)")
-    if (command.kind === 'show') printSafe(`\n${command.message}\n`)
-    else await handleConfigCommand(command.configArgs)
-  }
-
-  /**
-   * Thin convenience wrapper over /config set|reset activeProject — same relationship handleModel
-   * has to /config set model. Bare /project shows the resolved current value (an explicit override
-   * if one is set, else the workspace root buildAssistant derived it from — see
-   * PersonalAssistant.getActiveProject's doc comment for why this is never itself undefined once
-   * the assistant is built). /project clear reverts to that workspace-derived default.
-   */
-  async function handleProject(args: string[]): Promise<void> {
-    const command = parseProjectCommand(args, assistant.getActiveProject())
-    if (command.kind === 'show') printSafe(`\n${command.message}\n`)
-    else if (command.kind === 'clear') await handleConfigCommand(['reset', 'activeProject'])
-    else await handleConfigCommand(['set', 'activeProject', command.project])
-  }
-
-  /** /email <subcommand>: parsing and wording are shared (email/email-command.ts); the CLI only prints. */
-  let offlineEmail: OfflineEmailSession | undefined
-  async function handleEmail(args: string[]): Promise<void> {
-    // No mail account can be connected from the CLI yet, so every run uses the sample mailbox over the fake provider (nothing leaves the machine).
-    const command = parseEmailCommand(args)
-    if (command.kind !== 'run') return printSafe(`\n${formatEmailCommand(command, true).join('\n')}\n`)
-    offlineEmail ??= new OfflineEmailSession()
-    printSafe(`\n(sample mailbox)\n${(await offlineEmail.run(args)).join('\n')}\n`)
-  }
-
   // Phase 3 of plans/hierarchical_goal_tree_and_steering_plan.html (R1, mid-task steering): a plain message that arrives while a turn runs
   // is queued here and taken into account afterwards (the dispatcher below; it runs when goalGraphMode is on).
   const steeringChannel = new LiveSteeringChannel()
@@ -1008,33 +648,112 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     nonInteractiveApprovalMode === 'decline',
   )
 
-  // A lookup keyed by the message's first whitespace-separated token. Each handler receives the remaining tokens as `args`.
-  // Built once per runCli; the handlers read `config`/`overriddenKeys`/`assistant` through the closure, which reloadAssistant() reassigns.
-  const commands: Record<string, (args: string[]) => void | Promise<void>> = {
-    '/why': () => printWhy(),
-    // Bare /layers is the last-turn fired/skipped view; its subcommands (settings/on/off/reset) edit the on/off choices.
-    '/layers': (args) => (args.length === 0 ? printLayers() : handleLayers(args)),
-    '/sources': () => printSources(),
-    '/steps': () => printSteps(),
-    '/plan': (args) => handlePlan(args),
-    '/help': () => printHelp(),
-    '/clear': () => handleClear(),
-    '/new': () => handleClear(),
-    '/status': () => printStatus(),
-    '/export': (args) => handleExport(args),
-    '/undo': () => handleUndo(),
-    '/undo-action': (args) => handleUndoAction(args),
-    '/memory': (args) => handleMemory(args),
-    '/search': (args) => handleSearch(args),
-    '/goals': () => handleGoals(),
-    '/model': (args) => handleModel(args),
-    '/project': (args) => handleProject(args),
-    '/email': (args) => handleEmail(args),
-    '/cost': () => printCost(),
-    '/doctor': () => handleDoctor(),
-    '/config': (args) => handleConfigCommand(args),
-    '/checkpoint': (args) => handleCheckpoint(args),
+  /** `/email` runs the sample mailbox over the fake provider (no mail account can be connected from the CLI yet; nothing leaves the machine). */
+  let offlineEmail: OfflineEmailSession | undefined
+  async function emailText(args: string[]): Promise<string> {
+    const command = parseEmailCommand(args)
+    if (command.kind !== 'run') return `\n${formatEmailCommand(command, true).join('\n')}\n`
+    offlineEmail ??= new OfflineEmailSession()
+    return `\n(sample mailbox)\n${(await offlineEmail.run(args)).join('\n')}\n`
   }
+
+  // The slash commands (runtime `parts/cli-handlers`): the routes, the order of reads and the wording. This supplies the assistant (read live,
+  // it is rebuilt by reloadAssistant), the settings store, the file write and the formatters of this app's own types.
+  const commands = createCliHandlers({
+    session,
+    say: printSafe,
+    assistant: () => assistant,
+    driver,
+    sessionId: 'cli',
+    planLinePrefix: PLAN_LINE_PREFIX,
+    helpText: () => formatCommandHelp(CLI_COMMANDS),
+    explain: {
+      why: () => explainWhy(lastTurnExplainInput()),
+      layers: () => explainLayers(lastTurnExplainInput()),
+      sources: () => explainSources(lastTurnExplainInput()),
+      steps: () => explainSteps(lastTurnExplainInput()),
+      plan: (g) => explainPlan({ ...lastTurnExplainInput(), goalGraph: g as GoalGraphState | undefined }),
+    },
+    clearApprovalMemory: () => approvalMemory.clear(),
+    askYesNo,
+    priceUsage,
+    planGraph: {
+      enabled: () => isPlanGraphEnabled(config.planGraphMode),
+      nodes: (live, threadId) => loadPlanGraphNodes(live as { id: string; status: TaskStatus }[] | undefined, threadId),
+      render: (nodes, opts) => renderPlan(nodes, opts),
+      open: options.openPlanGraph,
+      terminal: () => ({ cols: process.stdout.columns || 80, color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR }),
+    },
+    status: { format: (info) => formatStatus({ config, overriddenKeys, ...info }) },
+    spendCap: { limits: () => ({ sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit }), format: formatSpendCapStatus },
+    cost: { format: (info) => formatCostSummary({ ...info, backend: config.llmBackend }) },
+    exports: {
+      cwd: () => process.cwd(),
+      resolvePath,
+      defaultTranscriptName: defaultExportFilename,
+      defaultMemoryName: defaultMemoryExportFilename,
+      formatTranscript: formatTranscriptMarkdown,
+      formatMemory: formatMemoryExport,
+      writeFile: (path, content) => writeFile(path, content, 'utf-8'),
+      errorMessage: (err) => classifyError(err).message,
+    },
+    undo: { stagedRevertNote: (approved) => NO_TRACE.stagedAction('revert', approved ? 'approved' : 'declined'), plan: planUndo, parseAction: parseUndoActionCommand, formatListing: formatUndoLogListing },
+    memory: {
+      auditLogEnabled: memoryAuditLogEnabled,
+      formatStatus: formatMemoryStatus,
+      formatSummary: formatMemorySummary,
+      format: { pendingOutcome: formatMemoryPendingOutcome, events: formatMemoryEvents, history: formatMemoryHistory, status: formatMemoryStatus, archive: formatMemoryArchive },
+    },
+    search: { format: formatSearchResults },
+    goals: { format: formatGoalGraphState },
+    doctor: {
+      backend: () => config.llmBackend,
+      proxyUrl: () => config.proxyUrl,
+      claudePath: () => process.env.CLAUDE_PATH ?? 'claude',
+      workspaceRoot: () => config.workspaceRoot ?? process.cwd(),
+      enableShell: () => config.enableShell,
+      enableWeb: () => config.enableWeb,
+      checkProxy: (url) => checkProxyHealth(url as string),
+      checkClaudeCli,
+      checkWorkspaceRoot,
+      checkDataDir: () => checkDataDirWritable(backend, dataDir),
+      checkMemory: (status) => checkMemoryHealth(status as Parameters<typeof checkMemoryHealth>[0]),
+      format: formatDoctorReport,
+    },
+    config: {
+      keys: CONFIG_KEYS,
+      isKey: isConfigKey,
+      pinnedBy: (key) => (isConfigKey(key) && overriddenKeys.has(key) ? String(ENV_VAR_FOR_CONFIG_KEY[key]) : undefined),
+      listing: () => formatConfigListing(config, overriddenKeys),
+      parse: (key, raw) => parseConfigValue(key as (typeof CONFIG_KEYS)[number], raw),
+      validateSet: (patch) => validateConfig(patch as Partial<AssistantConfig>, config),
+      validateReset: async (key) => {
+        // The reset must not leave a configuration that cannot start (e.g. dropping the apiKey of an API backend): the
+        // next launch would refuse to run at all, and /config could no longer be used to repair it.
+        const remaining: Partial<AssistantConfig> = { ...(await configStore.load()) }
+        for (const k of key ? [key] : CONFIG_KEYS) delete remaining[k as keyof AssistantConfig]
+        validateConfig({}, resolveConfig(remaining, envOverrides).config)
+      },
+      save: (patch) => configStore.save(patch as Partial<AssistantConfig>),
+      // Takes effect immediately and can silently break the active session (e.g. reverting llmBackend mid-conversation), so a reset asks first; /config set is a single explicit value the user just typed.
+      confirm: askYesNo,
+      reload: reloadAssistant,
+      describeError: (err) => (err instanceof ConfigValueParseError || err instanceof ConfigValidationError ? err.message : undefined),
+    },
+    layers: {
+      choices: () => sanitizeLayerChoices(config.layers),
+      listing: (choices) => formatLayerListing(choices, layerPins, process.env),
+      withChoice: withLayerChoice,
+      save: (patch) => configStore.save(patch),
+      reload: reloadAssistant,
+      isPinned: (id) => layerPins.has(id),
+      warnings: () => layerWarnings(sanitizeLayerChoices(config.layers), layerPins, process.env),
+      describeError: (err) => (err instanceof LayerSettingError ? err.message : undefined),
+    },
+    model: { current: () => config.model, defaultNote: "(using each backend's default)" },
+    project: { parse: parseProjectCommand },
+    email: emailText,
+  })
 
   // readline's 'line' event does not wait for a previous line's async handler, so every dispatch is chained onto one queue: one command
   // fully resolves before the next begins (two concurrent /config calls would validate against the same stale `config`). An unexpected

@@ -95,6 +95,15 @@ const Identity = z
     name: z.string().min(1),
     version: z.string().regex(/^\d+\.\d+\.\d+$/, 'must be a version such as 0.1.0'),
     envPrefix: z.string().regex(/^[A-Z][A-Z0-9]*$/, 'must be upper case letters and digits, such as DOCTRIAGE').describe('Prefix of the app\'s environment variables, without the underscore.'),
+    homepage: z.string().url().optional().describe('The app\'s web address, passed on in the generated identity for the parts that show it.'),
+    legacy: z
+      .object({
+        dataDirName: z.string().min(1).optional().describe('The data folder name an app used before it took this identity, so existing data is still found.'),
+        storageNamespace: z.string().min(1).optional().describe('The browser storage prefix an app used before it took this identity.'),
+      })
+      .strict()
+      .optional()
+      .describe('Names an app used before it took this identity, kept so that existing data is still found.'),
   })
   .strict()
 
@@ -451,6 +460,27 @@ const Tool = z
       .optional()
       .describe('What holds the call until a person approves it: `decision` or `app`, one of them. An outward tool needs it.'),
     use: z.object({ app: z.string().min(1) }).strict().optional().describe('A hand-written function that runs the tool. Refused by exports.'),
+    folder: z
+      .object({
+        setting: Ident.describe('A string setting that holds the folder.'),
+        operation: z.enum(['list', 'read']).describe('`list`: the names of the files in the folder (one per line, sorted). `read`: the text of the file the model names in `name_input`.'),
+        name_input: Ident.optional().describe('`read`: the required string input that holds the file name (a plain name: no `/`, `\\`, or leading dot).'),
+        skip: z.array(z.string().min(1)).optional().describe('`list`: names left out of the list (a name that starts with a dot is always left out).'),
+        empty: z.string().optional().describe('`list`: the text when there is nothing (default `(none)`).'),
+        missing: z.string().optional().describe('`read`: the text of the failure when the file is not there; `{name}` is the name (default `There is no file {name}.`).'),
+        annotate: z
+          .object({
+            judge: Ident.describe('A judge of the design whose input is `text`: it is asked about the text that was read.'),
+            when: Ident.describe('A boolean field of the judge\'s answer: the line is added when it is true.'),
+            line: z.string().min(1).describe('The line put in front of the text; `{field}` is filled from the judge\'s answer.'),
+          })
+          .strict()
+          .optional()
+          .describe('`read`: a judge looks at the text, and a line is put in front of it when the judge says so.'),
+      })
+      .strict()
+      .optional()
+      .describe('A tool the generator writes the body of: it lists or reads the files of a folder setting. Instead of `use` and `stage`; a read-only tool. Refused by exports, like every tool.'),
     input: ObjectSchema.optional().describe('What the model passes when it calls the tool (scalar properties). A loop offers it to the model; without it the tool takes no arguments.'),
     strict_input: z.boolean().optional().describe('Default true: the schema offered to the model says `additionalProperties: false`. False leaves that out (a model that is already told the properties is not refused for an extra one).'),
   })
@@ -722,7 +752,7 @@ const TurnGuard = z
         max_summary_chars: z.number().int().min(100).max(1000000).optional().describe('The most characters of the summary; the oldest lines go first. Default 8000.'),
         semantic: FeatureId.optional().describe('A switch that has the app\'s `summarize` port write the summary of the folded part instead of cutting each message to a preview.'),
         summarizer: z.literal('model').optional().describe('With `semantic`: when the app gives no `summarize` port, the summary is written by the shared model summariser (`parts.transcript_index`): one bounded call with the older messages as JSON; any failure cuts each message to a preview. The turn needs a model (`classifier` or `audit`).'),
-        action_record: z.object({ marker: z.string().min(1).describe('The text a record block starts with (Aielia: `[Recorded by the system, not part of the reply`).') }).strict().optional().describe('What is stored for a reply is the system\'s: a block shaped like the record (from the marker to its closing bracket) inside the model\'s own text is removed, and the real record of what the turn carried out (the input\'s `actions`) is appended. Needs the guard\'s `history`. Refused by exports.'),
+        action_record: z.object({ marker: z.string().min(1).describe('The text a record block starts with (Aielia: `[Recorded by the system, not part of the reply`).'), notice: z.string().min(1).optional().describe('When set, the reply that is shown to the person is cleaned too: a block shaped like the record is removed from it and this note goes in the result\'s `notice`, so the person knows why the list is gone. Without it the shown reply is not touched (only the stored one).') }).strict().optional().describe('What is stored for a reply is the system\'s: a block shaped like the record (from the marker to its closing bracket) inside the model\'s own text is removed, and the real record of what the turn carried out (the input\'s `actions`) is appended. Needs the guard\'s `history`. Refused by exports.'),
         flush: z.boolean().optional().describe('Before a fold, the app\'s `flush` port is called with exactly the messages about to be dropped (fail-open), when the memory has a digest with `flush`. A fold already summarised is not flushed again.'),
       })
       .strict()

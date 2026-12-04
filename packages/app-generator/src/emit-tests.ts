@@ -118,7 +118,7 @@ export function appTestFile(m: Model, actions: ActionCode[], header: string): st
   code.push(
     "describe('the app', () => {",
     "  it('is named as the design says', () => {",
-    `    expect(IDENTITY).toEqual({ id: ${str(m.d.identity.id)}, name: ${str(m.d.identity.name)}, version: ${str(m.d.identity.version)}, envPrefix: ${str(m.d.identity.envPrefix)} })`,
+    `    expect(IDENTITY).toEqual({ id: ${str(m.d.identity.id)}, name: ${str(m.d.identity.name)}, version: ${str(m.d.identity.version)}, envPrefix: ${str(m.d.identity.envPrefix)}${m.d.identity.homepage ? `, homepage: ${str(m.d.identity.homepage)}` : ''}${m.d.identity.legacy ? `, legacy: ${JSON.stringify(m.d.identity.legacy)}` : ''} })`,
     '  })',
     '',
     "  it('has the actions of the design, each with the stop it declares', () => {",

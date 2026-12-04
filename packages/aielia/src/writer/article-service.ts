@@ -10,12 +10,12 @@ import { assessSourceChange, resolveChange, type ResolveResult, type SourceImpac
 import { addCommentOnText, refreshComments } from './article-comments.js'
 import { checkableClaims, renderIssuesForChat, unsupportedClaims, type IssueCategory } from './article-issues.js'
 import { applyProfile, renderStyleGuide, setBrief, deleteProfile, loadProfiles, saveProfile } from './article-style.js'
-import type { Brief, StyleProfile } from './article-model.js'
+import type { Brief, Section, StyleProfile } from './article-model.js'
 import { addIdea, editIdea, removeIdea, setIdeaState, suggestIdeas, type IdeaSuggestion } from './article-ideas.js'
 import { attachSourceToText, proposeSourceLinks, textUnitAt, type SourceLinkProposal, type TextRange } from './article-source-links.js'
 import { addDrawnLink, proposeDependencies, type DependencyKind, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
+import { runTextUpdate, runRepoSearch, resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
 import { addSnapshot, writeRetention, AUTOSAVE_LABEL, compareVersions, isLargeChange, summarizeChange, type ChangeSummary, type VersionComparison } from './article-history.js'
 import { checkIntegrity, computeReadiness, confirmLink, createSnapshot, removeLink, restoreSnapshot, setSectionReview, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
@@ -204,41 +204,42 @@ export class ArticleService {
    */
   async updateText(id: string, markdown: string, options: { analyze?: boolean; model?: string } = {}): Promise<UpdateOutcome> {
     const before = await this.get(id)
-    const rec = reconcileSections(before.meta.sections, markdown, newSectionId)
     const oldById = new Map(before.meta.sections.map((s) => [s.id, s]))
-    const changedSectionIds = changedSectionIdsOf({ markdown: before.markdown, sections: before.meta.sections }, { markdown, sections: rec.sections })
-
-    // The article's title is its first top-level heading, so the writer edits it in the text and nowhere else.
-    const heading = titleFromSections(rec.sections)
-    let meta = refreshComments(refreshSuggestions({ ...before.meta, sections: rec.sections, title: heading ?? before.meta.title }, markdown), markdown)
-    // A suggested link between sections carries a reason written about the text as it was; once either section changes, that reason may be false, so it goes and the resolver proposes it again if it still holds. Confirmed links stay.
-    meta = { ...meta, links: dropStaleProposedLinks(meta.links, changedSectionIds, { originField: 'origin', proposed: 'proposed', sectionType: 'section' }) }
-    // A claim whose sentence is no longer in the text and that the writer did not confirm is gone with it, and so is a source attached to it (a chat edit does not extract again, so it would otherwise show text that is no longer there); the next check finds the claims that are there, and the source stays in the list to attach again.
-    // Only when no extraction follows: one that does matches a reworded sentence to its old claim, which needs the old claim to be there.
-    const followed = followQuotedRecords(meta.claims, markdown, { quoteField: 'quote', positionField: 'position', keptField: 'confirmed' }, { dropGone: options.analyze === false })
-    meta = { ...meta, claims: followed.records, links: dropLinksTo(meta.links, followed.gone) }
-    // A rewrite is a natural point to be able to go back to: keep the text as it was.
-    const snapshots = isLargeChange(before.markdown, markdown) ? addSnapshot(before.snapshots, createSnapshot('checkpoint', before.markdown, before.meta, this.now(), 'Before a large change')) : before.snapshots
-    let bundle: ArticleBundle = { ...before, markdown, meta, snapshots }
-    await this.store.save(id, bundle)
-    const outcome: UpdateOutcome = { bundle, changedSectionIds, removedSections: rec.removed.map((s) => s.heading), autoChecks: [] }
-    if (options.analyze === false || changedSectionIds.length === 0) return outcome
-
-    meta = await this.extractAndCheck(meta, markdown, outcome, options.model)
-
-    const { llm, onUsage } = this.opts
-    const model = options.model ?? this.checker()
-    const summary = editSummary(changedSectionIds, oldById, meta.sections,
-      (old) => clip(sectionText(before.markdown, old)),
-      (now) => clip(sectionText(markdown, now)))
-    const resolution = await resolveChange({ meta, markdown, change: { kind: 'text_edited', sectionIds: changedSectionIds, summary }, now: this.now() }, llm, model, onUsage)
-    outcome.resolution = resolution
-    if (resolution.status === 'resolved') meta = resolution.meta
-
-    bundle = { ...before, markdown, meta, snapshots }
-    await this.store.save(id, bundle)
-    outcome.bundle = bundle
-    return outcome
+    // The order of the steps (structure and save first, then the model judgements and a second save) is the runtime `text-update-flow` part's.
+    return runTextUpdate<ArticleBundle, ArticleMeta, ArticleBundle['snapshots'], Section, UpdateOutcome, NonNullable<UpdateOutcome['resolution']>>(before, markdown, options, {
+      reconcile: (b, md) => {
+        const rec = reconcileSections(b.meta.sections, md, newSectionId)
+        const changedSectionIds = changedSectionIdsOf({ markdown: b.markdown, sections: b.meta.sections }, { markdown: md, sections: rec.sections })
+        return { sections: rec.sections, removedHeadings: rec.removed.map((s) => s.heading), changedSectionIds }
+      },
+      refreshStructure: (b, sections, md, changedSectionIds) => {
+        // The article's title is its first top-level heading, so the writer edits it in the text and nowhere else.
+        const heading = titleFromSections(sections)
+        const meta = refreshComments(refreshSuggestions({ ...b.meta, sections, title: heading ?? b.meta.title }, md), md)
+        // A suggested link between sections carries a reason written about the text as it was; once either section changes, that reason may be false, so it goes and the resolver proposes it again if it still holds. Confirmed links stay.
+        return { ...meta, links: dropStaleProposedLinks(meta.links, changedSectionIds, { originField: 'origin', proposed: 'proposed', sectionType: 'section' }) }
+      },
+      // A claim whose sentence is no longer in the text and that the writer did not confirm is gone with it, and so is a source attached to it (a chat edit does not extract again, so it would otherwise show text that is no longer there); the next check finds the claims that are there, and the source stays in the list to attach again.
+      followClaims: (meta, md, dropGone) => {
+        const followed = followQuotedRecords(meta.claims, md, { quoteField: 'quote', positionField: 'position', keptField: 'confirmed' }, { dropGone })
+        return { ...meta, claims: followed.records, links: dropLinksTo(meta.links, followed.gone) }
+      },
+      // A rewrite is a natural point to be able to go back to: keep the text as it was.
+      snapshotsFor: (b, md) => (isLargeChange(b.markdown, md) ? addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before a large change')) : b.snapshots),
+      build: (b, md, meta, snapshots) => ({ ...b, markdown: md, meta, snapshots }),
+      save: (bundle) => this.store.save(id, bundle),
+      startOutcome: (bundle, changedSectionIds, removedSections) => ({ bundle, changedSectionIds, removedSections, autoChecks: [] }),
+      extractAndCheck: (meta, md, outcome) => this.extractAndCheck(meta, md, outcome, options.model),
+      resolve: async (b, meta, md, changedSectionIds) => {
+        const { llm, onUsage } = this.opts
+        const summary = editSummary(changedSectionIds, oldById, meta.sections,
+          (old) => clip(sectionText(b.markdown, old)),
+          (now) => clip(sectionText(md, now)))
+        const resolution = await resolveChange({ meta, markdown: md, change: { kind: 'text_edited', sectionIds: changedSectionIds, summary }, now: this.now() }, llm, options.model ?? this.checker(), onUsage)
+        return { resolution, meta: resolution.status === 'resolved' ? resolution.meta : undefined }
+      },
+      finishOutcome: (outcome, bundle, resolution) => { outcome.resolution = resolution; outcome.bundle = bundle },
+    })
   }
 
   /** Claim extraction and the automatic checks over the whole article: the first pass for a new article, or on request. Model steps that fail are reported and leave their part as it was. */
@@ -538,37 +539,28 @@ export class ArticleService {
 
   /** Claims in batches, each checked by a model that can search the first attached repository. Settled claims keep the lines they rest on as code sources and a recorded check. */
   private async verifyBySearch(id: string, ids: readonly string[], opts: { model?: string; batchSize?: number; maxToolCalls?: number; onStep?: (step: LoopStep) => void; onProgress?: (done: number, total: number) => void; shouldStop?: () => boolean }): Promise<VerifyEntry[]> {
-    const attached = this.repos.get(id) ?? []
-    // Several repositories are searched as one, each file under its repository's name.
-    const reader = attached.length === 1 ? attached[0] : combineRepos(attached)
-    let index = this.repoIndexes.get(reader)
-    if (!index) { index = buildRepoIndex(reader); this.repoIndexes.set(reader, index) }
-    let idx: RepoIndex
-    try { idx = await index } catch (e) { this.repoIndexes.delete(reader); throw e }
-    // A repository read only in part would turn claims about the missing files into "no source found", so it is refused rather than searched.
-    if (idx.unreadable > Math.max(5, idx.listed * 0.05)) {
-      this.repoIndexes.delete(reader)
-      throw new Error(`${idx.unreadable} of the repository's ${idx.listed} files could not be read, so it was not searched (for GitHub, this usually means requests are being limited: add a GitHub token in Settings and try again).`)
-    }
     const model = opts.model ?? this.checker()
-    const entries: VerifyEntry[] = []
-    const size = Math.max(1, opts.batchSize ?? 25)
-    for (let i = 0; i < ids.length; i += size) {
-      if (opts.shouldStop?.()) break
-      opts.onProgress?.(entries.length, ids.length)
-      const b = await this.get(id)
-      const claims = ids.slice(i, i + size).map((cid) => b.meta.claims.find((c) => c.id === cid)).filter((c): c is Claim => c !== undefined).map((c) => ({ id: c.id, quote: c.quote }))
-      const loop: LoopOptions = { model, onUsage: this.opts.onUsage, onStep: opts.onStep, maxToolCalls: opts.maxToolCalls }
-      let results: LoopResult[]
-      try {
-        results = await verifyBatchWithTools({ claims, articleText: b.markdown }, idx, this.opts.llm, loop)
-      } catch (e) {
-        for (const c of claims) entries.push({ claimId: c.id, quote: c.quote, outcome: 'could_not_check', found: [], reason: `The repository search could not run: ${e instanceof Error ? e.message : String(e)}` })
-        continue
-      }
-      for (const r of results) entries.push(await this.recordSearchResult(id, reader, idx, r, claims.find((c) => c.id === r.id)?.quote ?? '', model))
-    }
-    return entries
+    // Indexing once per reader, the refusal of a half-read repository, the batches, the stop and the could-not-check fallback are the runtime `repo-search-verify` part's.
+    return runRepoSearch<RepoReader, RepoIndex, LoopResult, VerifyEntry>(ids, opts, {
+      // Several repositories are searched as one, each file under its repository's name.
+      reader: () => {
+        const attached = this.repos.get(id) ?? []
+        return attached.length === 1 ? attached[0]! : combineRepos(attached)
+      },
+      cachedIndex: (reader) => this.repoIndexes.get(reader),
+      startIndex: (reader) => { const index = buildRepoIndex(reader); this.repoIndexes.set(reader, index); return index },
+      dropIndex: (reader) => void this.repoIndexes.delete(reader),
+      claimsOf: async (batch) => {
+        const b = await this.get(id)
+        return batch.map((cid) => b.meta.claims.find((c) => c.id === cid)).filter((c): c is Claim => c !== undefined).map((c) => ({ id: c.id, quote: c.quote }))
+      },
+      search: async (idx, claims) => {
+        const b = await this.get(id)
+        const loop: LoopOptions = { model, onUsage: this.opts.onUsage, onStep: opts.onStep, maxToolCalls: opts.maxToolCalls }
+        return verifyBatchWithTools({ claims, articleText: b.markdown }, idx, this.opts.llm, loop)
+      },
+      record: (reader, idx, r, quote) => this.recordSearchResult(id, reader, idx, r, quote, model),
+    })
   }
 
   private recordSearchResult(id: string, reader: RepoReader, idx: RepoIndex, r: LoopResult, quote: string, model?: string): Promise<VerifyEntry> {

@@ -283,6 +283,7 @@ export function guardCode(code: Lines, name: string, turn: DesignTurn): void {
         const started = k.abort ? 'await start(() => run' + N + 'Turn(turnInput, wired))' : `await run${N}Turn(turnInput, wired)`
         code.push(`const turnInput: TurnInput = { ...input, ${k.history ? 'history: conversation, ' : ''}...(isRetry ? { approved: true } : {}) }`, `const ran = ${started}`, 'let result: TurnResult = ran.result')
         if (k.history) code.push(`if (result.status === 'ok' && result.reply !== undefined) await guardPorts.history?.save(input.sessionId, [...conversation, ...(isRetry ? [] : [{ role: 'user' as const, content: input.message }]), { role: 'assistant' as const, content: ${k.history.action_record ? `${C}_RECORD.strip(result.reply) + ${C}_RECORD.suffix(input.actions ?? [])` : 'result.reply'} }])`)
+        if (k.history?.action_record?.notice !== undefined) code.push(`if (result.reply !== undefined && ${C}_RECORD.contains(result.reply)) result = { ...result, reply: ${C}_RECORD.strip(result.reply), notice: ${str(k.history.action_record.notice)} }`)
         if (k.usage) code.push('const total = spent.total()', 'if (total) result = { ...result, usage: total }')
         if (k.retry) {
           code.block("if (result.status === 'ok' && result.audit && result.reply !== undefined) {", () => {

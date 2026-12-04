@@ -1468,6 +1468,24 @@ setMessage(await actions.forget('2', true))
 
 The sentences and small decisions around a Write job: `jobEndLines`, `spendDelta`, `attachUsageToLastReply`, `modelConversation`, `chatWorkKind`, and the wording of a draft, edit, suggestion, style summary, verification, check, publish and file notices. The app's own wording of a section change is passed in.
 
+## Write chat turn
+
+The effect sequencing of the Write screen over ports. `runWriteJob(ports, label, work, { announce, doneNote, kind, saysDone })` is a job's life: the writer's line, progress, the job, what it says when done, stopped or failed, lines held until the model was called, the usage line. `sendChatTurn(ports, state, input)` is one chat message: read what it asks for (Auto), read pages it points to, then edit, draft, suggest or answer, with the undo each change carries. `resendLastTurn` undoes the last reply's change and sends the message again. `verifyInRepoFlow` and `pickRepoFolderFlow` attach a repository or folder and check the claims against it. `dropFilesFlow` adds dropped files (making the article first when none is open). `importArticleWork` and `openPageWork` are the work of an import. The screen holds state and JSX and passes setters, refs and services as ports.
+
+```ts
+await sendChatTurn(ports, { draft, chatInput, chat, mode, view, activeId }, { override, nameOpen, nameClose })
+verifyInRepoFlow(repoPorts, 'github.com/owner/repo')
+```
+
+## Command outcome
+
+`answerChatCommand(message, ports)` tries the slash commands a chat screen answers itself, in order: `/why` and its siblings (`explanationCommand`), `/project` (`projectCommand`), `/email` (`emailCommand`) and `/undo-action` (`undoActionCommand`); each returns whether the message was one, so the screen sends anything else to the model. The parsing and wording are the shared command modules', passed in as ports; the part decides the order of the calls (the composer is cleared, the answer is shown, then a project choice is saved). `mountChatApp(ports)` is the first mount: load the saved settings, read the host environment, apply them, show a configuration problem or build the assistant, bring the stored conversation and a saved plan back; it stops when the screen has gone.
+
+```ts
+if (answerChatCommand(message, commandPorts)) return
+void mountChatApp(mountPorts)
+```
+
 ## Settings form
 
 `settingsFormReducer` holds the edited copy, the message above Save, the saving flag and the folder picked; `submitSettingsForm` is a Save click (prepare the patch, show the message or send it while saving); `layerGroupViews` turns the layer list into rows; `positiveNumberOrUndefined` and `positiveIntegerOrUndefined` read number fields.
@@ -1475,3 +1493,50 @@ The sentences and small decisions around a Write job: `jobEndLines`, `spendDelta
 ## Panel views
 
 Rows and labels of the small panels: the memory panel (`MEMORY_MODE_OPTIONS`, `pendingFactRow`, `historyRows`, `digestLine`), the goals panel (`taskSummaryText`, `threadBadge`, `goalsPanelState`), search hits (`roleLabel`, `hitAriaLabel`) and the plan graph export (`planExportMeta`, `isViewerReady`).
+
+## CLI handlers
+
+`createCliHandlers(ports)` builds the dispatch table of a line-based surface's slash commands (`/why /layers /sources /steps /plan /help /clear /new /status /export /undo /undo-action /memory /search /goals /model /project /email /cost /doctor /config /checkpoint`). It holds the decisions: the route of `/plan` (graph pane or static render, sketch with the usage priced, the pending approval or the goal tasks), which probes `/doctor` runs for which backend, the order of the reads behind `/status`, `/cost` and `/memory`, one confirmation for a staged revert, an export that fails being reported and not thrown. The surface passes the assistant as a getter (it may be rebuilt after a settings change), `say`, the file write, the terminal size and the formatters, explainers and settings store of its own types.
+
+```ts
+const commands = createCliHandlers({ session, say, assistant: () => assistant, driver, sessionId: 'cli', exports: { writeFile, /* ... */ }, doctor, config, layers, /* ... */ })
+await commands['/status']!([])
+```
+
+## Turn start and correction
+
+`startTurn({ options, start, traceStart, startMessage, logUserMessage, logGateRetry, checkSpend, traceRefused, refused })` is the start of a chat turn in its fixed order: reset, trace, the bookkeeping of a new message (the correction budget is full again), the log lines, then the spend ceiling check. A call that continues a turn which already passed the check (a resume by id, the correction of a delivered reply) is not checked again. A turn over the ceiling comes back as `{ admitted: false, result }` (the app's own result for it), with no model call made. `turnSignal(options)` is the stop signal of a fresh turn (a resume by id is not stopped by it); `correctionOptions(options, sessionId)` the options of the one automatic correction (every resume id cleared); `isAcceptedCorrection(status)` whether a correction's result replaces the reply (finished, or paused for the person).
+
+- **Outputs:** whether the turn is admitted, or its refusal result. **Effects:** only through the ports. **Failure:** an error of a port goes out unchanged. Support in the four frameworks: missing.
+
+## Turn entry stages
+
+`createEntryStages(ports)` returns the stage functions `goal_scope`, `resume_action`, `resume_clarification`, `resume_plan_approval`, `plan_mode` and `plan_gate` for `runTurnStages`. The goal thread is scheduled only for a call that carries a steering channel; a staged action, clarification (one raised while drafting a plan, or an ordinary one whose validated answer may become the turn's message) and plan approval resume by id; plan drafting takes the turn while it is the session's exclusive mode, and a plan-shaped message enters it when the rollout switch is on and no plan is active. The stores, the drafting calls and the wording are the app's, reached through ports that receive the turn's state.
+
+## Turn prepare and standing rules
+
+`runPrepareStage(ports)` reads, in a fixed order, the writer block, the transcript, the facts, the reminders, the recall pointer and whether memory is off, and builds the system prompt with the app's `compose`; it returns the transcript, facts, known fact keys, recall block and prompt. `runStandingRulesStage(ports)` resolves the opt-in layers (handed on before anything else is read), records and tells the model the rules the user stated or lifted, answers a message that only asks about the plan from its recorded state (the plan is kept out of the run), and sets a stuck plan aside unless the message carries it on; a plan question takes precedence over setting aside. It returns the text to append to the prompt and the plans. Which rules a message states, the wording of each block and the plan record are the app's.
+
+## Loop pause
+
+`createLoopPause(ports)` returns `buildPauseResult` and `loopResumeOptions`, the two functions that call each other when a tool loop stops: a staged action waits for approval (or is applied at once under the skip switch, or for the running step of a trust-approved plan, never for a batch confirmation), or the loop gave up and the turn escalates; the options of a loop resumed after an approval hand a further pause back to the first, under a high-risk classification and with the user message already recorded. The approval service, the result shapes and the log lines are the app's.
+
+## Sources read and session clear
+
+`createSourcesReadRecord(limit = 60)` keeps, in memory per session, what the session's turns read (`tool: target`, oldest first, the newest entry not repeated, only the newest `limit` kept) for the check of a later reply; `get`, `note`, `clear`. `clearSessionSequence(ports)` ends a conversation in a fixed order: forget what it read, write its digest (the digest conversation closes even when that fails), a last awaited review, reset of the review trigger, deletion of the conversation, and a consolidation that starts without being awaited and whose failure is swallowed. Each switch is read when its step is reached.
+
+## Text update order
+
+`runTextUpdate(before, markdown, { analyze }, ports)` is the order of what happens when the writer's text changed: reconcile the sections, refresh the structure (title, suggestions, comments, stale links), follow the claims to their sentences (a claim whose sentence is gone is dropped only when no extraction follows), keep a checkpoint of a large rewrite, save; then, unless analysis is off or no section changed, extract and check, resolve what the edit means for the other sections, and save again. Every step is a typed port; the part holds the order and the decisions.
+
+```ts
+const outcome = await runTextUpdate(before, markdown, { analyze: true }, { reconcile, refreshStructure, followClaims, snapshotsFor, build, save, startOutcome, extractAndCheck, resolve, finishOutcome })
+```
+
+## Repository search verify
+
+`runRepoSearch(ids, { batchSize, shouldStop, onProgress }, ports)` verifies claims against an attached repository: the index is built once per reader and dropped when it failed or was only partly readable (more than 5 files and 5% unreadable is refused with the reason), the claims go in batches of 25 by default, a stop is honoured between batches, progress is reported before each batch, a batch whose search throws marks its claims `could_not_check` with the reason, and each result is recorded through `ports.record`.
+
+```ts
+const entries = await runRepoSearch(claimIds, { shouldStop }, { reader, cachedIndex, startIndex, dropIndex, claimsOf, search, record })
+```

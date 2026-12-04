@@ -19,7 +19,9 @@ const rt = (name: string, type = false): ImportCandidate => ({ module: RUNTIME, 
 
 export function identityFile(m: Model, header: string): string {
   const i = m.d.identity
-  const code = `export const IDENTITY: AppIdentity = { id: ${str(i.id)}, name: ${str(i.name)}, version: ${str(i.version)}, envPrefix: ${str(i.envPrefix)} }`
+  const legacy = i.legacy ? Object.entries(i.legacy).map(([k, v]) => `${k}: ${str(v)}`).join(', ') : ''
+  const extra = `${i.homepage ? `, homepage: ${str(i.homepage)}` : ''}${i.legacy ? `, legacy: { ${legacy} }` : ''}`
+  const code = `export const IDENTITY: AppIdentity = { id: ${str(i.id)}, name: ${str(i.name)}, version: ${str(i.version)}, envPrefix: ${str(i.envPrefix)}${extra} }`
   return finish(header, code, [rt('AppIdentity', true)])
 }
 

@@ -11,6 +11,7 @@
 import type { AppDesign, DesignTurn } from '@buildaharness/flow-spec/design'
 import type { ActionCode } from './flow.js'
 import { chatDecisions } from './emit-tools.js'
+import { folderToolNames, folderToolsFile } from './emit-folder-tools.js'
 import { featureRefs, judgedAnswer } from './emit-turn-options.js'
 import { KIT, RT, assemble, lit, type, value } from './section-support.js'
 import type { Model } from './model.js'
@@ -34,6 +35,8 @@ function facts(d: AppDesign) {
   const used = toolsOf(loops)
   const staged = used.filter((t) => tools[t]?.stage)
   const plain = used.filter((t) => !tools[t]?.stage)
+  const folder = plain.filter((t) => tools[t]?.folder)
+  const hooked = plain.filter((t) => !tools[t]?.folder)
   const appStaged = staged.filter((t) => tools[t]!.stage!.app !== undefined)
   const decisions = chatDecisions(d)
   const hooks = { shell: decisions.find((x) => x.def.operation === 'shell'), email: decisions.find((x) => x.def.operation === 'email') }
@@ -46,6 +49,8 @@ function facts(d: AppDesign) {
     used,
     staged,
     plain,
+    folder,
+    hooked,
     appStaged,
     decisions,
     hooks,
@@ -151,6 +156,7 @@ export function chatFile(m: Model, header: string): string {
   const feature = d.memory?.feature
   const workspace = c.workspace_setting
   const toolUnion = f.plain.length ? f.plain.map(str).join(' | ') : 'never'
+  const hookUnion = f.hooked.length ? f.hooked.map(str).join(' | ') : 'never'
   const both = f.decisions.length > 0 && f.appStaged.length > 0
   const hasHeld = f.decisions.length > 0 || f.appStaged.length > 0
   const out: string[] = []
@@ -180,7 +186,7 @@ export function chatFile(m: Model, header: string): string {
     ' * A tool that is held for a yes has no body here: the approval does the work after the yes.',
     ' */',
     'export interface ChatHooks {',
-    `  tools: Record<${toolUnion}, ToolBody>`,
+    `  tools: Record<${hookUnion}, ToolBody>`,
   )
   if (f.apps.length) push('  /** The stages of the turn the app writes (`app:<name>`): each goes on with `proceedTurn()` or ends the turn. */', `  stages: { ${f.apps.map((a) => `${prop(a)}: AppStage`).join('; ')} }`)
   if (f.appStaged.length) {
@@ -232,7 +238,7 @@ export function chatFile(m: Model, header: string): string {
     else if (f.decisions.length) push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => approvals().answer(id, yes)')
     else push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => deps.hooks.held.answer(id, yes)')
   }
-  push(`  const bodies = { ...deps.hooks.tools${f.staged.map((t) => `, ${prop(t)}: NOT_RUN(${str(t)})`).join('')}${c.gates?.length ? ', ...Object.fromEntries((deps.withhold ?? []).map((t) => [t, SWITCHED_OFF(t)]))' : ''} } as Record<ToolName, ToolBody>`)
+  push(`  const bodies = { ${f.folder.length ? '...createFolderTools({ config: deps.config, fs: deps.fs, model: deps.model }), ' : ''}...deps.hooks.tools${f.staged.map((t) => `, ${prop(t)}: NOT_RUN(${str(t)})`).join('')}${c.gates?.length ? ', ...Object.fromEntries((deps.withhold ?? []).map((t) => [t, SWITCHED_OFF(t)]))' : ''} } as Record<ToolName, ToolBody>`)
   push('', `  /** The ports of a loop: the model behind the cap, the tool bodies, where a held call is kept and what holds it. */`)
   const portsOf = (loop: string): string => {
     const L = pascal(loop)
@@ -372,6 +378,7 @@ export function chatFile(m: Model, header: string): string {
     type('./loops.js', 'ToolBody'),
     type('./tools.js', 'ToolName'),
     value('./memory.js', 'createMemory'),
+    value('./folder-tools.js', 'createFolderTools'),
     value('./chat-approvals.js', 'createChatApprovals'),
     value('./chat-approvals.js', 'HELD_ACTIONS'),
     type('./chat-approvals.js', 'ChatApprovals'),
@@ -412,14 +419,11 @@ export function chatHooksFile(m: Model, header: string): string {
     ...(f.apps.length || Object.keys(d.judges ?? {}).length ? ['  /** The model behind the spending cap (made on first use): what a tool or stage of yours asks a judge with (`createJudges({ llm: (await deps.model()).llm })`). */', '  model: () => Promise<Model>'] : []),
     '}',
     '',
-    'const notWritten = (what: string): never => {',
-    '  throw new AppActionError(`${what} is not written yet. Write it in src/chat-hooks.ts.`)',
-    '}',
-    '',
+    ...(f.hooked.length || f.appStaged.length || f.hooks.shell || f.hooks.email ? ['const notWritten = (what: string): never => {', '  throw new AppActionError(`${what} is not written yet. Write it in src/chat-hooks.ts.`)', '}', ''] : []),
     'export function createChatHooks(_deps: ChatHooksDeps): ChatHooks {',
     '  return {',
     '    tools: {',
-    ...f.plain.map((t) => `      ${prop(t)}: async () => notWritten(${str(`The tool "${t}"`)}),`),
+    ...f.hooked.map((t) => `      ${prop(t)}: async () => notWritten(${str(`The tool "${t}"`)}),`),
     '    },',
   )
   if (f.apps.length) push('    stages: {', ...f.apps.map((a) => `      ${prop(a)}: async () => proceedTurn(), // yours: ${a} does nothing until you write it`), '    },')
@@ -790,6 +794,7 @@ export function chatFiles(m: Model, header: string, cases: boolean): AppFile[] {
   if (!m.d.chat_app) return []
   return [
     { path: 'src/chat.ts', content: chatFile(m, header) },
+    ...(folderToolNames(m.d).length ? [{ path: 'src/folder-tools.ts', content: folderToolsFile(m.d, header) }] : []),
     { path: 'src/chat-assembly.ts', content: chatAssemblyFile(m, header) },
     { path: 'src/chat-hooks.ts', content: chatHooksFile(m, header), yours: true },
     { path: 'test/chat-assembly.test.ts', content: chatAssemblyTestFile(m, header) },

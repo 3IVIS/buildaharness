@@ -206,4 +206,20 @@ export const commandParts = [
     limits: 'The memory, its outcome shapes and the formatters are the app\'s. Writing an export file is the surface\'s.',
     docs: note('Memory command'),
   }),
+  part({
+    id: 'parts.cli_handlers',
+    description: 'The slash-command table of a line-based surface over ports: `/why /layers /sources /steps /plan /help /clear /status /export /undo /undo-action /memory /search /goals /model /project /email /cost /doctor /config /checkpoint`. It decides the route of `/plan` (graph pane or static render, sketch, pending approval, goal tasks), which probes `/doctor` runs for the backend in use, the order of the reads behind `/status`, `/cost` and `/memory`, one confirmation for a staged revert, and that a failed export is reported and not thrown.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['createCliHandlers'], types: ['CliAssistantPorts', 'CliHandlerDriver', 'CliDoctorPorts', 'CliHandlerPorts', 'CliCommandTable'] },
+    operations: [
+      { export: 'createCliHandlers', description: 'The dispatch table: each key is a command, each value a handler that takes the words after it.', input: obj(), code: [code('ports', 'The assistant (as a getter), the session record, say, the driver, the file write, the formatters, the doctor probes and the settings ports (CliHandlerPorts).', 'CliHandlerPorts')], output: anything },
+    ],
+    ports: [port('ports', 'CliHandlerPorts', 'Everything a handler reads or changes: the assistant, the session, the settings store, the file write and the formatters of the app\'s own types.')],
+    effects: effects('reversible', ['whatever the assistant ports change (clear, undo, forget, restore, settings) once per command; one export file per /export']),
+    approval: 'none',
+    failure: reports('A failed export write is shown as text. A refusal (nothing to undo, usage) is returned text. A port that throws throws; the surface reports it.', []),
+    limits: 'It decides and sequences; the surface reads the line, owns the readline and the process, and supplies the assistant and the formatters of its own trace, plan and usage types.',
+    docs: note('CLI handlers'),
+  }),
 ]

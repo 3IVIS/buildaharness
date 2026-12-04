@@ -70,7 +70,6 @@ import {
   removeUndoneEntries,
   restoredEntries,
   decideSubmit,
-  splitCommand,
   settingsSaveTiming,
   mergeQueuedSettings,
   declineHandling,
@@ -86,6 +85,9 @@ import {
   writeFlagPref,
   type ILLMClient,
   type TokenUsage,
+  answerChatCommand,
+  mountChatApp,
+  type CommandAnswer,
 } from '@buildaharness/runtime'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
@@ -622,48 +624,35 @@ export function App(): React.JSX.Element {
 
   useEffect(() => {
     let cancelled = false
-    void (async () => {
-      const store = await createConfigStore()
-      const persisted = await store.load()
-      if (isTauri()) {
-        try {
-          const envBackend = await invoke<string | null>('get_env_llm_backend')
-          envOverridesRef.current = { ...envOverrides, ...llmBackendFromEnvValue(envBackend) }
-        } catch (err) {
-          console.warn('Could not read ASSISTANT_LLM_BACKEND from the host environment:', err)
-        }
-      }
-      const resolved = resolveConfig({ ...envDefaults, ...persisted }, envOverridesRef.current)
-      if (cancelled) return
-      configStoreRef.current = store
-      setConfig(resolved.config)
-      setOverriddenKeys(resolved.overriddenKeys)
-      setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
-      if (store instanceof TauriConfigStore) setApiKeyMigrationNotice(store.consumeMigrationNotice())
-      setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])))
-      configProblemRef.current = spendLimitProblem(resolved.config)
-      if (configProblemRef.current) {
-        const content = configProblemRef.current
-        setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }])
-        return
-      }
-      const assistant = await buildAssistant(resolved.config, applyDesktopHost)
-      if (!cancelled) {
-        assistantRef.current = assistant
-        // Show the stored conversation again after a reload (text only: approval cards and run details are not stored in the transcript).
-        try {
-          const stored = restoredEntries(await assistant.getTranscript(sessionIdRef.current), (kind, content): ChatEntry => ({ id: newId(), kind, content }))
-          if (!cancelled && stored.length > 0) {
-            setShowDemo(false)
-            setEntries((prev) => (prev.length > 0 ? prev : stored))
-          }
-        } catch (err) {
-          console.warn('Could not restore the earlier conversation:', err)
-        }
-        // Plan graph: pick up a plan persisted by an earlier session so the header button/drawer reflect it.
-        if (isPlanGraphEnabled(resolved.config.planGraphMode)) setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current))
-      }
-    })()
+    void mountChatApp({
+      createConfigStore, hasHost: isTauri,
+      readHostEnv: async () => {
+        const envBackend = await invoke<string | null>('get_env_llm_backend')
+        envOverridesRef.current = { ...envOverrides, ...llmBackendFromEnvValue(envBackend) }
+      },
+      resolve: (persisted) => resolveConfig({ ...envDefaults, ...persisted }, envOverridesRef.current),
+      cancelled: () => cancelled,
+      applyConfig: (store, persisted, resolved) => {
+        configStoreRef.current = store
+        setConfig(resolved.config)
+        setOverriddenKeys(resolved.overriddenKeys)
+        setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
+        if (store instanceof TauriConfigStore) setApiKeyMigrationNotice(store.consumeMigrationNotice())
+        setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])))
+      },
+      configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
+      showProblem: (content) => setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }]),
+      buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
+      setAssistant: (assistant) => { assistantRef.current = assistant },
+      getTranscript: (assistant) => assistant.getTranscript(sessionIdRef.current),
+      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content })),
+      showStored: (stored) => {
+        setShowDemo(false)
+        setEntries((prev) => (prev.length > 0 ? prev : stored))
+      },
+      planGraphEnabled: (config) => isPlanGraphEnabled(config.planGraphMode),
+      loadPlanGraph: async (assistant) => setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current)),
+    })
     return () => { cancelled = true }
   }, [])
 
@@ -837,72 +826,30 @@ export function App(): React.JSX.Element {
     if (composerRef.current) composerRef.current.style.height = 'auto'
   }
 
-  /** /why, /layers, /sources, /steps and /plan: answered from the last turn on screen with the CLI's own text (run-explain.ts), never sent to the model. Returns whether `message` was one. */
-  function showExplanation(message: string): boolean {
-    if (!(EXPLAIN_COMMANDS as readonly string[]).includes(message.trim())) return false
-    clearComposer()
-    void (async () => {
-      // /plan with no drafted plan says whether the request was worked as tracked goal tasks, which needs the goal graph (the CLI reads the same query).
-      const needsGoals = message.trim() === '/plan' && !activePlanStatus
-      const goalGraph = needsGoals ? await assistantRef.current?.getGoalGraphState(sessionIdRef.current) : undefined
-      const lines = explainCommand(message, explainInputFromEntries(entries, { memoryInjection: assistantRef.current?.getLastMemoryInjection(), planStatus: activePlanStatus, goalGraph }))
-      if (lines) setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines }])
-    })()
-    return true
-  }
-
-  /** /project [name | clear]: parsing and wording are the CLI's (project-command.ts); the choice is saved like any Settings change, which rebuilds the assistant. Returns whether `message` was one. */
-  function handleProjectCommand(message: string): boolean {
-    const { command, args } = splitCommand(message)
-    if (command !== '/project') return false
-    const parsed = parseProjectCommand(args, assistantRef.current?.getActiveProject())
-    clearComposer()
-    setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines: [parsed.message] }])
-    if (parsed.kind === 'set') void handleSaveSettings({ activeProject: parsed.project })
-    else if (parsed.kind === 'clear') void handleSaveSettings({ activeProject: undefined })
-    return true
-  }
-
-  /** /email <subcommand>: parsing and wording are shared with the CLI (email-command.ts). Returns whether `message` was one. */
-  function handleEmailCommand(message: string): boolean {
-    const { command, args } = splitCommand(message)
-    if (command !== '/email') return false
-    clearComposer()
-    setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines: formatEmailCommand(parseEmailCommand(args), false) }])
-    return true
-  }
-
-  /** /undo-action [id]: lists revertible edits, or stages a revert that goes through the ordinary approval card (and resumes like any staged action). Parsing and listing text are the CLI's. Returns whether `message` was one. */
-  function handleUndoActionCommand(message: string): boolean {
-    const { command, args } = splitCommand(message)
-    if (command !== '/undo-action') return false
-    clearComposer()
-    const show = (lines: string[]): void => setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines }])
-    const assistant = assistantRef.current
-    if (!assistant) {
-      show(['Aielia is still starting up — try again in a moment.'])
-      return true
-    }
-    void (async () => {
-      const parsed = parseUndoActionCommand(args)
-      // A plain browser tab has no file tools, so the list is empty and says there is nothing to revert.
-      if (parsed.kind === 'list') return show(formatUndoLogListing(await assistant.listUndoLogEntries()).split('\n'))
-      const staged = await assistant.stageUndoAction(parsed.id)
-      if (staged.status === 'error') return show([`✗ ${staged.message}`])
-      setEntries((prev) => [
-        ...prev,
-        { id: newId(), kind: 'approval', pendingMessage: '', reason: staged.reason, pendingActionId: staged.pendingActionId, pendingActionKind: 'revert' },
-      ])
-    })()
-    return true
+  /** The commands the screen answers itself (/why and its siblings, /project, /email, /undo-action): shared parsing and wording (run-explain.ts, project-command.ts, email-command.ts, undo-action-command.ts), sequenced by the runtime part. Returns whether `message` was one. */
+  function answerCommand(message: string): boolean {
+    const show: CommandAnswer = (command, lines) => setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command, lines }])
+    return answerChatCommand(message, {
+      clearComposer, answer: show,
+      isExplainCommand: (m) => (EXPLAIN_COMMANDS as readonly string[]).includes(m),
+      hasPlanStatus: () => Boolean(activePlanStatus),
+      getGoalGraph: async () => assistantRef.current?.getGoalGraphState(sessionIdRef.current),
+      explain: (m, goalGraph) => explainCommand(m, explainInputFromEntries(entries, { memoryInjection: assistantRef.current?.getLastMemoryInjection(), planStatus: activePlanStatus, goalGraph })),
+      activeProject: () => assistantRef.current?.getActiveProject(),
+      parseProject: parseProjectCommand,
+      saveActiveProject: (project) => { void handleSaveSettings({ activeProject: project }) },
+      parseEmail: parseEmailCommand, formatEmail: (parsed) => formatEmailCommand(parsed, false),
+      assistantReady: () => assistantRef.current !== null,
+      parseUndo: parseUndoActionCommand,
+      listUndoLog: async () => formatUndoLogListing(await assistantRef.current!.listUndoLogEntries()),
+      stageUndo: (id) => assistantRef.current!.stageUndoAction(id),
+      showApproval: (staged) => setEntries((prev) => [...prev, { id: newId(), kind: 'approval', pendingMessage: '', reason: staged.reason, pendingActionId: staged.pendingActionId, pendingActionKind: 'revert' }]),
+    })
   }
 
   function submitMessage(): void {
     const message = input.trim()
-    if (showExplanation(message)) return
-    if (handleProjectCommand(message)) return
-    if (handleEmailCommand(message)) return
-    if (handleUndoActionCommand(message)) return
+    if (answerCommand(message)) return
     const decision = decideSubmit({ message, keyMissing, busy, steeringEnabled: goalGraphModeEnabled })
     if (decision === 'need_setup') {
       setNeedsSetup(true)

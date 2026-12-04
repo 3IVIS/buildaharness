@@ -337,6 +337,35 @@ class Checker {
       if (tool.stage && (tool.stage.decision === undefined) === (tool.stage.app === undefined)) this.bad(`${at}.stage`, 'names `decision` or `app`, exactly one')
       if (tool.stage?.decision !== undefined && !this.d.decisions?.[tool.stage.decision]) this.bad(`${at}.stage.decision`, `"${tool.stage.decision}" is not one of the design's decisions`)
       if (tool.enabled_by && !this.d.features?.some((f) => f.id === tool.enabled_by)) this.bad(`${at}.enabled_by`, `"${tool.enabled_by}" is not one of the design's features`)
+      if (tool.folder) this.folderTool(tool, at)
+    }
+  }
+
+  /** A tool that lists or reads the files of a folder setting: read-only, and every name it needs must exist. */
+  private folderTool(tool: NonNullable<AppDesignType['tools']>[string], at: string): void {
+    const f = tool.folder!
+    if (tool.use || tool.stage) this.bad(`${at}.folder`, 'is a tool the generator writes: it cannot also have `use` or `stage`')
+    if (tool.effect !== 'read' || tool.harness_class !== 'read') this.bad(`${at}.folder`, 'lists or reads files: the tool must be `effect: "read"` and `harness_class: "read"`')
+    const setting = this.d.settings[f.setting]
+    if (!setting || setting.type !== 'string' || setting.secret) this.bad(`${at}.folder.setting`, `"${f.setting}" must be a string setting that is not a secret`)
+    if (f.operation === 'list') {
+      for (const k of ['name_input', 'missing', 'annotate'] as const) if (f[k] !== undefined) this.bad(`${at}.folder.${k}`, 'belongs to `read`, not `list`')
+      return
+    }
+    if (f.skip !== undefined || f.empty !== undefined) this.bad(`${at}.folder`, '`skip` and `empty` belong to `list`, not `read`')
+    const p = f.name_input ? tool.input?.properties?.[f.name_input] : undefined
+    if (!f.name_input) this.bad(`${at}.folder.name_input`, '`read` needs `name_input`: the input that holds the file name')
+    else if (!p || p.type !== 'string') this.bad(`${at}.folder.name_input`, `the tool's input needs a string property "${f.name_input}"`)
+    else if (!tool.input?.required?.includes(f.name_input)) this.bad(`${at}.input.required`, `"${f.name_input}" must be required: the file is always named`)
+    if (f.annotate) {
+      const j = this.d.judges?.[f.annotate.judge]
+      if (!j) this.bad(`${at}.folder.annotate.judge`, `"${f.annotate.judge}" is not one of the design's judges`)
+      else {
+        if (j.input !== 'text') this.bad(`${at}.folder.annotate.judge`, `"${f.annotate.judge}" must take \`input: "text"\`: it is asked about the text that was read`)
+        if (j.verdict.field !== undefined) this.bad(`${at}.folder.annotate.judge`, `"${f.annotate.judge}" must have an empty \`verdict\` (the whole answer): the line is filled from its fields`)
+        if (j.answer[f.annotate.when]?.type !== 'boolean') this.bad(`${at}.folder.annotate.when`, `"${f.annotate.when}" must be a boolean field of the answer of "${f.annotate.judge}"`)
+        for (const m of f.annotate.line.matchAll(/\{(\w+)\}/g)) if (!(m[1]! in j.answer)) this.bad(`${at}.folder.annotate.line`, `{${m[1]}} is not a field of the answer of "${f.annotate.judge}"`)
+      }
     }
   }
 

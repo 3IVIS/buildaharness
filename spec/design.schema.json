@@ -28,6 +28,28 @@
               "type": "string",
               "pattern": "^[A-Z][A-Z0-9]*$",
               "description": "Prefix of the app's environment variables, without the underscore."
+            },
+            "homepage": {
+              "type": "string",
+              "format": "uri",
+              "description": "The app's web address, passed on in the generated identity for the parts that show it."
+            },
+            "legacy": {
+              "type": "object",
+              "properties": {
+                "dataDirName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The data folder name an app used before it took this identity, so existing data is still found."
+                },
+                "storageNamespace": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The browser storage prefix an app used before it took this identity."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Names an app used before it took this identity, kept so that existing data is still found."
             }
           },
           "required": [
@@ -351,6 +373,78 @@
                 ],
                 "additionalProperties": false,
                 "description": "A hand-written function that runs the tool. Refused by exports."
+              },
+              "folder": {
+                "type": "object",
+                "properties": {
+                  "setting": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "A string setting that holds the folder."
+                  },
+                  "operation": {
+                    "type": "string",
+                    "enum": [
+                      "list",
+                      "read"
+                    ],
+                    "description": "`list`: the names of the files in the folder (one per line, sorted). `read`: the text of the file the model names in `name_input`."
+                  },
+                  "name_input": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "`read`: the required string input that holds the file name (a plain name: no `/`, `\\`, or leading dot)."
+                  },
+                  "skip": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "`list`: names left out of the list (a name that starts with a dot is always left out)."
+                  },
+                  "empty": {
+                    "type": "string",
+                    "description": "`list`: the text when there is nothing (default `(none)`)."
+                  },
+                  "missing": {
+                    "type": "string",
+                    "description": "`read`: the text of the failure when the file is not there; `{name}` is the name (default `There is no file {name}.`)."
+                  },
+                  "annotate": {
+                    "type": "object",
+                    "properties": {
+                      "judge": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "A judge of the design whose input is `text`: it is asked about the text that was read."
+                      },
+                      "when": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "A boolean field of the judge's answer: the line is added when it is true."
+                      },
+                      "line": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The line put in front of the text; `{field}` is filled from the judge's answer."
+                      }
+                    },
+                    "required": [
+                      "judge",
+                      "when",
+                      "line"
+                    ],
+                    "additionalProperties": false,
+                    "description": "`read`: a judge looks at the text, and a line is put in front of it when the judge says so."
+                  }
+                },
+                "required": [
+                  "setting",
+                  "operation"
+                ],
+                "additionalProperties": false,
+                "description": "A tool the generator writes the body of: it lists or reads the files of a folder setting. Instead of `use` and `stage`; a read-only tool. Refused by exports, like every tool."
               },
               "input": {
                 "type": "object",
@@ -1340,6 +1434,11 @@
                             "type": "string",
                             "minLength": 1,
                             "description": "The text a record block starts with (Aielia: `[Recorded by the system, not part of the reply`)."
+                          },
+                          "notice": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "When set, the reply that is shown to the person is cleaned too: a block shaped like the record is removed from it and this note goes in the result's `notice`, so the person knows why the list is gone. Without it the shown reply is not touched (only the stored one)."
                           }
                         },
                         "required": [

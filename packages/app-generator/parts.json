@@ -7187,6 +7187,79 @@
       "version": 1,
       "ports": [
         {
+          "name": "ports",
+          "type": "CliHandlerPorts",
+          "description": "Everything a handler reads or changes: the assistant, the session, the settings store, the file write and the formatters of the app's own types.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "whatever the assistant ports change (clear, undo, forget, restore, settings) once per command; one export file per /export"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.cli_handlers",
+      "description": "The slash-command table of a line-based surface over ports: `/why /layers /sources /steps /plan /help /clear /status /export /undo /undo-action /memory /search /goals /model /project /email /cost /doctor /config /checkpoint`. It decides the route of `/plan` (graph pane or static render, sketch, pending approval, goal tasks), which probes `/doctor` runs for the backend in use, the order of the reads behind `/status`, `/cost` and `/memory`, one confirmation for a staged revert, and that a failed export is reported and not thrown.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createCliHandlers"
+        ],
+        "types": [
+          "CliAssistantPorts",
+          "CliHandlerDriver",
+          "CliDoctorPorts",
+          "CliHandlerPorts",
+          "CliCommandTable"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createCliHandlers",
+          "description": "The dispatch table: each key is a command, each value a handler that takes the words after it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The assistant (as a getter), the session record, say, the driver, the file write, the formatters, the doctor probes and the settings ports (CliHandlerPorts).",
+              "required": true,
+              "type": "CliHandlerPorts"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failed export write is shown as text. A refusal (nothing to undo, usage) is returned text. A port that throws throws; the surface reports it.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It decides and sequences; the surface reads the line, owns the readline and the process, and supplies the assistant and the formatters of its own trace, plan and usage types.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "CLI handlers"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "input",
           "description": "A readable stream (a terminal or a pipe).",
           "required": false
@@ -8387,6 +8460,57 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Command handlers"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "whatever the ports write: the settings store, the chat entries and the assistant"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.command_outcome",
+      "description": "What a chat screen does with a typed slash command and with its first mount, over ports: /why and its siblings, /project, /email and /undo-action are answered on the screen from shared text and never sent to the model (each says whether the message was one, the first that takes it ends it; /plan asks for the goal graph only when no plan is drafted; /project shows its answer, then saves the choice; /undo-action lists or stages a revert for the ordinary approval card), and the mount sequence loads the saved settings, reads the host environment, shows a configuration problem or builds the assistant, brings the stored conversation and a saved plan back, stopping when the screen has gone.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "explanationCommand",
+          "projectCommand",
+          "emailCommand",
+          "undoActionCommand",
+          "answerChatCommand",
+          "mountChatApp"
+        ],
+        "types": [
+          "CommandAnswer",
+          "CommandPorts",
+          "MountPorts"
+        ]
+      },
+      "operations": [],
+      "failure": {
+        "behaviour": "never",
+        "description": "A port's failure in the mount sequence is warned and the sequence goes on where the screen can work without it; an unreadable host environment or transcript never stops the mount.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The state, the composer, the entries' shape and the parsing and wording of each command (the shared command modules) are the screen's and the app's; ports carry them in.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Command outcome"
       }
     },
     {
@@ -22371,6 +22495,70 @@
         "level": "reversible",
         "network": [],
         "storage": [
+          "the transcript and staged actions, through the ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.loop_pause",
+      "description": "What a tool loop that stopped becomes, and how a loop resumed after an approval hands a further pause back: a staged action waits for approval, or is applied at once under the skip switch or for the running step of a trust-approved plan (never for a batch confirmation), or the loop gave up and the turn escalates; a pause reached while resuming is read under a high-risk classification and its user message was already recorded.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createLoopPause"
+        ],
+        "types": [
+          "LoopPausePorts",
+          "LoopPause",
+          "LiveCallbacks"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createLoopPause",
+          "description": "The pause result builder and the resume options builder.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The approval service, result shapes and log lines of the app.",
+              "required": true,
+              "type": "LoopPausePorts"
+            }
+          ],
+          "returns": "LoopPause"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An error of a port goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The approval service, the result shapes and the log lines are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Loop pause"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
           "the account list in settings"
         ]
       },
@@ -31664,6 +31852,96 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "RepoSearchPorts",
+          "description": "The reader, its index, the model's search and where results are recorded.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "whatever the record port writes for each result"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.repo_search_verify",
+      "description": "Verifying claims against an attached repository, over ports: the index is built once per reader and dropped when it failed or was only partly readable (a repository with more than 5 files and 5% unreadable is refused, with the reason), the claims go in batches, a stop is honoured between batches, progress is reported before each batch, a batch whose search throws marks its claims could not check with the reason, and each result is recorded.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runRepoSearch"
+        ],
+        "types": [
+          "RepoSearchPorts",
+          "RepoSearchOptions",
+          "RepoIndexLike",
+          "SearchEntryLike"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runRepoSearch",
+          "description": "One entry per claim searched, in order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "batchSize": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ids"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The reader, the index cache, the claims of a batch, the search and the recording (RepoSearchPorts).",
+              "required": true,
+              "type": "RepoSearchPorts"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A batch whose search throws becomes could-not-check entries; an unreadable repository or an index that failed throws.",
+        "statuses": [
+          "reason"
+        ],
+        "throws": []
+      },
+      "limits": "The reader, the index, the search loop (a model) and the storage are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Repository search verify"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -33596,6 +33874,84 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Self-update"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "the conversation is deleted, through the ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.session_clear_sequence",
+      "description": "What a session's turns have read (the tool and target, oldest first, the newest entry not repeated, only the newest ones kept, in memory only) for the check of a later reply, and the order in which a conversation ends: forget what it read, write its digest (the digest conversation closes even when that fails), one last awaited review, reset of the review trigger, deletion of the conversation, then a consolidation of what it left behind that is not awaited and whose failure is swallowed. Each switch is read when its step is reached.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createSourcesReadRecord",
+          "clearSessionSequence"
+        ],
+        "types": [
+          "ReadSource",
+          "SourcesReadRecord",
+          "SessionClearPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createSourcesReadRecord",
+          "description": "A record of what each session read.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "number"
+              }
+            }
+          },
+          "code": [],
+          "returns": "SourcesReadRecord"
+        },
+        {
+          "export": "clearSessionSequence",
+          "description": "End a conversation in the fixed order.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The steps and their switches.",
+              "required": true,
+              "type": "SessionClearPorts"
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An error of a step goes out unchanged (the digest conversation is closed first); the consolidation's failure is swallowed.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The stores, the digest, the review and the consolidation are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Sources read and session clear"
       }
     },
     {
@@ -38521,6 +38877,90 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "TextUpdatePorts",
+          "description": "The article's own steps as typed functions.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the article the save port writes: once for the structure, once more after the model judgements"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.text_update_order",
+      "description": "The order of what happens when a writer's text changed, over ports: reconcile the sections, refresh the structure (title, suggestions, comments, links gone stale), follow the claims to their sentences (a claim whose sentence is gone is dropped only when no extraction follows), keep a checkpoint of a large rewrite and save; then, unless analysis is off or no section changed, extract and check, resolve what the edit means for the other sections, and save again.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runTextUpdate"
+        ],
+        "types": [
+          "TextUpdatePorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runTextUpdate",
+          "description": "Runs the update and returns the outcome the ports built.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "type": "string"
+              },
+              "analyze": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "markdown"
+            ]
+          },
+          "code": [
+            {
+              "name": "before",
+              "description": "The stored article.",
+              "required": true
+            },
+            {
+              "name": "ports",
+              "description": "Reconcile, refresh, follow claims, snapshots, build, save, extract and check, resolve, finish the outcome (TextUpdatePorts).",
+              "required": true,
+              "type": "TextUpdatePorts"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A model step that fails is its port's to report in the outcome; a port that throws throws, and the structural save has already happened.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "How a section is matched, what a suggestion or a link is and what a model is asked are the app's ports.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text update order"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -40559,6 +40999,171 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.turn_entry",
+      "description": "The start of a chat turn in its fixed order: reset, trace, the bookkeeping of a new message, the log lines, then the spend ceiling check; a turn that only continues one that already passed (a resume by id, the correction of a delivered reply) is not checked again, and a turn over the ceiling is a result of the app with its reason and no model call made. Also the stop signal of a fresh turn (a resume by id is not stopped by the call's signal), the options of the one automatic correction (every resume id cleared) and which results of a correction may replace the reply (finished, or paused for a person).",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "startTurn",
+          "turnSignal",
+          "correctionOptions",
+          "isAcceptedCorrection"
+        ],
+        "types": [
+          "StartTurnPorts",
+          "StartTurn"
+        ]
+      },
+      "operations": [
+        {
+          "export": "startTurn",
+          "description": "The start of a turn: admitted, or the refusal result.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "options": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "options"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The resets, traces, log lines, spend check and refusal result.",
+              "required": true,
+              "type": "StartTurnPorts"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "admitted": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "admitted"
+            ]
+          },
+          "returns": "StartTurn"
+        },
+        {
+          "export": "isAcceptedCorrection",
+          "description": "Whether a correction's result replaces the reply.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An error of a port goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The trace events, log lines, the spend figures and the refusal result are the app's, reached through ports. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn start and correction"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the plan, goal tree and transcript, through the ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.turn_entry_stages",
+      "description": "The stage functions of a turn that decide before anything is read or drafted: the goal scope (only for a call that carries a steering channel), the resume of a staged action (the goal thread is finished once an approved action ended ok), of a staged clarification (one raised while drafting a plan, or an ordinary one whose validated answer may become the turn's message) and of a staged plan approval (a result, or a fall-through to the ordinary turn), plan drafting taking the turn while it is the session's exclusive mode, and the automatic entry into it for a plan-shaped message when the rollout switch is on and no plan is active.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createEntryStages"
+        ],
+        "types": [
+          "EntryStageOptions",
+          "EntryStageState",
+          "EntryStagePorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createEntryStages",
+          "description": "The six stage functions for the sequencer.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The stores, drafting calls and resumes of the app.",
+              "required": true,
+              "type": "EntryStagePorts"
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An error of a port goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The stores, the drafting calls and the wording are the app's. One turn at a time. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn entry stages"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.turn_explain",
       "description": "What a user is told about a finished turn: /why (confidence, whether the reply was checked against what was read, the layers that fired in order, memory in the prompt), /layers (all 11), /sources, /steps and /plan, plus the plain-language names of the harness's nodes and layers. One function of the turn's data, so every surface reads the same.",
       "kind": "code",
@@ -41259,6 +41864,99 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Turn ports"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the session's standing rules, through the ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.turn_prepare_stage",
+      "description": "What a turn gathers before the prompt is built, in a fixed order (the chat-held state of a writing app, the transcript, the facts, the reminders, the recall pointer, whether memory is off), then the system prompt from those blocks by the app's own composition. Also the stage that follows classification: the opt-in layers for the message (handed on first), the rules the user stated or lifted told to the model (this message's included), a message that only asks about the plan answered from its recorded state with the plan kept out of the run, and a stuck plan set aside unless the message carries it on (a plan question takes precedence).",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runPrepareStage",
+          "runStandingRulesStage"
+        ],
+        "types": [
+          "PrepareStagePorts",
+          "PrepareStageResult",
+          "StandingRulesPorts",
+          "StandingRulesResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runPrepareStage",
+          "description": "The transcript, facts and system prompt of a turn.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The reads and the composition.",
+              "required": true,
+              "type": "PrepareStagePorts"
+            }
+          ]
+        },
+        {
+          "export": "runStandingRulesStage",
+          "description": "The text to append to the prompt and the plans kept out of the run.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The classification, the plan and the app's rules.",
+              "required": true,
+              "type": "StandingRulesPorts"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "promptAddition": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "promptAddition"
+            ]
+          },
+          "returns": "StandingRulesResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An error of a port goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which rules a message states, the wording of every block and the plan record are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn prepare and standing rules"
       }
     },
     {
@@ -44199,6 +44897,75 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Untrusted content"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "whatever the ports write: the article, its versions, the chat and the activity record"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.write_chat_turn",
+      "description": "The effect sequencing behind the Write screen's chat and file actions, over ports for setters, refs and services: a job's life (announce, start, progress, held lines, usage line, end), one chat message (read what it asks for, read pages it points to, then edit, draft, suggest or answer, each with its undo), resending the last message (undoing its change first), checking claims against a repository or a folder, dropped files (an article is made first when none is open) and importing an article or a web page.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runWriteJob",
+          "sendChatTurn",
+          "resendLastTurn",
+          "verifyInRepoFlow",
+          "pickRepoFolderFlow",
+          "dropFilesFlow",
+          "importArticleWork",
+          "openPageWork"
+        ],
+        "types": [
+          "JobTrace",
+          "RunJobPorts",
+          "TurnStep",
+          "TurnLine",
+          "TurnBundle",
+          "ChatDraftOutcome",
+          "EditOutcome",
+          "ChatHistory",
+          "WriterReading",
+          "ChatTurnService",
+          "ChatTurnModels",
+          "ChatTurnPorts",
+          "ChatTurnState",
+          "ChatTurnInput",
+          "ResendLine",
+          "ResendPorts",
+          "RepoCheckPorts",
+          "DropPorts",
+          "ImportPorts"
+        ]
+      },
+      "operations": [],
+      "failure": {
+        "behaviour": "never",
+        "description": "A port's failure in a chat turn is said in the chat as a model failure; a stop passes through as TurnAbortedError; a failed job is said by `runWriteJob`.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The React state, the refs, the timers' display, the dialogs and the JSX are the screen's; the services behind the ports (article service, models, repository readers) are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Write chat turn"
       }
     },
     {

@@ -23,18 +23,23 @@ import {
   type ReminderStore,
   type TokenUsage,
   createUsageAccumulator,
-  classifyTurnEntry,
   replyLogLine,
   foldUsage,
-  listBlock,
   createTurnGuard,
-  admitTurn,
+  startTurn,
+  turnSignal,
+  correctionOptions,
+  isAcceptedCorrection,
+  createEntryStages,
+  runPrepareStage,
+  runStandingRulesStage,
+  createLoopPause,
+  createSourcesReadRecord,
+  clearSessionSequence,
   createRetryBudget,
   runReplyAuditStage,
   selectGoalScope,
   applyStandingConstraints,
-  routeActivePlanMode,
-  routePlanAutoEntry,
   type GoalPort,
   routeInterpretation,
   runTrivialStage,
@@ -44,10 +49,6 @@ import {
   takeSteeringNotes,
   returnUnconsumedSteering,
   deliverTurnResult,
-  resolveLoopStop,
-  runResumeActionStage,
-  runResumeClarificationStage,
-  runResumePlanApprovalStage,
   TurnNotes,
   runTurnStages,
   proceedTurn,
@@ -87,7 +88,7 @@ import { episodicDigestEnabled, type SessionDigest } from './episodic-digest.js'
 import { recallPointerBlock, storeDigestReader } from './recall-tool.js'
 import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-compaction.js'
 import { MemoryReviewer, memoryReviewerEnabled } from './memory-reviewer.js'
-import { AgentLoop, OneLoopPause, type BatchBudgetTrace, type ToolLoopResult } from './agent-loop.js'
+import { AgentLoop, OneLoopPause, type BatchBudgetTrace } from './agent-loop.js'
 import type { TurnIntentClassification, FactCategory } from './turn-intent-classifier.js'
 import { ActionApprovalService, type ResumeOptions } from './action-approval-service.js'
 import { PlanService } from './plan-service.js'
@@ -545,7 +546,7 @@ export class PersonalAssistant {
   /** The last real (not fail-safe) risk classification of a user message, per session, for the audit retry that may correct its reply. */
   private readonly lastClassifiedBySession = new Map<string, TurnIntentClassification>()
   /** Files, directories and pages each session's turns have read (tool and target, oldest first, capped): the reply audit needs reads from EARLIER turns too, or a correct answer about a file read last turn looks like an unverified outside fact (V1). In memory only; cleared with the session. */
-  private readonly sourcesReadBySession = new Map<string, string[]>()
+  private readonly sourcesRead = createSourcesReadRecord()
   /** Index into the action list where the current user message's actions start; an approval resume is a separate turn() call but the same user message. */
   private userMessageActionsStart = 0
   private readonly replyAuditOn: boolean
@@ -559,6 +560,8 @@ export class PersonalAssistant {
     save: (sessionId, record) => saveGoalGraphRecord(this.memory, sessionId, record, this.session.undoWorkspace()),
   }
   private readonly planSketch: PlanSketchService
+  /** What a tool loop that stopped becomes (the shared loop-pause part over this app's approval service and result shapes). */
+  private readonly loopPause: ReturnType<typeof createLoopPause<AssistantTurnResult, PlanRecord, string, AssistantToolStep, ResumeOptions, Pick<TurnIntentClassification, 'riskLevel'>>>
   private readonly turnInterpreter: TurnInterpreter
   private readonly harnessBridge: HarnessBridge
   private readonly responseService: ResponseService
@@ -627,7 +630,7 @@ export class PersonalAssistant {
     // A write over an existing file is refused unless this session read it or wrote it itself (see AgentLoop.unreadExistingFile).
     this.agentLoop.sessionKnowsFile = (sessionId, relative) => {
       const root = fileTools?.workspaceRoot ?? ''
-      if ((this.sourcesReadBySession.get(sessionId) ?? []).some((entry) => entry.startsWith('read_file: ') && workspaceRelative(root, entry.slice('read_file: '.length)) === relative)) return true
+      if (this.sourcesRead.get(sessionId).some((entry) => entry.startsWith('read_file: ') && workspaceRelative(root, entry.slice('read_file: '.length)) === relative)) return true
       return this.actionApproval.appliedActions.some((action) => action.startsWith('wrote ') && workspaceRelative(root, action.slice('wrote '.length)) === relative)
     }
     // Plan mode's P5 file-backed persistence reuses AssistantSession's existing
@@ -650,6 +653,26 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    this.loopPause = createLoopPause({
+      resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume),
+      resumeOptions: (live, handleLoopPause) => ({ onToken: live.onToken, onToolStep: live.onToolStep, handleLoopPause: (result) => handleLoopPause(result) }),
+      appendUserMessage: (sessionId, transcriptKey, userMessage) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage }),
+      trace: (event) => this.onTrace?.(event),
+      approvalRequested: (sessionId, content) => this.onDebugLog?.({ kind: 'approval_request', sessionId, content }),
+      skipPermissions: this.dangerouslySkipPermissions,
+      needsApproval: (stop) => ({
+        status: 'needs_approval',
+        reply: null,
+        reason: stop.reason,
+        // A write_file/run_shell_command call is consequential regardless of what the classifier made of the message text — this is a
+        // tool-call-level gate, not the message-level one.
+        riskLevel: 'HIGH',
+        pendingActionId: stop.pendingActionId,
+        pendingActionKind: stop.pendingActionKind,
+      }),
+      escalated: (stop, classification) => ({ status: 'escalated', reply: null, reason: stop.reason, riskLevel: classification.riskLevel }),
+      resumedClassification: { riskLevel: 'HIGH' },
+    })
     // AL8b: LLM injection detection is routed through the layer policy; it can only be skipped on a
     // non-linguistic proof of safety (fetched content is untrusted by definition, so that means no
     // tool-capable next step). Non-adaptive modes install no gate ⇒ always detect.
@@ -752,43 +775,39 @@ export class PersonalAssistant {
    */
   async turn(userMessage: string, options: TurnOptions = {}): Promise<AssistantTurnResult> {
     const sessionId = options.sessionId ?? 'default'
-    this.lastSessionId = sessionId
-    // Reset per turn — runTurn flips it to 'flat-oneloop'/'batch-oneloop' only on the flag-ON
-    // paths that actually defer the tool loop into a harness-driven proposer.
-    this.lastProposerKind = 'posthoc'
-    // M4: a new turn cancels an in-flight memory review (it only ever runs between turns).
-    this.memoryReviewer.abort()
-    const writesBefore = this.memoryService.writeCount
-    this.onTrace?.({ kind: 'turn_start', sessionId, message: userMessage })
-    this.replyLoggedEarly = false
-    const entry = classifyTurnEntry(options)
-    if (entry.startsMessage) {
+    let writesBefore = 0
+    // The start of a turn (shared part): reset, trace, bookkeeping of a new message, the logs, then the pre-turn spend check. A call that continues
+    // a turn which already passed the check (a resume after an approval, the audit correction) is exempt: otherwise a ceiling crossed in between
+    // could leave a turn that was allowed to start stuck for ever.
+    const started = await startTurn<AssistantTurnResult>({
+      options,
+      start: () => {
+        this.lastSessionId = sessionId
+        // Reset per turn — runTurn flips it to 'flat-oneloop'/'batch-oneloop' only on the flag-ON paths that actually defer the tool loop into a harness-driven proposer.
+        this.lastProposerKind = 'posthoc'
+        // M4: a new turn cancels an in-flight memory review (it only ever runs between turns).
+        this.memoryReviewer.abort()
+        writesBefore = this.memoryService.writeCount
+      },
+      traceStart: () => {
+        this.onTrace?.({ kind: 'turn_start', sessionId, message: userMessage })
+        this.replyLoggedEarly = false
+      },
       // Two attempts at most: the first for any finding, the second only when the correction itself came back unfinished or as a non-answer.
-      this.auditRetryBudget.reset()
-      this.userMessageActionsStart = this.actionApproval.appliedActions.length
-    }
-    // A pendingActionId call resumes a turn whose user message was already logged when it first
-    // started (it only carries that message along), so logging it again duplicated every
-    // approved turn's user_message in the activity log.
-    // A message-level approval re-runs the same message with approved: true; that is likewise not a new user message.
-    if (entry.isNewMessage) this.onDebugLog?.({ kind: 'user_message', sessionId, content: userMessage })
-    if (entry.isGateRetry) this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'approved message-level gate' })
+      startMessage: () => {
+        this.auditRetryBudget.reset()
+        this.userMessageActionsStart = this.actionApproval.appliedActions.length
+      },
+      // A resume by id only carries the message along (logging it again duplicated every approved turn's user_message), and a message-level approval re-runs the same message.
+      logUserMessage: () => this.onDebugLog?.({ kind: 'user_message', sessionId, content: userMessage }),
+      logGateRetry: () => this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'approved message-level gate' }),
+      checkSpend: () => this.session.checkSpendCapForTurn(sessionId),
+      traceRefused: () => this.onTrace?.({ kind: 'turn_end', sessionId, status: 'escalated' }),
+      refused: (reason) => ({ status: 'escalated', reply: null, reason, proposerKind: 'posthoc' }),
+    })
+    if (!started.admitted) return started.result
 
-    // Pre-turn only, never mid-turn — a turn already in flight always finishes (see
-    // spend-cap.ts's checkSpendCap doc comment). A pendingActionId call is a continuation of a
-    // turn that already passed this check when it first started (the message-level risk gate or
-    // a staged write/shell/batch action awaiting the user's yes/no), not a new turn on its own,
-    // so it's exempt — otherwise a turn that was allowed to start, then paused for approval,
-    // could get silently stuck refusing to ever resolve once the ceiling was crossed by
-    // something else in between.
-    // The audit retry is the same user message's own correction: a cap crossed by the flagged turn must not replace its delivered reply with an escalation.
-    const admission = await admitTurn({ exempt: !!options.pendingActionId || !!options.auditRetry, check: () => this.session.checkSpendCapForTurn(sessionId) })
-    if (!admission.allowed) {
-      this.onTrace?.({ kind: 'turn_end', sessionId, status: 'escalated' })
-      return { status: 'escalated', reply: null, reason: admission.reason, proposerKind: 'posthoc' }
-    }
-
-    const signal = options.pendingActionId ? undefined : options.signal
+    const signal = turnSignal(options)
     // The guard first lets a previous stopped turn, which may still be waiting on its model call, die (its gate is still armed) before this turn re-arms the gate.
     return this.turnGuard.run<AssistantTurnResult>(signal, async (start) => {
       const result = await start(() => this.runTurn(userMessage, options, sessionId))
@@ -796,8 +815,8 @@ export class PersonalAssistant {
       // removed, the reply is logged, the audit may correct it once, next steps are proposed, the spend is recorded and the turn is closed.
       return deliverTurnResult(result, {
         // Reads from earlier turns, as the reply audit must see them; this turn's own reads join the record after the snapshot.
-        earlierSourcesRead: () => this.sourcesReadBySession.get(sessionId) ?? [],
-        noteSourcesRead: (sources) => this.noteSourcesRead(sessionId, sources as AssistantSource[] | undefined),
+        earlierSourcesRead: () => this.sourcesRead.get(sessionId),
+        noteSourcesRead: (sources) => this.sourcesRead.note(sessionId, sources as AssistantSource[] | undefined),
         // The system's own action record goes into the stored transcript only, never into the reply that is shown. A marker in the
         // reply is the model imitating it (it claimed writes and test runs that never happened in benchmark scenarios 05 and 13).
         forgedRecord: { contains: containsActionRecord, strip: stripActionRecord, notice: FORGED_ACTION_RECORD_NOTE },
@@ -844,9 +863,9 @@ export class PersonalAssistant {
             // The flagged reply was already streamed to the screen; the corrected one follows it, so mark where it starts.
             markCorrection: () => options.onToken?.('\n\n— Correcting my last answer —\n'),
             recordSpend: (usage) => this.session.recordSpend(sessionId, usage),
-            retryTurn: (nudge) => this.turn(nudge, { ...options, sessionId, auditRetry: true, approved: undefined, pendingActionId: undefined, pendingClarificationId: undefined, planApprovalId: undefined }),
+            retryTurn: (nudge) => this.turn(nudge, correctionOptions(options, sessionId)),
             // A retry that pauses for the user is a normal correction in progress: it is returned as before.
-            acceptCorrection: (r) => r.status === 'ok' || r.status === 'needs_approval' || r.status === 'needs_clarification' || r.status === 'needs_plan_approval',
+            acceptCorrection: (r) => isAcceptedCorrection(r.status),
             note,
           })
         },
@@ -927,35 +946,23 @@ export class PersonalAssistant {
   }
 
   /** Ends the current conversation — see AssistantSession.clearSession's doc comment for exactly what is and isn't cleared. */
-  /** Remembers what a turn read (tool and target) for the reply audit of later turns; oldest entries drop first. */
-  private noteSourcesRead(sessionId: string, sources: AssistantSource[] | undefined): void {
-    if (!sources || sources.length === 0) return
-    const known = this.sourcesReadBySession.get(sessionId) ?? []
-    for (const src of sources) {
-      const entry = `${src.tool}: ${src.path}`
-      if (known[known.length - 1] !== entry) known.push(entry)
-    }
-    this.sourcesReadBySession.set(sessionId, known.slice(-60))
-  }
-
   async clearSession(sessionId: string): Promise<void> {
-    this.sourcesReadBySession.delete(sessionId)
-    if (episodicDigestEnabled()) {
-      try {
-        await this.endSession(sessionId)
-      } finally {
-        await this.memoryService.endDigestConversation(sessionId)
-      }
-    }
-    // M4 session edge: review once more before the transcript is deleted. Awaited (the transcript is about to go), best-effort.
-    if (memoryReviewerEnabled() && optInLayerEnabled('memory_reviewer', true, this.agentLoop.optInPlan)) {
-      this.memoryReviewer.abort()
-      await this.memoryReviewer.runNow(sessionId, (u) => { void this.session.recordSpend(sessionId, u) })
-    }
-    this.memoryReviewer.trigger.reset(sessionId)
-    await this.session.clearSession(sessionId)
-    // M5: consolidate what the session that just ended left behind. Never awaited (zero foreground latency) and fail-open.
-    if (this.consolidateOnNewSession && memoryConsolidationEnabled()) void this.proposeMemoryConsolidation(sessionId).catch(() => undefined)
+    // The order of the end of a conversation is the shared part's (forget what it read, digest, last review, delete, consolidate unawaited).
+    await clearSessionSequence({
+      forgetSources: () => this.sourcesRead.clear(sessionId),
+      digestOn: () => episodicDigestEnabled(),
+      endSession: () => this.endSession(sessionId),
+      endDigestConversation: () => this.memoryService.endDigestConversation(sessionId),
+      // M4 session edge: review once more before the transcript is deleted. Awaited (the transcript is about to go), best-effort.
+      reviewerOn: () => memoryReviewerEnabled() && optInLayerEnabled('memory_reviewer', true, this.agentLoop.optInPlan),
+      abortReview: () => this.memoryReviewer.abort(),
+      reviewNow: () => this.memoryReviewer.runNow(sessionId, (u) => { void this.session.recordSpend(sessionId, u) }),
+      resetReviewTrigger: () => this.memoryReviewer.trigger.reset(sessionId),
+      clearSession: () => this.session.clearSession(sessionId),
+      // M5: consolidate what the session that just ended left behind. Never awaited (zero foreground latency) and fail-open.
+      consolidateOn: () => this.consolidateOnNewSession && memoryConsolidationEnabled(),
+      consolidate: () => this.proposeMemoryConsolidation(sessionId),
+    })
   }
 
   /** M5: propose memory consolidation (applies nothing). `manual` forces the model pass past the cost gate. Usage is recorded against the spend state like any other call. */
@@ -1330,112 +1337,85 @@ export class PersonalAssistant {
   /** The stage functions of TURN_DESIGN, by stage id. The code of each is the part of the former runTurn that sat between the same two early returns. */
   private turnStageHandlers(): TurnStageHandlers<TurnState, TurnOutcome> {
     return {
-    goal_scope: async (ctx) => {
-      const { options, sessionId } = ctx
-      // Phase 5 of plans/hierarchical_goal_tree_and_steering_plan.html — the Scheduler's natural,
-      // turn-scoped selection pass (goal-thread-scheduler.ts's selectActiveThread): the per-turn
-      // analog of "off a control_state BLOCKED trigger" from the plan's resolved "ACTIVE-pointer
-      // write authority" decision, since a GoalThread's TaskGraph is only ever loaded/swapped at
-      // turn boundaries, never hot-swapped mid-iteration. Gated purely on options.steeringChannel
-      // being present — same "caller decides, PersonalAssistant never reads goalGraphMode itself"
-      // convention Phase 4 established (TurnOptions.steeringChannel's own doc comment) — so every
-      // caller that predates goalGraphMode, and every flag-off session, sees zero behavior change
-      // (INV-43): goalThreadId stays undefined and every plan-mode/drafting call below resolves to
-      // its exact original session-global key.
-      if (options.steeringChannel) ctx.goalThreadId = await selectGoalScope(this.goalPort, sessionId, selectActiveThread)
-      return proceedTurn()
-    },
-    resume_action: async (ctx) => {
-      const { options, sessionId, transcriptKey, userMessage, accumulateUsage, goalThreadId } = ctx
-      // A staged action is resumed by ID, not re-derived from a second LLM call — see T4 in the internal plan for why a second call has no
-      // guarantee of proposing identical content (and, for a shell command, no guarantee of proposing the same command at all). Resuming an
-      // approved action continues the paused tool loop (more calls, further approvals, a final answer) — a further pause is turned into a
-      // result the same way a first one is, except the user message is already in the transcript (resumed: true).
-      return runResumeActionStage<AssistantTurnResult>({
-        pendingActionId: options.pendingActionId,
-        approved: options.approved,
-        resolve: (id) => this.actionApproval.resolvePendingAction(
-          sessionId, transcriptKey, id, options.approved ?? false, userMessage,
-          this.loopResumeOptions(sessionId, transcriptKey, userMessage, { onToken: options.onToken, onToolStep: options.onToolStep }),
+    // The stages that decide before anything is read or drafted (shared `turn_stages` glue): the goal scope, the three resumes of something staged
+    // earlier (action, clarification, plan approval) and the two plan-mode stages. This app supplies the stores and the wording behind the ports.
+    ...createEntryStages<TurnState, AssistantTurnResult>({
+      session: this.session.asPort(),
+      // Phase 5 of plans/hierarchical_goal_tree_and_steering_plan.html — the Scheduler's natural, turn-scoped selection pass (goal-thread-scheduler.ts's
+      // selectActiveThread). Gated purely on options.steeringChannel being present (the caller decides, PersonalAssistant never reads goalGraphMode itself),
+      // so every flag-off session sees zero behavior change (INV-43): goalThreadId stays undefined and every plan-mode/drafting call resolves to its
+      // exact original session-global key.
+      selectGoalScope: (ctx) => selectGoalScope(this.goalPort, ctx.sessionId, selectActiveThread),
+      // A staged action is resumed by ID, not re-derived from a second LLM call (T4 of the internal plan: a second call has no guarantee of proposing
+      // identical content, and for a shell command no guarantee of the same command). Resuming an approved action continues the paused tool loop; a further
+      // pause becomes a result the same way a first one does, except the user message is already in the transcript (resumed: true).
+      resolveAction: (ctx, id) => this.actionApproval.resolvePendingAction(
+        ctx.sessionId, ctx.transcriptKey, id, ctx.options.approved ?? false, ctx.userMessage,
+        this.loopPause.loopResumeOptions(ctx.sessionId, ctx.transcriptKey, ctx.userMessage, { onToken: ctx.options.onToken, onToolStep: ctx.options.onToolStep }),
+      ),
+      completeGoalThread: (ctx) => this.responseService.completeGoalThread(ctx.sessionId, ctx.goalThreadId, ctx.accumulateUsage),
+      // Q2 — resolving a staged needs_clarification result is a resume, not a fresh turn: the effective askMode carried here only decides whether a
+      // *follow-up* (INV-37) escalation re-stages instead of falling back to the terminal `escalated` path. P8 — a nested ask raised mid-draft stages into
+      // PlanDraftingService's own side channel (no harness run mid-draft to resume); both produce the same opaque `pendingClarificationId` shape.
+      isDraftingAsk: (_ctx, id) => this.planDrafting.isPendingAsk(id),
+      resolveDraftingAsk: (ctx, id) => this.planDrafting.resolvePendingAsk(ctx.sessionId, ctx.transcriptKey, id, ctx.options.clarificationAnswer, ctx.accumulateUsage),
+      resolveAsk: (ctx, id) => this.askClarification.resolvePendingClarification(
+        ctx.sessionId, ctx.transcriptKey, id, ctx.options.clarificationAnswer,
+        resolveEffectiveAskMode({ globalEnabled: this.askMode === 'enabled', sessionAskMode: ctx.options.askMode === undefined ? undefined : ctx.options.askMode === 'enabled' }),
+        this.oneLoopMode === 'enabled',
+      ),
+      // P2 — resolving a staged needs_plan_approval result mutates plan state (or leaves it untouched, fail-closed) and either returns a terminal result
+      // or `{ fallThrough: true }`: approve/approve-with-edits lets the ordinary pipeline pick up the newly-`active` plan, decline lets it fall through with no plan.
+      resolvePlanApproval: (ctx, id) => this.planApproval.resolvePendingPlanApproval(ctx.sessionId, id, ctx.options.planDecision, ctx.options.planEdits, ctx.goalThreadId),
+      // P1 — the exclusive plan-mode switch: while active, every message (short of an explicit cancel phrase, handled inside PlanDraftingService) is routed
+      // to drafting and no tool loop of any kind runs for this turn (INV-30). No seed: this is a resumed/manual drafting turn, not a fresh auto-triggered one.
+      draftActive: (ctx) => this.planDrafting.draftTurn(ctx.sessionId, ctx.transcriptKey, ctx.userMessage, ctx.accumulateUsage, undefined, ctx.goalThreadId),
+      // P3 — the judgment-based auto-entry into plan mode's exclusive drafting loop, checked before the tool loop / draftReply ever runs so drafting
+      // stays exclusive (INV-30). A template match seeds the draft with its skeleton; a multi-step request with no template seeds a from-scratch draft
+      // grounded by a bounded read_file/list_directory walk. Nothing runs until the user approves the finished draft (P2): auto-entry is safe because that
+      // approval gate is mandatory. `planActive` is required defensively even though the classification is already gated to false while a plan is active.
+      // P11 — 'legacy' (the default) keeps this auto-trigger off: a plan-shaped classification just falls through to resolveTasks, which treats it as a
+      // pure observability trace; this is the one production call site that enters plan mode, so gating it here keeps the P1-P8/P10 apparatus dormant.
+      autoEntry: {
+        enabled: this.planMode === 'gated',
+        planActive: (ctx) => !!ctx.planForCancelCheck,
+        planShaped: (ctx) => ctx.classification.matchedPlanTemplate !== null || ctx.classification.needsMultiStepPlan === true,
+        onEntered: (ctx) => this.onTrace?.({ kind: 'plan_classified', isCandidate: true, matchedTemplate: ctx.classification.matchedPlanTemplate }),
+        draft: (ctx) => this.planDrafting.draftTurn(
+          ctx.sessionId, ctx.transcriptKey, ctx.userMessage, ctx.accumulateUsage,
+          { templateName: ctx.classification.matchedPlanTemplate, grounded: ctx.classification.matchedPlanTemplate === null },
+          ctx.goalThreadId,
         ),
-        completeGoalThread: () => this.responseService.completeGoalThread(sessionId, goalThreadId, accumulateUsage),
-      })
-    },
-    resume_clarification: async (ctx) => {
-      const { options, sessionId, transcriptKey, accumulateUsage } = ctx
-      // Q2 — resolving a staged needs_clarification result is a resume, not a fresh turn: the effective askMode carried here only decides
-      // whether a *follow-up* (INV-37) escalation re-stages instead of falling back to the terminal `escalated` path. P8 — a nested ask raised
-      // mid-draft stages into PlanDraftingService's own side channel (there is no harness run mid-draft to resume); both produce the same
-      // opaque `pendingClarificationId` shape, so this is the one place that has to check, by peeking which store actually staged it.
-      const resumed = await runResumeClarificationStage<AssistantTurnResult>({
-        pendingClarificationId: options.pendingClarificationId,
-        isDraftingAsk: (id) => this.planDrafting.isPendingAsk(id),
-        resolveDraftingAsk: (id) => this.planDrafting.resolvePendingAsk(sessionId, transcriptKey, id, options.clarificationAnswer, accumulateUsage),
-        resolveAsk: (id) => this.askClarification.resolvePendingClarification(
-          sessionId, transcriptKey, id, options.clarificationAnswer,
-          resolveEffectiveAskMode({ globalEnabled: this.askMode === 'enabled', sessionAskMode: options.askMode === undefined ? undefined : options.askMode === 'enabled' }),
-          this.oneLoopMode === 'enabled',
-        ),
-      })
-      if (resumed.done) return finishTurn(resumed.result)
-      // The validated answer becomes this turn's message and the ordinary pipeline (with its one-loop proposer) carries on, the way an
-      // approved plan does below — see resolvePendingClarification's `handOffToOrdinaryTurn`.
-      if (resumed.userMessage !== undefined) ctx.userMessage = resumed.userMessage
-      return proceedTurn()
-    },
-    resume_plan_approval: async (ctx) => {
-      const { options, sessionId, goalThreadId } = ctx
-      // P2 — resolving a staged needs_plan_approval result. `resolvePendingPlanApproval` mutates plan state (or leaves it untouched,
-      // fail-closed) and either returns a terminal result (stale/missing ID, no decision, or a failed edit/activation) or
-      // `{ fallThrough: true }`, meaning we keep going with this SAME userMessage — approve/approve-with-edits lets the ordinary pipeline pick
-      // up the newly-`active` plan exactly the way a freshly template-matched plan already does (TurnInterpreter.resolveTasks ->
-      // loadActivePlan), decline lets it fall through with no plan at all. Checked before planMode.active (below).
-      return runResumePlanApprovalStage<AssistantTurnResult>({
-        planApprovalId: options.planApprovalId,
-        resolve: (id) => this.planApproval.resolvePendingPlanApproval(sessionId, id, options.planDecision, options.planEdits, goalThreadId),
-      })
-    },
-    plan_mode: async (ctx) => {
-      const { sessionId, transcriptKey, userMessage, accumulateUsage, goalThreadId } = ctx
-      // P1 of the internal plan — the exclusive plan-mode session-state
-      // switch: while active, every message (short of an explicit cancel phrase, handled inside
-      // PlanDraftingService itself) is routed here instead of TurnInterpreter's normal
-      // classify/tool-loop pipeline below, and no tool loop of any kind runs for this turn (INV-30).
-      // No production caller ever sets this today (see PersonalAssistant.enterPlanMode's doc
-      // comment) — inert by construction until P3 wires an automatic trigger.
-      const drafted = await routeActivePlanMode({
-        session: this.session.asPort(), sessionId, threadId: goalThreadId,
-        // No seed: this is a resumed/manual drafting turn, not a fresh auto-triggered one.
-        draft: () => this.planDrafting.draftTurn(sessionId, transcriptKey, userMessage, accumulateUsage, undefined, goalThreadId),
-      })
-      if (drafted) return finishTurn(drafted)
-      return proceedTurn()
-    },
+      },
+    }),
     prepare: async (ctx) => {
       const { sessionId, userMessage, accumulateUsage } = ctx
-      // Aielia Write: read this message for chat-held state (comments, decisions, corrections) before the prompt is built. Inert without a port.
-      const writerBlock = this.writerChat ? await processWriterMessage({ message: userMessage, port: this.writerChat }, this.llmClient, this.model, accumulateUsage) : ''
-
-      const transcript = await this.session.loadAndCompactTranscript(
-        sessionId,
-        semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,
-        episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, older, accumulateUsage) : undefined,
-      )
-      const { facts, factsBlock, knownFactKeys } = await this.memoryService.loadFacts(sessionId)
-      const { remindersBlock } = await this.memoryService.loadActiveReminders()
-      const recallBlock = await recallPointerBlock(this.agentLoop.digestReader)
-      // What memory is doing right now, stated outright: without it the model guessed from earlier turns of the conversation and, after
-      // `/memory on`, kept telling the person memory was off (and that nothing would be kept).
-      const memoryStateBlock = (await this.memoryService.isMemoryOff())
-        ? '\n\n[Memory state, set by the user: memory writes are OFF from now on. What the user says from this message on is not saved and will not be remembered after this conversation, so do not say it was or will be. Facts saved earlier (including earlier in this conversation, while memory was on) stay saved and readable: do not withdraw or contradict what you said about those before.]'
-        : '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]'
-      // The single insertion point for advisor instruction fragments (tool-use slot, only when a tool loop runs); empty slot = byte-identical prompt.
-      const systemPrompt = withInstructionFragments(`${SYSTEM_PROMPT}${factsBlock}${recallBlock}${remindersBlock}${memoryStateBlock}${writerBlock}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use')
-      ctx.transcript = transcript
-      ctx.facts = facts
-      ctx.knownFactKeys = knownFactKeys
-      ctx.recallBlock = recallBlock
-      ctx.systemPrompt = systemPrompt
+      const prepared = await runPrepareStage({
+        // Aielia Write: read this message for chat-held state (comments, decisions, corrections) before the prompt is built. Inert without a port.
+        writerBlock: async () => (this.writerChat ? await processWriterMessage({ message: userMessage, port: this.writerChat }, this.llmClient, this.model, accumulateUsage) : ''),
+        loadTranscript: () => this.session.loadAndCompactTranscript(
+          sessionId,
+          semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,
+          episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, older, accumulateUsage) : undefined,
+        ),
+        loadFacts: () => this.memoryService.loadFacts(sessionId),
+        remindersBlock: async () => (await this.memoryService.loadActiveReminders()).remindersBlock,
+        recallBlock: () => recallPointerBlock(this.agentLoop.digestReader),
+        memoryOff: () => this.memoryService.isMemoryOff(),
+        // What memory is doing right now, stated outright: without it the model guessed from earlier turns of the conversation and, after
+        // `/memory on`, kept telling the person memory was off (and that nothing would be kept).
+        memoryState: {
+          off: '\n\n[Memory state, set by the user: memory writes are OFF from now on. What the user says from this message on is not saved and will not be remembered after this conversation, so do not say it was or will be. Facts saved earlier (including earlier in this conversation, while memory was on) stay saved and readable: do not withdraw or contradict what you said about those before.]',
+          on: '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]',
+        },
+        // The single insertion point for advisor instruction fragments (tool-use slot, only when a tool loop runs); empty slot = byte-identical prompt.
+        compose: (b) => withInstructionFragments(`${SYSTEM_PROMPT}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use'),
+      })
+      ctx.transcript = prepared.transcript
+      ctx.facts = prepared.facts
+      ctx.knownFactKeys = prepared.knownFactKeys
+      ctx.recallBlock = prepared.recallBlock
+      ctx.systemPrompt = prepared.systemPrompt
       return proceedTurn()
     },
     classify: async (ctx) => {
@@ -1476,74 +1456,34 @@ export class PersonalAssistant {
     },
     standing_rules: async (ctx) => {
       const { sessionId, classification, planForCancelCheck } = ctx
-      let systemPrompt = ctx.systemPrompt
-      // Opt-in layers obey the layer policy (adaptive mode only; otherwise undefined and each layer's own flag decides).
-      const optInPlan = resolveOptInPlan(this.layerPolicyMode, classification)
-      this.agentLoop.optInPlan = optInPlan
-      // A constraint the user states governs the rest of the session, not just this turn: remember it (even on a trivial
-      // turn that never reaches the harness) so later turns are checked against it. `/new` clears it with the session.
-      // A message can also lift one ("tabs are fine now") — those go first, so a rule restated in the same message survives.
-      if (semanticConstraintCheckEnabled()) {
+      const rules = await runStandingRulesStage<TurnIntentClassification, PlanRecord, ReturnType<typeof resolveOptInPlan>>({
+        classification,
+        plan: planForCancelCheck,
+        // Opt-in layers obey the layer policy (adaptive mode only; otherwise undefined and each layer's own flag decides).
+        resolveOptIn: (c) => resolveOptInPlan(this.layerPolicyMode, c),
+        setOptIn: (optInPlan) => { this.agentLoop.optInPlan = optInPlan },
+        // A constraint the user states governs the rest of the session, not just this turn: remember it (even on a trivial turn that never reaches
+        // the harness) so later turns are checked against it. `/new` clears it with the session. A message can also lift one ("tabs are fine now") —
+        // those go first, so a rule restated in the same message survives.
+        constraintsOn: semanticConstraintCheckEnabled(),
         // Tell the model the rules in force, this message's included: a quick turn is never checked against them afterwards, and the reply that
         // confirmed "keep every reply to two sentences" was itself three (it was written before the rule was recorded).
-        const inForce = await applyStandingConstraints(this.session.asPort(), sessionId, classification)
-        systemPrompt += listBlock({ lead: '\n\n[Standing instructions from the user for this conversation — follow them in this reply too, including a reply that just acknowledges them:\n', items: inForce, tail: ']' })
-      }
-
-      // A message that only asks about the active plan is answered from the plan's recorded state; the
-      // plan is not handed to the harness, so asking where it stands can never re-run (or strand) its tasks.
-      const planQuestionPlan = shouldRoutePlanQuestion({ mode: planQuestionRoutingMode(), plan: planForCancelCheck, isPlanQuestion: classification.isPlanQuestion }) ? planForCancelCheck : null
-      if (planQuestionPlan) systemPrompt += renderPlanStateBlock(planQuestionPlan)
-      // A stuck plan is resumed only by a message that says to carry it on. Anything else is answered on its own terms, the
-      // plan is kept out of the harness (so the failed step is not silently retried), and the reply asks whether to retry it.
-      const setAsidePlan = !planQuestionPlan && shouldSetAsideStuckPlan({ enabled: stuckPlanResumeEnabled(), plan: planForCancelCheck, isPlanQuestion: classification.isPlanQuestion, continuesPlan: classification.continuesPlan }) ? planForCancelCheck : null
-      if (setAsidePlan) systemPrompt += renderStuckPlanNudge(setAsidePlan)
-      ctx.systemPrompt = systemPrompt
-      ctx.optInPlan = optInPlan
-      ctx.planQuestionPlan = planQuestionPlan
-      ctx.setAsidePlan = setAsidePlan
-      return proceedTurn()
-    },
-    plan_gate: async (ctx) => {
-      const { sessionId, transcriptKey, userMessage, accumulateUsage, goalThreadId, classification, planForCancelCheck } = ctx
-
-      // P3 of the internal plan — the generalized, judgment-based auto-entry
-      // into plan mode's exclusive drafting loop (P1/P2), replacing the old direct-to-active
-      // template-match path (TurnInterpreter.resolveTasks used to build and immediately activate a
-      // PlanRecord the instant a template matched, with no approval step at all). A template match
-      // still seeds the draft with that template's own skeleton (today's behavior, reused — see
-      // PlanDraftingService.draftTurn/seedFromTemplate), and a request with no template match but a
-      // genuine multi-step shape (classification.needsMultiStepPlan — includes a code-implementation
-      // request per Section 5b-6) seeds a from-scratch draft, grounded via a bounded
-      // read_file/list_directory walk. Checked here (before the tool loop / draftReply generation
-      // below ever runs) rather than inside resolveTasks, so drafting stays genuinely exclusive
-      // (INV-30) instead of running a wasted ordinary turn alongside it. Nothing runs until the user
-      // explicitly approves the finished draft (P2) — auto-entry is safe specifically because that
-      // approval gate is mandatory and never risk-tiered. `planForCancelCheck` null is required
-      // defensively even though `classification.matchedPlanTemplate`/`needsMultiStepPlan` are already
-      // gated to false whenever a plan is active (turn-intent-classifier.ts) — belt and suspenders
-      // against ever entering drafting on top of an already-running plan.
-      // P11 — 'legacy' (the default) keeps this auto-trigger off: a plan-shaped classification
-      // just falls through to resolveTasks below, which already treats matchedPlanTemplate/
-      // needsMultiStepPlan as a pure observability trace once plan mode is bypassed (see its own
-      // doc comment) rather than building/activating a PlanRecord — this is the one production
-      // call site that ever calls enterPlanMode, so gating it here makes the entire P1-P8/P10
-      // apparatus downstream stay dormant for real traffic without needing a flag check anywhere
-      // else (manual/test-only enterPlanMode calls are deliberately left ungated — see
-      // plan-mode-flag.ts's doc comment).
-      const drafted = await routePlanAutoEntry({
-        enabled: this.planMode === 'gated',
-        planActive: !!planForCancelCheck,
-        planShaped: classification.matchedPlanTemplate !== null || classification.needsMultiStepPlan === true,
-        session: this.session.asPort(), sessionId, threadId: goalThreadId,
-        onEntered: () => this.onTrace?.({ kind: 'plan_classified', isCandidate: true, matchedTemplate: classification.matchedPlanTemplate }),
-        draft: () => this.planDrafting.draftTurn(
-          sessionId, transcriptKey, userMessage, accumulateUsage,
-          { templateName: classification.matchedPlanTemplate, grounded: classification.matchedPlanTemplate === null },
-          goalThreadId,
-        ),
+        applyConstraints: (c) => applyStandingConstraints(this.session.asPort(), sessionId, c),
+        constraintsLead: '\n\n[Standing instructions from the user for this conversation — follow them in this reply too, including a reply that just acknowledges them:\n',
+        constraintsTail: ']',
+        // A message that only asks about the active plan is answered from the plan's recorded state; the plan is not handed to the harness, so asking
+        // where it stands can never re-run (or strand) its tasks.
+        isPlanQuestionRouted: (plan, c) => shouldRoutePlanQuestion({ mode: planQuestionRoutingMode(), plan, isPlanQuestion: c.isPlanQuestion }),
+        planStateBlock: renderPlanStateBlock,
+        // A stuck plan is resumed only by a message that says to carry it on. Anything else is answered on its own terms, the plan is kept out of the
+        // harness (so the failed step is not silently retried), and the reply asks whether to retry it.
+        shouldSetAside: (plan, c) => shouldSetAsideStuckPlan({ enabled: stuckPlanResumeEnabled(), plan, isPlanQuestion: c.isPlanQuestion, continuesPlan: c.continuesPlan }),
+        stuckPlanNudge: renderStuckPlanNudge,
       })
-      if (drafted) return finishTurn(drafted)
+      ctx.systemPrompt += rules.promptAddition
+      ctx.optInPlan = rules.optInPlan
+      ctx.planQuestionPlan = rules.planQuestionPlan
+      ctx.setAsidePlan = rules.setAsidePlan
       return proceedTurn()
     },
     draft: async (ctx) => {
@@ -1633,7 +1573,7 @@ export class PersonalAssistant {
             return reply
           },
         },
-        pauseResult: (loopResult) => this.buildToolLoopPauseResult(sessionId, transcriptKey, userMessage, loopResult, classification, undefined, undefined, { onToken: options.onToken, onToolStep: options.onToolStep }),
+        pauseResult: (loopResult) => this.loopPause.buildPauseResult(sessionId, transcriptKey, userMessage, loopResult, classification, undefined, undefined, { onToken: options.onToken, onToolStep: options.onToolStep }),
       })
       if (drafted.done) return finishTurn(drafted.result)
       ctx.askModeEnabled = askModeEnabled
@@ -1789,7 +1729,7 @@ export class PersonalAssistant {
           await this.responseService.syncGoalThread(sessionId, goalThreadId, initialTasks, accumulateUsage)
           // P10: activePlan/err.currentTaskId give buildToolLoopPauseResult what it needs for the INV-36 trust check — this is the only call
           // site with a real answer for "which task was RUNNING".
-          return () => this.buildToolLoopPauseResult(sessionId, transcriptKey, userMessage, err.result, classification, activePlan, err.currentTaskId, { onToken: options.onToken, onToolStep: options.onToolStep })
+          return () => this.loopPause.buildPauseResult(sessionId, transcriptKey, userMessage, err.result, classification, activePlan, err.currentTaskId, { onToken: options.onToken, onToolStep: options.onToolStep })
         },
         // R4: whatever the steering channel never got around to classifying this turn goes back onto the caller's own channel, never dropped.
         cleanup: () => returnUnconsumedSteering(steeringAdapter, options.steeringChannel),
@@ -1797,73 +1737,5 @@ export class PersonalAssistant {
       return finishTurn(result)
     },
     }
-  }
-
-
-  /** What ActionApprovalService needs to continue a paused tool loop after an approval: the live callbacks, and how a further pause becomes a turn result. */
-  private loopResumeOptions(
-    sessionId: string,
-    transcriptKey: string,
-    userMessage: string,
-    live: { onToken?: (token: string) => void; onToolStep?: (step: AssistantToolStep) => void },
-    activePlan?: PlanRecord | null,
-    currentTaskId?: string,
-  ): ResumeOptions {
-    return {
-      onToken: live.onToken,
-      onToolStep: live.onToolStep,
-      handleLoopPause: (result) =>
-        this.buildToolLoopPauseResult(sessionId, transcriptKey, userMessage, result, { riskLevel: 'HIGH' }, activePlan, currentTaskId, { ...live, resumed: true }),
-    }
-  }
-
-  /**
-   * Shared by the flag-OFF flat/batch tool loop's own needs_approval/escalated ToolLoopResult and
-   * the flag-ON harness-driven proposer's equivalent OneLoopPause (R3 of
-   * the internal plan, see runTurn's two call sites) — "the model wants
-   * to write/run/send something" or "the tool loop gave up" means the same thing to the caller
-   * regardless of which loop discovered it.
-   */
-  private async buildToolLoopPauseResult(
-    sessionId: string,
-    transcriptKey: string,
-    userMessage: string,
-    loopResult: Extract<ToolLoopResult, { kind: 'needs_approval' | 'escalated' }>,
-    classification: Pick<TurnIntentClassification, 'riskLevel'>,
-    // P10: only ever supplied by the flag-ON OneLoopPause catch below, which is the only call
-    // site with a real "which plan task was RUNNING" answer — the flag-OFF flat/batch loop calls
-    // this before any plan task has been selected at all (see runTurn's own call site), so trust
-    // mode structurally never applies there (currentTaskId stays undefined, INV-36's match always
-    // fails). activePlan defaults to undefined/null rather than being required so that call site
-    // doesn't need to thread through a value it doesn't have.
-    activePlan?: PlanRecord | null,
-    currentTaskId?: string,
-    live: { onToken?: (token: string) => void; onToolStep?: (step: AssistantToolStep) => void; resumed?: boolean } = {},
-  ): Promise<AssistantTurnResult> {
-    // Shared `turn_stages` part: a staged action waits for approval (applied at once under the skip switch, or for the running step of a
-    // trust-approved plan — INV-36, plan mode's P10), or the loop gave up and the turn is escalated. A pause reached again while resuming an
-    // earlier one belongs to a turn whose user message the first pause already recorded.
-    const approveNow = (pendingActionId: string): Promise<AssistantTurnResult> =>
-      this.actionApproval.resolvePendingAction(sessionId, transcriptKey, pendingActionId, true, userMessage, this.loopResumeOptions(sessionId, transcriptKey, userMessage, live, activePlan, currentTaskId))
-    return resolveLoopStop<AssistantTurnResult>(loopResult, {
-      resumed: live.resumed === true,
-      appendUserMessage: () => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage }),
-      trace: (event) => this.onTrace?.(event),
-      approvalRequested: (content) => this.onDebugLog?.({ kind: 'approval_request', sessionId, content }),
-      skipPermissions: this.dangerouslySkipPermissions,
-      trust: { plan: activePlan, currentTaskId },
-      approve: approveNow,
-      needsApproval: (stop) => ({
-        status: 'needs_approval',
-        reply: null,
-        reason: stop.reason,
-        // A write_file/run_shell_command call is consequential regardless of what the classifier made of the message text — this is a
-        // tool-call-level gate, not the message-level one.
-        riskLevel: 'HIGH',
-        pendingActionId: stop.pendingActionId,
-        pendingActionKind: stop.pendingActionKind,
-      }),
-      escalated: (stop) => ({ status: 'escalated', reply: null, reason: stop.reason, riskLevel: classification.riskLevel }),
-    })
   }
 }

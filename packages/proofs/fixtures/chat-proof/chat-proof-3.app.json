@@ -612,7 +612,8 @@
           "summarizer": "model",
           "flush": true,
           "action_record": {
-            "marker": "[Recorded by the system, not part of the reply"
+            "marker": "[Recorded by the system, not part of the reply",
+            "notice": "[Note from the system: the reply listed actions as \"recorded by the system\", but the system recorded no such action this turn, so the list was removed.]"
           }
         },
         "review": true
