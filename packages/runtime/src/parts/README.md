@@ -403,6 +403,18 @@ A proposal is `{ id, span: { start, end, quote }, replacement, state }` plus wha
 
 The pure rules of a user-facts memory (layer 1 of `parts.fact_memory`), with no clock, ids or storage of their own. `admitCandidate(candidate, gateOn)` is the write gate: with it off the candidate passes unchanged; on, a model-inferred (or non-user-origin) candidate with no complete judgement fails closed to `session`, a secret is replaced by the model's secret-free text or dropped when nothing is left, an instruction-shaped claim is `flag`ged for the pending queue, and a non-user origin never promotes. `resolveWriteRoute(mode, writer, fact)` says `durable`, `pending` or `session` from the fact's source, durable bit and confidence (modes `auto`, `staged`, `user_only`; an unknown mode is the default). `renderFactsBlock(facts, budget, { tierOf, tierPriority })` renders under a character budget by tier, then newest, and counts what did not fit. `planSupersession` says what a keyed durable write retires (same key and project) and returns the audit drafts with pre-images and the replacement. `appendAuditEntries` numbers drafts after the log and rotates it, keeping any entry newer than the consolidation watermark; `checkUndoable`, `undoGroupMembers` and `withholdForgotten` read the log. `commitDurable(port, key, next, drafts, appendAudit)` is the one way the durable list changes. Storage is the app's `FactStorePort` (`list` and `put` by key). Extraction, tiers and the classifier stay in the app. The Python twin is `adapter/harness/agent_memory`; both follow `spec/memory-core.json`.
 
+## Fact memory wiring
+
+```ts
+const wiring = new FactMemoryWiring({ repo, raw, lock, makeTransaction: (r) => new MemoryTransaction(r), clock, keys, auditKeep, eventsKeep, eventsStored: () => eventsOn() })
+const digests = new FactSessionDigests({ isMemoryOff, makeStore, write, end, queueCandidates, summaryHeader })
+```
+
+- `FactMemoryWiring.transaction(task)`: one writer at a time (the app's lock), all writes of the task land together with the audit log first (it holds the pre-images), and the events the task collected go to the extra sinks only after the commit.
+- `emitEvents` numbers events (continuing the stored log or the last number given, so sinks keep counting while the stored log is off) and keeps them in a bounded stored log when on. `appendAuditEntries` rotates the audit log but keeps every entry newer than the consolidation watermark. `getEvents` and `getAuditLog` read them.
+- `FactSessionDigests`: `writeSessionDigest` (session edge) and `flushBeforeCompaction` are fail-open (null / 0), skipped without a user message and while memory is off; the cost of their calls is in `usage`.
+- **Not here:** the fact type, the single durable commit point (the app keeps one place that writes the durable list), the flags, the model call that writes a digest.
+
 ## Fact memory digests and reviewer
 
 Layers 2 and 3 of `parts.fact_memory`. No environment variable is read; the app passes clocks, flags and its own types.
@@ -983,6 +995,21 @@ o.assemble([/* ... */, sem.contradictionChecker, sem.semanticChangeReviewer, sem
 - The part returns the entries by name, so the app keeps the order of the keys it needs.
 - **Not here:** what a check asks the model, the flags and the plan that decide the gates, the notes. No model call of its own.
 
+## Harness turn context
+
+```ts
+const plans = resolveTurnPlans({ mode, runState, resolve: (m, state, extra) => resolveEscalationPlan(m, signals, state, undefined, { ...budget, ...extra }) })
+const seed = createFactSeeder({ facts, current, text: (f) => f.text, isPriorEligible, keepCurrent, cap })
+const telemetry = createTurnTelemetry({ sink: (row, key) => store.update(key, row) })
+const { layerUse, usageFor } = createLayerUse(onUsage)
+const { notes, onNotAccomplished } = createTaskNotes()
+```
+
+- `resolveTurnPlans`: the plan from the opening state; under adaptive a failure plan (resolved as after one failure, the failure layer first in the call budget, because the layer is only asked about once a task has failed); under shadow the adaptive decision for that layer; `live()` and `reevaluate(failures)` for a plan that changes mid-turn.
+- `createFactSeeder`: the harness's `factExtractor`. First call: prior eligible facts (last `cap`, not new) then this turn's (new); later calls, this turn's only. `reviewFactStatements` is the deduplicated list a change is held against.
+- `createTurnTelemetry`: one outcome row per turn under a unique id, a shadow row when the plan has one, a feedback row against the previous turn. A sink that throws is swallowed; telemetry never affects the turn.
+- **Not here:** how a plan is resolved (the port), which facts are eligible (the tier rule), where rows go. No model call.
+
 ## Plan pacing
 
 `createPlanPacing({ tasks, executing: () => plan.executingOnPlan, ceiling: 10 })` is the harness's `shouldPause` for a durable plan.
@@ -1272,6 +1299,22 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 
 `stageProposedCalls(response, ports)` finds the calls of a model reply that must be staged for approval instead of run. `ports.tools` is the table of staging tools in lookup order (the first one proposed wins and the rest of the reply is not run); each has `configured`, `preflight` (a refusal the model sees), `execute` (a throw is a rejection the model can correct) and `describe` (id, kind, reason; a throw is an error of the turn). `adoptStaged` takes a call a backend staged itself. Returns `{ kind: 'paused', result }`, `{ kind: 'rejected', call, error }` or undefined.
 
+## Tool gate client
+
+`createToolGateClient({ port, connect })` is the tool server's side of the tool-proposal gate (the part of `@buildaharness/runtime/tool-server`). `requestToolGate(tool, input)` asks the parent whether a read-only call may run (`{ decision: 'allow' | 'deny', reason? }`); `reportToolResult(tool, input, text, ok?, notFound?)` tells it what the call returned (capped at 6000 characters); `requestToolExecution(tool, input)` asks it to run a network tool itself (text, undefined when declined or unreachable, throws the parent's error). One persistent connection, newline-delimited JSON, one round trip in flight. It fails open: no port, a connection error, an unparseable answer or silence past the timeout (3 s; 60 s for an execution) resolve to `allow` (`{ handled: false }` for an execution), and the cached connection is dropped. `port` is read at every call; `connect` returns a `net.Socket`-shaped object, so the part holds no Node import.
+
+## Tool server staging
+
+`createToolServerStager({ fs, versionTwo? }).stage(workspaceRoot, { kind, ...payload })` writes a proposal as `<root>/.pending-actions/<id>.json` in Chat's record shape (`fileStore` with `chatPendingCodec`; a version 2 record when `versionTwo()` is on) and returns `{ id }`. It never applies anything. A second proposal of the same process links the first one (`nextPendingActionId`, and `chainedFrom` on itself) so the parent surfaces both; if the first file is gone it starts its own chain. Calls are serialized. The earlier record is read, one key set and written back, so fields it does not know are kept.
+
+## Tool server reminders
+
+`createReminderFile({ readTextFile, writeFileAtomic })` keeps reminders in one `{ key: 'reminders', value: [...] }` file that two processes share. `read(file)` returns the list (empty when the file is missing); `create(file, rawText)` appends `{ id, rawText, createdAt, dueAt: null, done: false }`, serialized so two creates cannot drop each other. The atomic write (temporary file, owner-only mode, rename) is the host's.
+
+## Tool server skeleton
+
+`runGatedTool({ requestToolGate, reportToolResult }, tool, input, run)` is the common shape of a read-only tool: ask the gate (a deny returns `Denied: <reason>` as an error), run, report the outcome when `run` returns `report`, and report and return `Error: <message>` when it throws. `run` returns `{ text, isError?, report?: { ok?, notFound? } }`. `toolText`, `toolError` and `errorMessage` build the MCP result shape. `createToolFailureInjector()` is the eval harness's injected failures (`BENCHMARK_TOOL_FAILURE`), inert when unset. The tool table, descriptions and wording stay in the server; the MCP SDK still does the JSON-RPC framing.
+
 ## Environment flags
 
 `flagDefaultOn(name, env?)` is on unless the value is `0`/`false`/`off`/`no`/`disabled`; `flagDefaultOff(name, env?)` is off unless it is `1`/`true`/`on`/`yes`/`enabled`. Any other value keeps the default. `env` is a port; without one the process's own is read (empty in a browser).
@@ -1326,3 +1369,109 @@ suggestionReport(category, added, none, model); acceptedReport(category, accepte
 
 - **Rule:** categories run in the given order whatever order they were asked in; a stop is checked before each category; with `accept` the acceptance runs last, after the others.
 - **Not here:** the actions, the category names, the model instructions.
+
+## Plan task match
+
+`matchTaskCancel(message, plan, { verbs, reference, stopwords })` finds the one unfinished task a message asks to cancel or skip.
+
+- A verb pattern AND a pattern that references the plan or a step must both match; then a distinctive word of the task's id or description (4+ letters, or any non-stopword CJK token) must occur in the message. Anything else returns null and falls through to the ordinary risk gate ("cancel my travel insurance policy" never hits a step that shares the word).
+- The word lists are the app's (a pattern file per language); the part holds none. Whether the shortcut is on (a lexical mode) is checked by the caller before it.
+- `newActivePlanRecord(plan)` makes a plan that is `active` and executing at once, every task PENDING, in the stored key order. `recordRunAndSummarize(store, sessionId, plan, statuses, notes)` saves a run into the plan and returns the plan, its percent and the status block of a turn result.
+
+## Settings environment view
+
+`settingsEnvView(table, rules)` defines the settings (`defineSettings`) and derives what surfaces need from the one table.
+
+- `secretKeys`, `envKeys` (per key the CLI variable, the build variable and whether the build one is display-only), `envVarFor(surface)`, `enumChoices` (keys with a fixed set of words and no wording of their own for a bad value) and `keyHelp`.
+- `envOverridesFrom(env, surface, warn)`: only a variable that is set. The CLI counts an empty value as set; a build defines every variable, empty when unset, so there empty means unset. Warnings go to `warn` (default the console).
+- `findInvalidNumeric(config, surface, keys)`: the positive-number settings holding NaN or text, which would silently switch a ceiling off.
+
+## Layer switches
+
+`createLayerSwitches(rows, { sections, footer, listHint })`: the on/off surface for reasoning layers, over rows with one environment flag each.
+
+- `applyLayerSettings(choices, env)` writes the saved choices into `env` and is idempotent; a flag holding a value this module did not write is the operator's, wins, and the layer is returned as pinned. A pinned value reads as on unless it is an off word.
+- A row without a flag is locked; a row with `followsLayer` has no switch and is on exactly when its leader is; `requires` is reported by `layerWarnings` and the listing, never enforced.
+- `withLayerChoice` throws `LayerSettingError` for an unknown, locked or following id, so a typo never persists; `sanitizeLayerChoices` drops anything else from a saved value; `formatLayerListing` groups the rows, with the app's headings and footer.
+
+## Approval resolution
+
+`createApprovalLedger()` is the state a service keeps while resolving staged actions by id after a yes.
+
+- `exclusive(id, work)` refuses a second overlapping resolution of one id (a double click must not run a command or send an email twice) and always releases the id.
+- `record`/`appliedActions`/`appliedActionDetails` are the system's own record of what was carried out; `beginRequest(sessionId, chained)` and `chain(sessionId)` give the actions of the request now being approved, for the summary after the last one; `recordCommandOutput` keeps the last few outputs, a long one cut in the middle; `markNetworkDenied`/`networkDenied` per session.
+- Wording: `describeAppliedAction`, `declineReply`, `chainSummaryReply`, `chainedApprovalReason` (the app supplies how a diff and an email body are shown), `networkContainmentNote`, `loggedToolResult`, `batchDeclineReply`, `formatDuration`.
+- Loading and applying a record, the model call that explains a command's output and the tool loop stay in the app.
+
+## Goal thread record
+
+`newGoalThreadRecord(init)` is the record of a new goal thread for `mintConcurrentReadyThread`, `startThread` and `reconcileSteering`: the goal text as success criteria and rationale, no tasks, not executing, in the stored key order.
+
+## Tool effect classes
+
+`effectClassesOf(manifest)` is each tool's effect class by name, read from the one tool table. The harness derives the consequential tools from it; a tool missing from the table counts as consequential.
+
+## Turn driver
+
+What happens between a typed line and the text shown, for any line-based surface (a terminal REPL, a scripted run). `createTurnDriver(ports, planMarker, nonInteractiveDecline)` holds the sequencing of one turn: begin, run through `ports.runTurn`, then branch on the status. A staged action and a message-level approval go through one approval prompt (with "don't ask again" through `approvalMemory`); a whole-plan approval offers approve, edit, trust, decide later and decline; the typed clarification questions loop until submit and resume the paused turn by id; a finished turn is recorded in the session state and shown streamed or whole. `createLineDispatcher(ports)` is the line side: the quit word, a bare 1/2/3 that runs a next-step option, the slash-command lookup (own properties only), the busy flag, the steering backstop and the "queued" notice for a message that arrives during a turn.
+
+```ts
+const driver = createTurnDriver(
+  { session, wording, say, write, sanitize, askSelect, askLine, inputUnavailable, runTurn, showProgress, clearProgress,
+    showToolStep, approvalMemory, actionScope, messageScope, recordDeclinedRequest, present, price, formatNextSteps, errorText },
+  '▌ ', false)
+await driver.handleTurn('hello')
+const { dispatchOne, routeMessage } = createLineDispatcher({ commands, isQuit, endSession, say, close, handleTurn: driver.handleTurn, driver, goalGraphEnabled, steering, logQueuedMessage, enqueue })
+```
+
+The surface supplies reading and writing, the assistant call, progress drawing, the approval memory and the app's wording and presentation of a result (`wording`, `present`, `errorText`). Trace, source, plan and usage types are type parameters or ports. No `node:*`, no DOM.
+
+## Input editor
+
+The state and key handling of a multi-line input box with history, as plain functions over one `InputEditorState` (`value`, `cursor`, `history`, `historyIndex`, `pendingDraft`). `applyEditorKey(state, input, key, wrapWidth, promptActive)` gives the next state and, when Enter sent the draft, the line to send (`{ kind: 'chat' | 'prompt', line }`). Enter after a backslash makes a newline; Up and Down move between wrapped rows first and recall earlier lines only at the first or last row; while a question is asked there is no recall and the answer is not kept in history. `insertEditorText`, `pasteText` (line ends normalised) and `clearDraft` (drop the draft, keep the history) cover typing, paste and a question appearing. The layout is `text-edit-buffer`; the surface keeps the one state value and draws it.
+
+```ts
+const [editor, setEditor] = useState(emptyInputEditor)
+useInput((input, key) => { const step = applyEditorKey(editor, input, key, width, asking); setEditor(step.state); if (step.submit) send(step.submit) })
+```
+
+## Memory command
+
+`runMemoryCommand(args, ports)` runs `/memory <words>`: it routes them (`routeMemoryCommand`), asks the memory for what the request needs through the ports (confirm or reject a pending guess, forget a fact or the digests, the audit history and events, the archive, the on/off switch, undo, consolidation proposals) and returns the text to show. An export is the surface's to write, so that route calls `ports.exportMemory` and returns nothing. The usage lines, the "audit log still holds its text" note and the proposal listing are worded here; the formatters of the app's outcomes are passed in `ports.format`.
+
+```ts
+const text = await runMemoryCommand(['forget', '3'], { forgetFact, auditLogEnabled, format, /* ...the other reads and changes */ })
+if (text !== undefined) print(text)
+```
+
+## Chat app state
+
+The decisions of a chat screen, pure: `liveTurnReducer` (start, progress, token, tool step, end), `resolveEntry`, `removeUndoneEntries` (what an undo takes off the screen), `decideSubmit` and `splitCommand`, `settingsSaveTiming` and `mergeQueuedSettings`, `declineHandling`, `planTurnEnd` (what is released when a turn ends), `turnEntryFor` (the entry a finished turn leaves, without its id), `accumulateUsage`, `gatherHealthChecks`. The screen holds the state and draws it.
+
+```ts
+const [live, dispatch] = useReducer(liveTurnReducer<Progress, Step>, undefined, initialLiveTurn<Progress, Step>)
+dispatch({ type: 'start', stoppable: true, at: Date.now() })
+const draft = turnEntryFor(presentTurnResult(result), message, { result, toolSteps, memoryInjection, defaultEscalationReason })
+setEntries((prev) => [...prev, { id: newId(), ...draft } as ChatEntry])
+```
+
+## Memory panel actions
+
+`loadMemoryPanelData(port, sessionId)` loads the panel's reads together; `memoryPanelActions(port, sessionId)` gives one function per panel action (confirm, reject, forget, undo, restore, export, consolidate, switch saving or mode) that calls the port and returns the line to show; `loadDiagnosticsData` loads the diagnostics section. The port is any object with the assistant's memory methods.
+
+```ts
+const actions = memoryPanelActions(assistant, () => sessionId)
+setMessage(await actions.forget('2', true))
+```
+
+## Write job wording
+
+The sentences and small decisions around a Write job: `jobEndLines`, `spendDelta`, `attachUsageToLastReply`, `modelConversation`, `chatWorkKind`, and the wording of a draft, edit, suggestion, style summary, verification, check, publish and file notices. The app's own wording of a section change is passed in.
+
+## Settings form
+
+`settingsFormReducer` holds the edited copy, the message above Save, the saving flag and the folder picked; `submitSettingsForm` is a Save click (prepare the patch, show the message or send it while saving); `layerGroupViews` turns the layer list into rows; `positiveNumberOrUndefined` and `positiveIntegerOrUndefined` read number fields.
+
+## Panel views
+
+Rows and labels of the small panels: the memory panel (`MEMORY_MODE_OPTIONS`, `pendingFactRow`, `historyRows`, `digestLine`), the goals panel (`taskSummaryText`, `threadBadge`, `goalsPanelState`), search hits (`roleLabel`, `hitAriaLabel`) and the plan graph export (`planExportMeta`, `isViewerReady`).

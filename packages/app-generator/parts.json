@@ -2906,6 +2906,219 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.approval_resolution",
+      "description": "What an app keeps while it resolves staged actions by id after a yes in the conversation: a guard that refuses a second overlapping resolution of one id, the record of what was carried out (so a reply claiming an action can be checked against it), where the request now being approved began, the output of recent commands (a long one cut in the middle), the sessions where network containment refused a command, and the wording of a decline, a chain summary, the prompt for the next action of a chain, the containment note and a batch decline.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createApprovalLedger",
+          "describeAppliedAction",
+          "formatDuration",
+          "networkContainmentNote",
+          "declineReply",
+          "chainSummaryReply",
+          "loggedToolResult",
+          "chainedApprovalReason",
+          "batchDeclineReply"
+        ],
+        "types": [
+          "AppliedActionFields",
+          "ChainedAction",
+          "ApprovalLedgerOptions",
+          "ApprovalLedger"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createApprovalLedger",
+          "description": "The state of the resolution of one service.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "`recentCommands` (6), `outputCap` (8000) and `keep` (4000).",
+              "required": false,
+              "type": "ApprovalLedgerOptions"
+            }
+          ],
+          "returns": "ApprovalLedger"
+        },
+        {
+          "export": "createApprovalLedger",
+          "method": "exclusive",
+          "description": "Run the work unless this id is already being resolved (then throw); the id is released however the work ends.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "work",
+              "description": "The function to run.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "createApprovalLedger",
+          "method": "record",
+          "description": "Record an applied action's clause and detail.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clause": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "clause"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "createApprovalLedger",
+          "method": "beginRequest",
+          "description": "The first action of a request starts a chain; a chained action leaves the start where it is.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "chained": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sessionId",
+              "chained"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "describeAppliedAction",
+          "description": "One short clause for an applied write, command or email; undefined for another kind.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "applied": {}
+            },
+            "required": [
+              "applied"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "declineReply",
+          "description": "The reply to a declined action; a later action of a request does not claim nothing was run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "afterEarlierAction": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "afterEarlierAction"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "chainedApprovalReason",
+          "description": "The prompt for the next action of a chain led by what the previous one did; undefined for a kind never chained.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "previousOutcome": {
+                "type": "string"
+              },
+              "next": {}
+            },
+            "required": [
+              "previousOutcome",
+              "next"
+            ]
+          },
+          "code": [
+            {
+              "name": "show",
+              "description": "`writeDiff(path)` and `emailBody(body)`: how the app shows them.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "networkContainmentNote",
+          "description": "The note added to a command's output when no host is allowed and the command looks like a network request.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "exclusive throws when the id is already being resolved; nothing else throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "Loading, applying and discarding a staged record, the model call that explains a command's output and the tool loop that continues are the app's. The guard lives in one process. No model call. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Approval resolution"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "client",
@@ -4887,6 +5100,182 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Change log and undo"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.chat_app_state",
+      "description": "The state decisions of a chat screen: the live turn as a reducer (start, progress, token, tool step, end), which entries an undo removes, how an approval or plan card is marked resolved, what a typed message does (ignore, ask for setup, steer a running turn, send), whether a saved setting waits for the running turn, what a declined request does, what to release when a turn ends, the entry a finished turn leaves (reply, stop marker, cards, escalation), the usage total and the order of the health checks.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "accumulateUsage",
+          "initialLiveTurn",
+          "liveTurnReducer",
+          "resolveEntry",
+          "removeUndoneEntries",
+          "restoredEntries",
+          "decideSubmit",
+          "splitCommand",
+          "settingsSaveTiming",
+          "mergeQueuedSettings",
+          "declineHandling",
+          "enqueueMessage",
+          "planTurnEnd",
+          "retryFields",
+          "turnEntryFor",
+          "isReplyEntry",
+          "gatherHealthChecks"
+        ],
+        "types": [
+          "LiveTurnState",
+          "LiveTurnAction",
+          "SubmitDecision",
+          "TurnEndPlan",
+          "ShownTurnLike",
+          "ReplyResultFields",
+          "TurnEntryDraft"
+        ]
+      },
+      "operations": [
+        {
+          "export": "decideSubmit",
+          "description": "What a typed message does once it is known not to be a command: need_setup, ignore, queue (steering a running turn) or send.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "keyMissing": {
+                "type": "boolean"
+              },
+              "busy": {
+                "type": "boolean"
+              },
+              "steeringEnabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "message",
+              "keyMissing",
+              "busy",
+              "steeringEnabled"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "splitCommand",
+          "description": "The command word and the arguments of a message that starts with a slash word.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "command",
+              "args"
+            ]
+          }
+        },
+        {
+          "export": "declineHandling",
+          "description": "What a declined request does: resume (a staged action must be discarded), defer_record (a message gate, a turn is running) or record.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "pendingActionId": {
+                "type": "string"
+              },
+              "turnRunning": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "turnRunning"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "liveTurnReducer",
+          "description": "The next live-turn state for one action.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "state",
+              "description": "The current state.",
+              "required": true,
+              "type": "LiveTurnState"
+            },
+            {
+              "name": "action",
+              "description": "The action.",
+              "required": true,
+              "type": "LiveTurnAction"
+            }
+          ],
+          "output": {},
+          "returns": "LiveTurnState"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The entry and card types, the composer and the timers are the surface's; `turnEntryFor` returns the fields of an entry without its id.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Chat app state"
       }
     },
     {
@@ -11241,6 +11630,57 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the app's fact lists, audit log and event log, through its store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.fact_memory_wiring",
+      "description": "The plumbing around a fact-memory service. Transactions: one writer at a time, all writes of an operation land together with the audit log first, events handed to extra sinks only after the commit and only for changes that were stored. Events: numbered (continuing the stored log or the last number handed out, so sinks keep counting when the stored log is off) and kept in a bounded stored log when on. Audit log: appended with consecutive numbers and rotated, keeping every entry newer than the consolidation watermark (read only when the log is long enough to rotate). Readers of both logs. Session-edge digests: one bounded fail-open call at a session end and one before a compaction (a compaction's own summary message is not read again), skipped without a user message and when memory is off, the cost of those calls counted.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "FactEventTransaction",
+          "FactMemoryWiring",
+          "FactSessionDigests"
+        ],
+        "types": [
+          "FactWiringPorts",
+          "SessionDigestPorts",
+          "DigestWritingResult",
+          "DigestUsage"
+        ]
+      },
+      "operations": [],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A sink that throws is ignored; a digest or flush that fails gives null or 0. A transaction rethrows what its task or the store throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "The classes are built with `new` (they are not functions, so they have no operation here). The app supplies the store, the write lock, the transaction class, the clock, the keys, the flags and the model call that writes a digest; it keeps its fact type and the single durable commit point (the one place that writes the durable list, pinned by a structural test). No model call of its own: the digest call is the port. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Fact memory wiring"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "store",
@@ -13513,6 +13953,65 @@
       },
       "docs": {
         "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.goal_thread_record",
+      "description": "The record of a new goal thread for the goal tree to mint: the goal text as success criteria and rationale, no tasks, not executing, in the stored key order. An app whose thread has more required fields spreads it and adds them.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "newGoalThreadRecord"
+        ],
+        "types": [
+          "NewGoalThreadRecord"
+        ]
+      },
+      "operations": [
+        {
+          "export": "newGoalThreadRecord",
+          "description": "The thread record for what the goal tree knows of a new thread.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "init": {}
+            },
+            "required": [
+              "init"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "NewGoalThreadRecord"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The thread's stored shape beyond these fields and its validation are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Goal thread record"
       }
     },
     {
@@ -18726,6 +19225,167 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the telemetry rows the sink writes"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.harness_turn_context",
+      "description": "What one harness turn needs around its options. Escalation plans: resolved once from the opening state, the failure-matcher layer judged as it stands after one failure and first in the call budget (adaptive), the adaptive decision recorded next to a shadow run, a live plan re-resolved with fresh failure counts. Fact seeding: prior eligible facts re-seeded once (the last N, not new), then only this turn's facts (new), plus the deduplicated list a change is held against. Telemetry: one outcome row per turn under a unique id, a shadow row, a feedback row against the previous turn, never throwing. Per-layer model-use counting and the notes of tasks the completion check refused.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "resolveTurnPlans",
+          "createFactSeeder",
+          "reviewFactStatements",
+          "createTurnTelemetry",
+          "createLayerUse",
+          "createTaskNotes"
+        ],
+        "types": [
+          "ResolvePlan",
+          "TurnPlansOptions",
+          "TurnPlans",
+          "FactSeedOptions",
+          "TelemetrySink",
+          "TurnTelemetryOptions",
+          "MeasuredUse",
+          "TurnTelemetry"
+        ]
+      },
+      "operations": [
+        {
+          "export": "resolveTurnPlans",
+          "description": "The plan, the failure plan, the shadow decision and the live plan of a turn, from a resolver the app binds to its signals.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "`mode`, `runState`, `resolve(mode, state, extra?)`, optional `failureLayer`.",
+              "required": true,
+              "type": "TurnPlansOptions"
+            }
+          ],
+          "returns": "TurnPlans"
+        },
+        {
+          "export": "createFactSeeder",
+          "description": "The harness fact extractor: prior eligible facts once, then this turn's facts on every call.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "`facts`, `current`, `text`, `isPriorEligible`, optional `keepCurrent`, `cap`.",
+              "required": true,
+              "type": "FactSeedOptions"
+            }
+          ]
+        },
+        {
+          "export": "reviewFactStatements",
+          "description": "The earlier eligible facts as statements, the last N, each once.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "facts",
+              "description": "The stored facts.",
+              "required": true
+            },
+            {
+              "name": "isEligible",
+              "description": "The app's tier rule.",
+              "required": true
+            },
+            {
+              "name": "text",
+              "description": "The statement of a fact.",
+              "required": true
+            },
+            {
+              "name": "cap",
+              "description": "How many are kept.",
+              "required": true
+            }
+          ]
+        },
+        {
+          "export": "createTurnTelemetry",
+          "description": "Records the outcome row of a finished turn (and the shadow row), and a feedback row against the previous turn, to a sink; a throwing sink is swallowed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "`sink(row, key)`, optional `changedLayers`.",
+              "required": true,
+              "type": "TurnTelemetryOptions"
+            }
+          ],
+          "returns": "TurnTelemetry"
+        },
+        {
+          "export": "createLayerUse",
+          "description": "Counts the calls and tokens of each layer's hook and passes the usage on.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "onUsage",
+              "description": "The turn's usage callback.",
+              "required": true
+            }
+          ]
+        },
+        {
+          "export": "createTaskNotes",
+          "description": "The reasons the completion check gave for each refused task, and the harness hook that fills them.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": []
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws on its own; a sink that throws is swallowed.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "How a plan is resolved, which facts are eligible and where rows are stored are the app's: they are passed in. It adds no model call. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Harness turn context"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "none",
         "network": [],
         "storage": []
@@ -18784,6 +19444,174 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Id migration"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.input_editor",
+      "description": "The state and key handling of a multi-line input box with history: one state value (draft, cursor, sent lines, recall position, the draft kept while recalling), and `applyKey` giving the next state and, when Enter sent the draft, the line to send. Enter after a backslash makes a newline; Up and Down move between wrapped rows first and recall earlier lines only at the first or last row; while a question is asked there is no recall and the answer is not kept. Typing, paste (line ends normalised) and dropping the draft when a question appears or goes away.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "emptyInputEditor",
+          "clearDraft",
+          "insertEditorText",
+          "pasteText",
+          "applyEditorKey"
+        ],
+        "types": [
+          "InputEditorState",
+          "EditorKey",
+          "EditorSubmit",
+          "EditorStep"
+        ]
+      },
+      "operations": [
+        {
+          "export": "emptyInputEditor",
+          "description": "An empty draft with no history.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {},
+          "returns": "InputEditorState"
+        },
+        {
+          "export": "clearDraft",
+          "description": "The draft dropped with the history kept.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "state",
+              "description": "The editor state.",
+              "required": true,
+              "type": "InputEditorState"
+            }
+          ],
+          "output": {},
+          "returns": "InputEditorState"
+        },
+        {
+          "export": "insertEditorText",
+          "description": "Text inserted at the cursor.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "state",
+              "description": "The editor state.",
+              "required": true,
+              "type": "InputEditorState"
+            }
+          ],
+          "output": {},
+          "returns": "InputEditorState"
+        },
+        {
+          "export": "pasteText",
+          "description": "Pasted text inserted at the cursor, line ends normalised to a newline.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "state",
+              "description": "The editor state.",
+              "required": true,
+              "type": "InputEditorState"
+            }
+          ],
+          "output": {},
+          "returns": "InputEditorState"
+        },
+        {
+          "export": "applyEditorKey",
+          "description": "One key press: the next state and the line sent, if Enter sent one.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string"
+              },
+              "wrapWidth": {
+                "type": "number"
+              },
+              "promptActive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "input",
+              "wrapWidth",
+              "promptActive"
+            ]
+          },
+          "code": [
+            {
+              "name": "state",
+              "description": "The editor state.",
+              "required": true,
+              "type": "InputEditorState"
+            },
+            {
+              "name": "key",
+              "description": "The key (arrows, home, end, backspace, delete, return, modifiers).",
+              "required": true,
+              "type": "EditorKey"
+            }
+          ],
+          "output": {},
+          "returns": "EditorStep"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Every key gives a next state; an ignored key gives the same state.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The surface keeps the state value, draws the box and calls its send callbacks. Layout is `text_edit_buffer`.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Input editor"
       }
     },
     {
@@ -20848,6 +21676,261 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Layer policy"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the environment object it is given (the layers' own flags)"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.layer_switches",
+      "description": "The user-facing on/off surface for a set of reasoning layers (or checks), over rows of data with one environment flag each: the saved choices are written into the environment the layers already read, an operator's own value wins and shows as pinned, a layer without a flag is locked, a follower is on exactly when its leader is, and a layer whose requirement is off is reported, not changed. Also the change of one choice (refusing an unknown, locked or following id), the cleaning of a saved value and the grouped listing.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createLayerSwitches",
+          "LayerSettingError"
+        ],
+        "types": [
+          "LayerRowBase",
+          "LayerChoices",
+          "AppliedLayers",
+          "LayerSwitchesOptions",
+          "LayerSwitches"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createLayerSwitches",
+          "description": "The switches of a row table.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "rows",
+              "description": "One row per layer: id, group, flag, defaultOn, summary, cost, evidence, caution, followsLayer, requires.",
+              "required": true,
+              "type": "LayerRowBase"
+            },
+            {
+              "name": "options",
+              "description": "`sections` (the groups in order with their headings), `footer` (lines after the groups) and `listHint` (what an unknown id points to).",
+              "required": true,
+              "type": "LayerSwitchesOptions"
+            }
+          ],
+          "returns": "LayerSwitches"
+        },
+        {
+          "export": "createLayerSwitches",
+          "method": "applyLayerSettings",
+          "description": "Make an environment reflect the choices; idempotent; returns the ids pinned by a value set elsewhere.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "object",
+                "properties": {}
+              },
+              "env": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "env"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "pinned": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        {
+          "export": "createLayerSwitches",
+          "method": "effectiveState",
+          "description": "What a layer does now: the saved choice, else its default; a pinned layer reports its environment value.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "choices": {
+                "type": "object",
+                "properties": {}
+              },
+              "pinned": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "id",
+              "env"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "createLayerSwitches",
+          "method": "withLayerChoice",
+          "description": "The choices after setting (or, with undefined, clearing) one layer; throws LayerSettingError for an unknown, locked or following id.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "object",
+                "properties": {}
+              },
+              "id": {
+                "type": "string"
+              },
+              "on": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "createLayerSwitches",
+          "method": "sanitizeLayerChoices",
+          "description": "Only the known, toggleable layers with a boolean.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "raw": {}
+            },
+            "required": [
+              "raw"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "createLayerSwitches",
+          "method": "layerWarnings",
+          "description": "One line per layer that is on but does nothing because a layer it needs is off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "object",
+                "properties": {}
+              },
+              "pinned": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "env"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "export": "createLayerSwitches",
+          "method": "formatLayerListing",
+          "description": "The grouped listing with marks (on, off, locked, follows), notes (changed, pinned), cost, evidence, needs and caution.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "choices": {
+                "type": "object",
+                "properties": {}
+              },
+              "pinned": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "env"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "withLayerChoice throws LayerSettingError for a change that is not allowed; nothing else throws.",
+        "statuses": [],
+        "throws": [
+          "LayerSettingError"
+        ]
+      },
+      "limits": "What the rows say (flags, defaults, cost and evidence wording) and what each layer does are the app's. It sits on the `features` resolution for the saved-choice-else-default rule; `requires` is reported and never enforced. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Layer switches"
       }
     },
     {
@@ -25068,6 +26151,197 @@
       "version": 1,
       "ports": [
         {
+          "name": "ports",
+          "type": "MemoryCommandPorts",
+          "description": "The app's memory and the formatters of what it returns.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "whatever the memory ports change (forget, restore, switch, undo, accept) once per command"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.memory_command",
+      "description": "The `/memory` command over ports: routes the words, asks the memory for what the request needs (confirm or reject a pending guess, forget a fact or the digests, history and events, the archive and its restore, the on/off switch, undo, consolidation proposals listed but not applied) and returns the text to show. The usage lines, the note that the audit log still holds a forgotten fact, and the proposal listing are worded here.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runMemoryCommand"
+        ],
+        "types": [
+          "MemoryCommandPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runMemoryCommand",
+          "description": "The text `/memory <words>` shows, or nothing when the surface carried out an export itself.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "args"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The memory reads and changes, the audit-log test and the formatters (MemoryCommandPorts).",
+              "required": true,
+              "type": "MemoryCommandPorts"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A missing selector is a usage line. A port that throws throws; the surface reports it.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The memory, its outcome shapes and the formatters are the app's. Writing an export file is the surface's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Memory command"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.memory_panel_actions",
+      "description": "The sequencing behind a memory panel and a diagnostics section: the reads that load together (status, summary, history, archive, proposals, digests, writers), what each panel action calls and the line it says (confirm, reject, forget, undo, restore, export, consolidate, switch saving or mode), and the diagnostics reads. Reached through a port, so any store with these methods works.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "factOutcomeMessage",
+          "memoryEnabledMessage",
+          "forgotDigestsMessage",
+          "memoryModeMessage",
+          "loadMemoryPanelData",
+          "memoryPanelActions",
+          "loadDiagnosticsData"
+        ],
+        "types": [
+          "FactOutcome",
+          "MemoryPanelReadPort",
+          "MemoryPanelDataOf",
+          "MemoryActionPort",
+          "DiagnosticsPort"
+        ]
+      },
+      "operations": [
+        {
+          "export": "forgotDigestsMessage",
+          "description": "The line after forgetting session digests.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "removed"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "memoryModeMessage",
+          "description": "The line after switching the write mode.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "memoryEnabledMessage",
+          "description": "The line after switching memory writes on or off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Failures of the port's calls pass through to the caller.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The panel, the busy flag and where an export goes are the surface's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Memory panel actions"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "fetchImpl",
           "type": "fetch",
           "description": "Transport.",
@@ -25766,6 +27040,156 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Page to article"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.panel_views",
+      "description": "The view models of the small full-screen panels: the memory panel (write-mode options, the saving button label, pending-fact notes, proposal and history rows with whether each can be undone, digest lines, which archived facts can be restored), the goals panel (visibility label, task summary, status badge, sibling label, loading or empty), search hits (role label, accessible name, no-results line) and the plan graph export (goal, time stamp, the viewer handshake).",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "MEMORY_MODE_OPTIONS",
+          "memorySavingLabel",
+          "showTidyButton",
+          "pendingFactRow",
+          "proposalLine",
+          "historyRows",
+          "canRestoreArchived",
+          "digestLine",
+          "goalVisibilityLabel",
+          "taskSummaryText",
+          "threadBadge",
+          "siblingsLabel",
+          "goalsPanelState",
+          "roleLabel",
+          "hitAriaLabel",
+          "noResultsText",
+          "planExportMeta",
+          "isViewerReady",
+          "viewerLoadErrorText"
+        ]
+      },
+      "operations": [
+        {
+          "export": "taskSummaryText",
+          "description": "The words about a goal thread's tasks: none yet, or how many are complete, failed and pending.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "complete": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              },
+              "pending": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "total",
+              "complete",
+              "failed",
+              "pending"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "roleLabel",
+          "description": "A transcript role by name: the assistant by its product name, the user as You.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "noResultsText",
+          "description": "The empty-results line of a search.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "digestLine",
+          "description": "A session digest's line: its date and one-line summary.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "createdAt": {
+                "type": "string"
+              },
+              "oneLine": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "createdAt",
+              "oneLine"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The markup, the buttons and the data loading are the panel's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Panel views"
       }
     },
     {
@@ -26589,6 +28013,163 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Plan questions"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the stored plan (recordRunAndSummarize only)"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.plan_task_match",
+      "description": "What an app's plan service needs beyond the plan store: the one task a message asks to cancel or skip (a cancel-shaped verb and an explicit reference to the plan or a step must both match, then a distinctive word of the task must occur in the message), a plan that is active and executing from the start, and a run folded into a saved plan with the status block a turn result carries. The word lists are parameters.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "matchTaskCancel",
+          "newActivePlanRecord",
+          "recordRunAndSummarize"
+        ],
+        "types": [
+          "CancelMatchTask",
+          "TaskCancelTables",
+          "TaskCancelMatch",
+          "PlanToActivate",
+          "PlanStatusSummary"
+        ]
+      },
+      "operations": [
+        {
+          "export": "matchTaskCancel",
+          "description": "The first unfinished task a message asks to cancel, or null.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "plan": {}
+            },
+            "required": [
+              "message",
+              "plan"
+            ]
+          },
+          "code": [
+            {
+              "name": "tables",
+              "description": "`verbs` and `reference` (lists of patterns that all get tried) and `stopwords` (a set of words too common to identify a task).",
+              "required": true,
+              "type": "TaskCancelTables"
+            }
+          ],
+          "output": {},
+          "returns": "TaskCancelMatch"
+        },
+        {
+          "export": "newActivePlanRecord",
+          "description": "An active, executing plan record with every task PENDING, in the stored key order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {}
+            },
+            "required": [
+              "plan"
+            ]
+          },
+          "code": [
+            {
+              "name": "now",
+              "description": "The time stamp.",
+              "required": false
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "recordRunAndSummarize",
+          "description": "Save a run's task statuses into the plan and return the updated plan, its percent and the status block.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "plan": {},
+              "taskStatuses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING",
+                        "RUNNING",
+                        "COMPLETE",
+                        "FAILED",
+                        "BLOCKED",
+                        "HUMAN_REQUIRED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status"
+                  ]
+                }
+              },
+              "taskNotes": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "sessionId",
+              "plan",
+              "taskStatuses"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The plan store of `parts.plans`.",
+              "required": true,
+              "type": "PlanStore"
+            }
+          ],
+          "output": {},
+          "returns": "PlanStatusSummary"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "matchTaskCancel and newActivePlanRecord never throw. recordRunAndSummarize throws what the store throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The word lists, which language they are in and whether the shortcut is switched on are the app's. The match is conservative on purpose: a message with no explicit reference to the plan or a step is left to the ordinary risk gate. No model call. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Plan task match"
       }
     },
     {
@@ -33293,6 +34874,303 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.settings_env_view",
+      "description": "The views of an app's one settings table that its surfaces need: which keys are secret, which variable pins each key on the command line and in a build, the environment of one surface read into config overrides (only for variables that are set, so an absent one never shadows a saved value), the keys with a fixed set of words, the plain-words help and the check for a bad positive number. A new setting is one entry in the table.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "settingsEnvView",
+          "sharedSurface"
+        ],
+        "types": [
+          "EnvSurface",
+          "EnvKeySpec",
+          "SettingsEnvView"
+        ]
+      },
+      "operations": [
+        {
+          "export": "settingsEnvView",
+          "description": "Define the settings of a table (with rules) and derive every view from it.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "table",
+              "description": "Per key: type, default, choices, secret, env, buildEnv, fromEnv, help (SettingDef).",
+              "required": true,
+              "type": "SettingDef"
+            },
+            {
+              "name": "rules",
+              "description": "Combinations that cannot work (a function of the whole config returning the problem).",
+              "required": false
+            }
+          ],
+          "returns": "SettingsEnvView"
+        },
+        {
+          "export": "settingsEnvView",
+          "method": "envOverridesFrom",
+          "description": "The overrides one surface's environment gives; warnings go to the sink.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "env": {
+                "type": "object",
+                "properties": {}
+              },
+              "surface": {
+                "type": "string",
+                "enum": [
+                  "cli",
+                  "vite"
+                ]
+              }
+            },
+            "required": [
+              "env",
+              "surface"
+            ]
+          },
+          "code": [
+            {
+              "name": "warn",
+              "description": "Where warnings go (default the console).",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "settingsEnvView",
+          "method": "envVarFor",
+          "description": "The variable that can pin each key on a surface.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string",
+                "enum": [
+                  "cli",
+                  "vite"
+                ]
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "settingsEnvView",
+          "method": "findInvalidNumeric",
+          "description": "The positive-number settings that hold something else.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "config": {
+                "type": "object",
+                "properties": {}
+              },
+              "surface": {
+                "type": "string",
+                "enum": [
+                  "cli",
+                  "vite"
+                ]
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "config"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws on its own; a bad environment value becomes a warning and the key is left unset.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The table, the wording of its help and what each setting does are the app's. It reads no environment itself: the caller passes it in. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Settings environment view"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.settings_form",
+      "description": "The state of a settings form as a reducer (the edited copy, the message above Save, whether a save is running, the folder just picked), how a number field reads its text, the Save button label, the sequencing of a Save click (prepare the patch, show the message or send it while saving), and the layer groups as rows (on, pinned, needs, cost, what else a layer controls).",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "initialSettingsForm",
+          "settingsFormReducer",
+          "positiveNumberOrUndefined",
+          "positiveIntegerOrUndefined",
+          "saveButtonLabel",
+          "sessionMessagesLine",
+          "timeoutView",
+          "submitSettingsForm",
+          "layerGroupViews"
+        ],
+        "types": [
+          "SettingsFormState",
+          "SettingsFormAction",
+          "LayerRowView",
+          "LayerGroupView",
+          "LayerLike"
+        ]
+      },
+      "operations": [
+        {
+          "export": "positiveNumberOrUndefined",
+          "description": "A number field's text as a setting: a positive number, or nothing (no limit).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "positiveIntegerOrUndefined",
+          "description": "A whole-number field's text as a setting: a positive whole number, or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "saveButtonLabel",
+          "description": "The Save button label: Saving…, Save after reply or Save.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "saving": {
+                "type": "boolean"
+              },
+              "busy": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "saving",
+              "busy"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "sessionMessagesLine",
+          "description": "The diagnostics line with the number of messages this session.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "count"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input; the validation rule is the app's and its failure is shown as the message.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The fields, the validation rule and the screen are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Settings form"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.settings_store",
       "description": "Small saved values by key; the in-memory store.",
       "kind": "code",
@@ -36922,6 +38800,64 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.tool_effect_classes",
+      "description": "The harness's view of an app's tools: each tool's effect class read from the one tool table, for the derivation of which tools are consequential. A tool missing from the table counts as consequential.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "effectClassesOf"
+        ]
+      },
+      "operations": [
+        {
+          "export": "effectClassesOf",
+          "description": "Every tool's effect class by name, in the manifest's order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "manifest": {}
+            },
+            "required": [
+              "manifest"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which class a tool has is in the app's tool table. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool effect classes"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.tool_gate",
       "description": "Decides whether a tool call may go ahead, from the declared effect of the tool and the state around the call.",
       "kind": "code",
@@ -37057,6 +38993,81 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Tool policy gate"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "ToolGatePorts",
+          "description": "The parent's gate port and a net.Socket-shaped connection: the host's.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [
+          "a loopback port to the parent"
+        ],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_gate_client",
+      "description": "The tool server's side of the tool-proposal gate: asks the parent process over one persistent connection whether a read-only call may run, reports what it returned, and asks the parent to run a network tool itself. Fails open: no port, a connection error, an unparseable answer or silence past the timeout allow the call.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime/tool-server",
+        "exports": [
+          "createToolGateClient"
+        ],
+        "types": [
+          "GateSocket",
+          "ToolGatePorts",
+          "GateDecision",
+          "ToolGateClient"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createToolGateClient",
+          "description": "The client from its ports: the gate port, the socket and the timeouts.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The gate port (read at every call), how a loopback connection opens, optional timeouts.",
+              "required": true,
+              "type": "ToolGatePorts"
+            }
+          ],
+          "returns": "ToolGateClient"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws for a gate or a report; an execution throws only the parent's own error message. Every transport fault resolves to allow (execution: not handled).",
+        "statuses": [
+          "allow",
+          "deny"
+        ],
+        "throws": []
+      },
+      "limits": "One round trip in flight; the wire protocol has no request ids. The gate is defence in depth, not the boundary.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool gate client"
       }
     },
     {
@@ -37766,6 +39777,241 @@
       "ports": [
         {
           "name": "ports",
+          "type": "ReminderFilePorts",
+          "description": "Reading, and an atomic write with owner-only permissions: the host's.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the shared reminders file"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_server_reminders",
+      "description": "Reminders in one file that a tool server and its parent process both read and write, in the entry shape of the runtime's file memory adapter; creates are serialized and the write is the host's atomic one.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime/tool-server",
+        "exports": [
+          "createReminderFile",
+          "REMINDERS_FILE_KEY"
+        ],
+        "types": [
+          "ReminderFilePorts",
+          "ReminderFileRecord",
+          "ReminderFile"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createReminderFile",
+          "description": "The reminder file store from its ports: reading and the atomic write.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "readTextFile and writeFileAtomic.",
+              "required": true,
+              "type": "ReminderFilePorts"
+            }
+          ],
+          "returns": "ReminderFile"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An unreadable file or a write error is thrown to the caller.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Stores the raw text only; due dates are not parsed here.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool server reminders"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_server_skeleton",
+      "description": "The shape every read-only tool of a stdio tool server shares: ask the gate, refuse on a deny, run, report the outcome, and report and return an error on a throw; the MCP result shape; and the eval harness's injected failures.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime/tool-server",
+        "exports": [
+          "runGatedTool",
+          "toolText",
+          "toolError",
+          "errorMessage",
+          "createToolFailureInjector",
+          "DEFAULT_INJECTED_FAILURE_SYMPTOM"
+        ],
+        "types": [
+          "ToolServerResult",
+          "GatedToolPorts",
+          "GatedOutcome",
+          "ToolFailureInjector"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runGatedTool",
+          "description": "Run one read-only tool call behind the gate.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "input": {}
+            },
+            "required": [
+              "tool"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The gate and the result report.",
+              "required": true,
+              "type": "GatedToolPorts"
+            },
+            {
+              "name": "run",
+              "description": "The tool body (an async function that resolves to a GatedOutcome): returns text, whether it is an error and what to report.",
+              "required": true,
+              "type": "GatedOutcome"
+            }
+          ],
+          "returns": "ToolServerResult"
+        },
+        {
+          "export": "createToolFailureInjector",
+          "description": "Injected tool failures for the eval harness, from BENCHMARK_TOOL_FAILURE; inert when unset.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "returns": "ToolFailureInjector"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A throw in the tool body is reported to the parent as a failed call and returned as an error result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The tool table, descriptions and wording are the server's; the MCP SDK does the JSON-RPC framing.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool server skeleton"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "ToolServerStagerPorts",
+          "description": "The file system: the host's.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "a pending-action file under the workspace; one key of the earlier record is rewritten"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_server_staging",
+      "description": "Stages a proposal from a tool server in its own process as a pending-action file in Chat's record shape, for the parent to approve or decline. It never applies the action. Proposals of one process are chained so none is dropped; staging is serialized.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime/tool-server",
+        "exports": [
+          "createToolServerStager"
+        ],
+        "types": [
+          "ToolServerStagerPorts",
+          "StageablePayload",
+          "ToolServerStager"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createToolServerStager",
+          "description": "The stager from its ports: the file system and the record format version.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The file system, optional directory name and version switch.",
+              "required": true,
+              "type": "ToolServerStagerPorts"
+            }
+          ],
+          "returns": "ToolServerStager"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A write error is thrown to the caller; a missing earlier record only means the new one starts its own chain.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Kinds and wording of the proposals are the app's. The parent applies or discards the record.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool server staging"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
           "type": "StageCallsPorts",
           "description": "What the app stages and how a staged call reads: its tools and its pending-action words.",
           "required": true
@@ -38191,6 +40437,110 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Turn context"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "TurnDriverPorts",
+          "description": "Reading and writing, the assistant call, progress, approval memory and the app's wording and presentation of a result.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.turn_driver",
+      "description": "The turn loop of a line-based surface, over ports. `createTurnDriver` runs one turn (begin, call the assistant, branch on the status): a staged action and a message-level approval through one approval prompt with \"don't ask again\", a whole-plan approval (approve, edit, trust, decide later, decline), the typed clarification questions (loop until submit, then resume by id), the recording of a finished turn and the reply shown streamed or whole. `createLineDispatcher` is the line side: the quit word, a bare 1/2/3 that runs a next-step option, the command lookup, the busy flag, the steering backstop and the queued-message notice.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createTurnDriver",
+          "createLineDispatcher"
+        ],
+        "types": [
+          "DriverSelectOption",
+          "DriverResult",
+          "DriverTurnRequest",
+          "DriverPresentation",
+          "DriverWording",
+          "DriverApprovalMemory",
+          "TurnDriverPorts",
+          "TurnDriver",
+          "LineDispatcherPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createTurnDriver",
+          "description": "The loops of one turn: handleTurn, handleClarification, printPlanApproval, promptPlanEdits, handlePlanApprovalCommand and the next-step options the last turn offered.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "planMarker": {
+                "type": "string"
+              },
+              "nonInteractiveDecline": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "planMarker",
+              "nonInteractiveDecline"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "Session record, wording, say/write, the three asks, runTurn, progress, approval memory and presentation (TurnDriverPorts).",
+              "required": true,
+              "type": "TurnDriverPorts"
+            }
+          ],
+          "returns": "TurnDriver"
+        },
+        {
+          "export": "createLineDispatcher",
+          "description": "dispatchOne (quit word, next-step pick, command lookup, turn with busy flag and steering backstop), routeMessage (queue a message that arrives during a turn when the goal graph is on) and isKnownCommand.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "Commands, quit test, end of session, say, close, handleTurn, the driver, steering and the line queue (LineDispatcherPorts).",
+              "required": true,
+              "type": "LineDispatcherPorts"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failed turn is shown through `errorText` and the loop goes on. A decline, a left-pending plan and a closed input are outcomes, not errors. A port that throws in a prompt throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It decides and sequences; the surface reads the line, draws, and writes to the process. The assistant, the wording, the trace, source, plan and usage types and the next-step formatter are the app's and are passed in.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn driver"
       }
     },
     {
@@ -41849,6 +44199,169 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Untrusted content"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.write_job_wording",
+      "description": "What the Write chat says and decides around a job: the lines after a job ends (done, stopped, failed), what a request used, the conversation handed to the model, the kind of work a message becomes, and the wording of a draft, an edit, a suggestion, a style and link summary, a verification, a check, a publish, a dropped file, a folder file and a read page.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "jobEndLines",
+          "spendDelta",
+          "attachUsageToLastReply",
+          "shouldShowHeldLines",
+          "modelConversation",
+          "lastOwnMessageIndex",
+          "chatWorkKind",
+          "chatWorkLabel",
+          "needsDraft",
+          "unreadPagesNote",
+          "NO_BEARING_MESSAGE",
+          "draftResultText",
+          "editResultText",
+          "suggestResultText",
+          "NOT_RECORDED_TAIL",
+          "prepareSummary",
+          "verifyReportText",
+          "stoppedEarlyNote",
+          "checkResultText",
+          "publishNotice",
+          "offeredFileLine",
+          "unreadableFileLine",
+          "emptyFileLine",
+          "unsupportedFileLine",
+          "filesAddedText",
+          "folderFileNotice",
+          "sourceReadNotice",
+          "sourcePlacedNotice",
+          "articleNameFromFile",
+          "exportFileName",
+          "titleBase",
+          "busyTitle",
+          "doneTitle"
+        ],
+        "types": [
+          "JobEndInput",
+          "JobSpendSnapshot",
+          "ChatHow",
+          "ChatScope",
+          "EditPart"
+        ]
+      },
+      "operations": [
+        {
+          "export": "suggestResultText",
+          "description": "What Aielia says after turning a request into suggestions.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "failed": {
+                "type": "boolean"
+              },
+              "added": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "failed",
+              "added"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "stoppedEarlyNote",
+          "description": "The line before the report of a check that was stopped early.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "checked": {
+                "type": "number"
+              },
+              "leftOver": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "checked",
+              "leftOver"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "articleNameFromFile",
+          "description": "The name of a new article made from a dropped file: the file name without its extension.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fileName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fileName"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "chatWorkLabel",
+          "description": "The status label of a chat job: Editing, Asking for edits or Thinking.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "how": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "how"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The jobs, the chat pane and the services behind them are the surface's; the app's wording of a section change is passed in.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Write job wording"
       }
     },
     {

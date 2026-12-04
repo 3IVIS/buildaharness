@@ -16,6 +16,7 @@ const APP_NODE = 'packages/app-node/src'
 
 const ENTRIES: Record<string, string> = {
   '@buildaharness/runtime': `${RUNTIME}/index.ts`,
+  '@buildaharness/runtime/tool-server': `${RUNTIME}/tool-server.ts`,
   '@buildaharness/runtime/web': `${RUNTIME}/web.ts`,
   '@buildaharness/runtime/mail': `${RUNTIME}/mail.ts`,
   '@buildaharness/runtime/mail/testkit': `${RUNTIME}/mail-testkit.ts`,

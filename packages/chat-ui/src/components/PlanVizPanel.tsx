@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { downloadBlob } from '../download-blob'
 import type { PlanSnapshot } from '@buildaharness/aielia'
+import { planExportMeta, isViewerReady, viewerLoadErrorText } from '@buildaharness/runtime'
 import { buildStaticHtml, loadStaticTemplate, loadViewerHtml, planExportFilename } from '../plan-viz/plan-viz-assets'
 
 interface Props {
@@ -27,7 +28,7 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
     let cancelled = false
     loadViewerHtml().then(
       (html) => { if (!cancelled) setSrcDoc(html) },
-      (err: unknown) => { if (!cancelled) setLoadError(err instanceof Error ? err.message : String(err)) },
+      (err: unknown) => { if (!cancelled) setLoadError(viewerLoadErrorText(err)) },
     )
     return () => { cancelled = true }
   }, [])
@@ -44,8 +45,7 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
 
   useEffect(() => {
     function onMessage(event: MessageEvent): void {
-      if (event.source !== frameRef.current?.contentWindow) return
-      if ((event.data as { type?: unknown } | null)?.type === 'ready') post()
+      if (isViewerReady(event.data, event.source === frameRef.current?.contentWindow)) post()
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -54,12 +54,7 @@ export function PlanVizPanel({ snapshot, fullscreen, onToggleFullscreen, onClose
   async function handleExport(): Promise<void> {
     if (!snapshot) return
     const template = await loadStaticTemplate()
-    const goal = Object.values(snapshot.nodes).find((n) => n.node_type === 'goal')
-    const html = buildStaticHtml(template, snapshot, {
-      goal: goal?.metadata.description ?? '',
-      timestamp: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
-      tokens: snapshot.tokens,
-    })
+    const html = buildStaticHtml(template, snapshot, planExportMeta(snapshot, new Date()))
     downloadBlob(new Blob([html], { type: 'text/html' }), planExportFilename())
   }
 

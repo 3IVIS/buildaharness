@@ -1,5 +1,5 @@
 import { Hint } from './Hint'
-import { useRef, useState } from 'react'
+import { useReducer, useRef } from 'react'
 import {
   validateConfig,
   ConfigValidationError,
@@ -16,7 +16,7 @@ import {
   type MemorySummary,
   type DoctorCheck,
 } from '@buildaharness/aielia'
-import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, prepareSettingsSave, withLayerChoice, layerIsOn, layerGroupState, usageTableView, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
+import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, initialSettingsForm, settingsFormReducer, submitSettingsForm, positiveNumberOrUndefined, positiveIntegerOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, layerGroupViews, usageTableView, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 
 const LAYER_GROUPS: readonly [LayerGroup, string][] = [
@@ -157,15 +157,14 @@ export function SettingsScreen({
   onExport,
   canExport,
 }: Props): React.JSX.Element {
-  const [form, setForm] = useState<AssistantConfig>(config)
-  const [error, setError] = useState<string | null>(null)
+  const [{ form, error, saving, pickedWorkspace }, dispatch] = useReducer(settingsFormReducer<AssistantConfig>, config, initialSettingsForm<AssistantConfig>)
   const errorRef = useRef<HTMLDivElement>(null)
-  const [saving, setSaving] = useState(false)
-  const [pickedWorkspace, setPickedWorkspace] = useState<string | null>(null)
 
   function set<K extends keyof AssistantConfig>(key: K, value: AssistantConfig[K]): void {
-    setForm((prev) => ({ ...prev, [key]: value }))
+    dispatch({ type: 'set', key, value })
   }
+
+  const layerEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}
 
   function pinned(key: keyof AssistantConfig): boolean {
     return isPinned(overriddenKeys, key)
@@ -173,48 +172,42 @@ export function SettingsScreen({
 
   /** Stores a layer choice only when it differs from the layer's default, so "default" stays default if the default later changes. */
   function setLayer(id: string, on: boolean, defaultOn: boolean): void {
-    setForm((prev) => ({ ...prev, layers: withLayerChoice(prev.layers, id, on, defaultOn) }))
+    dispatch({ type: 'layer', id, on, defaultOn })
   }
 
-  async function handleSave(): Promise<void> {
-    setError(null)
-
+  function handleSave(): Promise<void> {
     // Only the keys that actually changed — pinned fields render disabled inputs above, so
     // form[key] never diverges from config[key] for those; this patch can never touch them.
-    const prepared = prepareSettingsSave<AssistantConfig>(form, config, CONFIG_KEYS, ['enableWeb', 'braveApiKey'], (patch, touchesWeb) => {
+    return submitSettingsForm<AssistantConfig>({
+      form,
+      config,
+      keys: CONFIG_KEYS,
+      touchesFields: ['enableWeb', 'braveApiKey'],
       // Validate what the user changed, not what the build shipped with. The hosted /chat build turns web
       // search on by default but has no Brave key, so validating the untouched web fields blocked every
       // unrelated save (e.g. picking a model) with an error that sat far below the Save button. The web
       // rule still applies the moment the edit touches web search or the Brave key.
-      try {
-        validateConfig(patch, touchesWeb ? config : { ...config, enableWeb: false })
-        return null
-      } catch (err) {
-        return err instanceof ConfigValidationError ? err.message : 'Invalid settings.'
-      }
-    }, 'Invalid settings.')
-    if (!prepared.ok) {
-      setError(prepared.error)
+      validate: (patch, touchesWeb) => {
+        try {
+          validateConfig(patch, touchesWeb ? config : { ...config, enableWeb: false })
+          return null
+        } catch (err) {
+          return err instanceof ConfigValidationError ? err.message : 'Invalid settings.'
+        }
+      },
+      fallbackMessage: 'Invalid settings.',
+      save: onSave,
+      dispatch,
       // The form is long and Save sits in the footer: bring the message into view so a failed save is never silent.
-      setTimeout(() => errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 0)
-      return
-    }
-    const patch = prepared.patch
-
-    setSaving(true)
-    try {
-      await onSave(patch)
-    } finally {
-      setSaving(false)
-    }
+      onInvalid: () => { setTimeout(() => errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 0) },
+    })
   }
 
   async function handlePickWorkspace(): Promise<void> {
     if (!onPickWorkspaceDirectory) return
     const path = await onPickWorkspaceDirectory()
     if (!path) return
-    set('workspaceRoot', path)
-    setPickedWorkspace(path)
+    dispatch({ type: 'picked', path })
   }
 
   // A running turn no longer locks the screen: it can be opened, edited and left, and Save is deferred until the turn ends.
@@ -372,14 +365,11 @@ export function SettingsScreen({
                 step={1000}
                 value={form.shellTimeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS}
                 disabled={disabled}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  set('shellTimeoutMs', e.target.value && Number.isFinite(n) && n > 0 ? n : undefined)
-                }}
+                onChange={(e) => set('shellTimeoutMs', positiveNumberOrUndefined(e.target.value))}
               />
               <span className="settings__hint-inline">
-                {(form.shellTimeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS) / 1000} s
-                {form.shellTimeoutMs === undefined ? ' (default)' : ''}
+                {timeoutView(form.shellTimeoutMs, DEFAULT_SHELL_TIMEOUT_MS).seconds} s
+                {timeoutView(form.shellTimeoutMs, DEFAULT_SHELL_TIMEOUT_MS).isDefault ? ' (default)' : ''}
               </span>
             </FieldRow>
           )}
@@ -433,10 +423,7 @@ export function SettingsScreen({
               value={form.sessionCostLimitUsd ?? ''}
               disabled={disabled || pinned('sessionCostLimitUsd')}
               placeholder="no limit"
-              onChange={(e) => {
-                const n = Number(e.target.value)
-                set('sessionCostLimitUsd', e.target.value && Number.isFinite(n) && n > 0 ? n : undefined)
-              }}
+              onChange={(e) => set('sessionCostLimitUsd', positiveNumberOrUndefined(e.target.value))}
             />
           </FieldRow>
           <FieldRow hint="Stops taking new messages after this many model calls in one session." label="Session call limit">
@@ -448,10 +435,7 @@ export function SettingsScreen({
               value={form.sessionCallLimit ?? ''}
               disabled={disabled || pinned('sessionCallLimit')}
               placeholder="no limit"
-              onChange={(e) => {
-                const n = Number(e.target.value)
-                set('sessionCallLimit', e.target.value && Number.isInteger(n) && n > 0 ? n : undefined)
-              }}
+              onChange={(e) => set('sessionCallLimit', positiveIntegerOrUndefined(e.target.value))}
             />
           </FieldRow>
           <p className="settings__info">With a limit set, Aielia stops taking new messages once this session reaches it. Empty means no limit.</p>
@@ -504,57 +488,47 @@ export function SettingsScreen({
           <p className="settings__info">
             Extra checks and behaviours on top of Aielia; each can cost model calls when it fires. Approval staging is always on and not listed.
           </p>
-          {LAYER_GROUPS.map(([group, title]) => {
-            const layers = LAYER_SETTINGS.filter((l) => l.group === group && isToggleable(l))
-            const layerEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}
-            const isOn = (l: (typeof layers)[number]): boolean => layerIsOn(form.layers, l)
-            const { needsAttention, on } = layerGroupState(layers, form.layers, layerPins, (l) => unmetRequirements(l, form.layers, layerPins, layerEnv).length)
-            return (
-              <details key={group} className="settings__layer-group" open={needsAttention || undefined}>
-                <summary>
-                  {title} <span className="settings__pinned">({on} of {layers.length} on)</span>
-                </summary>
-                {layers.map((layer) => {
-                  const isPinned = layerPins.has(layer.id)
-                  const unmet = unmetRequirements(layer, form.layers, layerPins, layerEnv)
-                  const followers = followersOf(layer)
-                  return (
-                    <div key={layer.id} className="settings__layer">
-                      <label className="settings__layer-row">
-                        <input
-                          type="checkbox"
-                          aria-label={layer.id}
-                          checked={isOn(layer)}
-                          disabled={disabled || isPinned}
-                          onChange={(e) => setLayer(layer.id, e.target.checked, layer.defaultOn)}
-                        />
-                        <span className="settings__layer-name">{layer.id}</span>
-                        {layer.caution ? <span className="settings__layer-flag" title="Read the caution under Details before switching this off"> ⚠</span> : null}
-                        <span className="settings__layer-summary">{layer.summary}</span>
-                        {isPinned ? <span className="settings__pinned"> (pinned by {layer.flag})</span> : null}
-                      </label>
-                      {unmet.length > 0 ? (
-                        <div className="settings__layer-need">Needs {unmet.map((u) => u.id).join(', ')}, which is off, so this has no effect.</div>
-                      ) : null}
-                      <details className="settings__layer-more">
-                        <summary>Details</summary>
-                        <div>Cost: {layer.cost}. Evidence: {layer.evidence}.</div>
-                        {layer.caution ? <div>Caution: {layer.caution}</div> : null}
-                        {followers.length > 0 ? <div>Also controls: {followers.map((f) => f.id).join(', ')}.</div> : null}
-                      </details>
-                    </div>
-                  )
-                })}
-              </details>
-            )
-          })}
+          {layerGroupViews({ groups: LAYER_GROUPS, layers: LAYER_SETTINGS, isToggleable, choices: form.layers, pins: layerPins, unmet: (l) => unmetRequirements(l, form.layers, layerPins, layerEnv), followers: followersOf }).map((group) => (
+            <details key={group.group} className="settings__layer-group" open={group.needsAttention || undefined}>
+              <summary>
+                {group.title} <span className="settings__pinned">({group.on} of {group.total} on)</span>
+              </summary>
+              {group.rows.map((row) => {
+                const layer = LAYER_SETTINGS.find((l) => l.id === row.id)!
+                return (
+                  <div key={row.id} className="settings__layer">
+                    <label className="settings__layer-row">
+                      <input
+                        type="checkbox"
+                        aria-label={row.id}
+                        checked={row.checked}
+                        disabled={disabled || row.pinned}
+                        onChange={(e) => setLayer(row.id, e.target.checked, layer.defaultOn)}
+                      />
+                      <span className="settings__layer-name">{row.id}</span>
+                      {row.caution ? <span className="settings__layer-flag" title="Read the caution under Details before switching this off"> ⚠</span> : null}
+                      <span className="settings__layer-summary">{row.summary}</span>
+                      {row.pinned ? <span className="settings__pinned"> (pinned by {row.pinnedBy})</span> : null}
+                    </label>
+                    {row.needs ? <div className="settings__layer-need">{row.needs}</div> : null}
+                    <details className="settings__layer-more">
+                      <summary>Details</summary>
+                      <div>{row.cost}</div>
+                      {row.caution ? <div>Caution: {row.caution}</div> : null}
+                      {row.controls ? <div>{row.controls}</div> : null}
+                    </details>
+                  </div>
+                )
+              })}
+            </details>
+          ))}
         </section>
 
         <section className="settings__section">
           <h2>Diagnostics</h2>
           {appVersion && <p className="settings__info">Aielia {appVersion}</p>}
           <div className="settings__field-label">Session</div>
-          <pre className="settings__diagnostics-block">{transcriptLength} message{transcriptLength === 1 ? '' : 's'} this session</pre>
+          <pre className="settings__diagnostics-block">{sessionMessagesLine(transcriptLength)}</pre>
 
           <div className="settings__field-label">Memory</div>
           <pre className="settings__diagnostics-block">{memorySummary ? formatMemorySummary(memorySummary) : 'Loading…'}</pre>
@@ -607,7 +581,7 @@ export function SettingsScreen({
 
       <div className="settings__footer">
         <button type="button" className="settings__save" onClick={() => void handleSave()} disabled={disabled}>
-          {saving ? 'Saving…' : busy ? 'Save after reply' : 'Save'}
+          {saveButtonLabel({ saving, busy })}
         </button>
         <button type="button" className="settings__cancel" onClick={onCancel}>Cancel</button>
       </div>

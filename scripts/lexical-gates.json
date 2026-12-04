@@ -176,7 +176,7 @@
     {
       "id": "task-cancel",
       "file": "packages/aielia/src/plan-store.ts",
-      "line": 381,
+      "line": 285,
       "decides": "whether a message asks to cancel a specific plan task",
       "inputs": "user message, plan tasks",
       "batch": 3,
@@ -273,7 +273,7 @@
     {
       "id": "reminder-vs-fact-mcp",
       "file": "packages/aielia/src/file-tools-mcp-server.mjs",
-      "line": 953,
+      "line": 292,
       "decides": "mirror of reminder-vs-fact inside the claude-cli MCP subprocess",
       "inputs": "tool args, CURRENT_USER_MESSAGE",
       "batch": 4,
@@ -449,9 +449,9 @@
     },
     {
       "id": "cli-numeric-pick",
-      "file": "packages/aielia/src/cli.ts",
-      "line": 1386,
-      "decides": "digit-only input picks a numbered option (also :1561 next-step picks)",
+      "file": "packages/runtime/src/parts/turn-driver.ts",
+      "line": 490,
+      "decides": "digit-only input picks a numbered option (the next-step picks of the line dispatcher; moved from cli.ts)",
       "inputs": null,
       "batch": null,
       "rationale": "UI selection syntax",
@@ -756,6 +756,26 @@
       "batch": null,
       "rationale": "file-name globs, not natural language",
       "class": "A"
+    },
+    {
+      "id": "write-job-wording-194",
+      "file": "packages/runtime/src/parts/write-job-wording.ts",
+      "line": 194,
+      "decides": "whether an uploaded file name ends in .pdf, to word the empty-file notice",
+      "inputs": null,
+      "batch": null,
+      "rationale": "file-name syntax (extension), not natural language",
+      "class": "A"
+    },
+    {
+      "id": "write-job-wording-227",
+      "file": "packages/runtime/src/parts/write-job-wording.ts",
+      "line": 227,
+      "decides": "the article name from an uploaded file name (strip the extension)",
+      "inputs": null,
+      "batch": null,
+      "rationale": "file-name syntax (extension), not natural language",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -790,6 +810,7 @@
     "packages/runtime/src/mail/mail-senders.ts": 1,
     "packages/runtime/src/trace.ts": 1,
     "packages/runtime/src/parts/approval-file-store.ts": 1,
-    "packages/runtime/src/parts/file-changes.ts": 1
+    "packages/runtime/src/parts/file-changes.ts": 1,
+    "packages/runtime/src/parts/write-job-wording.ts": 2
   }
 }

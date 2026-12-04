@@ -1,3 +1,4 @@
+import { effectClassesOf } from '@buildaharness/runtime'
 import type { ToolEffectClass } from '@buildaharness/harness'
 import { CHAT_TOOL_MANIFEST } from './tool-policy.js'
 
@@ -6,6 +7,4 @@ import { CHAT_TOOL_MANIFEST } from './tool-policy.js'
  * `deriveConsequentialTools` (write / execute are consequential; `network` here is outbound read-only egress and is
  * not). Mail tools are not listed; a tool missing here is treated as consequential by `deriveConsequentialTools`.
  */
-export const TOOL_EFFECT_CLASS: Record<string, ToolEffectClass> = Object.fromEntries(
-  Object.entries(CHAT_TOOL_MANIFEST).map(([name, { effectClass }]) => [name, effectClass]),
-)
+export const TOOL_EFFECT_CLASS: Record<string, ToolEffectClass> = effectClassesOf(CHAT_TOOL_MANIFEST)

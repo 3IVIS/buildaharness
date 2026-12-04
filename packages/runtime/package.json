@@ -54,6 +54,10 @@
       "import": "./dist/changes.js",
       "types": "./dist/changes.d.ts"
     },
+    "./tool-server": {
+      "import": "./dist/tool-server.js",
+      "types": "./dist/tool-server.d.ts"
+    },
     "./app": {
       "import": "./dist/app.js",
       "types": "./dist/app.d.ts"

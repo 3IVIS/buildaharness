@@ -2,7 +2,7 @@ import { z } from 'zod'
 import {
   createKeyedRecordStore, createGoalTreeStore, getActiveThread as sharedGetActiveThread, tasksForGoal as sharedTasksForGoal, readyThreads as sharedReadyThreads,
   mintConcurrentReadyThread as sharedMint, abandonThread as sharedAbandon, addThreadSuggestions as sharedAddSuggestions,
-  goalThreadFromPlan, goalGraphFromPlan,
+  goalThreadFromPlan, goalGraphFromPlan, newGoalThreadRecord,
   type GoalTreeStore, type KeyedRecordStore, type MemoryAdapter, type NewGoalThreadInit,
 } from '@buildaharness/runtime'
 import { loadPlanRecord, type PlanFsPersistence, type PlanRecord } from './plan-store.js'
@@ -150,20 +150,7 @@ export function createGoalGraphRecordFromPlanRecord(plan: PlanRecord): GoalGraph
  * Makes this app's thread record from what the shared goal tree part knows of a new one. Key order is the stored file's.
  */
 export function newGoalThread(init: NewGoalThreadInit): GoalThread {
-  return {
-    id: init.id,
-    status: init.status,
-    relationToSiblings: init.relationToSiblings,
-    siblingIds: init.siblingIds,
-    templateName: null,
-    successCriteria: init.description,
-    rationale: init.description,
-    tasks: [],
-    mode: init.mode,
-    executingOnPlan: false,
-    createdAt: init.now,
-    updatedAt: init.now,
-  }
+  return newGoalThreadRecord(init)
 }
 
 /**

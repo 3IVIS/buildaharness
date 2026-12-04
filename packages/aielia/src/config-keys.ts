@@ -1,5 +1,5 @@
 import { LAYER_POLICY_MODES } from '@buildaharness/harness'
-import { defineSettings, formatChoices, parseSettingList, type SettingDef, type SettingEnvContext, type SettingSurface, type SettingsRule } from '@buildaharness/runtime'
+import { formatChoices, parseSettingList, settingsEnvView, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingEnvContext, type SettingsRule } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 import { MEMORY_WRITE_MODES, resolveMemoryWriteMode } from './memory-governance.js'
 import { normalizeOneLoopMode } from './one-loop-flag.js'
@@ -22,17 +22,10 @@ import { redactUrlCredentials } from './redact-url.js'
  * imports.
  */
 
-export type EnvSurface = 'cli' | 'vite'
+export type EnvSurface = SharedEnvSurface
 
-export interface EnvKeySpec {
-  key: keyof AssistantConfig
-  /** The variable the CLI reads. Absent when the key has no CLI env var. */
-  cli?: string
-  /** The build-time variable the web and desktop builds read. Absent when the key cannot be pinned there. */
-  vite?: string
-  /** `vite` names a runtime variable that is not in `import.meta.env` (the desktop reads ASSISTANT_LLM_BACKEND through a Tauri command): shown next to a read-only field, never read from the build. */
-  viteDisplayOnly?: boolean
-}
+/** `vite` may name a runtime variable that is not in `import.meta.env` (the desktop reads ASSISTANT_LLM_BACKEND through a Tauri command): `viteDisplayOnly`, shown next to a read-only field, never read from the build. */
+export type EnvKeySpec = SharedEnvKeySpec<AssistantConfig>
 
 /** An unrecognised value (a typo included) falls back to 'proxy', never to some other valid-looking backend. */
 export function normalizeLlmBackend(raw: string): NonNullable<AssistantConfig['llmBackend']> {
@@ -171,30 +164,18 @@ const RULES: SettingsRule<AssistantConfig>[] = [
   },
 ]
 
-export const SETTINGS = defineSettings<AssistantConfig>(TABLE, RULES)
+const VIEW = settingsEnvView<AssistantConfig>(TABLE, RULES)
+
+export const SETTINGS = VIEW.settings
 
 /** Never printed in full: /config shows these masked regardless of value. */
-export const SECRET_CONFIG_KEYS: ReadonlySet<keyof AssistantConfig> = new Set(SETTINGS.keys.filter((key) => TABLE[key].secret))
+export const SECRET_CONFIG_KEYS: ReadonlySet<keyof AssistantConfig> = VIEW.secretKeys
 
 /** The settings that an environment variable can pin, and their names per surface. */
-export const ENV_KEYS: readonly EnvKeySpec[] = SETTINGS.keys
-  .filter((key) => TABLE[key].env || TABLE[key].buildEnv)
-  .map((key) => {
-    const { env, buildEnv, buildEnvDisplayOnly } = TABLE[key]
-    return { key, ...(env ? { cli: env } : {}), ...(buildEnv ? { vite: buildEnv } : {}), ...(buildEnvDisplayOnly ? { viteDisplayOnly: true } : {}) }
-  })
+export const ENV_KEYS: readonly EnvKeySpec[] = VIEW.envKeys
 
 /** The variable that can pin `key` on `surface`, for showing next to a value or a read-only field. */
-export function envVarFor(surface: EnvSurface): Partial<Record<keyof AssistantConfig, string>> {
-  const out: Partial<Record<keyof AssistantConfig, string>> = {}
-  for (const spec of ENV_KEYS) {
-    const name = surface === 'cli' ? spec.cli : spec.vite
-    if (name) out[spec.key] = name
-  }
-  return out
-}
-
-const sharedSurface = (surface: EnvSurface): SettingSurface => (surface === 'cli' ? 'cli' : 'build')
+export const envVarFor = VIEW.envVarFor
 
 /**
  * Builds the `overrides` argument for resolveConfig() from one surface's environment, only including a key whose
@@ -203,20 +184,14 @@ const sharedSurface = (surface: EnvSurface): SettingSurface => (surface === 'cli
  * string when it is unset, so there an empty value means unset.
  */
 export function envOverridesFrom(env: Readonly<Record<string, string | undefined>>, surface: EnvSurface): Partial<AssistantConfig> {
-  const { values, warnings } = SETTINGS.fromEnv(env, sharedSurface(surface))
-  for (const warning of warnings) console.warn(warning)
-  return values
+  return VIEW.envOverridesFrom(env, surface)
 }
 
 /** Keys whose values are a fixed set of words, for the strict /config set parser (and any picker). Keys with their own wording for a bad value are left out. */
-export const ENUM_CHOICES: Partial<Record<keyof AssistantConfig, readonly string[]>> = Object.fromEntries(
-  SETTINGS.keys.filter((key) => TABLE[key].type === 'enum' && !TABLE[key].choicesError).map((key) => [key, TABLE[key].choices]),
-)
+export const ENUM_CHOICES: Partial<Record<keyof AssistantConfig, readonly string[]>> = VIEW.enumChoices
 
 /** Plain-words explanations of settings whose values do not explain themselves. */
-export const CONFIG_KEY_HELP: Partial<Record<keyof AssistantConfig, string>> = Object.fromEntries(
-  SETTINGS.keys.filter((key) => TABLE[key].help).map((key) => [key, TABLE[key].help]),
-)
+export const CONFIG_KEY_HELP: Partial<Record<keyof AssistantConfig, string>> = VIEW.keyHelp
 
 /** Numeric settings that must be positive, finite numbers, in the order problems are reported. */
 export const POSITIVE_NUMERIC_KEYS = ['sessionCostLimitUsd', 'sessionCallLimit', 'shellTimeoutMs', 'memoryBudgetChars', 'smtpPort'] as const
@@ -231,5 +206,5 @@ export function findInvalidNumericSettings(
   surface: EnvSurface = 'cli',
   keys: readonly (typeof POSITIVE_NUMERIC_KEYS)[number][] = POSITIVE_NUMERIC_KEYS,
 ): string[] {
-  return SETTINGS.invalid(config, { surface: sharedSurface(surface), keys })
+  return VIEW.findInvalidNumeric(config, surface, keys)
 }

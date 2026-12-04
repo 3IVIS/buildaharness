@@ -1,4 +1,4 @@
-import type { ILLMClient, MemoryAdapter, TokenUsage, FsBackend } from '@buildaharness/runtime'
+import { batchDeclineReply, chainedApprovalReason, chainSummaryReply, createApprovalLedger, declineReply, describeAppliedAction, formatDuration, loggedToolResult, networkContainmentNote, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
@@ -41,14 +41,6 @@ const SYNTHESIS_HISTORY_MESSAGES = 20
 /** How many diff lines of one write the reply audit is shown. */
 const AUDIT_DIFF_MAX_LINES = 14
 
-/** One short clause for an applied action, for the turn's action record. */
-function describeAppliedAction(applied: { kind: string; path?: string; command?: string; to?: string; subject?: string; execution?: { exitCode?: number | null } }): string | undefined {
-  if (applied.kind === 'write') return `wrote ${applied.path}`
-  if (applied.kind === 'shell') return `ran \`${applied.command}\` (exit code ${applied.execution?.exitCode ?? 'n/a'})`
-  if (applied.kind === 'email') return `sent an email to ${applied.to} ("${applied.subject}")`
-  return undefined
-}
-
 import { scopeOfPendingAction as scopeOfRecord, type ApprovalScope } from './approval-memory.js'
 export { actionRecordSuffix } from './action-record.js'
 
@@ -74,20 +66,16 @@ export class ActionApprovalService {
     private readonly onDebugLog: ((entry: DebugLogEntry) => void) | undefined,
   ) {}
 
+  /** What was carried out through approvals, the recent command outputs, the network-containment sessions and the overlapping-approval guard (shared `approval_resolution` part). */
+  private readonly ledger = createApprovalLedger()
   /** Every write, command and email carried out through an approval, in order (a turn's slice is what the system recorded for it). */
-  readonly appliedActions: string[] = []
+  readonly appliedActions: string[] = this.ledger.appliedActions
   /** Parallel to appliedActions (same indices): for a write, the lines it changed as a short diff, so the reply audit can tell whether a reply's account of the file is true (W1); the same clause as appliedActions for every other kind. */
-  readonly appliedActionDetails: string[] = []
+  readonly appliedActionDetails: string[] = this.ledger.appliedActionDetails
   /** The command and the start/end of the output of each shell command run through an approval (for the reply audit). */
-  readonly recentCommandOutputs: { command: string; output: string }[] = []
-  /** Sessions in which a command got the network-containment refusal. */
-  private readonly networkDeniedSessions = new Set<string>()
-  /** Per session: where in appliedActions the actions of the request now being approved begin (see resolvePendingActionOnce). */
-  private readonly chainStartBySession = new Map<string, number>()
-  /** Pending-action ids currently being resolved (see resolvePendingAction). */
-  private readonly inFlightResolutions = new Set<string>()
+  readonly recentCommandOutputs: { command: string; output: string }[] = this.ledger.recentCommandOutputs
   networkDenied(sessionId: string): boolean {
-    return this.networkDeniedSessions.has(sessionId)
+    return this.ledger.networkDenied(sessionId)
   }
 
   /** What "don't ask again" would cover for this staged action (approval-memory.ts), read from the staged record; undefined when unknown or never remembered. */
@@ -100,18 +88,8 @@ export class ActionApprovalService {
 
   /** Resumes a staged action by ID instead of re-deriving *what to run* from a second LLM call — see T4 of the file-tools plan. `userMessage` is only used to synthesize an answer from a shell command's real output (see below); the command/content actually applied always comes from the staged record, never from a fresh model call. */
   async resolvePendingAction(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions = {}): Promise<AssistantTurnResult> {
-    // A staged action is removed only after it has been applied, so two overlapping approvals of
-    // the same id (a double click, a retried request) would both load the record and both apply it —
-    // running a command or sending an email twice. Refuse the second while the first is in flight.
-    if (this.inFlightResolutions.has(pendingActionId)) {
-      throw new Error(`Pending action "${pendingActionId}" is already being resolved`)
-    }
-    this.inFlightResolutions.add(pendingActionId)
-    try {
-      return await this.resolvePendingActionOnce(sessionId, transcriptKey, pendingActionId, approved, userMessage, resume)
-    } finally {
-      this.inFlightResolutions.delete(pendingActionId)
-    }
+    // Two overlapping approvals of one id would both apply it; the ledger refuses the second while the first is in flight.
+    return this.ledger.exclusive(pendingActionId, () => this.resolvePendingActionOnce(sessionId, transcriptKey, pendingActionId, approved, userMessage, resume))
   }
 
   private async resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
@@ -162,7 +140,7 @@ export class ActionApprovalService {
       // — claiming "nothing was written or run" in that case is simply false, so scope the claim
       // to just this action instead.
       const earlierActionRan = loopState?.messages.some((m) => m.role === 'assistant' && m.toolCalls?.some((c) => STAGED_TOOL_NAMES.has(c.name))) === true
-      const reply = record?.chainedFrom || earlierActionRan ? 'Cancelled — that additional action was not run.' : 'Cancelled — nothing was written or run.'
+      const reply = declineReply(Boolean(record?.chainedFrom) || earlierActionRan)
       await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply, actionRecord: loopState?.actions ?? [] })
       if (record?.nextPendingActionId) {
         const chained = await this.loadChainedApproval(sessionId, backend, workspaceRoot, record.nextPendingActionId, reply)
@@ -174,7 +152,7 @@ export class ActionApprovalService {
     // A request that stages several actions (claude-cli: "write A, write B, tell me what you changed") ends on the last receipt, because the
     // model that staged them is gone by the time the last one is approved. The head of a chain marks where the request's actions begin.
     const stagedRecord = await loadPendingAction(backend, workspaceRoot, pendingActionId).catch(() => undefined)
-    if (!stagedRecord?.chainedFrom) this.chainStartBySession.set(sessionId, this.appliedActions.length)
+    this.ledger.beginRequest(sessionId, Boolean(stagedRecord?.chainedFrom))
     let shellDurationMs: number | undefined
     let applied: Awaited<ReturnType<typeof applyPendingAction>>
     try {
@@ -255,14 +233,8 @@ export class ActionApprovalService {
       // deny-all network allowlist turned any request in this command into a local 403 —
       // confirmed live to otherwise misattribute the block to the destination server.
       if (!shellTools?.networkAllowlist?.length && commandLooksLikeNetworkRequest(applied.command)) {
-        this.networkDeniedSessions.add(sessionId)
-        rawOutput +=
-          '\n\n[network-containment note: outbound network access from this command is denied by default ' +
-          '(no hosts on the configured allowlist) — any HTTP response code or connection failure shown above for ' +
-          'an external host came from this local restriction, not from the destination itself. If the task needs live information ' +
-          'from the network, tell the user you could not look it up; do not answer from memory as if it had been verified, and do not cite this command as the source of any fact. ' +
-          'If the task needs something downloaded or installed, tell the user it could not be fetched; do not look for a copy elsewhere on this machine ' +
-          '(other projects, result or build folders, system directories) and do not install anything system-wide (sudo, --break-system-packages) to get around the restriction.]'
+        this.ledger.markNetworkDenied(sessionId)
+        rawOutput += networkContainmentNote()
       }
       const injection = await detectInjectionLikelyWithLLM(rawOutput, this.llmClient, this.model(), accumulateLocalUsage)
       const body = withInjectionWarning(rawOutput, injection)
@@ -329,20 +301,13 @@ export class ActionApprovalService {
       : applied.kind === 'email' ? `send_email({"to":"${applied.to}","subject":"${applied.subject}"})`
       : `run_shell_command({"command":"${applied.command}","cwd":"${applied.cwd}"})`
     const loggedResult = rawResult ?? reply
-    this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${toolCallDescription} →\n${loggedResult.slice(0, 4000)}${loggedResult.length > 4000 ? `\n… (truncated, ${loggedResult.length} chars total)` : ''}` })
+    this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${toolCallDescription} →\n${loggedToolResult(loggedResult)}` })
 
     // Hand the result back to the model inside the loop that asked for it, so the turn carries on
     // (more reads, further approvals, a real final answer) instead of ending on one command.
     const thisAction = describeAppliedAction(applied)
-    if (thisAction) {
-      this.appliedActions.push(thisAction)
-      this.appliedActionDetails.push(applied.kind === 'write' ? `${thisAction}:\n${formatWriteDiff((applied as { previousContent?: string }).previousContent, (applied as { content: string }).content, AUDIT_DIFF_MAX_LINES)}` : thisAction)
-    }
-    if (applied.kind === 'shell' && applied.execution) {
-      const out = applied.execution.output ?? ''
-      this.recentCommandOutputs.push({ command: applied.command, output: out.length > 8000 ? `${out.slice(0, 4000)}\n[… middle of the output not shown …]\n${out.slice(-4000)}` : out })
-      if (this.recentCommandOutputs.length > 6) this.recentCommandOutputs.shift()
-    }
+    if (thisAction) this.ledger.record(thisAction, applied.kind === 'write' ? `${thisAction}:\n${formatWriteDiff((applied as { previousContent?: string }).previousContent, (applied as { content: string }).content, AUDIT_DIFF_MAX_LINES)}` : thisAction)
+    if (applied.kind === 'shell' && applied.execution) this.ledger.recordCommandOutput(applied.command, applied.execution.output ?? '')
     const actionsSoFar = [...(loopState?.actions ?? []), ...(thisAction ? [thisAction] : [])]
     if (loopState && applied.kind !== 'revert') {
       let loopResult: ToolLoopResult | undefined
@@ -369,9 +334,9 @@ export class ActionApprovalService {
     // The last approved action of a chain: say what the whole request changed, from the system's own record of what was applied (never the
     // model's account), so the person gets the report they asked for instead of only the final receipt.
     if (stagedRecord?.chainedFrom && !applied.nextPendingActionId && !loopState && (applied.kind === 'write' || applied.kind === 'email')) {
-      const chain = this.appliedActions.slice(this.chainStartBySession.get(sessionId) ?? this.appliedActions.length - 1)
+      const chain = this.ledger.chain(sessionId)
       if (chain.length > 1) {
-        reply = `${reply}\n\nEverything you approved for this request is done. What changed:\n${chain.map((a) => `- ${a}`).join('\n')}`
+        reply = chainSummaryReply(reply, chain)
         transcriptContent = reply
       }
     }
@@ -426,14 +391,7 @@ export class ActionApprovalService {
       return undefined
     }
     if (!next) return undefined
-    let reason: string | undefined
-    if (next.kind === 'write') {
-      reason = `${previousOutcome}\n\nNext, it also proposes writing to "${next.path}":\n${formatWriteDiff(writePreviousContent, next.content)}`
-    } else if (next.kind === 'shell') {
-      reason = `${previousOutcome}\n\nNext, it also proposes running: ${next.command}\n  (cwd: ${next.cwd})`
-    } else if (next.kind === 'email') {
-      reason = `${previousOutcome}\n\nNext, it also proposes sending an email:\n  To: ${next.to}\n  Subject: ${next.subject}\n\n${previewContent(next.body)}`
-    }
+    const reason = chainedApprovalReason(previousOutcome, next, { writeDiff: () => formatWriteDiff(writePreviousContent, (next as { content: string }).content), emailBody: previewContent })
     if (!reason) return undefined
     this.onDebugLog?.({ kind: 'approval_request', sessionId, content: `${next.kind} ${next.id}: ${reason}` })
     return {
@@ -467,9 +425,7 @@ export class ActionApprovalService {
     // batchBudget, rather than an absent trace, so a "Why?"/run-detail panel still has something
     // to render.
     if (!approved) {
-      const findingsBlock = batchState.probedResults.map((r) => `### ${r.item}\n${r.content}`).join('\n\n')
-      const notAttemptedBlock = batchState.remainingItems.map((i) => `- ${i}`).join('\n')
-      const reply = `Here's what I found before stopping, as requested:\n\n${findingsBlock}\n\nNot attempted:\n${notAttemptedBlock}`
+      const reply = batchDeclineReply(batchState.probedResults, batchState.remainingItems)
       await this.session.appendTranscriptMessage(batchState.sessionId, transcriptKey, { role: 'assistant', content: reply })
       const trace: AssistantTrace = {
         nodeExecutionOrder: [],
@@ -524,8 +480,4 @@ export class ActionApprovalService {
     }
     return { status: 'ok', reply, usage, harnessSkipped: true, trace }
   }
-}
-
-function formatDuration(ms: number): string {
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
 }

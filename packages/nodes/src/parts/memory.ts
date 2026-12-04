@@ -37,4 +37,17 @@ export const memoryParts = [
     limits: 'The class FactMemoryService is exported too and is built with `new` (it is not a function, so it has no operation here): the orchestration of the memory over the app\'s ports (layer 5): record a turn\'s facts (the gate, an entry-time contradiction check against the stored facts, the uncertain guesses and the rejected ones, retraction and corroboration, keyed replacement, the route by mode), stage a reviewer\'s operations (a retire of the user\'s own words is refused, an unsupported one is kept for the session only, an abort before the write leaves nothing), submit a cross-turn candidate through the one entry point, run consolidation (a cost gate before any model call; nothing is applied), accept or dismiss a proposal, confirm or reject a pending guess one by one or by category, undo an audit entry or its group, forget or erase a fact, restore an archived one, load the facts with the prompt block and flush the usage counts. It writes the durable list only through the app\'s commit port, and runs no model call inside a transaction. Layers 1 to 5: no extraction of facts from a turn (the app builds the candidates), no storage of its own, no tiers (the app names its own) and no classifier (the app supplies the contradiction check and the consolidation proposals). The Python twin (adapter/harness/agent_memory) follows the same contract (spec/memory-core.json) but its gate keeps a blank key that this one drops.',
     docs: note('Fact memory core'),
   }),
+  part({
+    id: 'parts.fact_memory_wiring',
+    description: 'The plumbing around a fact-memory service. Transactions: one writer at a time, all writes of an operation land together with the audit log first, events handed to extra sinks only after the commit and only for changes that were stored. Events: numbered (continuing the stored log or the last number handed out, so sinks keep counting when the stored log is off) and kept in a bounded stored log when on. Audit log: appended with consecutive numbers and rotated, keeping every entry newer than the consolidation watermark (read only when the log is long enough to rotate). Readers of both logs. Session-edge digests: one bounded fail-open call at a session end and one before a compaction (a compaction\'s own summary message is not read again), skipped without a user message and when memory is off, the cost of those calls counted.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['FactEventTransaction', 'FactMemoryWiring', 'FactSessionDigests'], types: ['FactWiringPorts', 'SessionDigestPorts', 'DigestWritingResult', 'DigestUsage'] },
+    operations: [],
+    effects: effects('reversible', ['the app\'s fact lists, audit log and event log, through its store']),
+    approval: 'none',
+    failure: reports('A sink that throws is ignored; a digest or flush that fails gives null or 0. A transaction rethrows what its task or the store throws.', [], ['Error']),
+    limits: 'The classes are built with `new` (they are not functions, so they have no operation here). The app supplies the store, the write lock, the transaction class, the clock, the keys, the flags and the model call that writes a digest; it keeps its fact type and the single durable commit point (the one place that writes the durable list, pinned by a structural test). No model call of its own: the digest call is the port. Exports to a framework do not carry it (support is missing).',
+    docs: note('Fact memory wiring'),
+  }),
 ]

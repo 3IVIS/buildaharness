@@ -1,5 +1,5 @@
 // Feature switches: named switches, modes and budgets with a default, who may change them, what each needs, and a caution.
-import { anything, bool, code, effects, list, num, obj, oneOf, part, port, reports, RUNTIME, str, note } from './schema'
+import { anything, bool, closed, code, effects, list, num, obj, oneOf, optional, part, port, reports, RUNTIME, str, note } from './schema'
 
 const state = obj({ id: str, value: anything, source: oneOf('pinned', 'user', 'default'), locked: bool, reason: str }, ['id', 'value', 'source', 'locked'])
 const row = obj({ id: str, value: anything, source: oneOf('pinned', 'user', 'default'), locked: bool, reason: str, description: str, kind: oneOf('switch', 'mode', 'budget'), default: anything, choices: list(str), min: num, max: num, who: oneOf('user', 'operator'), requires: list(str), caution: str, env: str, changeable: bool, why: str }, ['id', 'value', 'source', 'locked', 'description', 'kind', 'default', 'who', 'requires', 'changeable'])
@@ -36,5 +36,42 @@ export const featureParts = [
     codegen: [{ template: 'wiring.features', use: 'wiring', operation: 'createFeatures', provides: ['SettingsStore'] }],
     limits: 'A feature can say `requiresWarn` (an off requirement leaves its value and is reported by `warnings`, as Aielia\'s reasoning layers do) or `follows` another switch (it has no switch of its own). It decides what each feature is; what a feature does is the app\'s code, which asks featureOn, featureMode or featureBudget. Exports to a framework do not carry features.',
     docs: note('Feature switches'),
+  }),
+  part({
+    id: 'parts.settings_env_view',
+    description: 'The views of an app\'s one settings table that its surfaces need: which keys are secret, which variable pins each key on the command line and in a build, the environment of one surface read into config overrides (only for variables that are set, so an absent one never shadows a saved value), the keys with a fixed set of words, the plain-words help and the check for a bad positive number. A new setting is one entry in the table.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['settingsEnvView', 'sharedSurface'], types: ['EnvSurface', 'EnvKeySpec', 'SettingsEnvView'] },
+    operations: [
+      { export: 'settingsEnvView', description: 'Define the settings of a table (with rules) and derive every view from it.', input: obj({}), code: [code('table', 'Per key: type, default, choices, secret, env, buildEnv, fromEnv, help (SettingDef).', 'SettingDef'), optional('rules', 'Combinations that cannot work (a function of the whole config returning the problem).')], returns: 'SettingsEnvView' },
+      { export: 'settingsEnvView', method: 'envOverridesFrom', description: 'The overrides one surface\'s environment gives; warnings go to the sink.', input: obj({ env: obj(), surface: oneOf('cli', 'vite') }, ['env', 'surface']), code: [optional('warn', 'Where warnings go (default the console).')], output: obj() },
+      { export: 'settingsEnvView', method: 'envVarFor', description: 'The variable that can pin each key on a surface.', input: obj({ surface: oneOf('cli', 'vite') }, ['surface']), code: [], output: obj() },
+      { export: 'settingsEnvView', method: 'findInvalidNumeric', description: 'The positive-number settings that hold something else.', input: obj({ config: obj(), surface: oneOf('cli', 'vite'), keys: list(str) }, ['config']), code: [], output: list(str) },
+    ],
+    effects: effects('none'),
+    failure: reports('Never throws on its own; a bad environment value becomes a warning and the key is left unset.', [], []),
+    limits: 'The table, the wording of its help and what each setting does are the app\'s. It reads no environment itself: the caller passes it in. Exports to a framework do not carry it (support is missing).',
+    docs: note('Settings environment view'),
+  }),
+  part({
+    id: 'parts.layer_switches',
+    description: 'The user-facing on/off surface for a set of reasoning layers (or checks), over rows of data with one environment flag each: the saved choices are written into the environment the layers already read, an operator\'s own value wins and shows as pinned, a layer without a flag is locked, a follower is on exactly when its leader is, and a layer whose requirement is off is reported, not changed. Also the change of one choice (refusing an unknown, locked or following id), the cleaning of a saved value and the grouped listing.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['createLayerSwitches', 'LayerSettingError'], types: ['LayerRowBase', 'LayerChoices', 'AppliedLayers', 'LayerSwitchesOptions', 'LayerSwitches'] },
+    operations: [
+      { export: 'createLayerSwitches', description: 'The switches of a row table.', input: obj({}), code: [code('rows', 'One row per layer: id, group, flag, defaultOn, summary, cost, evidence, caution, followsLayer, requires.', 'LayerRowBase'), code('options', '`sections` (the groups in order with their headings), `footer` (lines after the groups) and `listHint` (what an unknown id points to).', 'LayerSwitchesOptions')], returns: 'LayerSwitches' },
+      { export: 'createLayerSwitches', method: 'applyLayerSettings', description: 'Make an environment reflect the choices; idempotent; returns the ids pinned by a value set elsewhere.', input: obj({ choices: obj(), env: obj() }, ['env']), code: [], output: obj({ pinned: list(str) }) },
+      { export: 'createLayerSwitches', method: 'effectiveState', description: 'What a layer does now: the saved choice, else its default; a pinned layer reports its environment value.', input: obj({ id: str, choices: obj(), pinned: list(str), env: obj() }, ['id', 'env']), code: [], output: bool },
+      { export: 'createLayerSwitches', method: 'withLayerChoice', description: 'The choices after setting (or, with undefined, clearing) one layer; throws LayerSettingError for an unknown, locked or following id.', input: obj({ choices: obj(), id: str, on: bool }, ['id']), code: [], output: obj() },
+      { export: 'createLayerSwitches', method: 'sanitizeLayerChoices', description: 'Only the known, toggleable layers with a boolean.', input: obj({ raw: anything }, ['raw']), code: [], output: obj() },
+      { export: 'createLayerSwitches', method: 'layerWarnings', description: 'One line per layer that is on but does nothing because a layer it needs is off.', input: obj({ choices: obj(), pinned: list(str), env: obj() }, ['env']), code: [], output: list(str) },
+      { export: 'createLayerSwitches', method: 'formatLayerListing', description: 'The grouped listing with marks (on, off, locked, follows), notes (changed, pinned), cost, evidence, needs and caution.', input: obj({ choices: obj(), pinned: list(str), env: obj() }, ['env']), code: [], output: str },
+    ],
+    effects: effects('reversible', ['the environment object it is given (the layers\' own flags)']),
+    failure: closed('withLayerChoice throws LayerSettingError for a change that is not allowed; nothing else throws.', ['LayerSettingError']),
+    limits: 'What the rows say (flags, defaults, cost and evidence wording) and what each layer does are the app\'s. It sits on the `features` resolution for the saved-choice-else-default rule; `requires` is reported and never enforced. Exports to a framework do not carry it (support is missing).',
+    docs: note('Layer switches'),
   }),
 ]

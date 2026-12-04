@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createJobRunner, TurnAbortedError, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job } from '@buildaharness/runtime'
+import { createJobRunner, TurnAbortedError, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, jobEndLines, spendDelta, attachUsageToLastReply, shouldShowHeldLines, modelConversation, lastOwnMessageIndex, chatWorkKind, chatWorkLabel, needsDraft, unreadPagesNote, NO_BEARING_MESSAGE, draftResultText, editResultText, suggestResultText, NOT_RECORDED_TAIL, prepareSummary, verifyReportText, stoppedEarlyNote, checkResultText, publishNotice, offeredFileLine, unreadableFileLine, emptyFileLine, unsupportedFileLine, filesAddedText, folderFileNotice, sourceReadNotice, sourcePlacedNotice, articleNameFromFile, exportFileName, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, type ChatStageListener, type ChatTurn, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
@@ -332,26 +332,22 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     void running.recorded.then(() => setActivityTick((t) => t + 1))
     const result = await running.done
     try {
-      if (result.status === 'done') {
-        // An action that had nothing to say still says it is done.
-        if (lineId === mark && saysDone) sayInChat(`${label}: done.${doneNote}`)
-        // Stop was pressed while the last step was already running (a model call cannot be taken back), so the work finished: say so, so it does not look ignored.
-        if (result.stopRequested) sayInChat('Stop came while the last step was already running, so it finished. If you did not want its result, the version saved before it is in History.')
-      } else if (result.status === 'stopped') {
-        sayInChat(`${label}: stopped. What was done before that stays; nothing after it ran.`)
-        // The work may have changed the article before it stopped, so the page shows it as it is now.
+      const end = jobEndLines({ status: result.status, label, doneNote, saysDone, quiet: lineId === mark, stopRequested: result.status === 'done' ? result.stopRequested : undefined, error: result.status === 'failed' ? result.error : undefined })
+      for (const line of end.lines) sayInChat(line)
+      // The work may have changed the article before it stopped, so the page shows it as it is now.
+      if (end.reload) {
         const id = activeIdRef.current
         if (id) { try { await reload(id) } catch { /* the page keeps what it shows */ } }
-      } else sayInChat(`${label} did not finish: ${result.error instanceof Error ? result.error.message : String(result.error)}`)
+      }
     } finally {
       // The last thing said in this turn carries what the whole request used, in small type.
       const after = services.spend.snapshot()
       const job = jobTrace.current
       jobTrace.current = null
       // A job that held its lines shows them in the chat only if it called the model after all.
-      if (job?.mode === 'held' && after.calls > before.calls) { setChat((c) => [...c, ...job.held]); setBannerText(null) }
-      const usage = usageText(Date.now() - started, { usd: after.usd - before.usd, inputTokens: after.inputTokens - before.inputTokens, outputTokens: after.outputTokens - before.outputTokens, calls: after.calls - before.calls, cachedTokens: after.cachedTokens === undefined ? undefined : after.cachedTokens - (before.cachedTokens ?? 0), estimatedInputTokens: (after.estimatedInputTokens ?? 0) - (before.estimatedInputTokens ?? 0) })
-      setChat((c) => { let i = -1; c.forEach((l, k) => { if (l.from === 'aielia' && l.id > mark) i = k }); return i < 0 ? c : c.map((l, k) => (k === i ? { ...l, usage } : l)) })
+      if (job && shouldShowHeldLines(job.mode, before.calls, after.calls)) { setChat((c) => [...c, ...job.held]); setBannerText(null) }
+      const usage = usageText(Date.now() - started, spendDelta(before, after))
+      setChat((c) => attachUsageToLastReply(c, mark, usage))
       if (jobRef.current === running) jobRef.current = null
       setBusy(null)
       // A finished job ticks its last step and holds for a moment before it goes, so the end is seen; a stopped or failed one goes at once.
@@ -536,9 +532,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       setBundle(b)
       const r = computeReadiness(b.meta)
       const open = r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview
-      const sources = recheck ? [recheck.changed.length > 0 ? `${recheck.changed.length} web source${recheck.changed.length === 1 ? ' has' : 's have'} changed since you read ${recheck.changed.length === 1 ? 'it' : 'them'}` : '', recheck.unreachable.length > 0 ? `${recheck.unreachable.length} could not be reached` : ''].filter(Boolean).join(' and ') : ''
-      const files = folderReport && (folderReport.changed.length > 0 || folderReport.missing.length > 0) ? [folderReport.changed.length > 0 ? `${folderReport.changed.length} file${folderReport.changed.length === 1 ? '' : 's'} from the folder ${folderReport.changed.length === 1 ? 'has' : 'have'} changed` : '', folderReport.missing.length > 0 ? `${folderReport.missing.length} could not be found` : ''].filter(Boolean).join(' and ') : ''
-      setNotice(`Published as a frozen snapshot.${open > 0 ? ` ${open} item${open === 1 ? ' was' : 's were'} still open; ${open === 1 ? 'it is' : 'they are'} recorded with it.` : ''}${sources ? ` ${sources}: see Issues.` : ''}${files ? ` ${files} since you read them: see the sources.` : ''}`)
+      setNotice(publishNotice({ open, recheck: recheck ? { changed: recheck.changed.length, unreachable: recheck.unreachable.length } : undefined, folder: folderReport ? { changed: folderReport.changed.length, missing: folderReport.missing.length } : undefined }))
     }, true, '', 'publish')
   }
 
@@ -547,7 +541,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const id = activeId
     await run('Exporting the article', async () => {
       const folder = await service.exportArticle(id)
-      const fileName = `${bundle?.meta.name ?? bundle?.meta.title ?? 'article'}.aielia-article.json`
+      const fileName = exportFileName(bundle?.meta)
       const text = JSON.stringify(folder, null, 2)
       // A host with its own way to save a file (a save dialog) is used; a browser tab gets a download link.
       if (services.saveFile) { await services.saveFile(fileName, text); sayInChat(`The article was saved as ${fileName}.`); return }
@@ -626,10 +620,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     setBundle(await service.get(id))
     const hadBrief = Object.values(before.meta.brief ?? {}).some((v) => typeof v === 'string' && v.trim())
     const hadLinks = before.meta.links.filter((x) => x.kind === 'rests_on' || x.kind === 'repeats').length
-    const s = style.filled.length > 0 ? `drafted the style sheet (${style.filled.join(', ')})` : style.reason ? `could not read a style from the text (${style.reason})` : hadBrief ? 'left the style sheet as it is, since it is already filled in' : 'found nothing to add to the style sheet'
-    const l = links.status === 'failed' ? `the search for links could not run${links.reason ? ` (${links.reason})` : ''}` : links.added.length > 0 ? `found ${links.added.length} possible link${links.added.length === 1 ? '' : 's'} between sections to confirm` : hadLinks > 0 ? `found no new links between sections (${hadLinks} already ${hadLinks === 1 ? 'is' : 'are'} listed in the Links tab)` : 'found no links between sections'
-    const failed = Boolean(style.reason) || links.status === 'failed'
-    return `I ${s} and ${l}. ${failed ? 'Check your key and the model in Settings, or pick another model next to the chat, then try again.' : 'Edit anything that is off.'}`
+    return prepareSummary({ filled: style.filled, styleReason: style.reason, hadBrief, linksStatus: links.status, linksReason: links.reason, linksAdded: links.added.length, hadLinks })
   }
   const prepareFromChat = (): void => {
     if (!activeId) { sayInChat('Open or create an article first.'); return }
@@ -694,8 +685,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   // The tab title says when work is going on and, if the writer has looked away, when it is done.
   useEffect(() => {
     if (typeof document === 'undefined') return
-    const base = document.title.replace(/^(Working… · |✓ Done · )/, '')
-    if (busy) { document.title = `Working… · ${base}`; return () => { document.title = base } }
+    const base = titleBase(document.title)
+    if (busy) { document.title = busyTitle(base); return () => { document.title = base } }
     return undefined
   }, [busy])
   const wasBusy = useRef(false)
@@ -705,8 +696,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (!wasBusy.current) return
     wasBusy.current = false
     if (!document.hidden) return
-    const base = document.title.replace(/^(Working… · |✓ Done · )/, '')
-    document.title = `✓ Done · ${base}`
+    const base = titleBase(document.title)
+    document.title = doneTitle(base)
     const back = (): void => { if (!document.hidden) { document.title = base; document.removeEventListener('visibilitychange', back) } }
     document.addEventListener('visibilitychange', back)
   }, [busy])
@@ -742,7 +733,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       if (!r.ok) setNotice(r.reason)
     } else {
       const r = await service.proposeLinksForSource(activeId, sid, chatModel)
-      setNotice(r.status === 'failed' ? 'Source stored. Finding where it belongs could not run.' : r.added.length === 0 ? 'Source stored. I did not find a claim it bears on.' : `Source stored. It may back ${r.added.length} claim${r.added.length === 1 ? '' : 's'}: click in the text to confirm.`)
+      setNotice(sourcePlacedNotice(r))
     }
   }
 
@@ -827,17 +818,15 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (!f) return
     change('Adding the file', async (id) => {
       const r = await service.addFolderFile(id, f.reader, path, services.models.auto())
-      if (r.status === 'missing') setNotice(`${path} could not be read. Choose the folder again if it moved.`)
-      else if (r.status === 'unsupported') setNotice(`${path}: only text and code files can be read for now.`)
-      else if (r.status === 'added' && r.sourceId) await placeSource(r.sourceId, true)
-      else if (r.status === 'changed') setNotice(`${path} has changed since you read it. ${r.impacts.length === 0 ? 'No claim looks affected.' : `${r.impacts.length} claim${r.impacts.length === 1 ? '' : 's'} may be affected.`} Use the new text from the source row when you are ready.`)
-      else setNotice(`${path} is already a source and is unchanged.`)
+      const note = folderFileNotice(path, r)
+      if (note) setNotice(note)
+      if (r.status === 'added' && r.sourceId) await placeSource(r.sourceId, true)
     })
   }
 
   const readSourceNow = (sourceId: string): void => change('Reading the page', async (id) => {
     const r = await service.readSource(id, sourceId, services.models.auto())
-    setNotice(r.status === 'read' ? 'I read the page and stored its text.' : r.status === 'unchanged' ? 'The page has not changed.' : r.status === 'changed' ? `The page has changed. ${r.impacts.filter((i) => i.impact !== 'none').length} claim${r.impacts.filter((i) => i.impact !== 'none').length === 1 ? '' : 's'} may be affected. Accept the new text to use it.` : r.reason ?? 'The page could not be read.')
+    setNotice(sourceReadNotice(r))
   })
 
   const addNote = (kind: NoteKind, text: string): void => {
@@ -856,7 +845,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (!activeId) {
       if (files.length === 0) return
       pendingDrop.current = { files, say }
-      const name = files[0].name.replace(/\.[^.]+$/, '').trim() || 'New article'
+      const name = articleNameFromFile(files[0].name)
       void run('Creating', async () => {
         const id = await service.create(name, `# ${name}\n\n`)
         await refreshList()
@@ -869,20 +858,20 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       for (const f of files) {
         step(`${f.name}`, 1)
         const kind = sourceKindForFile(f)
-        if (!kind) { lines.push(`${f.name}: only text, code, PDF and Word (.docx) files can be read.`); continue }
+        if (!kind) { lines.push(unsupportedFileLine(f.name)); continue }
         let text: string
-        try { text = await readFileText(f) } catch (e) { lines.push(`${f.name}: could not be read (${e instanceof Error ? e.message : String(e)}).`); continue }
-        if (!text.trim()) { lines.push(`${f.name}: has no text I can read${/\.pdf$/i.test(f.name) ? ' (a scanned PDF is a picture of text)' : ''}.`); continue }
+        try { text = await readFileText(f) } catch (e) { lines.push(unreadableFileLine(f.name, e instanceof Error ? e.message : String(e))); continue }
+        if (!text.trim()) { lines.push(emptyFileLine(f.name)); continue }
         step(f.name, 2)
         const again = await service.offerFileVersion(activeId as string, f.name, text, services.models.auto())
         if (again.status !== 'no_match') {
-          lines.push(`${f.name}: ${again.status === 'unchanged' ? 'the same as the stored copy.' : again.status === 'changed' ? `changed. ${again.impacts.length === 0 ? 'No claim looks affected.' : `${again.impacts.length} claim${again.impacts.length === 1 ? '' : 's'} may be affected.`} Use the new text from the source row when you are ready.` : 'stored.'}`)
+          lines.push(offeredFileLine(f.name, again.status, again.impacts.length))
           continue
         }
         await addSourceAndPlace({ kind, address: f.name, passage: text }, attach)
         lines.push(`${f.name}: added${kind === 'code' ? ' as code' : ''}.`)
       }
-      if (say) addLine({ from: 'aielia', text: `${lines.join('\n')}\nI stored ${files.length === 1 ? 'it' : 'them'} and looked for the claims they bear on. Click in the text to see and confirm them under it.`, model: chatModel })
+      if (say) addLine({ from: 'aielia', text: filesAddedText(lines, files.length), model: chatModel })
       else setNotice(lines.join(' '))
     }, 'files')
   }
@@ -906,11 +895,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, 'resolve')
 
   // ---- chat
-  const verifyText = (r: VerifyReport, meta?: Parameters<typeof summarizeArticleSources>[0]): string => {
-    const label = (o: string): string => (o === 'contradicted' ? 'Contradicted' : o === 'no_source_found' ? 'No source found' : o === 'search_failed' ? 'Search failed' : 'Could not check')
-    const lines = r.entries.filter((e) => ['no_source_found', 'contradicted', 'could_not_check', 'search_failed'].includes(e.outcome)).slice(0, 12).map((e) => `• ${label(e.outcome)}: ${e.quote.slice(0, 100)}${e.outcome !== 'no_source_found' && e.reason ? ` (${e.reason.slice(0, 160)})` : ''}`)
-    return [summarizeVerify(r), ...lines, meta ? summarizeArticleSources(meta) : '', r.entries.some((e) => e.found.length > 0) ? 'Pages that were found are kept as suggested sources under the text: confirm the ones that are right.' : ''].filter(Boolean).join('\n')
-  }
+  const verifyText = (r: VerifyReport, meta?: Parameters<typeof summarizeArticleSources>[0]): string =>
+    verifyReportText({ entries: r.entries, summary: summarizeVerify(r), sourcesSummary: meta ? summarizeArticleSources(meta) : '' })
   const verifyFromChat = (repoOnly = false, said?: string | null): void => {
     const used = services.models.chat()
     if (said !== null) trace('you', said ?? (repoOnly ? 'Verify the claims against the repository' : 'Search the web for sources and verify the claims'))
@@ -933,7 +919,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         step.quiet('', 3)
         const fresh = await service.get(activeId)
         setBundle(fresh)
-        const early = r.stopped ? `Stopped early: ${r.entries.length} claim${r.entries.length === 1 ? ' was' : 's were'} checked and ${r.leftOver} ${r.leftOver === 1 ? 'is' : 'are'} left for another run.\n` : ''
+        const early = r.stopped ? stoppedEarlyNote(r.entries.length, r.leftOver) : ''
         addLine({ from: 'aielia', text: early + verifyText(r.stopped ? { ...r, leftOver: 0 } : r, fresh.meta), model: used })
       } catch (e) {
         if (isStopped(e)) throw e
@@ -954,17 +940,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       step('', 1)
       const b = await service.get(activeId)
       setBundle(b)
-      let text: string
-      if (!full.extraction || full.extraction.status === 'not_extracted') {
-        text = 'The check could not run, so nothing was marked as checked.'
-      } else {
-        const factual = b.meta.claims.filter((c) => c.kind === 'factual')
-        const statuses = factual.map((c) => effectiveSourceStatus(c, b.meta.sources))
-        const supported = statuses.filter((x) => x === 'supported').length
-        const unsourced = statuses.filter((x) => x === 'none' || x === 'attached').length
-        const flagged = full.resolution?.flagged.length ?? 0
-        text = `I found ${factual.length} factual claim${factual.length === 1 ? '' : 's'}: ${supported} supported, ${unsourced} without a checked source, ${statuses.length - supported - unsourced} to look at.${flagged > 0 ? ` ${flagged} other section${flagged === 1 ? '' : 's'} may need a look because of what changed.` : ''} Details are in Issues.`
-      }
+      const factual = b.meta.claims.filter((c) => c.kind === 'factual')
+      const text = checkResultText({ ran: Boolean(full.extraction && full.extraction.status !== 'not_extracted'), statuses: factual.map((c) => effectiveSourceStatus(c, b.meta.sources)), flagged: full.resolution?.flagged.length ?? 0 })
       addLine({ from: 'aielia', text, model: used })
       } catch (e) {
         if (isStopped(e)) throw e
@@ -1002,8 +979,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
    * reply made to the article is undone first (the version saved before it comes back; the present text is kept in History).
    */
   async function resendLast(): Promise<void> {
-    let at = -1
-    chat.forEach((l, i) => { if (l.from === 'you' && !l.record) at = i })
+    const at = lastOwnMessageIndex(chat)
     if (at < 0 || busy) return
     const kept = chat.slice(0, at)
     const text = chat[at].text
@@ -1043,8 +1019,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     // A change is asked for in the middle of a talk ("add the rest of those"), so the call that makes it is given the talk.
     // The conversation as it stood before this message (a resend passes it without the message it replaces).
     const before = base ?? chat
-    const history: ChatTurn[] = before.filter((l) => !l.record).map((l) => ({ from: l.from, text: l.text.split(NAME_OPEN).join('').split(NAME_CLOSE).join('') }))
-    const lastReply = [...before].reverse().find((l) => l.from === 'aielia' && !l.record)?.text?.split(NAME_OPEN).join('').split(NAME_CLOSE).join('')
+    const { history, lastReply } = modelConversation(before, NAME_OPEN, NAME_CLOSE) as { history: ChatTurn[]; lastReply: string | undefined }
     if (asked === 'auto') {
       // The model reads the message (and what Aielia last said) to tell an edit from a question; a failure counts as a question.
       let read: { intent: 'edit' | 'rewrite' | 'suggest' | 'check' | 'verify' | 'answer'; links: string[]; scope: 'outline' | 'text' | 'both' } | undefined
@@ -1057,7 +1032,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       }
       // A request to look for sources on the web for the claims is the menu's "Search the web for sources and verify the claims", not a count of the claims.
       if (read.intent === 'verify') {
-        if (!services.canSearch) { sayInChat('Web search is not set up here, so I cannot look for sources online. It needs a Brave search key and a page proxy address, both in Settings under "Web pages and sources". Until then you can attach a repository in the chat pane, or add sources to the claims yourself.'); return }
+        if (!services.canSearch) { sayInChat(NO_BEARING_MESSAGE); return }
         void flushDraft().then(() => verifyFromChat(false, null))
         return
       }
@@ -1074,12 +1049,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       await chatRun('Reading the pages you pointed to', async () => {
         const refs = await services.readReferences(links)
         ask = text + refs.block
-        if (refs.failed.length > 0) refNote = `\n\nI could not read ${refs.failed.map((f) => `${f.url} (${f.reason})`).join('; ')}, so the change does not follow ${refs.failed.length === 1 ? 'it' : 'them'}.`
+        refNote = unreadPagesNote(refs.failed)
       }, 'other', false)
     }
-    const drafting = how === 'edit' && scope !== 'outline' && (!activeId || !draft.trim() || rewriting)
-    const kind: WorkKind = how === 'edit' ? (drafting ? 'draft' : 'edit') : wantEdits ? 'suggest' : 'answer'
-    await chatRun(how === 'edit' ? 'Editing' : wantEdits ? 'Asking for edits' : 'Thinking', async (step) => {
+    const drafting = needsDraft(how, scope, Boolean(activeId), Boolean(draft.trim()), rewriting)
+    const kind: WorkKind = chatWorkKind(how, drafting)
+    await chatRun(chatWorkLabel(how), async (step) => {
      // The words of a plain answer appear as they are written; an edit or a suggestion shows its steps instead, since the reply is not what is shown.
      const live = kind === 'answer' ? streamInto() : undefined
      const talk = async (id: string | undefined): Promise<{ reply: string; model: string }> => {
@@ -1092,7 +1067,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
      const noteIt = async (id: string | undefined): Promise<{ model: string; tail: string }> => {
        const r = await services.record(text, id, { signal: step.signal })
        if (r.stopped) throw new TurnAbortedError()
-       return { model: r.model, tail: r.recorded ? '' : '\n\nAny comments or corrections in your message were not added to the article\'s notes.' }
+       return { model: r.model, tail: r.recorded ? '' : NOT_RECORDED_TAIL }
      }
      try {
       step('', 0)
@@ -1124,7 +1099,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
           setShowHistory(false)
           setVersionsTick((t) => t + 1)
           void refreshList()
-          addLine({ from: 'aielia', text: (d.status === 'drafted' ? (rewriting ? `Rewrote the article.${d.change && describeSectionChange(d.change) ? `\n${describeSectionChange(d.change)}` : ''}\nUndo from History.` : `Wrote the first draft${d.name ? ` and named the article “${d.name}”` : ''}.`) : `I could not ${rewriting ? 'rewrite the article' : 'write the draft'}${d.reason ? `: ${d.reason}` : ''}. The article is unchanged.`) + tail + refNote, model: said, ...(d.status === 'drafted' ? { undo: { articleId: id, label: d.savedAs, after: textFingerprint((await service.get(id)).markdown) } } : {}) })
+          addLine({ from: 'aielia', text: draftResultText(d, rewriting, d.change ? describeSectionChange(d.change) : '') + tail + refNote, model: said, ...(d.status === 'drafted' ? { undo: { articleId: id, label: d.savedAs, after: textFingerprint((await service.get(id)).markdown) } } : {}) })
           return
         }
         // A request for both is done in two steps: the headings first, then the wording on the article as it now stands.
@@ -1138,21 +1113,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         setVersionsTick((t) => t + 1)
         void refreshList()
         // One short line: the article shows the change, and History holds the earlier version.
-        const undo = 'Undo from History.'
-        const what = (c: Parameters<typeof describeSectionChange>[0] | undefined): string => { const t = c ? describeSectionChange(c) : ''; return t ? `\n${t}` : '' }
-        let body: string
-        if (second) {
-          const wrote = second.status === 'applied' ? second.applied.length : 0
-          const outlineDone = r.status === 'applied'
-          const head = outlineDone && wrote > 0 ? `Reworked the outline and made ${wrote} text change${wrote === 1 ? '' : 's'}.`
-            : outlineDone ? (second.status === 'failed' ? 'Reworked the outline, but I could not make the text changes.' : 'Reworked the outline; the text needed no change.')
-            : wrote > 0 ? `Made ${wrote} text change${wrote === 1 ? '' : 's'}; the outline needed no change.`
-            : second.status === 'failed' ? 'I could not make that edit. The article is unchanged.' : ''
-          body = head ? `${head}${what(both)}\n${undo}` : 'Nothing to change for that.'
-        } else if (r.status === 'failed') body = `I could not make that edit${'reason' in r && r.reason ? `: ${r.reason}` : ''}. The ${outline ? 'outline' : 'article'} is unchanged.`
-        else if (r.status === 'nothing') body = 'Nothing to change for that.'
-        else if ('applied' in r) body = `Made ${r.applied.length} change${r.applied.length === 1 ? '' : 's'}${r.skipped > 0 ? ` (${r.skipped} did not fit)` : ''}.${what(r.change)}\n${undo}`
-        else body = `Reworked the outline.${what(r.change)}\n${undo}`
+        const wording = (c: Parameters<typeof describeSectionChange>[0] | undefined): string => (c ? describeSectionChange(c) : '')
+        const body = editResultText({ outline, first: r, second, firstChange: 'change' in r ? wording(r.change) : '', bothChange: wording(both) })
         const changed = r.status === 'applied' || second?.status === 'applied'
         addLine({ from: 'aielia', text: body + tail + refNote, model: said, ...(changed && 'savedAs' in r ? { undo: { articleId: id, label: r.savedAs, after: textFingerprint((await service.get(id)).markdown) } } : {}) })
       } else if (wantEdits && activeId) {
@@ -1163,9 +1125,7 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
         const now = await service.get(activeId)
         setBundle(now)
         const added = now.meta.suggestions.filter((x) => r.added.includes(x.id))
-        const body = r.status === 'failed' ? 'I could not turn that into edits.'
-          : added.length === 0 ? 'Nothing to change for that.'
-          : `Added ${added.length} suggestion${added.length === 1 ? '' : 's'}. Review ${added.length === 1 ? 'it' : 'them'} in Issues.`
+        const body = suggestResultText(r.status === 'failed', added.length)
         addLine({ from: 'aielia', text: body + tail + refNote, model: said })
       } else {
         const { reply, model: said } = await talk(activeId)

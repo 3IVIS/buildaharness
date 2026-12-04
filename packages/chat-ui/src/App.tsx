@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import { Fragment, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from 'react'
 import { downloadBlob } from './download-blob'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
@@ -63,6 +63,26 @@ import {
   newId,
   readFlagPref,
   rememberedId,
+  accumulateUsage,
+  initialLiveTurn,
+  liveTurnReducer,
+  resolveEntry,
+  removeUndoneEntries,
+  restoredEntries,
+  decideSubmit,
+  splitCommand,
+  settingsSaveTiming,
+  mergeQueuedSettings,
+  declineHandling,
+  enqueueMessage,
+  planTurnEnd,
+  retryFields,
+  turnEntryFor,
+  gatherHealthChecks,
+  isReplyEntry,
+  loadMemoryPanelData,
+  memoryPanelActions,
+  loadDiagnosticsData,
   writeFlagPref,
   type ILLMClient,
   type TokenUsage,
@@ -118,14 +138,6 @@ function debugLog(entry: DebugLogEntry): void {
     void import('@tauri-apps/plugin-log').then(({ info }) => info(line))
   } else {
     console.debug(line)
-  }
-}
-
-function accumulateUsage(prev: TokenUsage | undefined, usage: TokenUsage): TokenUsage {
-  return {
-    inputTokens: (prev?.inputTokens ?? 0) + usage.inputTokens,
-    outputTokens: (prev?.outputTokens ?? 0) + usage.outputTokens,
-    costUsd: usage.costUsd !== undefined ? (prev?.costUsd ?? 0) + usage.costUsd : prev?.costUsd,
   }
 }
 
@@ -299,21 +311,17 @@ export function App(): React.JSX.Element {
   const [undoNotice, setUndoNotice] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceInfo | undefined>(undefined)
-  const [busy, setBusy] = useState(false)
+  const [live, dispatchLive] = useReducer(liveTurnReducer<AssistantProgress, AssistantToolStep>, undefined, initialLiveTurn<AssistantProgress, AssistantToolStep>)
+  const { busy, progress, streamingText, liveToolSteps, stoppable, startedAt: turnStartedAt } = live
   // Messages sent mid-turn (goal-graph steering). They show below the live reply, and join the transcript only once the turn's reply has been added, so they never appear above the reply they were sent during.
   const [queuedUserMessages, setQueuedUserMessages] = useState<{ id: string; content: string }[]>([])
   const queuedUserMessagesRef = useRef<{ id: string; content: string }[]>([])
   // Stop: the running turn's controller (cleared when it ends). `stoppable` is false while resuming a staged action,
   // because that applies something the user already approved and must not be half-done.
   const turnAbortRef = useRef<AbortController | null>(null)
-  const [stoppable, setStoppable] = useState(false)
-  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
-  const [progress, setProgress] = useState<AssistantProgress | null>(null)
-  const [streamingText, setStreamingText] = useState<string | null>(null)
-  const [liveToolSteps, setLiveToolSteps] = useState<AssistantToolStep[]>([])
   const [view, setView] = useState<'chat' | 'settings' | 'search' | 'goals' | 'memory' | 'write' | 'email'>('chat')
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
@@ -439,57 +447,38 @@ export function App(): React.JSX.Element {
   /** Runs the platform-appropriate health checks — proxy reachability in a plain browser, claude/workspace/data-dir on desktop (see gui-doctor-checks.ts). */
   async function runHealthChecks(): Promise<DoctorCheck[]> {
     // M6: the same pure memory checks the CLI's /doctor shows (store vs budget, pending, last consolidation, audit log).
-    const memoryChecks = assistantRef.current ? memoryStatusChecks(await assistantRef.current.getMemoryStatus(sessionIdRef.current)) : []
-    if (!isTauri()) {
-      const checks = [await checkProxyHealth(config.proxyUrl)]
-      if (config.enableWeb && config.webBackend === 'proxy') checks.push(await checkWebSearchReachable(config.proxyUrl, config.authToken))
-      return [...checks, ...memoryChecks]
-    }
-
-    const [{ appLocalDataDir }, { createTauriFsBackend }] = await Promise.all([
-      import('@tauri-apps/api/path'),
-      import('./tauri-fs-backend'),
-    ])
-    const baseDir = await appLocalDataDir()
-    const backend = createTauriFsBackend()
-    const desktopChecks = await Promise.all([
-      checkClaudeAvailable(),
-      Promise.resolve(checkWorkspaceConfigured(activeWorkspace?.root)),
-      checkDataDirWritable(backend, baseDir),
-    ])
-    return [...desktopChecks, ...memoryChecks]
+    return gatherHealthChecks<DoctorCheck>({
+      isDesktop: isTauri(),
+      memory: async () => (assistantRef.current ? memoryStatusChecks(await assistantRef.current.getMemoryStatus(sessionIdRef.current)) : []),
+      browser: async () => {
+        const checks = [await checkProxyHealth(config.proxyUrl)]
+        if (config.enableWeb && config.webBackend === 'proxy') checks.push(await checkWebSearchReachable(config.proxyUrl, config.authToken))
+        return checks
+      },
+      desktop: async () => {
+        const [{ appLocalDataDir }, { createTauriFsBackend }] = await Promise.all([import('@tauri-apps/api/path'), import('./tauri-fs-backend')])
+        const baseDir = await appLocalDataDir()
+        const backend = createTauriFsBackend()
+        return Promise.all([checkClaudeAvailable(), Promise.resolve(checkWorkspaceConfigured(activeWorkspace?.root)), checkDataDirWritable(backend, baseDir)])
+      },
+    })
   }
 
   /** Populates the Diagnostics section's data — called when Settings opens, not kept live, since Settings and the chat view are mutually exclusive (no risk of it going stale while both are visible). */
   async function loadDiagnostics(): Promise<void> {
     const assistant = assistantRef.current
     if (!assistant) return
-    const [summary, transcript, checks, spendState] = await Promise.all([
-      assistant.getMemorySummary(sessionIdRef.current),
-      assistant.getTranscript(sessionIdRef.current),
-      runHealthChecks(),
-      assistant.getSpendState(sessionIdRef.current),
-    ])
-    setSpendCapLine(formatSpendCapStatus(spendState, { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit }))
-    setMemorySummary(summary)
-    setTranscriptLength(transcript.length)
-    setHealthChecks(checks)
+    const data = await loadDiagnosticsData(assistant, sessionIdRef.current, runHealthChecks, (spend) => formatSpendCapStatus(spend, { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit }))
+    setSpendCapLine(data.spendCapLine)
+    setMemorySummary(data.summary)
+    setTranscriptLength(data.transcriptLength)
+    setHealthChecks(data.healthChecks)
   }
 
   async function loadMemoryPanel(): Promise<void> {
     const assistant = assistantRef.current
     if (!assistant) return
-    const sessionId = sessionIdRef.current
-    const [status, summary, history, archive, restorableCount, proposals, digests] = await Promise.all([
-      assistant.getMemoryStatus(sessionId),
-      assistant.getMemorySummary(sessionId),
-      assistant.memoryHistory(50),
-      assistant.listArchivedFacts(),
-      assistant.restorableArchiveCount(),
-      assistant.memoryProposals(),
-      assistant.listSessionDigests(),
-    ])
-    setMemoryPanelData({ status, summary, history, archive, restorableCount, proposals, digests, writers: assistant.memoryWriterFlags() })
+    setMemoryPanelData(await loadMemoryPanelData(assistant, sessionIdRef.current))
   }
 
   async function handleOpenMemory(): Promise<void> {
@@ -512,42 +501,28 @@ export function App(): React.JSX.Element {
     }
   }
 
-  function outcomeMessage(verb: string, outcome: Awaited<ReturnType<PersonalAssistant['confirmPendingFact']>>): string {
-    if (!outcome.ok) return `✗ ${outcome.error}`
-    return [...outcome.facts.map((f) => `✓ ${verb}: ${f.text}`), ...outcome.conflictNotices.map((n) => `⚠ ${n}`)].join('\n')
+  const memoryActions = (a: PersonalAssistant) => memoryPanelActions<Awaited<ReturnType<PersonalAssistant['exportMemory']>>, MemoryWriteMode>(a, () => sessionIdRef.current)
+  const keepMemoryMode = async (mode: MemoryWriteMode): Promise<void> => {
+    await configStoreRef.current?.save({ memoryWriteMode: mode })
+    setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
   }
+  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
 
   const memoryPanelHandlers = {
-    onConfirm: (selector: string) => void runMemoryAction(async (a) => outcomeMessage('confirmed', await a.confirmPendingFact(selector))),
-    onReject: (selector: string) => void runMemoryAction(async (a) => outcomeMessage('rejected', await a.rejectPendingFact(selector))),
-    onForget: (selector: string, erase?: boolean) => void runMemoryAction(async (a) => outcomeMessage('forgotten', await a.forgetFact(selector, sessionIdRef.current, erase === true))),
-    onUndo: (seq: number) => void runMemoryAction(async (a) => (await a.undoMemoryChange(String(seq), sessionIdRef.current)).message),
-    onForgetArchived: (selector: string) => void runMemoryAction(async (a) => outcomeMessage('erased', await a.forgetArchivedFact(selector))),
-    onAcceptProposal: (selector: string) => void runMemoryAction(async (a) => (await a.acceptMemoryProposal(selector, sessionIdRef.current)).message),
-    onDismissProposal: (selector: string) => void runMemoryAction(async (a) => (await a.dismissMemoryProposal(selector)).message),
-    onRestoreArchived: (selector: string) => void runMemoryAction(async (a) => (await a.restoreArchivedMemory(selector, sessionIdRef.current)).message),
-    onForgetDigests: (id?: string) => void runMemoryAction(async (a) => {
-      const removed = await a.forgetDigests(id)
-      return `Forgot ${removed} session digest${removed === 1 ? '' : 's'}.`
-    }),
+    onConfirm: (selector: string) => void runMemoryAction((a) => memoryActions(a).confirm(selector)),
+    onReject: (selector: string) => void runMemoryAction((a) => memoryActions(a).reject(selector)),
+    onForget: (selector: string, erase?: boolean) => void runMemoryAction((a) => memoryActions(a).forget(selector, erase)),
+    onUndo: (seq: number) => void runMemoryAction((a) => memoryActions(a).undo(seq)),
+    onForgetArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).forgetArchived(selector)),
+    onAcceptProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).acceptProposal(selector)),
+    onDismissProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).dismissProposal(selector)),
+    onRestoreArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).restoreArchived(selector)),
+    onForgetDigests: (id?: string) => void runMemoryAction((a) => memoryActions(a).forgetDigests(id)),
     // The Memory panel's counterpart of /memory export: the same JSON, as a download (D4).
-    onExport: () => void runMemoryAction(async (a) => {
-      const data = await a.exportMemory(sessionIdRef.current)
-      downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
-      return 'Exported learned memory.'
-    }),
-    onConsolidate: () => void runMemoryAction(async (a) => (await a.consolidateMemory(sessionIdRef.current)).message),
-    onSetEnabled: (enabled: boolean) => void runMemoryAction(async (a) => {
-      await a.setMemoryEnabled(enabled)
-      return enabled ? 'Memory writes are on.' : 'Memory writes are OFF: nothing new will be saved. What is already stored stays readable and removable.'
-    }),
-    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction(async (a) => {
-      // Live on the shared assistant AND persisted, so the next rebuild/reload keeps it (the CLI's /config set does both too).
-      a.setMemoryWriteMode(mode)
-      await configStoreRef.current?.save({ memoryWriteMode: mode })
-      setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
-      return `Memory write mode: ${mode}.`
-    }),
+    onExport: () => void runMemoryAction((a) => memoryActions(a).exportMemory(saveMemoryExport)),
+    onConsolidate: () => void runMemoryAction((a) => memoryActions(a).consolidate()),
+    onSetEnabled: (enabled: boolean) => void runMemoryAction((a) => memoryActions(a).setEnabled(enabled)),
+    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction((a) => memoryActions(a).setMode(mode, keepMemoryMode)),
   }
 
   async function handleOpenSettings(): Promise<void> {
@@ -642,24 +617,7 @@ export function App(): React.JSX.Element {
     setUndoNotice(wasPendingApproval ? 'Removed the request that was waiting for approval.' : 'Removed the last exchange (your message and the reply).')
     setTimeout(() => setUndoNotice(null), 5000)
 
-    setEntries((prev) => {
-      const kinds = prev.map((e) => e.kind)
-      if (wasPendingApproval) {
-        const approvalIdx = kinds.lastIndexOf('approval')
-        return approvalIdx === -1 ? prev : prev.filter((_, i) => i !== approvalIdx)
-      }
-      // A declined message-level gate is an exchange too: its card stands where the reply would be.
-      let assistantIdx = prev.length - 1
-      while (assistantIdx >= 0) {
-        const e = prev[assistantIdx]!
-        if (e.kind === 'assistant' || (e.kind === 'approval' && e.resolution === 'denied' && !e.pendingActionId)) break
-        assistantIdx--
-      }
-      if (assistantIdx === -1) return prev
-      let userIdx = assistantIdx - 1
-      while (userIdx >= 0 && kinds[userIdx] !== 'user') userIdx--
-      return prev.filter((_, i) => i !== assistantIdx && i !== userIdx)
-    })
+    setEntries((prev) => removeUndoneEntries(prev, wasPendingApproval))
   }
 
   useEffect(() => {
@@ -694,10 +652,10 @@ export function App(): React.JSX.Element {
         assistantRef.current = assistant
         // Show the stored conversation again after a reload (text only: approval cards and run details are not stored in the transcript).
         try {
-          const stored = (await assistant.getTranscript(sessionIdRef.current)).filter((m) => m.role === 'user' || m.role === 'assistant')
+          const stored = restoredEntries(await assistant.getTranscript(sessionIdRef.current), (kind, content): ChatEntry => ({ id: newId(), kind, content }))
           if (!cancelled && stored.length > 0) {
             setShowDemo(false)
-            setEntries((prev) => (prev.length > 0 ? prev : stored.map((m): ChatEntry => ({ id: newId(), kind: m.role === 'user' ? 'user' : 'assistant', content: m.content }))))
+            setEntries((prev) => (prev.length > 0 ? prev : stored))
           }
         } catch (err) {
           console.warn('Could not restore the earlier conversation:', err)
@@ -712,8 +670,8 @@ export function App(): React.JSX.Element {
   async function handleSaveSettings(patch: Partial<AssistantConfig>): Promise<void> {
     const store = configStoreRef.current
     if (!store) return
-    if (turnAbortRef.current !== null || busy) {
-      queuedSettingsRef.current = { ...queuedSettingsRef.current, ...patch }
+    if (settingsSaveTiming({ turnRunning: turnAbortRef.current !== null, busy }) === 'queue') {
+      queuedSettingsRef.current = mergeQueuedSettings(queuedSettingsRef.current, patch)
       setView('chat')
       return
     }
@@ -776,24 +734,16 @@ export function App(): React.JSX.Element {
           id: newId(),
           kind: 'error',
           content: configProblemRef.current ?? 'Aielia is still starting up — try again in a moment.',
-          retryable: true,
-          retryMessage: message,
-          retryApproved: approved,
-          retryPendingActionId: pendingActionId,
+          ...retryFields(message, approved, pendingActionId),
         },
       ])
       return
     }
 
     rememberUserUrls(message)
-    setBusy(true)
-    setProgress(null)
-    setStreamingText(null)
-    setLiveToolSteps([])
     const abort = new AbortController()
     turnAbortRef.current = abort
-    setStoppable(!pendingActionId)
-    setTurnStartedAt(Date.now())
+    dispatchLive({ type: 'start', stoppable: !pendingActionId, at: Date.now() })
     const toolSteps: AssistantToolStep[] = []
     try {
       const result = await assistant.turn(message, {
@@ -807,13 +757,13 @@ export function App(): React.JSX.Element {
         planDecision,
         planEdits,
         onProgress: (p) => {
-          setProgress(p)
+          dispatchLive({ type: 'progress', progress: p })
           if (p.planTasks) setLivePlanTasks(p.planTasks)
         },
-        onToken: (token) => setStreamingText((prev) => (prev ?? '') + token),
+        onToken: (token) => dispatchLive({ type: 'token', token }),
         onToolStep: (step) => {
           toolSteps.push(step)
-          setLiveToolSteps((prev) => [...prev, step])
+          dispatchLive({ type: 'step', step })
         },
         // Phase 4 — passed unconditionally, as the CLI does (platform plumbing: the channel is this
         // surface's own, the absorption logic is in assistant.turn()), since with
@@ -832,29 +782,9 @@ export function App(): React.JSX.Element {
 
       // What to show is decided once, in turn-presentation.ts (the CLI prints the same decision); this only renders it.
       const shown = presentTurnResult(result)
-      if (shown.kind === 'reply') {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: newId(),
-            kind: 'assistant',
-            content: shown.text,
-            riskLevel: shown.riskLevel,
-            trace: result.trace,
-            harnessSkipped: result.harnessSkipped,
-            sources: result.sources,
-            toolSteps: toolSteps.length > 0 ? toolSteps : undefined,
-            planStatus: result.planStatus,
-            nextSteps: result.nextSteps,
-            answerClaim: result.answerClaim,
-            memoryInjection: assistant.getLastMemoryInjection(),
-            proposerKind: result.proposerKind,
-            contradictionNotice: shown.hints.contradictionNotice,
-            reviewNotice: shown.hints.reviewNotice,
-            auditNotice: shown.hints.auditNotice,
-            pausedNote: shown.hints.pausedNote,
-          },
-        ])
+      const draft = turnEntryFor(shown, message, { result, toolSteps, memoryInjection: assistant.getLastMemoryInjection(), defaultEscalationReason: DEFAULT_ESCALATION_REASON })
+      setEntries((prev) => [...prev, { id: newId(), ...draft } as ChatEntry])
+      if (isReplyEntry(shown)) {
         setActivePlanStatus(result.planStatus)
         if (result.usage) {
           const withCost = priceUsage(result.usage)
@@ -863,40 +793,6 @@ export function App(): React.JSX.Element {
         } else {
           setLastTurnUsage(undefined)
         }
-      } else if (shown.kind === 'cancelled') {
-        setEntries((prev) => [...prev, { id: newId(), kind: 'stopped' }])
-      } else if (shown.kind === 'approval') {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: newId(),
-            kind: 'approval',
-            pendingMessage: message,
-            reason: shown.reason,
-            riskLevel: shown.riskLevel,
-            pendingActionId: shown.pendingActionId,
-            pendingActionKind: shown.pendingActionKind,
-          },
-        ])
-      } else if (shown.kind === 'plan_approval' && shown.planApproval) {
-        const { planApprovalId, planApproval, riskLevel } = shown
-        setEntries((prev) => [...prev, { id: newId(), kind: 'plan_approval', pendingMessage: message, planApprovalId, planApproval, riskLevel }])
-      } else if (shown.kind === 'clarification') {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: newId(),
-            kind: 'clarification',
-            pendingMessage: message,
-            pendingClarificationId: shown.pendingClarificationId,
-            questions: shown.questions,
-            riskLevel: shown.riskLevel,
-          },
-        ])
-      } else {
-        // An escalation, or a plan approval whose tasks were not handed over (the card needs them to render).
-        const reason = shown.kind === 'escalation' ? shown.reason : (shown.reason ?? DEFAULT_ESCALATION_REASON)
-        setEntries((prev) => [...prev, { id: newId(), kind: 'escalation', reason, pendingMessage: message }])
       }
     } catch (err) {
       // classifyError maps to friendly copy for the UI, which is often too coarse to debug
@@ -904,36 +800,27 @@ export function App(): React.JSX.Element {
       // no code/name) is otherwise never surfaced anywhere, not even devtools. Log it.
       console.error('[assistant turn failed]', err)
       const { message: errorMessage, retryable } = classifyError(err, config.llmBackend)
-      setEntries((prev) => [
-        ...prev,
-        { id: newId(), kind: 'error', content: errorMessage, retryable, retryMessage: message, retryApproved: approved, retryPendingActionId: pendingActionId },
-      ])
+      setEntries((prev) => [...prev, { id: newId(), kind: 'error', content: errorMessage, ...retryFields(message, approved, pendingActionId), retryable }])
     } finally {
       turnAbortRef.current = null
-      setStoppable(false)
-      setTurnStartedAt(null)
-      setBusy(false)
-      setProgress(null)
-      setStreamingText(null)
-      setLiveToolSteps([])
-      // The turn's reply entry is already queued above, so these land after it.
-      const queuedMessages = queuedUserMessagesRef.current
-      if (queuedMessages.length > 0) {
+      dispatchLive({ type: 'end' })
+      // What was held back while the turn ran is released now (the reply entry is already queued above, so these land after it).
+      const end = planTurnEnd({ queuedMessages: queuedUserMessagesRef.current, declines: pendingDeclinesRef.current.splice(0), settings: queuedSettingsRef.current, steeringEnabled: goalGraphModeEnabled })
+      if (end.releaseQueued.length > 0) {
         queuedUserMessagesRef.current = []
         setQueuedUserMessages([])
-        setEntries((prev) => [...prev, ...queuedMessages.map((m) => ({ id: m.id, kind: 'user' as const, content: m.content }))])
+        setEntries((prev) => [...prev, ...end.releaseQueued.map((m) => ({ id: m.id, kind: 'user' as const, content: m.content }))])
       }
-      for (const declined of pendingDeclinesRef.current.splice(0)) void recordDecline(declined.message, declined.reason)
-      const queued = queuedSettingsRef.current
+      for (const declined of end.recordDeclines) void recordDecline(declined.message, declined.reason)
       queuedSettingsRef.current = null
-      if (queued) void handleSaveSettings(queued)
+      if (end.applySettings) void handleSaveSettings(end.applySettings)
       // R1 (mid-task steering, Phase 3) + Phase 4 — assistant.turn() above now absorbs queued
       // steering messages in real time via checkCallerUpdates, re-enqueueing onto
       // steeringChannelRef anything it didn't get around to this turn (see
       // TurnOptions.steeringChannel's doc comment). This drain is the backstop for exactly that
       // leftover case — same shape as cli.ts's dispatchOne `finally`, dispatched as ordinary
       // follow-up turns in arrival order rather than left queued indefinitely.
-      if (goalGraphModeEnabled) void drainSteeringChannel()
+      if (end.drainSteering) void drainSteeringChannel()
     }
   }
 
@@ -943,12 +830,17 @@ export function App(): React.JSX.Element {
     }
   }
 
-  /** /why, /layers, /sources, /steps and /plan: answered from the last turn on screen with the CLI's own text (run-explain.ts), never sent to the model. Returns whether `message` was one. */
-  function showExplanation(message: string): boolean {
-    if (!(EXPLAIN_COMMANDS as readonly string[]).includes(message.trim())) return false
+  /** The composer is emptied (and shrunk back) once its text has been taken as a command or a message; the first-load illustration is done with. */
+  function clearComposer(): void {
     setShowDemo(false)
     setInput('')
     if (composerRef.current) composerRef.current.style.height = 'auto'
+  }
+
+  /** /why, /layers, /sources, /steps and /plan: answered from the last turn on screen with the CLI's own text (run-explain.ts), never sent to the model. Returns whether `message` was one. */
+  function showExplanation(message: string): boolean {
+    if (!(EXPLAIN_COMMANDS as readonly string[]).includes(message.trim())) return false
+    clearComposer()
     void (async () => {
       // /plan with no drafted plan says whether the request was worked as tracked goal tasks, which needs the goal graph (the CLI reads the same query).
       const needsGoals = message.trim() === '/plan' && !activePlanStatus
@@ -961,12 +853,10 @@ export function App(): React.JSX.Element {
 
   /** /project [name | clear]: parsing and wording are the CLI's (project-command.ts); the choice is saved like any Settings change, which rebuilds the assistant. Returns whether `message` was one. */
   function handleProjectCommand(message: string): boolean {
-    const [command, ...args] = message.trim().split(/\s+/)
+    const { command, args } = splitCommand(message)
     if (command !== '/project') return false
     const parsed = parseProjectCommand(args, assistantRef.current?.getActiveProject())
-    setShowDemo(false)
-    setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
+    clearComposer()
     setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines: [parsed.message] }])
     if (parsed.kind === 'set') void handleSaveSettings({ activeProject: parsed.project })
     else if (parsed.kind === 'clear') void handleSaveSettings({ activeProject: undefined })
@@ -975,22 +865,18 @@ export function App(): React.JSX.Element {
 
   /** /email <subcommand>: parsing and wording are shared with the CLI (email-command.ts). Returns whether `message` was one. */
   function handleEmailCommand(message: string): boolean {
-    const [command, ...args] = message.trim().split(/\s+/)
+    const { command, args } = splitCommand(message)
     if (command !== '/email') return false
-    setShowDemo(false)
-    setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
+    clearComposer()
     setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines: formatEmailCommand(parseEmailCommand(args), false) }])
     return true
   }
 
   /** /undo-action [id]: lists revertible edits, or stages a revert that goes through the ordinary approval card (and resumes like any staged action). Parsing and listing text are the CLI's. Returns whether `message` was one. */
   function handleUndoActionCommand(message: string): boolean {
-    const [command, ...args] = message.trim().split(/\s+/)
+    const { command, args } = splitCommand(message)
     if (command !== '/undo-action') return false
-    setShowDemo(false)
-    setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
+    clearComposer()
     const show = (lines: string[]): void => setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines }])
     const assistant = assistantRef.current
     if (!assistant) {
@@ -1017,21 +903,18 @@ export function App(): React.JSX.Element {
     if (handleProjectCommand(message)) return
     if (handleEmailCommand(message)) return
     if (handleUndoActionCommand(message)) return
-    if (keyMissing) {
+    const decision = decideSubmit({ message, keyMissing, busy, steeringEnabled: goalGraphModeEnabled })
+    if (decision === 'need_setup') {
       setNeedsSetup(true)
       return
     }
-    if (!message) return
-    if (busy) {
-      // Composer/Send only stay enabled while busy when goalGraphModeEnabled (see the JSX below)
-      // — this branch can't be reached with the flag off, but guards against a stale disabled
-      // state regardless.
-      if (!goalGraphModeEnabled) return
+    if (decision === 'ignore') return
+    if (decision === 'queue') {
+      // Composer/Send only stay enabled while busy when goalGraphModeEnabled (see the JSX below).
       steeringChannelRef.current.enqueue(message)
       setInput('')
       if (composerRef.current) composerRef.current.style.height = 'auto'
-      const queuedMessage = { id: newId(), content: message }
-      queuedUserMessagesRef.current = [...queuedUserMessagesRef.current, queuedMessage]
+      queuedUserMessagesRef.current = enqueueMessage(queuedUserMessagesRef.current, { id: newId(), content: message })
       setQueuedUserMessages(queuedUserMessagesRef.current)
       return
     }
@@ -1065,7 +948,7 @@ export function App(): React.JSX.Element {
   }
 
   function handleApprove(entryId: string, pendingMessage: string, pendingActionId?: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'approval' ? { ...e, resolution: 'approved' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'approval', { resolution: 'approved' }))
     void runTurn(pendingMessage, true, pendingActionId)
   }
 
@@ -1079,20 +962,17 @@ export function App(): React.JSX.Element {
   }
 
   function handleDeny(entryId: string, pendingMessage: string, reason: string, pendingActionId?: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'approval' ? { ...e, resolution: 'denied' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'approval', { resolution: 'denied' }))
     // The message-level risk gate (no pendingActionId) never re-enters turn() on decline; it is
     // only recorded. A staged write/shell/batch-research action is different: it must
     // resume via turn({approved: false, pendingActionId}) to actually discard it (batch also needs
     // this to get back the real "here's what I found before stopping" reply) — without this call,
     // Deny only changed local UI state and left the staged action to rot, never applied or
     // discarded (T8).
-    if (pendingActionId) {
-      void runTurn(pendingMessage, false, pendingActionId)
-    } else if (turnAbortRef.current !== null) {
-      pendingDeclinesRef.current.push({ message: pendingMessage, reason })
-    } else {
-      void recordDecline(pendingMessage, reason)
-    }
+    const handling = declineHandling({ pendingActionId, turnRunning: turnAbortRef.current !== null })
+    if (handling === 'resume') void runTurn(pendingMessage, false, pendingActionId)
+    else if (handling === 'defer_record') pendingDeclinesRef.current.push({ message: pendingMessage, reason })
+    else void recordDecline(pendingMessage, reason)
   }
 
   function handleRetry(message: string, approved: boolean, pendingActionId?: string): void {
@@ -1101,31 +981,31 @@ export function App(): React.JSX.Element {
 
   /** AskQuestionCard's Submit — resumes via turn(pendingMessage, { pendingClarificationId, clarificationAnswer }), mirroring handleApprove's "resolved by ID" resume. */
   function handleAskSubmit(entryId: string, pendingMessage: string, pendingClarificationId: string, response: AskResponse): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'clarification' ? { ...e, resolution: 'answered', answer: response } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'clarification', { resolution: 'answered', answer: response }))
     void runTurn(pendingMessage, false, undefined, pendingClarificationId, response)
   }
 
   /** PlanApprovalCard's Approve — resumes via turn(pendingMessage, { planApprovalId, planDecision: 'approve' }), mirroring handleApprove's "resolved by ID" resume. */
   function handlePlanApprove(entryId: string, pendingMessage: string, planApprovalId: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'approved' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve')
   }
 
   /** PlanApprovalCard's "Approve & don't re-prompt..." — P10's opt-in trust mode; same resume shape as handlePlanApprove, with 'approve_trusted' instead of 'approve'. */
   function handlePlanApproveTrusted(entryId: string, pendingMessage: string, planApprovalId: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'approved_trusted' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved_trusted' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve_trusted')
   }
 
   /** PlanApprovalCard's "Confirm edits & approve" — same resume shape as handlePlanApprove, plus the collected cancel/edit set. */
   function handlePlanApproveWithEdits(entryId: string, pendingMessage: string, planApprovalId: string, edits: PlanApprovalEdits): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'approved_with_edits' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved_with_edits' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve_with_edits', edits)
   }
 
   /** PlanApprovalCard's Decline — discards the staged draft; see PlanApprovalService.resolvePendingPlanApproval's 'decline' branch. */
   function handlePlanDecline(entryId: string, pendingMessage: string, planApprovalId: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'declined' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'declined' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'decline')
   }
 

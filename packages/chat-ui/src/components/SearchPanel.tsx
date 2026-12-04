@@ -1,17 +1,12 @@
 import { useReducer } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { formatTimestamp } from '../format-timestamp'
-import { clipAtWord, highlightSegments, stripMarkdown, initialSearchState, searchPanelReducer, searchQueryToRun, canSubmitSearch } from '@buildaharness/runtime'
+import { clipAtWord, highlightSegments, stripMarkdown, initialSearchState, searchPanelReducer, searchQueryToRun, canSubmitSearch, roleLabel, hitAriaLabel, noResultsText } from '@buildaharness/runtime'
 
 interface Props {
   /** Bound to assistant.searchTranscript — cross-session by design, same as the CLI's /search (see assistant.ts's doc comment on searchTranscript). */
   search: (query: string) => Promise<TranscriptSearchHit[]>
   onCancel: () => void
-}
-
-/** Display name for a transcript role: the assistant is shown by its product name, the stored role value stays 'assistant'. */
-function roleLabel(role: string): string {
-  return role === 'assistant' ? 'Aielia' : role === 'user' ? 'You' : role
 }
 
 /**
@@ -79,7 +74,7 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
         </form>
 
         {hits !== null && hits.length === 0 && (
-          <div className="search-panel__empty">No results for &quot;{query.trim()}&quot;.</div>
+          <div className="search-panel__empty">{noResultsText(query)}</div>
         )}
 
         {hits !== null && hits.length > 0 && (
@@ -102,7 +97,7 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
                   // spec's name-from-content algorithm, each child's own contribution is trimmed
                   // before concatenation, so "about " immediately followed by <mark>garden</mark>
                   // collapses to "aboutgarden" with no space at all.
-                  aria-label={`${roleLabel(hit.role)} message, ${when}: ${content}`}
+                  aria-label={hitAriaLabel(hit.role, when, content)}
                 >
                   <span className="search-panel__result-meta" aria-hidden="true">
                     <span className="search-panel__result-role" data-role={hit.role}>{roleLabel(hit.role)}</span>{' '}

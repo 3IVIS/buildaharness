@@ -167,5 +167,25 @@ export const changeParts = [
     limits: "Decides on the tool's name only, never its arguments, and runs nothing.",
     docs: note('Tool policy gate'),
   }),
+  part({
+    id: 'parts.approval_resolution',
+    description: 'What an app keeps while it resolves staged actions by id after a yes in the conversation: a guard that refuses a second overlapping resolution of one id, the record of what was carried out (so a reply claiming an action can be checked against it), where the request now being approved began, the output of recent commands (a long one cut in the middle), the sessions where network containment refused a command, and the wording of a decline, a chain summary, the prompt for the next action of a chain, the containment note and a batch decline.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['createApprovalLedger', 'describeAppliedAction', 'formatDuration', 'networkContainmentNote', 'declineReply', 'chainSummaryReply', 'loggedToolResult', 'chainedApprovalReason', 'batchDeclineReply'], types: ['AppliedActionFields', 'ChainedAction', 'ApprovalLedgerOptions', 'ApprovalLedger'] },
+    operations: [
+      { export: 'createApprovalLedger', description: 'The state of the resolution of one service.', input: obj({}), code: [optional('options', '`recentCommands` (6), `outputCap` (8000) and `keep` (4000).', 'ApprovalLedgerOptions')], returns: 'ApprovalLedger' },
+      { export: 'createApprovalLedger', method: 'exclusive', description: 'Run the work unless this id is already being resolved (then throw); the id is released however the work ends.', input: obj({ id: str }, ['id']), code: [code('work', 'The function to run.')], output: anything },
+      { export: 'createApprovalLedger', method: 'record', description: 'Record an applied action\'s clause and detail.', input: obj({ clause: str, detail: str }, ['clause']), code: [] },
+      { export: 'createApprovalLedger', method: 'beginRequest', description: 'The first action of a request starts a chain; a chained action leaves the start where it is.', input: obj({ sessionId: str, chained: bool }, ['sessionId', 'chained']), code: [] },
+      { export: 'describeAppliedAction', description: 'One short clause for an applied write, command or email; undefined for another kind.', input: obj({ applied: anything }, ['applied']), code: [], output: str },
+      { export: 'declineReply', description: 'The reply to a declined action; a later action of a request does not claim nothing was run.', input: obj({ afterEarlierAction: bool }, ['afterEarlierAction']), code: [], output: str },
+      { export: 'chainedApprovalReason', description: 'The prompt for the next action of a chain led by what the previous one did; undefined for a kind never chained.', input: obj({ previousOutcome: str, next: anything }, ['previousOutcome', 'next']), code: [code('show', '`writeDiff(path)` and `emailBody(body)`: how the app shows them.')], output: str },
+      { export: 'networkContainmentNote', description: 'The note added to a command\'s output when no host is allowed and the command looks like a network request.', input: obj(), code: [], output: str },
+    ],
+    effects: effects('none'),
+    failure: closed('exclusive throws when the id is already being resolved; nothing else throws.', ['Error']),
+    limits: 'Loading, applying and discarding a staged record, the model call that explains a command\'s output and the tool loop that continues are the app\'s. The guard lives in one process. No model call. Exports to a framework do not carry it (support is missing).',
+    docs: note('Approval resolution'),
+  }),
 ]
-

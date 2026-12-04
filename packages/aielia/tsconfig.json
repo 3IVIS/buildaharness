@@ -18,6 +18,7 @@
       "@buildaharness/runtime/mail/testkit": ["../runtime/src/mail-testkit.ts"],
       "@buildaharness/runtime/plan-viewer/testkit": ["../runtime/src/plan-viewer-testkit.ts"],
       "@buildaharness/runtime/mail": ["../runtime/src/mail.ts"],
+      "@buildaharness/runtime/tool-server": ["../runtime/src/tool-server.ts"],
       "@buildaharness/runtime/web": ["../runtime/src/web.ts"]
     }
   },

@@ -20,13 +20,9 @@ import {
   type SupervisorDirective,
   type UserQuestionData,
   type UpdateChannel,
-  LAYER_CALL_COST,
-  buildLayerOutcomeRow,
-  buildShadowRow,
-  buildFeedbackRow,
 } from '@buildaharness/harness'
 import { decideSupervisorDirective } from './supervisor-decider.js'
-import { flagDefaultOn, flagDefaultOff, semanticCheckEntries, createPlanPacing, runHarnessTurn, discardPausedHarnessRun, harnessOptionsBuilder, forwardLayerActivity, layerLine } from '@buildaharness/runtime'
+import { flagDefaultOn, flagDefaultOff, semanticCheckEntries, createPlanPacing, resolveTurnPlans, createFactSeeder, reviewFactStatements, createTurnTelemetry, createLayerUse, createTaskNotes, type TurnTelemetry, runHarnessTurn, discardPausedHarnessRun, harnessOptionsBuilder, forwardLayerActivity, layerLine } from '@buildaharness/runtime'
 import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
 import { DEFAULT_ONE_LOOP_MODE, type OneLoopMode } from './one-loop-flag.js'
 import { tierForFact, isKnowledgeTier, factReliability, type UserFact } from './fact-extraction.js'
@@ -55,7 +51,7 @@ import { semanticHypothesesEnabled, proposeCompetingExplanations, judgeHypothese
 import type { SemanticHypothesisEvent, SemanticHypothesisProposal } from '@buildaharness/harness'
 import { recordLayerTelemetry } from './layer-telemetry.js'
 import { resolveEscalationPlan, escalationEnabled, escalationHookWired, optInLayerEnabled, harnessGatePolicy, turnPolicyBudget, type EscalationPlan } from './layer-policy-wiring.js'
-import type { LayerDecision, LayerPolicyMode } from '@buildaharness/harness'
+import type { LayerPolicyMode } from '@buildaharness/harness'
 
 /**
  * `AUDIT_VERIFICATION` gate — feature-value audit (Phase C5 of the internal plan). Default **ON** (an
@@ -237,55 +233,8 @@ export class HarnessBridge {
     private readonly layerPolicyMode: LayerPolicyMode = 'static',
   ) {}
 
-  /** AL9b: runId of the previous turn's outcome row, so this turn's `pushbackOnPriorTurn` can be recorded against it. */
-  private lastOutcomeRunId: string | undefined
-  private outcomeSeq = 0
-
-  /** AL9b: persist the per-layer outcome row (and, under shadow, the shadow-vs-executed row). Never throws, never affects the turn. */
-  private recordTurnTelemetry(
-    runId: string,
-    plan: EscalationPlan,
-    activity: readonly LayerActivityEvent[],
-    verification: VerificationResult | null,
-    completed: boolean,
-    measured?: { layerUse: Record<string, { calls: number; tokens: number }>; shadowFailureDecision?: LayerDecision },
-  ): void {
-    try {
-      const verificationFailed = verification?.has_critical_failure === true
-      // runId is per-session (the checkpoint key), so it repeats every turn — make the row id unique per turn.
-      const turnId = `${runId}:${Date.now().toString(36)}${(this.outcomeSeq++).toString(36)}`
-      const row = buildLayerOutcomeRow({
-        runId: turnId,
-        mode: plan.mode,
-        tier: plan.tier,
-        activity,
-        // `fired` on these layers means a finding was produced (see harness-runtime's reportLayer reasons).
-        changedLayers: ['contradiction', 'reviewer_pass', 'recovery', ...(verificationFailed ? ['verification'] : [])],
-        completed,
-        ...(measured ? { layerUse: measured.layerUse } : {}),
-      })
-      if (row === undefined) return
-      recordLayerTelemetry(this.experienceStore, row, `layer_outcome:${turnId}`)
-      this.lastOutcomeRunId = turnId
-      if (plan.shadow !== undefined) {
-        const observedByLayer = Object.fromEntries(Object.entries(measured?.layerUse ?? {}).map(([k, v]) => [k, v.calls]))
-        const observedCalls = Object.values(observedByLayer).reduce((n, c) => n + c, 0)
-        const shadowPolicy = measured?.shadowFailureDecision ? { ...plan.shadow.policy, failure_match: measured.shadowFailureDecision } : plan.shadow.policy
-        recordLayerTelemetry(this.experienceStore, buildShadowRow({
-          runId: turnId,
-          executed: plan.policy,
-          executedTier: plan.tier,
-          shadow: { policy: shadowPolicy, tier: plan.shadow.tier },
-          layerCosts: LAYER_CALL_COST,
-          observedCalls,
-          observedByLayer,
-          verificationFailed,
-        }), `shadow_turn:${turnId}`)
-      }
-    } catch {
-      // telemetry is observational only
-    }
-  }
+  /** AL9b: per-layer outcome rows (and, under shadow, the shadow-vs-executed row; a feedback row against the previous turn). Never throws, never affects the turn. */
+  private readonly telemetry: TurnTelemetry = createTurnTelemetry({ sink: (row, key) => recordLayerTelemetry(this.experienceStore, row, key) })
 
   /**
    * Drops the paused harness run a `needs_clarification` left behind (its checkpoint and its resume-attempt counter),
@@ -299,13 +248,7 @@ export class HarnessBridge {
   async run(params: HarnessRunParams): Promise<HarnessOutcome> {
     const { sessionId, userMessage, facts, currentTurnFacts = [], draftReply, classification, initialTasks, activePlan, sources, onProgress, onUsage, oneLoopProposer, runInvestigation, askModeEnabled = false, updateChannel, onReviewConflict, onFailureModeSwitch, onLearnedStrategySwitch, onSemanticHypothesis, precomputedHypotheses, optInPlan, onReviewerRevision, onConstraintRevision, tokensUsed } = params
     // Measured LLM use of the instrumented escalation hooks this turn (telemetry only): each hook's usage callback also lands here.
-    const layerUse: Record<string, { calls: number; tokens: number }> = {}
-    const usageFor = (layer: string) => (usage: TokenUsage): void => {
-      onUsage(usage)
-      const e = (layerUse[layer] ??= { calls: 0, tokens: 0 })
-      e.calls++
-      e.tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
-    }
+    const { layerUse, usageFor } = createLayerUse(onUsage)
     // One harness run per (session, turn) — a run_id a resumed run can be found under if this
     // turn's process died mid-run before reaching the `finally` cleanup below.
     const runId = `turn:${sessionId}`
@@ -340,26 +283,17 @@ export class HarnessBridge {
 
     // AL8a: one policy per turn; the semantic escalation hooks below are gated through it.
     const escalationSignals = { ...complexitySignal, isTrivial: classification.isTrivial }
-    const escalationPlan = resolveEscalationPlan(this.layerPolicyMode, escalationSignals, complexitySignal.runState, undefined, turnPolicyBudget(escalationSignals))
-    // The failure-mode matcher is asked only about a task that has FAILED, so the question "does this layer run?" is always
-    // asked with at least one failure behind it. Judged from the turn's opening state (no failures yet) an adaptive turn is
-    // routine (T1) and the layer is off for the whole turn — it could never run on exactly the turns it exists for. Resolve
-    // it as it would be after one failure, with this layer FIRST in the call budget (the fixed order spends a LOW-risk turn's
-    // 3 calls on injection detection, contradiction and criterion coverage before it, starving the one layer a failure makes
-    // relevant). Static and shadow are unchanged (the plan is the static one either way).
-    let livePlan = escalationPlan
-    const failurePlan = this.layerPolicyMode === 'adaptive' && complexitySignal.runState
-      ? resolveEscalationPlan(this.layerPolicyMode, escalationSignals, { ...complexitySignal.runState, consecutiveFailures: Math.max(1, complexitySignal.runState.consecutiveFailures) }, undefined, { ...turnPolicyBudget(escalationSignals), priority: ['failure_match'] })
-      : escalationPlan
-    // Shadow mode records what adaptive would decide. Adaptive judges the failure matcher as it stands after a failure (above),
-    // so the shadow record must too — otherwise the report says adaptive would skip it on turns that failed.
-    const shadowFailureDecision = this.layerPolicyMode === 'shadow' && complexitySignal.runState
-      ? resolveEscalationPlan('adaptive', escalationSignals, { ...complexitySignal.runState, consecutiveFailures: Math.max(1, complexitySignal.runState.consecutiveFailures) }, undefined, { ...turnPolicyBudget(escalationSignals), priority: ['failure_match'] }).policy.failure_match
-      : undefined
+    const plans = resolveTurnPlans({
+      mode: this.layerPolicyMode,
+      runState: complexitySignal.runState,
+      resolve: (mode, state, extra) => resolveEscalationPlan(mode, escalationSignals, state, undefined, { ...turnPolicyBudget(escalationSignals), ...extra }),
+    })
+    // The failure-mode matcher is asked only about a task that has FAILED, so its plan is the one as it stands after a failure
+    // (first in the call budget); shadow records that decision too. See resolveTurnPlans.
+    const escalationPlan = plans.plan
+    const { failurePlan, shadowFailureDecision } = plans
     // AL9b: this turn's pushback tells us whether the PREVIOUS turn needed correcting.
-    if (this.lastOutcomeRunId !== undefined) {
-      recordLayerTelemetry(this.experienceStore, buildFeedbackRow(this.lastOutcomeRunId, classification.pushbackOnPriorTurn === true), `layer_outcome_feedback:${this.lastOutcomeRunId}`)
-    }
+    this.telemetry.recordFeedback(classification.pushbackOnPriorTurn === true)
 
     // Pace a durable plan one MEDIUM/HIGH-risk step at a time across turns instead of running
     // its whole unblocked frontier in a single turn — shouldPause below reads
@@ -372,7 +306,7 @@ export class HarnessBridge {
       : undefined
 
     // Task id → why the completion check judged it not done, so the plan can remember it across turns.
-    const taskNotes: Record<string, string> = {}
+    const { notes: taskNotes, onNotAccomplished } = createTaskNotes()
 
     // The harness's WorldModel is scratch state, rebuilt empty every turn — without this, a
     // fact stated in an earlier turn is gone by the time a later turn's message might
@@ -393,38 +327,20 @@ export class HarnessBridge {
     // candidate statements to check against Knowledge, not Knowledge themselves.
     // AL8a: model_inferred_facts policy — a T1/off decision drops the LLM-derived seeds (lexical
     // user_asserted facts stay); env override and static default keep today's list.
-    const seedFacts = escalationEnabled('model_inferred_facts', escalationPlan) ? currentTurnFacts : currentTurnFacts.filter(f => f.source !== 'model_inferred')
-    const currentTurnFactStatements = seedFacts.map(f => ({ statement: f.text, isNew: true }))
-    // Facts the semantic change reviewer checks a proposed change against (see the harness's
-    // changeReviewFacts): Knowledge-tier facts from EARLIER turns, and only the ones the user
-    // stated directly / that earned HIGH trust (factReliability) — an unconfirmed model_inferred
-    // guess is not something to hold a change up against. This turn's own facts are deliberately
-    // left out: the reviewer would compare a message with the statement it just made (a wasted
-    // call, and a candidate false positive), and a same-turn fact plus request is already in front
-    // of the model. Computed once per run; deliberately not routed through the world model (see
-    // changeReviewFacts' doc comment).
-    const changeReviewFactList = (() => {
-      const seen = new Set<string>()
-      return facts
-        .filter(f => isKnowledgeTier(tierForFact(f)) && factReliability(f) === 'HIGH')
-        .slice(-FACT_CAP)
-        .map(f => ({ statement: f.text }))
-        .filter(f => (seen.has(f.statement) ? false : (seen.add(f.statement), true)))
-    })()
-    let priorFactsSeeded = false
-    const factExtractor = (_objective: string): Array<{ statement: string; isNew?: boolean }> => {
-      // Prior facts are re-seeded so the contradiction checker has something to compare against,
-      // but they're not new this turn and shouldn't be reported as if they were.
-      if (priorFactsSeeded) return currentTurnFactStatements
-      priorFactsSeeded = true
-      // Phase E / criticism001 #8: contradiction detection reads the Knowledge tier only — a
-      // model_inferred musing recorded on some earlier turn (classifyTurnIntent's unconfirmed
-      // statesDurableFacts guess, see fact-extraction.ts's recordFacts doc comment) must not
-      // re-enter the belief pool on a later turn and get treated as an established fact to
-      // contradict against unless it earned Knowledge-tier promotion (Phase 4's tierForFact rule).
-      const priorFacts = facts.filter(f => isKnowledgeTier(tierForFact(f))).slice(-FACT_CAP).map(f => ({ statement: f.text }))
-      return [...priorFacts, ...currentTurnFactStatements]
-    }
+    const factExtractor = createFactSeeder<UserFact>({
+      facts,
+      current: currentTurnFacts,
+      text: (f) => f.text,
+      // Phase E / criticism001 #8: contradiction detection reads the Knowledge tier only — an unconfirmed model_inferred guess
+      // from an earlier turn must not re-enter the belief pool unless it earned Knowledge-tier promotion (tierForFact).
+      isPriorEligible: (f) => isKnowledgeTier(tierForFact(f)),
+      // AL8a: model_inferred_facts policy — a T1/off decision drops the LLM-derived seeds (lexical user_asserted facts stay).
+      keepCurrent: escalationEnabled('model_inferred_facts', escalationPlan) ? undefined : (f) => f.source !== 'model_inferred',
+      cap: FACT_CAP,
+    })
+    // Facts the semantic change reviewer checks a proposed change against (changeReviewFacts): Knowledge-tier facts from EARLIER
+    // turns that the user stated or that earned HIGH trust; this turn's own facts are left out on purpose.
+    const changeReviewFactList = reviewFactStatements(facts, (f) => isKnowledgeTier(tierForFact(f)) && factReliability(f) === 'HIGH', (f) => f.text, FACT_CAP)
 
     // lexicalMode → HARNESS_LEXICAL_OFF, so the harness's own lexical floors follow the same switch.
     syncHarnessLexicalEnv()
@@ -494,14 +410,7 @@ export class HarnessBridge {
         o.set('reevaluateLayerPolicy', this.layerPolicyMode === 'adaptive'
           ? ({ failures }: { failures: number }) => {
               // Keep the plan the host hooks (hookEnabled below) read in step with the one the harness gates read.
-              livePlan = resolveEscalationPlan(
-                this.layerPolicyMode,
-                { ...complexitySignal, isTrivial: classification.isTrivial },
-                complexitySignal.runState ? { ...complexitySignal.runState, consecutiveFailures: failures } : undefined,
-                undefined,
-                turnPolicyBudget(escalationSignals),
-              )
-              return harnessGatePolicy(livePlan)
+              return harnessGatePolicy(plans.reevaluate(failures))
             }
           : undefined),
         // The semantic escalation hooks are wired below whenever the operator has not switched them off, and gated per call:
@@ -509,7 +418,7 @@ export class HarnessBridge {
         // once evidence arrives. The failure matcher is only ever asked about a task that has failed, so it is judged by the
         // plan as it stands after a failure. Static and shadow: the plan never changes, so this is today's behaviour.
         o.set('hookEnabled', (layer: 'semantic_contradiction' | 'change_review' | 'failure_match' | 'criterion_coverage') =>
-          escalationEnabled(layer, layer === 'failure_match' ? failurePlan : livePlan)),
+          escalationEnabled(layer, layer === 'failure_match' ? failurePlan : plans.live())),
         // Forward every layer's fired/skipped report onto the same onTrace channel
         // harness_node/tool_call events already use — no new transport, just a new TraceEvent
         // kind a "Why?" panel can key off of — and also collect it into
@@ -603,7 +512,7 @@ export class HarnessBridge {
         // completes it as soon as a reply is produced, so a run of refusals reads as a 100%-done plan.
         // Scoped to an approved plan's execution (not an ordinary single-task turn) and off by default:
         // AUDIT_SEMANTIC_TASK_COMPLETION. See task-completion-check.ts.
-        o.set('onTaskNotAccomplished', (e: { taskId: string; reason: string }) => { taskNotes[e.taskId] = e.reason }),
+        o.set('onTaskNotAccomplished', onNotAccomplished),
         // The lexical caller-constraint check throws on a reply that merely names the constraint's subject; this judges
         // the reply against the constraints instead (AUDIT_SEMANTIC_CONSTRAINT_CHECK, default on). See constraint-check.ts.
         sem.semanticConstraintJudge,
@@ -679,7 +588,7 @@ export class HarnessBridge {
           if (node) this.onTrace?.({ kind: 'harness_node', node, stepsUsed: checkpoint.progress.stepsUsed })
       },
       onFinished: (outcome) => {
-        this.recordTurnTelemetry(runId, escalationPlan, outcome.layerActivity, outcome.lastVerification, outcome.status === 'completed', { layerUse, shadowFailureDecision })
+        this.telemetry.recordTurn(runId, escalationPlan, outcome.layerActivity, outcome.lastVerification, outcome.status === 'completed', { layerUse, shadowFailureDecision })
       },
       // Q2 — inspected only to decide checkpoint retention, never transformed or swallowed: EscalationHalt still
       // propagates out of run() unexamined, so the sequencer's single try/catch (assistant.ts/ResponseService/

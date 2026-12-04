@@ -244,6 +244,10 @@ export { harnessOptionsBuilder, forwardLayerActivity, layerLine } from './parts/
 export type { HarnessOptionEntry, HarnessOptionsBuilder, LayerReport, LayerEvent } from './parts/harness-options'
 export { semanticCheckEntries } from './parts/harness-checks'
 export type { SemanticChecks, SemanticCheckGates, SemanticCheckExtras, SemanticCheckEntries } from './parts/harness-checks'
+export { FactEventTransaction, FactMemoryWiring, FactSessionDigests } from './parts/fact-memory-wiring'
+export type { FactWiringPorts, SessionDigestPorts, DigestWritingResult, DigestUsage } from './parts/fact-memory-wiring'
+export { resolveTurnPlans, createFactSeeder, reviewFactStatements, createTurnTelemetry, createLayerUse, createTaskNotes } from './parts/harness-turn-context'
+export type { ResolvePlan, TurnPlansOptions, TurnPlans, FactSeedOptions, TelemetrySink, TurnTelemetryOptions, MeasuredUse, TurnTelemetry } from './parts/harness-turn-context'
 export { createPlanPacing } from './parts/plan-pacing'
 export type { PacedTask, PlanPacingOptions } from './parts/plan-pacing'
 export { createFlatProposer, createBatchProposer, tracedToolPolicy } from './parts/harness-proposer'
@@ -456,3 +460,39 @@ export type { SearchEvidence, SearchResultLike, SearchEntry, RecordSearchPorts }
 
 export { resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport } from './parts/resolve-flow'
 export type { ResolveReportOf, ResolveAllOptions } from './parts/resolve-flow'
+export { createTurnDriver, createLineDispatcher } from './parts/turn-driver'
+export type { DriverSelectOption, DriverResult, DriverTurnRequest, DriverPresentation, DriverWording, DriverApprovalMemory, TurnDriverPorts, TurnDriver, LineDispatcherPorts } from './parts/turn-driver'
+
+export { matchTaskCancel, newActivePlanRecord, recordRunAndSummarize } from './parts/plan-task-match'
+export type { CancelMatchTask, TaskCancelTables, TaskCancelMatch, PlanToActivate, PlanStatusSummary } from './parts/plan-task-match'
+export { settingsEnvView, sharedSurface } from './parts/settings-env-view'
+export type { EnvSurface, EnvKeySpec, SettingsEnvView } from './parts/settings-env-view'
+export { createLayerSwitches, LayerSettingError } from './parts/layer-switches'
+export type { LayerRowBase, LayerChoices, AppliedLayers, LayerSwitchesOptions, LayerSwitches } from './parts/layer-switches'
+export { describeAppliedAction, formatDuration, networkContainmentNote, declineReply, chainSummaryReply, loggedToolResult, chainedApprovalReason, createApprovalLedger, batchDeclineReply } from './parts/approval-resolution'
+export type { AppliedActionFields, ChainedAction, ApprovalLedgerOptions, ApprovalLedger } from './parts/approval-resolution'
+export { newGoalThreadRecord } from './parts/goal-thread-record'
+export type { NewGoalThreadRecord } from './parts/goal-thread-record'
+export { effectClassesOf } from './parts/tool-effect-classes'
+
+// Chat app state, memory panel sequencing, Write job wording, settings form, panel view models (step G, wave 15)
+export { accumulateUsage, initialLiveTurn, liveTurnReducer, resolveEntry, removeUndoneEntries, restoredEntries, decideSubmit, splitCommand, settingsSaveTiming, mergeQueuedSettings, declineHandling, enqueueMessage, planTurnEnd, retryFields, turnEntryFor, isReplyEntry, gatherHealthChecks } from './parts/chat-app-state'
+export type { LiveTurnState, LiveTurnAction, SubmitDecision, TurnEndPlan, ShownTurnLike, ReplyResultFields, TurnEntryDraft } from './parts/chat-app-state'
+export { factOutcomeMessage, memoryEnabledMessage, forgotDigestsMessage, memoryModeMessage, loadMemoryPanelData, memoryPanelActions, loadDiagnosticsData } from './parts/memory-panel-actions'
+export type { FactOutcome, MemoryPanelReadPort, MemoryPanelDataOf, MemoryActionPort, DiagnosticsPort } from './parts/memory-panel-actions'
+export {
+  jobEndLines, spendDelta, attachUsageToLastReply, shouldShowHeldLines, modelConversation, lastOwnMessageIndex, chatWorkKind, chatWorkLabel, needsDraft, unreadPagesNote, NO_BEARING_MESSAGE,
+  draftResultText, editResultText, suggestResultText, NOT_RECORDED_TAIL, prepareSummary, verifyReportText, stoppedEarlyNote, checkResultText, publishNotice, offeredFileLine,
+  unreadableFileLine, emptyFileLine, unsupportedFileLine, filesAddedText, folderFileNotice, sourceReadNotice, sourcePlacedNotice, articleNameFromFile, exportFileName, titleBase, busyTitle, doneTitle,
+} from './parts/write-job-wording'
+export type { JobEndInput, JobSpendSnapshot, ChatHow, ChatScope, EditPart } from './parts/write-job-wording'
+export { initialSettingsForm, settingsFormReducer, positiveNumberOrUndefined, positiveIntegerOrUndefined, saveButtonLabel, sessionMessagesLine, timeoutView, submitSettingsForm, layerGroupViews } from './parts/settings-form'
+export type { SettingsFormState, SettingsFormAction, LayerRowView, LayerGroupView, LayerLike } from './parts/settings-form'
+export {
+  MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, goalVisibilityLabel, taskSummaryText, threadBadge, siblingsLabel,
+  goalsPanelState, roleLabel, hitAriaLabel, noResultsText, planExportMeta, isViewerReady, viewerLoadErrorText,
+} from './parts/panel-views'
+export { emptyInputEditor, clearDraft, insertText as insertEditorText, pasteText, applyKey as applyEditorKey } from './parts/input-editor'
+export type { InputEditorState, EditorKey, EditorSubmit, EditorStep } from './parts/input-editor'
+export { runMemoryCommand } from './parts/memory-command'
+export type { MemoryCommandPorts } from './parts/memory-command'

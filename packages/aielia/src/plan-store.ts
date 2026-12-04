@@ -1,8 +1,8 @@
-import { createPlanStore, migrateLegacyPlanRecord, newDraftPlanRecord, renderPlanFileMarkdown, formatPlanProgress as formatPlanProgressPart, hasPlanTasks, nextPendingTask as nextPendingTaskPart, planCompletionPct as planCompletionPctPart, computePlanPosition as computePlanPositionPart, updatePlanFromRun as updatePlanFromRunPart, type FsBackend, type MemoryAdapter, type PlanStore } from '@buildaharness/runtime'
-import { containsCJK, tokenize, type TaskStatus } from '@buildaharness/harness'
+import { createPlanStore, matchTaskCancel, newActivePlanRecord, migrateLegacyPlanRecord, newDraftPlanRecord, renderPlanFileMarkdown, formatPlanProgress as formatPlanProgressPart, hasPlanTasks, nextPendingTask as nextPendingTaskPart, planCompletionPct as planCompletionPctPart, computePlanPosition as computePlanPositionPart, updatePlanFromRun as updatePlanFromRunPart, type FsBackend, type MemoryAdapter, type PlanStore } from '@buildaharness/runtime'
+import type { TaskStatus } from '@buildaharness/harness'
 import type { LegacyPlanRecordShape as LegacyPlanRecordShapeOf } from '@buildaharness/runtime'
 import type { Plan } from './plan-builder.js'
-import { getTaskCancelPatterns, testAny } from './lexical/patterns.js'
+import { getTaskCancelPatterns } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
 
 // Storage-taxonomy note (Phase 5b): this is the personal-assistant's State tier ("what's true
@@ -112,7 +112,7 @@ export interface PlanFsPersistence {
 }
 
 /** The shared plans part over `memory`, with the file mirror when a filesystem is available. The record type is this app's own PlanRecord. */
-function planStore(memory: MemoryAdapter, fsPersistence?: PlanFsPersistence): PlanStore<PlanRecord> {
+export function planStore(memory: MemoryAdapter, fsPersistence?: PlanFsPersistence): PlanStore<PlanRecord> {
   return createPlanStore<PlanRecord>({
     memory,
     keyPrefix: 'plan:',
@@ -187,17 +187,7 @@ export async function loadActivePlan(memory: MemoryAdapter, sessionId: string, f
  * rather than something classification wires up automatically.
  */
 export function createPlanRecord(plan: Plan): PlanRecord {
-  const now = new Date().toISOString()
-  return {
-    templateName: plan.templateName,
-    successCriteria: plan.successCriteria,
-    rationale: plan.rationale ?? '',
-    tasks: plan.tasks.map((t): PlanTaskRecord => ({ id: t.id, description: t.description, depends_on: t.depends_on, status: 'PENDING', riskLevel: t.riskLevel })),
-    mode: 'active',
-    executingOnPlan: true,
-    createdAt: now,
-    updatedAt: now,
-  }
+  return newActivePlanRecord(plan)
 }
 
 /**
@@ -293,26 +283,7 @@ const { taskCancelVerbs: TASK_CANCEL_VERBS, taskReferenceMarker: TASK_REFERENCE_
  */
 export function matchTaskCancelAttempt(message: string, plan: PlanRecord): TaskCancelMatch | null {
   if (!lexicalActive('task-cancel')) return null // lexicalMode: see lexical/lexical-mode.ts
-  if (!testAny(TASK_CANCEL_VERBS, message)) return null
-  if (!testAny(TASK_REFERENCE_MARKER, message)) return null
-  const lower = message.toLowerCase()
-  for (const task of plan.tasks) {
-    if (task.status === 'COMPLETE' || task.cancelled) continue
-    // tokenize (not a bare `.split(/[^a-z0-9]+/)`) so this works on non-Latin scripts too — that
-    // ASCII-only split produced an empty word list for any CJK task description, silently
-    // disabling this feature entirely rather than just matching less precisely. The "4+ letters"
-    // distinctiveness filter is an English-specific heuristic (a short word is usually a stopword,
-    // a longer one usually isn't) that doesn't transfer to CJK, where tokenize splits per
-    // character and even a single character is often already distinctive — so that length
-    // threshold only applies to non-CJK tokens; a CJK token just needs to not be a stopword.
-    const words = tokenize(`${task.id} ${task.description}`.toLowerCase()).filter(
-      (w) => !CANCEL_MATCH_STOPWORDS.has(w) && (containsCJK(w) || w.length >= 4),
-    )
-    if (words.some((w) => lower.includes(w))) {
-      return { taskId: task.id, taskDescription: task.description }
-    }
-  }
-  return null
+  return matchTaskCancel(message, plan, { verbs: TASK_CANCEL_VERBS, reference: TASK_REFERENCE_MARKER, stopwords: CANCEL_MATCH_STOPWORDS })
 }
 
 /**

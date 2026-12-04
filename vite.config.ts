@@ -18,6 +18,7 @@ export default defineConfig({
       // rather than requiring each package to be pre-built before running tests.
       // subpaths first: the plain runtime alias below also matches by prefix
       '@buildaharness/runtime/tool-args': resolve(__dirname, 'packages/runtime/src/tool-args.ts'),
+      '@buildaharness/runtime/tool-server': resolve(__dirname, 'packages/runtime/src/tool-server.ts'),
       '@buildaharness/runtime/web': resolve(__dirname, 'packages/runtime/src/web.ts'),
       '@buildaharness/runtime/approval': resolve(__dirname, 'packages/runtime/src/approval.ts'),
       '@buildaharness/runtime/changes': resolve(__dirname, 'packages/runtime/src/changes.ts'),

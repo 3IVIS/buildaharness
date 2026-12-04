@@ -11,6 +11,7 @@ export default defineConfig({
       '@buildaharness/runtime/mail/testkit': resolve(__dirname, '../runtime/src/mail-testkit.ts'),
       '@buildaharness/runtime/plan-viewer/testkit': resolve(__dirname, '../runtime/src/plan-viewer-testkit.ts'),
       '@buildaharness/runtime/mail': resolve(__dirname, '../runtime/src/mail.ts'),
+      '@buildaharness/runtime/tool-server': resolve(__dirname, '../runtime/src/tool-server.ts'),
       '@buildaharness/runtime/web': resolve(__dirname, '../runtime/src/web.ts'),
     },
   },

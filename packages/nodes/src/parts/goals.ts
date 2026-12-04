@@ -60,4 +60,18 @@ export const goalParts = [
     limits: 'The plan record is the app\'s, and so is the flag for suggestions. Time and ids come from Date and crypto.randomUUID, so a test fixes them. One writer at a time per session: no lock.',
     docs: note('Goal tree'),
   }),
+  part({
+    id: 'parts.goal_thread_record',
+    description: 'The record of a new goal thread for the goal tree to mint: the goal text as success criteria and rationale, no tasks, not executing, in the stored key order. An app whose thread has more required fields spreads it and adds them.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['newGoalThreadRecord'], types: ['NewGoalThreadRecord'] },
+    operations: [
+      { export: 'newGoalThreadRecord', description: 'The thread record for what the goal tree knows of a new thread.', input: obj({ init: anything }, ['init']), code: [], output: anything, returns: 'NewGoalThreadRecord' },
+    ],
+    effects: effects('none'),
+    failure: reports('Never throws.', [], []),
+    limits: 'The thread\'s stored shape beyond these fields and its validation are the app\'s. Exports to a framework do not carry it (support is missing).',
+    docs: note('Goal thread record'),
+  }),
 ]

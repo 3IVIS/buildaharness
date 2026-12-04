@@ -1,9 +1,9 @@
 import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySequenceEntry, ExperienceStoreData, ExternalContradictionInput } from '@buildaharness/harness'
 import {
   admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, mergeTurnFacts,
-  appendAuditEntries as coreAppendAuditEntries, withholdForgotten as coreWithholdForgotten,
-  knownFactKeys, candidateFromStatedFact, stampEvents, appendToEventLog,
-  FactMemoryService,
+  withholdForgotten as coreWithholdForgotten,
+  knownFactKeys, candidateFromStatedFact,
+  FactMemoryService, FactMemoryWiring, FactEventTransaction, FactSessionDigests,
   type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
   summarizeMemory, activeRemindersView } from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient, TokenUsage, ChatMessage } from '@buildaharness/runtime'
@@ -13,8 +13,8 @@ import { checkForContradictions, semanticContradictionEnabled, type Corroboratio
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
 import { SUMMARY_HEADER } from './transcript-compaction.js'
 import type { StatedFact, FactCategory, } from './turn-intent-classifier.js'
-import { eventFromAudit, filterEvents, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type EventSink, type EventFilter, type MemoryEvent, type MemoryEventDraft } from './memory-events.js'
-import { KeyValueFactRepository, FactTransaction, type FactRepository } from './fact-repository.js'
+import { eventFromAudit, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type EventSink, type EventFilter, type MemoryEvent, type MemoryEventDraft } from './memory-events.js'
+import { KeyValueFactRepository, type FactRepository } from './fact-repository.js'
 import { withMemoryWriteLock } from './memory-write-lock.js'
 import { DEFAULT_MEMORY_WRITE_MODE, type MemoryWriteMode, type CrossTurnWriter } from './memory-governance.js'
 import {
@@ -334,9 +334,7 @@ export function buildTurnFacts(sessionId: string, userMessage: string, statedFac
 }
 
 /** One memory operation: its pending writes, and the events to hand to the sinks once those writes have landed. */
-class MemoryTransaction extends FactTransaction {
-  readonly events: MemoryEvent[] = []
-}
+class MemoryTransaction extends FactEventTransaction {}
 
 /**
  * Owns fact/reminder/experience reads that feed each turn's system prompt, fact capture, and the
@@ -367,8 +365,26 @@ export class MemoryService {
     private readonly clock: () => string = () => new Date().toISOString(),
   ) {
     this.repo = new KeyValueFactRepository(memory)
+    // Transactions, the event funnel, the audit-log append and the session-edge digests are the shared wiring part; the single
+    // durable commit point (commitDurable) and the audit funnel (appendAudit) stay below, where the structural tests pin them.
+    this.wiring = new FactMemoryWiring<UserFact, AuditOp, MemoryTransaction>({
+      repo: this.repo, raw: memory, lock: withMemoryWriteLock, makeTransaction: (repo) => new MemoryTransaction(repo), clock: () => this.clock(),
+      keys: { audit: AUDIT_LOG_KEY, events: MEMORY_EVENTS_KEY, consolidationState: CONSOLIDATION_STATE_KEY },
+      auditKeep: AUDIT_LOG_KEEP, eventsKeep: MEMORY_EVENTS_KEEP, eventsStored: () => memoryEventsEnabled(),
+    })
+    this.digestWiring = new FactSessionDigests<UserFact, DigestStore>({
+      isMemoryOff: () => this.isMemoryOff(),
+      makeStore: () => new DigestStore(this.memory),
+      write: (args, onUsage) => writeDigest(this.memory, this.llmClient, args, this.model(), onUsage),
+      end: (sessionId) => endConversation(this.memory, sessionId),
+      queueCandidates: (sessionId, candidates) => this.queueFlushCandidates(sessionId, candidates),
+      summaryHeader: SUMMARY_HEADER,
+    })
     this.core = this.makeCore()
   }
+
+  private readonly wiring: FactMemoryWiring<UserFact, AuditOp, MemoryTransaction>
+  private readonly digestWiring: FactSessionDigests<UserFact, DigestStore>
 
   /** The orchestration (record, stage, consolidate, confirm, undo, forget, load, usage) is the shared part; this class keeps the app's own types, stores, flags and the single durable commit point. */
   private readonly core: FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction>
@@ -425,20 +441,8 @@ export class MemoryService {
    * would stall every other memory write), and never call a method that opens another transaction (the lock is not
    * reentrant): pass `repo` down instead.
    */
-  private async transaction<T>(task: (repo: MemoryTransaction) => Promise<T>): Promise<T> {
-    const { result, events } = await withMemoryWriteLock(async () => {
-      const repo = new MemoryTransaction(this.repo)
-      const result = await task(repo)
-      await repo.commit([AUDIT_LOG_KEY])
-      return { result, events: repo.events }
-    })
-    // Outside the lock, and only for changes that were actually stored.
-    if (events.length > 0) {
-      for (const sink of this.eventSinks) {
-        try { await sink.emit(events) } catch { /* observability must not break a memory write */ }
-      }
-    }
-    return result
+  private transaction<T>(task: (repo: MemoryTransaction) => Promise<T>): Promise<T> {
+    return this.wiring.transaction(task)
   }
 
   /** M5 extension point (not built here): until a consolidator is registered `/memory consolidate` says so instead of pretending. */
@@ -460,7 +464,6 @@ export class MemoryService {
   /** Number of in-scope facts the last budgeted render could not show — `/memory` says "N facts not shown this turn". */
   get lastDroppedCount(): number { return this.core.lastDroppedCount }
   set lastDroppedCount(n: number) { this.core.lastDroppedCount = n }
-  private digestStoreInstance?: DigestStore
   /** Incremented whenever recordFacts() or stageReviewerOps() changes any memory store; the M4 trigger compares it before and after a turn. */
   get writeCount(): number { return this.core.writeCount }
   set writeCount(n: number) { this.core.writeCount = n }
@@ -512,42 +515,27 @@ export class MemoryService {
   }
 
   /** Extra destinations for events (the eval collector); each receives every event, whether or not the stored log is on. */
-  private eventSinks: EventSink[] = []
-  private eventSeqLocal = 0
   addEventSink(sink: EventSink): void {
-    this.eventSinks.push(sink)
+    this.wiring.addEventSink(sink)
   }
 
   /** Stamps seq/at and adds the events to the stored log (when `AUDIT_MEMORY_EVENTS` is on); `transaction()` hands them to the extra sinks once the commit has landed. */
   private async emitEvents(drafts: MemoryEventDraft[], repo: MemoryTransaction): Promise<void> {
-    const stored = memoryEventsEnabled()
-    if (drafts.length === 0 || (!stored && this.eventSinks.length === 0)) return
-    const log = stored ? (await repo.list<MemoryEvent>(MEMORY_EVENTS_KEY)) : []
-    const { events, lastSeq } = stampEvents(drafts, log, this.eventSeqLocal, this.clock())
-    this.eventSeqLocal = lastSeq
-    if (stored) repo.put(MEMORY_EVENTS_KEY, appendToEventLog(log, events, MEMORY_EVENTS_KEEP))
-    repo.events.push(...events)
+    return this.wiring.emitEvents(drafts, repo)
   }
 
   /** `/memory history events [fact]`: the newest transition events, optionally for one fact id or attribute key. */
   async getEvents(limit = 50, filter: EventFilter = {}): Promise<MemoryEvent[]> {
-    const log = (await this.repo.list<MemoryEvent>(MEMORY_EVENTS_KEY))
-    return filterEvents(log, filter).slice(-limit)
+    return this.wiring.getEvents<MemoryEvent>(limit, filter)
   }
 
-
   private async appendAuditEntries(drafts: AuditDraft[], repo: MemoryTransaction): Promise<void> {
-    const log = (await repo.list<AuditEntry>(AUDIT_LOG_KEY))
-    // The watermark is only read when the log is long enough to rotate (as before).
-    const rotates = log.length + drafts.length > AUDIT_LOG_KEEP
-    const watermark = rotates ? (((await this.memory.get(CONSOLIDATION_STATE_KEY)) as { lastSeq?: number } | undefined)?.lastSeq ?? 0) : 0
-    repo.put(AUDIT_LOG_KEY, coreAppendAuditEntries<UserFact, AuditOp>(log, drafts, { at: this.clock(), keep: AUDIT_LOG_KEEP, watermark }))
+    return this.wiring.appendAuditEntries(drafts, repo)
   }
 
   /** `/memory history` — newest last; the last `limit` entries. */
   async getAuditLog(limit = 20): Promise<AuditEntry[]> {
-    const log = (await this.repo.list<AuditEntry>(AUDIT_LOG_KEY))
-    return log.slice(-limit)
+    return this.wiring.getAuditLog(limit) as Promise<AuditEntry[]>
   }
 
   /** `/memory undo <seq>` — restores the pre-image of one audit entry exactly, then appends an `undo` entry (the rule is the shared part's). */
@@ -711,65 +699,36 @@ export class MemoryService {
 
   /** M3 (D4): `/memory forget digest <id>` or, with no id, every digest. Returns how many were removed. */
   async forgetDigests(id?: string): Promise<number> {
-    return this.digests.forget(id)
+    return this.digestWiring.forget(id)
   }
 
   /** M3: read-only digest reader over the same store the recall tool uses. */
   get digests(): DigestStore {
-    return (this.digestStoreInstance ??= new DigestStore(this.memory))
+    return this.digestWiring.store
   }
 
   /** Token usage of the most recent digest/flush calls made by this service (cost per session edge). */
-  digestUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
-
-  private trackDigestUsage = (usage: TokenUsage): void => {
-    this.digestUsage = {
-      inputTokens: this.digestUsage.inputTokens + usage.inputTokens,
-      outputTokens: this.digestUsage.outputTokens + usage.outputTokens,
-      costUsd: this.digestUsage.costUsd + (usage.costUsd ?? 0),
-    }
+  get digestUsage(): { inputTokens: number; outputTokens: number; costUsd: number } {
+    return this.digestWiring.usage
   }
 
   /**
-   * M3 session-edge digest (`/new`, exit). One bounded call, fail-open: any failure leaves the previous digest (if any)
-   * untouched. Skipped when the conversation has no user message. Output is judged and redacted by `admitCandidate`
-   * (see episodic-digest.ts) and stored at `episodic:<id>`; it never touches durable facts. Callers gate on
-   * `episodicDigestEnabled()`; never call from inside a turn.
+   * M3 session-edge digest (`/new`, exit). One bounded call, fail-open (the rule is the shared part's): output is judged and
+   * redacted by `admitCandidate` (see episodic-digest.ts) and stored at `episodic:<id>`; it never touches durable facts.
+   * Callers gate on `episodicDigestEnabled()`; never call from inside a turn.
    */
   async writeSessionDigest(sessionId: string, transcript: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<SessionDigest | null> {
-    if (!transcript.some((m) => m.role === 'user')) return null
-    // M6: `/memory off` stops digests too (no LLM spend, no write).
-    if (await this.isMemoryOff()) return null
-    try {
-      const result = await writeDigest(this.memory, this.llmClient, { sessionId, messages: transcript, extractFacts: false }, this.model(), (u) => { this.trackDigestUsage(u); onUsage?.(u) })
-      return result?.digest ?? null
-    } catch {
-      return null
-    }
+    return this.digestWiring.writeSessionDigest(sessionId, transcript, onUsage)
   }
 
   /** M3: ends the conversation's digest identity so the next conversation under the same session id gets a new digest. Call after `writeSessionDigest`. */
   async endDigestConversation(sessionId: string): Promise<void> {
-    await endConversation(this.memory, sessionId)
+    return this.digestWiring.endDigestConversation(sessionId)
   }
 
-  /**
-   * M3 pre-compaction flush: called with exactly the messages compaction is about to drop. One call extracts candidate
-   * facts and a digest delta (folded into the conversation's digest). Candidates are judged by `admitCandidate` and go
-   * to the pending queue only, never durable. Fail-open: returns 0 on any failure and compaction proceeds regardless.
-   */
+  /** M3 pre-compaction flush: called with exactly the messages compaction is about to drop. Candidates go to the pending queue only, never durable. Fail-open: 0 on any failure. */
   async flushBeforeCompaction(sessionId: string, older: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<number> {
-    // An earlier compaction's summary message was already flushed when it was made; do not re-read it.
-    const messages = older.filter((m) => !m.content.startsWith(SUMMARY_HEADER))
-    if (!messages.some((m) => m.role === 'user')) return 0
-    if (await this.isMemoryOff()) return 0
-    try {
-      const result = await writeDigest(this.memory, this.llmClient, { sessionId, messages, extractFacts: true }, this.model(), (u) => { this.trackDigestUsage(u); onUsage?.(u) })
-      if (!result) return 0
-      return await this.queueFlushCandidates(sessionId, result.facts)
-    } catch {
-      return 0
-    }
+    return this.digestWiring.flushBeforeCompaction(sessionId, older, onUsage)
   }
 
   /** Judges flush candidates and queues the survivors through the one cross-turn entry point (the rule is the shared part's). */

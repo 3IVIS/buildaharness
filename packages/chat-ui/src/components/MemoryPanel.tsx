@@ -1,5 +1,6 @@
 import type { MemorySummary, MemoryStatus, AuditEntry, MemoryWriteMode, ConsolidationProposal, SessionDigest } from '@buildaharness/aielia'
 import { formatMemoryStatus, factStatusLabel } from '@buildaharness/aielia'
+import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine } from '@buildaharness/runtime'
 
 type Fact = MemorySummary['facts'][number]
 
@@ -46,11 +47,7 @@ interface Props {
   onClose: () => void
 }
 
-const MODE_OPTIONS: { value: MemoryWriteMode; label: string }[] = [
-  { value: 'staged', label: 'Staged: ask me before saving what is learned across turns' },
-  { value: 'auto', label: 'Auto: save cross-turn learning directly' },
-  { value: 'user_only', label: 'User only: never save anything I did not state myself without asking' },
-]
+const MODE_OPTIONS = MEMORY_MODE_OPTIONS
 
 /**
  * The GUI counterpart of the CLI's `/memory` family (M6 of plans/agent_memory_framework_plan.html):
@@ -91,9 +88,9 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
         </label>
         <div className="memory-panel__actions">
           <button type="button" disabled={busy} onClick={() => onSetEnabled(status.off)}>
-            {status.off ? 'Resume saving memory' : 'Stop saving memory'}
+            {memorySavingLabel(status.off)}
           </button>
-          {(data.writers?.consolidation ?? true) && <button type="button" disabled={busy} onClick={onConsolidate}>Tidy memory</button>}
+          {showTidyButton(data.writers) && <button type="button" disabled={busy} onClick={onConsolidate}>Tidy memory</button>}
         </div>
       </section>
 
@@ -104,8 +101,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
             {summary.pending.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
-                {f.flagged && <span className="memory-panel__flag"> (flagged: reads like an instruction, review before confirming)</span>}
-                {f.previouslyRejected && <span className="memory-panel__flag"> (previously rejected, restated)</span>}
+                {pendingFactRow(f).flags.map((flag) => <span key={flag} className="memory-panel__flag"> {flag}</span>)}
                 <button type="button" disabled={busy} aria-label={`Confirm pending ${i + 1}`} onClick={() => onConfirm(String(i + 1))}>Confirm</button>
                 <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Reject pending ${i + 1}`} onClick={() => onReject(String(i + 1))}>Reject</button>
               </li>
@@ -120,7 +116,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
           <ol className="memory-panel__list">
             {proposals.map((p, i) => (
               <li key={p.id}>
-                <span>[{p.kind}]{p.touchesUserAsserted ? ' (touches something you said yourself)' : ''} {p.text ? `-> "${p.text}" ` : ''}{p.reason}</span>
+                <span>{proposalLine(p)}</span>
                 {onAcceptProposal && <button type="button" disabled={busy} aria-label={`Accept proposal ${i + 1}`} onClick={() => onAcceptProposal(String(i + 1))}>Accept</button>}
                 {onDismissProposal && <button type="button" disabled={busy} aria-label={`Dismiss proposal ${i + 1}`} onClick={() => onDismissProposal(String(i + 1))}>Dismiss</button>}
               </li>
@@ -150,10 +146,10 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
         <h3>History</h3>
         {history.length === 0 ? <p>No memory changes recorded (the audit log is empty or switched off).</p> : (
           <ol className="memory-panel__list" reversed>
-            {[...history].reverse().map((e) => (
+            {historyRows(history).map((e) => (
               <li key={e.seq}>
-                <span>#{e.seq} {e.op} [{e.store}] {e.erased ? '(erased by you)' : (e.after ?? e.before)?.text ?? e.factId}</span>
-                {e.op !== 'undo' && !e.erased && (
+                <span>{e.text}</span>
+                {e.canUndo && (
                   <button type="button" disabled={busy} aria-label={`Undo change ${e.seq}`} onClick={() => onUndo(e.seq)}>Undo</button>
                 )}
               </li>
@@ -169,7 +165,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
             {archive.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
-                {i < restorable && onRestoreArchived && <button type="button" disabled={busy} aria-label={`Restore archived fact ${i + 1}`} onClick={() => onRestoreArchived(String(i + 1))}>Restore</button>}
+                {canRestoreArchived(i, restorable, Boolean(onRestoreArchived)) && onRestoreArchived && <button type="button" disabled={busy} aria-label={`Restore archived fact ${i + 1}`} onClick={() => onRestoreArchived(String(i + 1))}>Restore</button>}
                 <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Erase archived fact ${i + 1}`} onClick={() => onForgetArchived(String(i + 1))}>Erase</button>
               </li>
             ))}
@@ -183,7 +179,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
           <ol className="memory-panel__list">
             {digests.map((d) => (
               <li key={d.sessionId}>
-                <span>{d.createdAt.slice(0, 10)} {d.oneLine}</span>
+                <span>{digestLine(d)}</span>
                 {onForgetDigests && <button type="button" disabled={busy} aria-label={`Forget digest ${d.sessionId}`} onClick={() => onForgetDigests(d.sessionId)}>Forget</button>}
               </li>
             ))}

@@ -38,6 +38,7 @@ export default defineConfig({
         'plan-viewer-testkit': resolve(__dirname, 'src/plan-viewer-testkit.ts'),
         approval: resolve(__dirname, 'src/approval.ts'),
         changes: resolve(__dirname, 'src/changes.ts'),
+        'tool-server': resolve(__dirname, 'src/tool-server.ts'),
         app: resolve(__dirname, 'src/app.ts'),
         testkit: resolve(__dirname, 'src/testkit.ts'),
       },

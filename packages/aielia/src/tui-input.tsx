@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Text, useInput, usePaste, useWindowSize } from 'ink'
-import { computeViewportStart, endOffset, homeOffset, offsetToRowCol, rowColToOffset, wrapDraftIntoRows, type DraftRow } from '@buildaharness/runtime'
+import {
+  applyEditorKey,
+  clearDraft,
+  computeViewportStart,
+  emptyInputEditor,
+  endOffset,
+  homeOffset,
+  offsetToRowCol,
+  pasteText,
+  rowColToOffset,
+  wrapDraftIntoRows,
+  type DraftRow,
+  type InputEditorState,
+} from '@buildaharness/runtime'
 
 /** @default 5 — the plan's own "grows up to 5 rows, then scrolls internally" number. */
 const DEFAULT_MAX_ROWS = 5
@@ -29,11 +42,9 @@ export interface TuiInputProps {
 export function TuiInput(props: TuiInputProps): React.JSX.Element {
   const { promptLabel, placeholder = 'Type your message here', onSubmitChat, onSubmitPrompt, maxRows = DEFAULT_MAX_ROWS, isActive = true } = props
 
-  const [value, setValue] = useState('')
-  const [cursor, setCursor] = useState(0)
-  const [history, setHistory] = useState<string[]>([])
-  const [historyIndex, setHistoryIndex] = useState<number | null>(null)
-  const [pendingDraft, setPendingDraft] = useState('')
+  // The draft, cursor and history are one value, changed by the shared `applyEditorKey` (runtime `parts/input-editor`).
+  const [editor, setEditor] = useState<InputEditorState>(emptyInputEditor)
+  const { value, cursor } = editor
 
   // A question appearing (or going away) must not inherit a half-typed draft: pressing Enter would submit that draft as
   // the answer (an approval prompt reads any text starting with "y" as yes). History is kept; only the draft is dropped.
@@ -41,10 +52,7 @@ export function TuiInput(props: TuiInputProps): React.JSX.Element {
   useEffect(() => {
     if (previousPromptLabel.current === promptLabel) return
     previousPromptLabel.current = promptLabel
-    setValue('')
-    setCursor(0)
-    setHistoryIndex(null)
-    setPendingDraft('')
+    setEditor(clearDraft)
   }, [promptLabel])
 
   const windowSize = useWindowSize()
@@ -60,95 +68,19 @@ export function TuiInput(props: TuiInputProps): React.JSX.Element {
   viewportStartRef.current = computeViewportStart(viewportStartRef.current, cursorRow, rows.length, maxRows)
   const viewportStart = viewportStartRef.current
 
-  function insertText(text: string): void {
-    setValue(value.slice(0, cursor) + text + value.slice(cursor))
-    setCursor(cursor + text.length)
-  }
-
-  function handleReturn(): void {
-    if (cursor > 0 && value[cursor - 1] === '\\') {
-      // Trailing-backslash convention: swap it for a literal newline instead of submitting.
-      setValue(value.slice(0, cursor - 1) + '\n' + value.slice(cursor))
-      return
-    }
-    if (value.length === 0) return
-    const submitted = value
-    if (promptLabel !== undefined) {
-      onSubmitPrompt(submitted)
-    } else {
-      onSubmitChat(submitted)
-      setHistory([...history, submitted])
-    }
-    setValue('')
-    setCursor(0)
-    setHistoryIndex(null)
-    setPendingDraft('')
-  }
-
-  function recallHistory(index: number): void {
-    const entry = history[index]!
-    setHistoryIndex(index)
-    setValue(entry)
-    setCursor(entry.length)
-  }
-
-  function handleUp(): void {
-    if (cursorRow > 0) {
-      setCursor(rowColToOffset(rows, cursorRow - 1, cursorCol))
-      return
-    }
-    if (promptLabel !== undefined || history.length === 0) return
-    if (historyIndex === null) {
-      setPendingDraft(value)
-      recallHistory(history.length - 1)
-      return
-    }
-    if (historyIndex > 0) recallHistory(historyIndex - 1)
-  }
-
-  function handleDown(): void {
-    if (cursorRow < rows.length - 1) {
-      setCursor(rowColToOffset(rows, cursorRow + 1, cursorCol))
-      return
-    }
-    if (promptLabel !== undefined || historyIndex === null) return
-    if (historyIndex < history.length - 1) {
-      recallHistory(historyIndex + 1)
-      return
-    }
-    setHistoryIndex(null)
-    setValue(pendingDraft)
-    setCursor(pendingDraft.length)
-  }
-
   usePaste(
     (text) => {
-      insertText(text.replace(/\r\n?/g, '\n'))
+      setEditor(pasteText(editor, text))
     },
     { isActive },
   )
 
   useInput(
     (input, key) => {
-      if (key.upArrow) return handleUp()
-      if (key.downArrow) return handleDown()
-      if (key.leftArrow) return setCursor(Math.max(0, cursor - 1))
-      if (key.rightArrow) return setCursor(Math.min(value.length, cursor + 1))
-      if (key.home) return setCursor(homeOffset(value, cursor))
-      if (key.end) return setCursor(endOffset(value, cursor))
-      if (key.backspace) {
-        if (cursor === 0) return
-        setValue(value.slice(0, cursor - 1) + value.slice(cursor))
-        setCursor(cursor - 1)
-        return
-      }
-      if (key.delete) {
-        setValue(value.slice(0, cursor) + value.slice(cursor + 1))
-        return
-      }
-      if (key.return) return handleReturn()
-      if (key.ctrl || key.meta || key.tab || key.escape || key.pageUp || key.pageDown) return
-      if (input.length > 0) insertText(input)
+      const step = applyEditorKey(editor, input, key, wrapWidth, promptLabel !== undefined)
+      setEditor(step.state)
+      if (step.submit?.kind === 'prompt') onSubmitPrompt(step.submit.line)
+      else if (step.submit) onSubmitChat(step.submit.line)
     },
     { isActive },
   )
