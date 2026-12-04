@@ -86,11 +86,11 @@ const expected = z
   })
   .strict()
 
-/** What a case puts in place before its steps (`seed`): texts with fixed ids, each with the claims it cites. */
+/** What a case puts in place before its steps (`seed`): texts with fixed ids, each with the claims it cites and, when the design's `texts.seed_versions` is on, the number of saved versions it already has (`versions`, default none). */
 const seed = z
   .object({
     texts: z
-      .array(z.object({ id: z.string().min(1), title: z.string(), markdown: z.string(), claims: z.array(z.object({ text: z.string(), passage: z.string() }).strict()).optional() }).strict())
+      .array(z.object({ id: z.string().min(1), title: z.string(), markdown: z.string(), claims: z.array(z.object({ text: z.string(), passage: z.string() }).strict()).optional(), versions: z.number().int().min(0).optional() }).strict())
       .optional(),
   })
   .strict()

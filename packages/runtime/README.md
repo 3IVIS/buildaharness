@@ -172,6 +172,7 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `src/reminders/` | `InMemoryReminderStore` and the `ReminderStore` interface |
 | `src/events.ts` | `EventBus` + runtime event types |
 | `src/tools/` | `BUILT_IN_TOOLS`, tool registry |
+| `src/parts/tool-control-plane.ts` | `createTurnControlPlaneState`, `recordToolOutcome`, `toolManifestFromDesign` and `toolDefinitionFromDesign` / `declaredToolDefinition` / `declaredToolNames` (part `tool_control_plane`): the live control state of a turn, and the definitions the model is offered, built from a design's `tools` section |
 | `src/mail/mail-workbench.ts` | `MailWorkbench<D>` (part `mail_workbench`): catch up, senders, spam, filing, rule proposals, to-do, ask and draft as one object over a provider and a synced cache. Ports: the read-only tool runner (`WorkbenchReadTools`) and the reply drafter (`WorkbenchPorts.draft`); the draft type `D` is the host's |
 | `src/mail/mail-rules-apply.ts` | `applyRulesToNewMailWith`, `previewRuleOnExistingWith`, `rescanFiled` (part `mail_rules_apply`); the organising call with its tool policy is the `RunOrganise` port |
 | `src/mail/mail-app.ts` | `createMailboxEmailAppWith`, `EMAIL_ACTION_INPUTS`, the approval kinds (part `mail_app`): Email behind the shared app interface; moving mail is staged and only `resolve` runs it |

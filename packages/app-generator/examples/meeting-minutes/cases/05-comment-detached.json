@@ -1,0 +1,53 @@
+{
+ "case_version": "0.1",
+ "name": "a comment is kept and detached after an edit removes its quote",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "run": "comment",
+   "input": {
+    "meeting": "m-7",
+    "quote": "Draft the budget",
+    "text": "Who owns this?"
+   }
+  },
+  {
+   "run": "save",
+   "input": {
+    "meeting": "m-7",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nWrite the plan\n"
+   }
+  },
+  {
+   "run": "comments",
+   "input": {
+    "meeting": "m-7"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "mc1@m-7"
+   },
+   {
+    "version": "1"
+   },
+   {
+    "lines": "mc1@m-7 [open] detached \"Draft the budget\": Who owns this?"
+   }
+  ],
+  "texts": {
+   "m-7#comments": "open",
+   "m-7#versions": "1"
+  }
+ }
+}

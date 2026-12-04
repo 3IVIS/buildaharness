@@ -776,6 +776,106 @@
       "batch": null,
       "rationale": "file-name syntax (extension), not natural language",
       "class": "A"
+    },
+    {
+      "id": "mail-html-rules-70",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 70,
+      "decides": "the pixel/point/em/percent number of a CSS length, to range-check it",
+      "inputs": null,
+      "batch": null,
+      "rationale": "a CSS length unit (syntax of the style attribute), not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-82",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 82,
+      "decides": "whether a font-weight value is a CSS keyword or 100-900 (mail formatting allow-list)",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-83",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 83,
+      "decides": "whether a font-style value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-84",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 84,
+      "decides": "whether a text-decoration value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-85",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 85,
+      "decides": "whether a text-align value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-86",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 86,
+      "decides": "whether a text-transform value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-87",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 87,
+      "decides": "whether a vertical-align value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-122",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 122,
+      "decides": "whether the align attribute of a mail element is an HTML alignment keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "HTML attribute value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-130",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 130,
+      "decides": "whether an image source is an http(s) or protocol-relative URL (blocked as remote)",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-146",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 146,
+      "decides": "the host part of a link's visible text, to compare with the real destination",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax, not natural language",
+      "class": "A"
     }
   ],
   "scanBaseline": {
@@ -811,6 +911,7 @@
     "packages/runtime/src/trace.ts": 1,
     "packages/runtime/src/parts/approval-file-store.ts": 1,
     "packages/runtime/src/parts/file-changes.ts": 1,
-    "packages/runtime/src/parts/write-job-wording.ts": 2
+    "packages/runtime/src/parts/write-job-wording.ts": 2,
+    "packages/runtime/src/parts/mail-html-rules.ts": 10
   }
 }

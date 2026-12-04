@@ -1,0 +1,95 @@
+{
+ "case_version": "0.1",
+ "name": "the operator pin wins over the user's choice",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+   }
+  ]
+ },
+ "config": {
+  "features": {
+   "ask-and-apply": "on"
+  },
+  "env": {
+   "MINUTES_FEATURE_ASK_AND_APPLY": "off"
+  }
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks"
+   },
+   "reply": {
+    "json": {
+     "intent": "reword",
+     "riskLevel": "LOW",
+     "riskReason": "no effect",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You help with the minutes",
+    "tool": "propose_edit"
+   },
+   "reply": "OFFERED"
+  },
+  {
+   "when": {
+    "system": "You help with the minutes"
+   },
+   "reply": "I can only answer, not propose changes."
+  },
+  {
+   "when": {
+    "system": "claims work that was not recorded"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "reword the action item"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "reply": "I can only answer, not propose changes.",
+    "risk": "LOW",
+    "approvalRequired": "false"
+   }
+  ],
+  "texts": {
+   "m-7#suggestions": ""
+  }
+ }
+}

@@ -1,5 +1,6 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { requireStringArg } from '@buildaharness/runtime/tool-args'
+import { declaredToolDefinition } from './tool-declarations.js'
 import {
   resolveInWorkspace,
   assertRealPathInWorkspace,
@@ -53,41 +54,7 @@ export function commandLooksLikeNetworkRequest(command: string): boolean {
   return /\b(curl|wget)\b|https?:\/\/|\b(npm|pnpm|yarn)\s+(view|show|info|install|i|add|update|outdated|search|ping)\b|\bpip3?\s+(install|download)\b/i.test(command)
 }
 
-export const RUN_SHELL_COMMAND_TOOL: ToolDefinition = {
-  name: 'run_shell_command',
-  description:
-    'Propose running a shell command with its working directory validated to start inside the workspace. This ' +
-    'never runs the command immediately — it always stages the proposal for the user to explicitly approve or ' +
-    'decline before anything executes, regardless of what the command looks like (there is no "safe" subset that ' +
-    'skips approval). `cwd` outside the workspace is rejected immediately, before anything is staged — but unlike ' +
-    'write_file/read_file, the command itself is NOT filesystem-sandboxed once approved: a `cd ..`, `../`-relative ' +
-    'path, or absolute path in the command text can read or write outside the workspace with the real OS-level ' +
-    'permissions of the process. Approval is the only gate against that, not a containment boundary. Outbound network ' +
-    'access IS restricted once approved: only hosts on a configured allowlist are reachable (none, by default), so a ' +
-    'request to a non-allowlisted host never reaches the real destination — it gets an immediate local HTTP 403 instead. ' +
-    "If a command's output shows a 403 (or a connection failure) for an external host, treat that as this local " +
-    "containment blocking the request, not as the remote server's own response — do not describe it as the destination " +
-    'declining or rejecting the request. Every call always stages a fresh approval — even an identical repeat of an ' +
-    'earlier command, since its result may no longer reflect current state. Keep every command inside the workspace: do not read, ' +
-    'copy or install from other places on this machine (other projects, benchmark or result folders, system directories) and do ' +
-    'not use sudo or system-wide installs to get around a missing dependency or a blocked network; say what is missing instead.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      command: {
-        type: 'string',
-        description:
-          'The shell command to run. It starts in the workspace root (or `cwd`), so there is no need to `cd` first — ' +
-          'in particular never `cd` to a guessed absolute path such as /workspace, which usually does not exist.',
-      },
-      cwd: {
-        type: 'string',
-        description: 'Working directory for the command, relative to the workspace root. Defaults to the workspace root.',
-      },
-    },
-    required: ['command'],
-  },
-}
+export const RUN_SHELL_COMMAND_TOOL: ToolDefinition = declaredToolDefinition('run_shell_command')
 
 export const SHELL_TOOLS: ToolDefinition[] = [RUN_SHELL_COMMAND_TOOL]
 

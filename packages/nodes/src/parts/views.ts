@@ -456,5 +456,18 @@ export const viewParts = [
     failure: never('A port that fails passes its failure on; each action that needs an open article says so in the chat.'),
     limits: 'The React state, the dialogs, the text box and the JSX are the screen\'s; the article service behind the ports is the app\'s.',
     docs: note('Write article actions'),
+  }),  part({
+    id: 'parts.sample_plan',
+    description: 'A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer\'s tests. The viewer snapshot is made from it by the app.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['sampleNineTaskPlan'], types: ['SamplePlan', 'SamplePlanTask'] },
+    operations: [
+      { export: 'sampleNineTaskPlan', description: 'The plan: success criteria, rationale and nine tasks.', input: obj({}), code: [], output: anything },
+    ],
+    effects: effects('none', []),
+    failure: never('Pure data.'),
+    limits: 'Demo data only; turning it into the viewer snapshot is the app\'s (bound to its plan types).',
+    docs: note('Sample plan'),
   }),
 ]

@@ -168,8 +168,8 @@ export { MASK, redactUrlCredentials, createRedactor } from './parts/redact'
 export type { RedactionPattern, Redactor } from './parts/redact'
 export { evaluateToolGate, toolPolicyFrom } from './parts/tool-gate'
 export type { ToolEffect, ToolManifest, ToolGateInput, ToolGateRule, ToolGateResult } from './parts/tool-gate'
-export { createTurnControlPlaneState, recordToolOutcome, moreRestrictiveControlState, toolAvailabilityManifest, toolManifestFromDesign } from './parts/tool-control-plane'
-export type { ControlState, TurnControlPlaneState, ToolOutcome, DesignedTool } from './parts/tool-control-plane'
+export { createTurnControlPlaneState, recordToolOutcome, moreRestrictiveControlState, toolAvailabilityManifest, toolManifestFromDesign, toolDefinitionFromDesign, declaredToolDefinition, declaredToolNames } from './parts/tool-control-plane'
+export type { ControlState, TurnControlPlaneState, ToolOutcome, DesignedTool, DeclaredToolData } from './parts/tool-control-plane'
 export { toolsFromGroups, startLoopMessages, resumeLoopMessages, remainingIterations, recoveryIterationBudget, runFlatToolLoop, resumeFlatToolLoop, toolOutcomeRecord } from './parts/tool-loop'
 export type { PausedLoopSnapshot, FlatLoopOutcome } from './parts/tool-loop'
 export { stepToolLoop, runToolIterations, withFallbackReply, summarizeWhenOutOfSteps, persistPausedLoop, looksLikeUnparsedToolCall, withUserMessage, fallbackFinalReply, EMPTY_REPLY_NUDGE, OUT_OF_STEPS_NUDGE, UNPARSED_TOOL_CALL_PATTERN } from './parts/tool-loop'
@@ -636,3 +636,11 @@ export { importPage as importPageAsText, importTextFile as importFileAsText, kee
 export type { ImportWords, ImportPagePorts, ImportFilePorts, ImportResult, LinesWords, SourceLinesPorts, SourceRecheckTally, CandidateWords, CandidateResult } from './parts/source-upkeep'
 export { createStoreCapturePort } from './parts/store-capture-port'
 export type { StoreCaptureRule } from './parts/store-capture-port'
+export {
+  MAIL_ALLOWED_TAGS, MAIL_DROP_WITH_CONTENT, MAIL_PRESENTATIONAL, MAIL_STYLE_RULES, normaliseCss, styleProperties, declaredBackground, isHiddenStyle,
+  isSafeColour, safeSize, safePadding, declaredStyle, safeStyleText, isRemoteSource, linkTarget, hostOf, shownHost, linkMismatch, escapeMailHtml,
+  mailLinkMarkup, mailFrameDocument, plainTextAsMailHtml, senderMismatch,
+} from './parts/mail-html-rules'
+export type { HiddenInput, SafeStyleInput, SenderCheck } from './parts/mail-html-rules'
+export { sampleNineTaskPlan } from './parts/sample-plan'
+export type { SamplePlan, SamplePlanTask } from './parts/sample-plan'

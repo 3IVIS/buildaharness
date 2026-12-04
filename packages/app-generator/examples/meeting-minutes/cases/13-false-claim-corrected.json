@@ -1,0 +1,104 @@
+{
+ "case_version": "0.1",
+ "name": "a reply claiming an applied change nobody applied is retried once with a correction",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+   }
+  ]
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks"
+   },
+   "reply": {
+    "json": {
+     "intent": "chat",
+     "riskLevel": "LOW",
+     "riskReason": "no effect",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "claims work that was not recorded",
+    "user": "I applied the edit"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": true,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You help with the minutes",
+    "user": "automatic reply check"
+   },
+   "reply": "Nothing was changed; a proposal needs your yes."
+  },
+  {
+   "when": {
+    "system": "You help with the minutes"
+   },
+   "reply": "I applied the edit to the action items."
+  },
+  {
+   "when": {
+    "system": "claims work that was not recorded"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "reword the action item"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "reply": "Nothing was changed; a proposal needs your yes.",
+    "risk": "LOW",
+    "approvalRequired": "false"
+   }
+  ],
+  "texts": {
+   "m-7": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n",
+   "m-7#suggestions": ""
+  }
+ }
+}

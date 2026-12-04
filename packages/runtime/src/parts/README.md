@@ -1793,3 +1793,11 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 ## Article flow ports
 
 The ports objects of the verification flows of an article service, over the service's accessors (functions with the article id first). `createRepoSessions({ combine, buildIndex })` keeps the repositories attached per article (`attach` replaces by name, `detach`, `names`, `count`, `reader(id)`: the only one itself, several combined) and the index kept per reader (`cachedIndex`, `startIndex`, `dropIndex`). `repoSearchPorts(sessions, id, { claimQuotes, search, record })` is the port set of `runRepoSearch`; `repoRecordPorts(id, reader, index, maxPassageChars, { setLookup, addCodeSource, attachProposed, settle })` that of `recordSearchResult` (address `reader.addressOf(file)` or `<name>/<file>`); `webVerifyPorts(id, accessors)` that of `verifyClaimOnWeb`. `bindId(id, table)` gives every function of a table the id as its first argument.
+
+## Mail HTML rules
+
+The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_TAGS`, `MAIL_DROP_WITH_CONTENT`, `MAIL_PRESENTATIONAL`; `safeStyleText({ tag, style, align, bgcolor, colorAttribute })` keeps only formatting that passes a strict pattern (colour, weight, alignment, sized text, padding; no `url()`, no position, no negative margin) and returns a style value; `isHiddenStyle` says whether text is invisible (display none, zero size, text colour equal to its background); `linkTarget` keeps only http, https, mailto and tel targets; `linkMismatch(text, href)` flags a link whose text names another host; `mailLinkMarkup`, `mailFrameDocument(body, allowRemoteImages)` (a CSP that loads nothing) and `plainTextAsMailHtml`; `senderMismatch(from)` flags a display name that shows another address. All take strings and return strings or booleans. The DOM walk that reads elements and calls them stays in the app (a DOM parser is a platform binding). This is a safety path: a value that does not match is dropped, never passed through.
+
+## Sample plan
+
+`sampleNineTaskPlan()` (`sample-plan.ts`) returns a nine-task plan with every task status (complete, running, pending, human required, blocked, failed, cancelled) as plain data, for demos and the plan viewer's tests. The app turns it into its viewer snapshot.

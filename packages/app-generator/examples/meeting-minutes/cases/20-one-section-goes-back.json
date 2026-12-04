@@ -1,0 +1,76 @@
+{
+ "case_version": "0.1",
+ "name": "one section goes back to its earlier wording, the others keep their new wording",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n",
+    "versions": 1
+   }
+  ]
+ },
+ "steps": [
+  {
+   "run": "save",
+   "input": {
+    "meeting": "m-7",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Monday.\n\n# Action items\nDraft the budget\n",
+    "label": "Moved"
+   }
+  },
+  {
+   "run": "save",
+   "input": {
+    "meeting": "m-7",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Monday.\n\n# Action items\nDraft the budget and the plan\n",
+    "label": "Plan"
+   }
+  },
+  {
+   "run": "section-versions",
+   "input": {
+    "meeting": "m-7",
+    "heading": "Decisions"
+   }
+  },
+  {
+   "run": "section-undo",
+   "input": {
+    "meeting": "m-7",
+    "heading": "Decisions"
+   }
+  },
+  {
+   "run": "section-undo",
+   "input": {
+    "meeting": "m-7",
+    "heading": "Attendees"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "version": "2"
+   },
+   {
+    "version": "3"
+   },
+   {
+    "lines": "v1 saved Seeded"
+   },
+   {
+    "version": "4"
+   },
+   {
+    "version": "0"
+   }
+  ],
+  "texts": {
+   "m-7": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget and the plan\n",
+   "m-7#versions": "4"
+  }
+ }
+}

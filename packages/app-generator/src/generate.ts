@@ -87,6 +87,9 @@ function checkCases(m: ReturnType<typeof buildModel>, cases: readonly CaseFile[]
     names.add(c.name)
     try {
       const parsed = parseCase(c.text)
+      for (const [t, text] of (parsed.seed?.texts ?? []).entries()) {
+        if (text.versions !== undefined && !m.d.texts?.seed_versions) issues.push({ path: `${at}.seed.texts[${t}].versions`, message: 'needs `texts.seed_versions: true` in the design: without it a seeded text has no versions' })
+      }
       parsed.steps.forEach((step, i) => {
         if ('run' in step && !m.d.actions[step.run] && !m.d.custom_actions?.[step.run] && !chatActionNames(m.d).includes(step.run)) issues.push({ path: `${at}.steps[${i}].run`, message: `"${step.run}" is not an action of the design` })
         if ('decide' in step && !m.hasDecisions && !chatActionNames(m.d).some((n) => n === 'approve' || n === 'confirm-fact')) issues.push({ path: `${at}.steps[${i}].decide`, message: 'the design has no decision to answer' })

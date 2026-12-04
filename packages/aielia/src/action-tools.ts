@@ -10,29 +10,11 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { requireNonEmptyStringArg, optionalStringArg as optionalStringArgOf } from '@buildaharness/runtime/tool-args'
 import { stagePendingAction } from './file-tools.js'
+import { declaredToolDefinition } from './tool-declarations.js'
 import { checkOutgoingText } from './outgoing-text-check.js'
 import { isLikelyEmailAddress, type SendEmail } from './email.js'
 
-export const SEND_EMAIL_TOOL: ToolDefinition = {
-  name: 'send_email',
-  description:
-    'Propose sending an email. This NEVER sends immediately — it always stages the message for the user to ' +
-    'explicitly approve or decline first, regardless of the recipient or contents (there is no "safe" email that ' +
-    'skips approval). Provide the final recipient, subject, and body; the sender address is configured by the user, ' +
-    'not chosen here. A malformed recipient address is rejected immediately, before anything is staged. Once the ' +
-    'user approves, the message is delivered through their configured email provider exactly as staged.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      to: { type: 'string', description: 'Recipient email address.' },
-      subject: { type: 'string', description: 'Subject line.' },
-      body: { type: 'string', description: 'Plain-text body of the email.' },
-      cc: { type: 'string', description: 'Optional CC recipient email address.' },
-      bcc: { type: 'string', description: 'Optional BCC recipient email address.' },
-    },
-    required: ['to', 'subject', 'body'],
-  },
-}
+export const SEND_EMAIL_TOOL: ToolDefinition = declaredToolDefinition('send_email')
 
 export const ACTION_TOOLS: ToolDefinition[] = [SEND_EMAIL_TOOL]
 

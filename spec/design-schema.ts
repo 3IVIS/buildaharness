@@ -508,9 +508,9 @@ const CustomAction = z
     output: ObjectSchema.describe('What the action gives back: scalar properties, shown line by line on the command line.'),
     needs_features: z.array(FeatureId).optional().describe('Features that must be on for the action to run; it refuses with a clear message when one is off.'),
     body: z
-      .enum(['text_create', 'text_save', 'text_undo', 'text_versions', 'text_comment', 'text_comments', 'claim_add', 'claim_check'])
+      .enum(['text_create', 'text_save', 'text_undo', 'text_versions', 'text_comment', 'text_comments', 'claim_add', 'claim_check', 'text_suggest', 'text_accept', 'text_reject', 'text_section_versions', 'text_section_undo'])
       .optional()
-      .describe('The generator writes the body over the design\'s `texts` (and `claims`): text_create (title, markdown: gives id), text_save (article, markdown, label?: gives version), text_undo (article: gives version, 0 when there is nothing earlier), text_versions and text_comments (article: give lines), text_comment (article, quote, text: gives id), claim_add (article, claim, passage: gives id), claim_check (article: gives lines). The action is then not yours to write.'),
+      .describe('The generator writes the body over the design\'s `texts` (and `claims`): text_create (title, markdown: gives id), text_save (article, markdown, label?: gives version), text_undo (article: gives version, 0 when there is nothing earlier), text_versions and text_comments (article: give lines), text_comment (article, quote, text: gives id), claim_add (article, claim, passage: gives id), claim_check (article: gives lines), text_suggest (article, instruction: gives id of the suggestion the model proposed; needs `ask_and_apply.system`; nothing changes until text_accept), text_accept and text_reject (article, suggestion: give status), text_section_versions (article, heading: gives lines) and text_section_undo (article, heading: gives version, 0 when nothing earlier; both need `texts.versions: per_section`). `article` is the input name unless `texts.name` says another. The action is then not yours to write.'),
   })
   .strict()
 
@@ -1177,6 +1177,9 @@ const Texts = z
       .strict()
       .optional()
       .describe('Tools of the design whose bodies the generator writes over the texts.'),
+    name: Ident.optional().describe('What the generated bodies, read tools and the proposing tool call the text in their inputs. Default `article` (`meeting` makes the inputs `meeting`, and `{meeting}` the placeholder of `ask_and_apply.applied`).'),
+    versions: z.enum(['per_text', 'per_section']).optional().describe('Default `per_text`: a version is a snapshot of the whole text and undo restores the whole text. `per_section` also allows the bodies `text_section_versions` and `text_section_undo`: the versions in which one section\'s words differ, and a restore of one section\'s earlier words as a new version of the whole text. The snapshots stay whole-text either way (the shared `versions` part stores nothing per section).'),
+    seed_versions: z.boolean().optional().describe('A case may then seed a text with `versions: N` (N saved versions, labelled `Seeded`). Without it a seeded text has no version at all, so its first save is version 1.'),
     schema: TextSchema.optional().describe('The fields of the stored records (claims, sources, links, ideas, brief, style ...): a text whose metadata does not fit is refused when read, with the reason a zod schema gives.'),
   })
   .strict()

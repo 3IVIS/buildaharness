@@ -6,6 +6,7 @@
 //                             over `parts.ask_and_apply`), and test/ask-and-apply.test.ts.
 // Nothing is written for a design without these sections.
 import type { AppDesign } from '@buildaharness/flow-spec/design'
+import { CLAIM_LINE, CLAIM_REASON } from './outcome-strings.js'
 import { KIT, RT, assemble, lit, type SectionFile, type, value } from './section-support.js'
 import { Lines, longString, prop, str, upperSnake } from './text.js'
 
@@ -60,9 +61,9 @@ export function claimsFile(d: AppDesign, header: string): string {
           code.push(`const fallback = ${U}_FAIL_SAFE as Record<string, unknown>`)
           code.push('const unchecked = Object.keys(fallback).every((k) => answer[k] === fallback[k])')
           code.push('const supported = !unchecked && answer[CLAIMS.verdictField] === CLAIMS.supported')
-          if (c.reason_field) code.push("const reason = typeof answer[CLAIMS.reasonField] === 'string' && answer[CLAIMS.reasonField] !== '' && !unchecked ? `: ${String(answer[CLAIMS.reasonField])}` : ''")
+          if (c.reason_field) code.push(`const reason = typeof answer[CLAIMS.reasonField] === 'string' && answer[CLAIMS.reasonField] !== '' && !unchecked ? ${CLAIM_REASON} : ''`)
           else code.push("const reason = ''")
-          code.push('out.push({ id: String(claim.id), verdict, unchecked, ok: supported || (unchecked && CLAIMS.failOpen), line: `${String(claim.id)} ${unchecked ? CLAIMS.marker : String(answer[CLAIMS.verdictField])}${reason}` })')
+          code.push(`out.push({ id: String(claim.id), verdict, unchecked, ok: supported || (unchecked && CLAIMS.failOpen), line: ${CLAIM_LINE} })`)
         }, '}')
         code.push('return out')
       }, '},')
@@ -125,6 +126,7 @@ export function claimsTestFile(d: AppDesign, header: string): string {
 
 export function askAndApplyFile(d: AppDesign, header: string): string {
   const a = d.ask_and_apply!
+  const n = d.texts?.name ?? 'article'
   const code = new Lines()
   code.push(
     `/** What the design says about the proposing tool (\`ask_and_apply\`). */`,
@@ -137,9 +139,9 @@ export function askAndApplyFile(d: AppDesign, header: string): string {
     code.block('return {', () => {
       code.block('stage: async (call) => {', () => {
         code.push('const input = call.input as Record<string, string>')
-        code.push("const made = await ports.texts.propose(input.article ?? '', { quote: input.quote ?? '', replacement: input.replacement ?? '', reason: input.reason ?? '', by: EDIT.by })")
+        code.push(`const made = await ports.texts.propose(input.${n} ?? '', { quote: input.quote ?? '', replacement: input.replacement ?? '', reason: input.reason ?? '', by: EDIT.by })`)
         code.push('if (!made.ok) throw new AppActionError(made.reason)')
-        code.push("return { pendingActionId: `${input.article}/${made.suggestion.id}`, reason: fill(EDIT.waits, { id: made.suggestion.id }) }")
+        code.push(`return { pendingActionId: \`\${input.${n}}/\${made.suggestion.id}\`, reason: fill(EDIT.waits, { id: made.suggestion.id }) }`)
       }, '},')
       code.push('/** A suggestion that is no longer pending (its passage changed, or it was answered) is `gone`: nothing is applied. */')
       code.block('answer: async (id, approved) => {', () => {
@@ -148,7 +150,7 @@ export function askAndApplyFile(d: AppDesign, header: string): string {
         code.push("if (!found || found.state !== 'pending') return { status: 'gone' }")
         code.block('if (!approved) {', () => code.push('await ports.texts.reject(article, suggestion)', "return { status: 'declined' }"), '}')
         code.push('const accepted = await ports.texts.accept(article, suggestion)')
-        code.push("return accepted.ok ? { status: 'applied', text: fill(EDIT.applied, { id: suggestion, article }) } : { status: 'failed', error: accepted.reason }")
+        code.push(`return accepted.ok ? { status: 'applied', text: fill(EDIT.applied, { id: suggestion, ${n === 'article' ? 'article' : `${n}: article`} }) } : { status: 'failed', error: accepted.reason }`)
       }, '},')
     }, '}')
   })
@@ -196,7 +198,7 @@ export function askAndApplyTestFile(d: AppDesign, header: string): string {
     '  return { texts, id, held: createEditHeld({ texts }) }',
     '}',
     '',
-    `const call = (article: string, quote: string) => ({ id: 'c1', name: ${str(a.tool)}, input: { article, quote, replacement: 'The cat slept.', reason: 'shorter' } }) as never`,
+    `const call = (article: string, quote: string) => ({ id: 'c1', name: ${str(a.tool)}, input: { ${d.texts?.name && d.texts.name !== 'article' ? `${d.texts.name}: article` : 'article'}, quote, replacement: 'The cat slept.', reason: 'shorter' } }) as never`,
     '',
   )
   code.block(`describe('the held call of ${a.tool}', () => {`, () => {

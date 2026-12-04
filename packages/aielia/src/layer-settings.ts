@@ -11,21 +11,18 @@
  */
 
 import { createLayerSwitches, LayerSettingError, type AppliedLayers, type LayerChoices } from '@buildaharness/runtime'
+import tableDesign from './config-table.design.json'
 import { LAYER_SETTINGS, type LayerGroup, type LayerSetting } from './layer-switch-table.js'
 
 export { LAYER_SETTINGS, LayerSettingError }
 export type { LayerGroup, LayerSetting, AppliedLayers, LayerChoices }
 
-/** The rows of `layer-switch-table.ts` under the shared `layer_switches` part; the headings and the footer are this app's wording. */
+/** The rows, headings, footer and hint of `config.layers` in `config-table.design.json` under the shared `layer_switches` part. */
+const LAYERS = tableDesign.config.layers
 const SWITCHES = createLayerSwitches<LayerSetting>(LAYER_SETTINGS, {
-  sections: [
-    ['escalation', 'Checks, on by default (switch off to save cost)'],
-    ['behaviour', 'Other behaviours, on by default'],
-    ['opt_in', 'Off by default (switch on to try)'],
-    ['floor', 'Safety floor (on by default; read the caution before switching off)'],
-  ],
-  footer: ['* follows control_state (no switch of its own)', 'Change with: /layers on <id> | /layers off <id> | /layers reset [id]  (bare /layers shows what fired last turn)'],
-  listHint: 'Run /layers to see the list.',
+  sections: LAYERS.sections.map((s) => [s.group as LayerGroup, s.heading] as const),
+  footer: LAYERS.footer,
+  listHint: LAYERS.list_hint,
 })
 
 export const findLayer = SWITCHES.findLayer

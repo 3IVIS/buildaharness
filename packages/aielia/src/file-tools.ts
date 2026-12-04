@@ -1,5 +1,6 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { requireStringArg } from '@buildaharness/runtime/tool-args'
+import { declaredToolDefinition } from './tool-declarations.js'
 // Share-or-keep: the workspace path guard is the shared part in `@buildaharness/runtime/approval`
 // (`workspace-path.ts`), which this file used to copy line for line. Shared; re-exported under the same names.
 import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, trustedStamp, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
@@ -42,49 +43,11 @@ export function workspaceRelative(workspaceRoot: string, requestedPath: string):
   return p.replace(/^(\.\/|\/)+/, '').replace(/\/{2,}/g, '/')
 }
 
-export const READ_FILE_TOOL: ToolDefinition = {
-  name: 'read_file',
-  description:
-    'Read a text file inside the sandboxed workspace directory. `path` is relative to the workspace root ' +
-    '(or an absolute path that is still inside it) — any path outside the workspace is rejected.',
-  input_schema: {
-    type: 'object',
-    properties: { path: { type: 'string', description: 'File path to read.' } },
-    required: ['path'],
-  },
-}
+export const READ_FILE_TOOL: ToolDefinition = declaredToolDefinition('read_file')
 
-export const LIST_DIRECTORY_TOOL: ToolDefinition = {
-  name: 'list_directory',
-  description:
-    'List file and directory names inside a directory in the sandboxed workspace, non-recursive. ' +
-    '`path` is relative to the workspace root — any path outside the workspace is rejected.',
-  input_schema: {
-    type: 'object',
-    properties: { path: { type: 'string', description: 'Directory path to list.' } },
-    required: ['path'],
-  },
-}
+export const LIST_DIRECTORY_TOOL: ToolDefinition = declaredToolDefinition('list_directory')
 
-export const WRITE_FILE_TOOL: ToolDefinition = {
-  name: 'write_file',
-  description:
-    'Propose writing text content to a file inside the sandboxed workspace. This never writes immediately — ' +
-    'it stages the proposal for the user to explicitly approve or decline before anything touches disk. ' +
-    '`path` outside the workspace is rejected immediately, before anything is staged. Do NOT call this to check ' +
-    'or verify what a file currently contains — that is a read, not a write, and re-proposing the same write ' +
-    'just to answer a question about existing content forces a pointless second approval prompt. Use read_file ' +
-    'for that instead (or answer directly if you already know the content from a write earlier in this ' +
-    'conversation).',
-  input_schema: {
-    type: 'object',
-    properties: {
-      path: { type: 'string', description: 'File path to write.' },
-      content: { type: 'string', description: 'Full text content to write to the file.' },
-    },
-    required: ['path', 'content'],
-  },
-}
+export const WRITE_FILE_TOOL: ToolDefinition = declaredToolDefinition('write_file')
 
 export const FILE_TOOLS: ToolDefinition[] = [READ_FILE_TOOL, LIST_DIRECTORY_TOOL, WRITE_FILE_TOOL]
 

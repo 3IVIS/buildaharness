@@ -450,11 +450,12 @@ export function chatHooksFile(m: Model, header: string): string {
     '    tools: {',
     ...f.hooked.flatMap((t): string[] => {
       const kind = w.body(t)
-      if (kind === 'sections') return [`      ${prop(t)}: async (input) => (await deps.texts.get(String(input.article))).meta.sections.map((s) => s.heading).join('\\n') || '(no sections)',`]
+      const tn = d.texts?.name ?? 'article'
+      if (kind === 'sections') return [`      ${prop(t)}: async (input) => (await deps.texts.get(String(input.${tn}))).meta.sections.map((s) => s.heading).join('\\n') || '(no sections)',`]
       if (kind === 'section')
         return [
           `      ${prop(t)}: async (input) => {`,
-          '        const bundle = await deps.texts.get(String(input.article))',
+          `        const bundle = await deps.texts.get(String(input.${tn}))`,
           '        const section = bundle.meta.sections.find((s) => s.heading === input.heading)',
           '        if (!section) throw new AppActionError(`There is no section "${String(input.heading)}".`)',
           '        return bundle.markdown.slice(section.span.start, section.span.end)',
@@ -673,6 +674,7 @@ export function chatCasesTestFile(m: Model, header: string): string {
           '    ids.push(seeded.id)',
           '    const id = await app.texts.create(seeded.title, seeded.markdown)',
           ...(d.claims ? ['    for (const claim of seeded.claims ?? []) await app.claims.add(id, claim.text, claim.passage)'] : []),
+          ...(d.texts?.seed_versions ? ["    for (let n = 0; n < (seeded.versions ?? 0); n++) await app.texts.saveVersion(id, 'Seeded')"] : []),
           '  }',
         ]
       : []),

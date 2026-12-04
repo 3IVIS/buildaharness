@@ -1,0 +1,42 @@
+{
+ "case_version": "0.1",
+ "name": "a large edit keeps the text as it was first, so one first save is version 2",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Sync",
+    "markdown": "# Attendees\nAna\nBen\nCy\nDee\n\n# Decisions\nShip Friday.\nHire two.\nCut scope.\n"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "run": "save",
+   "input": {
+    "meeting": "m-7",
+    "markdown": "# Attendees\nEve\nFay\nGus\nHal\n\n# Decisions\nShip Monday.\nHire none.\nKeep scope.\n"
+   }
+  },
+  {
+   "run": "versions",
+   "input": {
+    "meeting": "m-7"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "version": "2"
+   },
+   {
+    "lines": "v2 saved Saved\nv1 saved Before a large change"
+   }
+  ],
+  "texts": {
+   "m-7": "# Attendees\nEve\nFay\nGus\nHal\n\n# Decisions\nShip Monday.\nHire none.\nKeep scope.\n",
+   "m-7#versions": "2"
+  }
+ }
+}

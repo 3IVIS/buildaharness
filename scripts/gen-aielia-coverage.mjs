@@ -4,7 +4,7 @@
 //   shim         - imports a value from a shared library or a door to one and delegates (shim lines vs remaining app code are counted)
 //   to build     - will become a shared part or be generated from a design (part name and queue item from the map)
 //   app-only     - stays app code, with a reason letter (a platform/screen, b stored data, c bound to one app, d safety)
-// The status of each module comes from plans/step_g_coverage.json (a hand-kept map: path -> {status, part?, queue?, reason?, why?}).
+// The status of each module comes from plans/step_g_coverage.json (a hand-kept map: path -> {status, part?, queue?, reason?, why?, generatable?: {lines, section}}).
 // Lines and imports are read from the files. A source file missing from the map fails the run, so new code cannot slip by.
 // Usage: node scripts/gen-aielia-coverage.mjs [--check]   (writes plans/step_g_coverage.md; --check fails when it is out of date)
 // The plans folder is private: when it is absent this script says so and exits 0.
@@ -116,7 +116,7 @@ for (const f of files) {
     problems.push(`unknown status "${entry.status}": ${f}`)
     continue
   }
-  rows.push({ moves: entry.moves, app: appOf(f), file: f, lines, kind, status, appLines, buildLines, appReason, partBuilt: !!entry.partBuilt, part: entry.part, queue: entry.queue, sharedValue })
+  rows.push({ generatable: entry.generatable, moves: entry.moves, app: appOf(f), file: f, lines, kind, status, appLines, buildLines, appReason, partBuilt: !!entry.partBuilt, part: entry.part, queue: entry.queue, sharedValue })
 }
 for (const k of Object.keys(map)) if (!files.includes(k)) problems.push(`in the map but no such source file: ${k}`)
 if (problems.length) {
@@ -165,6 +165,10 @@ for (const app of apps) {
     if (whole.length || part.length) out.push(`| ${app} | ${reason} | ${whole.length}${part.length ? ` + ${part.length} split` : ''} | ${sumL(whole, (r) => r.lines) + sumL(part, (r) => r.appLines)} |`)
   }
 }
+const gen = rows.filter((r) => r.generatable)
+out.push('', '## Generatable from a design section (wording, tables and records a design could emit; lines are measured, the row keeps its own status)', '', '| Module | Status | Generatable lines | Design section |', '|---|---|---|---|')
+for (const r of gen.sort((a, b) => b.generatable.lines - a.generatable.lines)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.kind} | ${r.generatable.lines} | ${r.generatable.section} |`)
+out.push(`| **Total** | | ${sumL(gen, (r) => r.generatable.lines)} | |`)
 out.push('', '## Largest remaining to-build modules (build lines)', '', '| Module | Build lines | Part | Queue | Part built |', '|---|---|---|---|---|')
 for (const r of rows.filter((x) => x.kind === 'build').sort((a, b) => b.buildLines - a.buildLines).slice(0, 30)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.buildLines} | ${r.part} | ${r.queue} | ${r.partBuilt ? 'yes' : 'no'} |`)
 out.push('', '## Functions still to move, by module (build lines per function, measured; wording, types, JSX and platform calls are not listed)', '', '| Module | Build lines | Functions to move |', '|---|---|---|')

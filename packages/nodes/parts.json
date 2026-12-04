@@ -26553,6 +26553,189 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_html_rules",
+      "description": "The string rules of the safe mail HTML reader: the allow-list of elements, the formatting that is harmless (colour, weight, alignment, sized text, padding, each against a strict pattern; no url(), position or negative margin), when text is hidden from a person (display none, zero size, text colour equal to its background), which link targets are kept (http, https, mailto, tel), a link whose text names another host than its destination, the sandboxed frame's document (a CSP that loads nothing) and a display name that shows another address. Everything is a function of strings; the DOM walk that reads elements stays the app's.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "safeStyleText",
+          "isHiddenStyle",
+          "linkTarget",
+          "linkMismatch",
+          "mailLinkMarkup",
+          "mailFrameDocument",
+          "plainTextAsMailHtml",
+          "senderMismatch",
+          "escapeMailHtml",
+          "styleProperties",
+          "declaredStyle",
+          "declaredBackground",
+          "normaliseCss",
+          "safeSize",
+          "safePadding",
+          "isSafeColour",
+          "isRemoteSource",
+          "shownHost",
+          "hostOf",
+          "MAIL_ALLOWED_TAGS",
+          "MAIL_DROP_WITH_CONTENT",
+          "MAIL_PRESENTATIONAL",
+          "MAIL_STYLE_RULES"
+        ],
+        "types": [
+          "HiddenInput",
+          "SafeStyleInput",
+          "SenderCheck"
+        ]
+      },
+      "operations": [
+        {
+          "export": "safeStyleText",
+          "description": "The formatting of one element that is safe to show, as a style value (empty when none).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tag": {
+                "type": "string"
+              },
+              "style": {
+                "type": "string"
+              },
+              "align": {
+                "type": "string"
+              },
+              "bgcolor": {
+                "type": "string"
+              },
+              "colorAttribute": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tag",
+              "style",
+              "align",
+              "bgcolor",
+              "colorAttribute"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "linkTarget",
+          "description": "The link target to keep, or nothing for another scheme, a relative or a fragment link.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "href": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "href"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "linkMismatch",
+          "description": "Whether the link text names another host than the destination.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "href": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "href"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "senderMismatch",
+          "description": "Whether a display name shows an address on another domain than the real one, with a detail sentence.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "address": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "address"
+                ]
+              }
+            },
+            "required": [
+              "from"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "mismatch": {
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "mismatch"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a value that does not match is dropped.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "A safety path: the allow-lists are the allow-lists, and the sanitiser output is pinned byte for byte by the reader tests. Reading elements (a DOM parser) is the app's platform binding.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail HTML rules"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "deps",
@@ -37311,6 +37494,60 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.sample_plan",
+      "description": "A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "sampleNineTaskPlan"
+        ],
+        "types": [
+          "SamplePlan",
+          "SamplePlanTask"
+        ]
+      },
+      "operations": [
+        {
+          "export": "sampleNineTaskPlan",
+          "description": "The plan: success criteria, rationale and nine tasks.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure data.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Demo data only; turning it into the viewer snapshot is the app's (bound to its plan types).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Sample plan"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "ports",
@@ -44320,12 +44557,16 @@
           "recordToolOutcome",
           "moreRestrictiveControlState",
           "toolAvailabilityManifest",
-          "toolManifestFromDesign"
+          "toolManifestFromDesign",
+          "toolDefinitionFromDesign",
+          "declaredToolDefinition",
+          "declaredToolNames"
         ],
         "types": [
           "TurnControlPlaneState",
           "ToolOutcome",
           "DesignedTool",
+          "DeclaredToolData",
           "ControlState"
         ]
       },
@@ -44459,6 +44700,111 @@
           "output": {
             "type": "object",
             "properties": {}
+          }
+        },
+        {
+          "export": "toolDefinitionFromDesign",
+          "description": "What the model is told about one tool, from a design tool: its name, its description and its input schema (no input means no arguments; strict_input false leaves additionalProperties false out). Throws for a tool with no description.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "name",
+              "tool"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "input_schema": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "input_schema"
+            ]
+          }
+        },
+        {
+          "export": "declaredToolDefinition",
+          "description": "The definition of one named tool of a design's `tools` section; throws for a name the design does not have.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tools": {
+                "type": "object",
+                "properties": {}
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tools",
+              "name"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "input_schema": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "input_schema"
+            ]
+          }
+        },
+        {
+          "export": "declaredToolNames",
+          "description": "The names of the tools of a design that carry a description, in the design's order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tools": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "tools"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         {

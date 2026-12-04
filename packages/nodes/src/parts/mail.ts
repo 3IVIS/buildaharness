@@ -2,7 +2,7 @@
 // ItemSource a judgement reads from. Imported from the runtime's mail subpath (browser-safe). The host supplies the provider
 // (IMAP, Apple Mail): a design's `mailbox` port names the route and what no model may read. Missing in every framework: an export has
 // no place for a provider, and refuses a design with a mailbox port.
-import { bool, code, effects, list, num, obj, optional, part, port, reports, str, note } from './schema'
+import { anything, bool, code, effects, list, never, num, obj, optional, part, port, reports, str, note, RUNTIME } from './schema'
 
 const MAIL = '@buildaharness/runtime/mail'
 
@@ -589,6 +589,23 @@ export const mailParts = [
     failure: reports('A provider or a sync that fails throws; a model that fails while resolving folder names leaves them as custom.', [], ['Error']),
     limits: 'The workbench, the app and the wording of the not-connected reply are the app\'s (ports); the host supplies the provider or the local source. Missing in every framework, as the rest of the mail contract.',
     docs: note('Mailbox assembly'),
+  }),
+  part({
+    id: 'parts.mail_html_rules',
+    description: "The string rules of the safe mail HTML reader: the allow-list of elements, the formatting that is harmless (colour, weight, alignment, sized text, padding, each against a strict pattern; no url(), position or negative margin), when text is hidden from a person (display none, zero size, text colour equal to its background), which link targets are kept (http, https, mailto, tel), a link whose text names another host than its destination, the sandboxed frame's document (a CSP that loads nothing) and a display name that shows another address. Everything is a function of strings; the DOM walk that reads elements stays the app's.",
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['safeStyleText', 'isHiddenStyle', 'linkTarget', 'linkMismatch', 'mailLinkMarkup', 'mailFrameDocument', 'plainTextAsMailHtml', 'senderMismatch', 'escapeMailHtml', 'styleProperties', 'declaredStyle', 'declaredBackground', 'normaliseCss', 'safeSize', 'safePadding', 'isSafeColour', 'isRemoteSource', 'shownHost', 'hostOf', 'MAIL_ALLOWED_TAGS', 'MAIL_DROP_WITH_CONTENT', 'MAIL_PRESENTATIONAL', 'MAIL_STYLE_RULES'], types: ['HiddenInput', 'SafeStyleInput', 'SenderCheck'] },
+    operations: [
+      { export: 'safeStyleText', description: 'The formatting of one element that is safe to show, as a style value (empty when none).', input: obj({ tag: str, style: str, align: str, bgcolor: str, colorAttribute: str }, ['tag', 'style', 'align', 'bgcolor', 'colorAttribute']), code: [], output: str },
+      { export: 'linkTarget', description: 'The link target to keep, or nothing for another scheme, a relative or a fragment link.', input: obj({ href: str }, ['href']), code: [], output: anything },
+      { export: 'linkMismatch', description: 'Whether the link text names another host than the destination.', input: obj({ text: str, href: str }, ['text', 'href']), code: [], output: bool },
+      { export: 'senderMismatch', description: 'Whether a display name shows an address on another domain than the real one, with a detail sentence.', input: obj({ from: obj({ name: str, address: str }, ['address']) }, ['from']), code: [], output: obj({ mismatch: bool, detail: str }, ['mismatch']) },
+    ],
+    approval: 'none',
+    failure: never('Pure: a value that does not match is dropped.'),
+    limits: 'A safety path: the allow-lists are the allow-lists, and the sanitiser output is pinned byte for byte by the reader tests. Reading elements (a DOM parser) is the app\'s platform binding.',
+    docs: note('Mail HTML rules'),
   }),
 ]
 

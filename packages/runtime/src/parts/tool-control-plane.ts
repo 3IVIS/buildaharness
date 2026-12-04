@@ -14,6 +14,7 @@ import {
   type ToolEffectClass,
 } from '@buildaharness/harness'
 import type { ToolEffect } from './tool-gate'
+import type { ToolDefinition } from '../llm-client'
 
 /**
  * Phase 4c of the internal plan — a live, per-turn
@@ -189,4 +190,37 @@ export interface DesignedTool {
 /** The manifest the tool gate and the harness read, from a design's `tools`: `{ effect, effectClass }` per tool, in the design's order. */
 export function toolManifestFromDesign(tools: Readonly<Record<string, DesignedTool>>): Record<string, { effect: ToolEffect; effectClass: ToolEffectClass }> {
   return Object.fromEntries(Object.entries(tools).map(([name, t]) => [name, { effect: t.effect, effectClass: t.harness_class }]))
+}
+
+/** The fields of a design tool that the model's definition is made from. */
+export interface DeclaredToolData {
+  description?: string
+  input?: { type: 'object'; properties: Record<string, unknown>; required?: readonly string[] }
+  strict_input?: boolean
+}
+
+/**
+ * What the model is told about a tool (name, what it does, what it takes), built from a design tool: `input` is the schema offered to the model,
+ * no `input` means no arguments, `strict_input: false` leaves `additionalProperties: false` out. Throws for a tool with no `description`:
+ * a model must be told what a tool does. Pure: the same rule the generated `src/loops.ts` follows.
+ */
+export function toolDefinitionFromDesign(name: string, tool: DeclaredToolData): ToolDefinition {
+  if (!tool.description) throw new Error(`The tool "${name}" has no description in the design, so the model cannot be told what it does.`)
+  const input = tool.input
+  const input_schema = input
+    ? { type: 'object' as const, properties: input.properties, ...(input.required?.length ? { required: [...input.required] } : {}), ...(tool.strict_input === false ? {} : { additionalProperties: false }) }
+    : { type: 'object' as const, properties: {} }
+  return { name, description: tool.description, input_schema } as ToolDefinition
+}
+
+/** The definition of one tool of a design's `tools` section; throws when the design has no such tool. */
+export function declaredToolDefinition(tools: Readonly<Record<string, DeclaredToolData>>, name: string): ToolDefinition {
+  const tool = tools[name]
+  if (!tool) throw new Error(`"${name}" is not one of the tools of the design.`)
+  return toolDefinitionFromDesign(name, tool)
+}
+
+/** The names of the tools of a design whose words the design carries, in the design's order. */
+export function declaredToolNames(tools: Readonly<Record<string, DeclaredToolData>>): string[] {
+  return Object.entries(tools).filter(([, t]) => t.description).map(([name]) => name)
 }

@@ -1471,19 +1471,28 @@ class Checker {
   private customBody(name: string, action: NonNullable<AppDesignType["custom_actions"]>[string]): void {
     const at = `custom_actions.${name}`
     const body = action.body!
+    const n = this.d.texts?.name ?? 'article'
     const SHAPES: Record<string, { input: Record<string, [string, boolean]>; output: Record<string, string> }> = {
       text_create: { input: { title: ['string', true], markdown: ['string', true] }, output: { id: 'string' } },
-      text_save: { input: { article: ['string', true], markdown: ['string', true], label: ['string', false] }, output: { version: 'number' } },
-      text_undo: { input: { article: ['string', true] }, output: { version: 'number' } },
-      text_versions: { input: { article: ['string', true] }, output: { lines: 'string' } },
-      text_comments: { input: { article: ['string', true] }, output: { lines: 'string' } },
-      text_comment: { input: { article: ['string', true], quote: ['string', true], text: ['string', true] }, output: { id: 'string' } },
-      claim_add: { input: { article: ['string', true], claim: ['string', true], passage: ['string', true] }, output: { id: 'string' } },
-      claim_check: { input: { article: ['string', true] }, output: { lines: 'string' } },
+      text_save: { input: { [n]: ['string', true], markdown: ['string', true], label: ['string', false] }, output: { version: 'number' } },
+      text_undo: { input: { [n]: ['string', true] }, output: { version: 'number' } },
+      text_versions: { input: { [n]: ['string', true] }, output: { lines: 'string' } },
+      text_comments: { input: { [n]: ['string', true] }, output: { lines: 'string' } },
+      text_comment: { input: { [n]: ['string', true], quote: ['string', true], text: ['string', true] }, output: { id: 'string' } },
+      claim_add: { input: { [n]: ['string', true], claim: ['string', true], passage: ['string', true] }, output: { id: 'string' } },
+      claim_check: { input: { [n]: ['string', true] }, output: { lines: 'string' } },
+      text_suggest: { input: { [n]: ['string', true], instruction: ['string', true] }, output: { id: 'string' } },
+      text_accept: { input: { [n]: ['string', true], suggestion: ['string', true] }, output: { status: 'string' } },
+      text_reject: { input: { [n]: ['string', true], suggestion: ['string', true] }, output: { status: 'string' } },
+      text_section_versions: { input: { [n]: ['string', true], heading: ['string', true] }, output: { lines: 'string' } },
+      text_section_undo: { input: { [n]: ['string', true], heading: ['string', true] }, output: { version: 'number' } },
     }
     const shape = SHAPES[body]!
     if (!this.d.texts) this.bad(`${at}.body`, `"${body}" is written over \`texts\`: the design has none`)
     if (body.startsWith('claim_') && !this.d.claims) this.bad(`${at}.body`, `"${body}" is written over \`claims\`: the design has none`)
+    if (['text_suggest', 'text_accept', 'text_reject'].includes(body) && this.d.texts && !this.d.ask_and_apply) this.bad(`${at}.body`, `"${body}" works on the suggestions of \`ask_and_apply\`: the design has none`)
+    if (body === 'text_suggest' && this.d.ask_and_apply && this.d.ask_and_apply.system === undefined) this.bad(`${at}.body`, '"text_suggest" asks the model: `ask_and_apply.system` is needed')
+    if (body.startsWith('text_section_') && this.d.texts && (this.d.texts.versions !== 'per_section' || !this.d.texts.sections)) this.bad(`${at}.body`, `"${body}" needs \`texts.versions: per_section\` and \`texts.sections\``)
     const props = action.input.properties as Record<string, { type: string }>
     const outs = action.output.properties as Record<string, { type: string }>
     for (const [k, [type, needed]] of Object.entries(shape.input)) {
@@ -1530,7 +1539,7 @@ class Checker {
       }
       if (tool.effect !== 'read' || tool.stage) this.bad(at, `"${String(name)}" must be a read tool, not held`)
       const props = (tool.input as { properties?: Record<string, { type?: string }> }).properties ?? {}
-      for (const k of key === 'sections' ? ['article'] : ['article', 'heading']) if (props[k]?.type !== 'string') this.bad(at, `"${String(name)}" must take "${k}" (text)`)
+      for (const k of key === 'sections' ? [this.d.texts?.name ?? 'article'] : [this.d.texts?.name ?? 'article', 'heading']) if (props[k]?.type !== 'string') this.bad(at, `"${String(name)}" must take "${k}" (text)`)
       if (key === 'section' && !this.d.texts!.sections) this.bad(at, 'a section is a heading of the text: `texts.sections` is needed')
     }
   }
@@ -1544,9 +1553,10 @@ class Checker {
     if (!tool) return this.bad('ask_and_apply.tool', `"${a.tool}" is not in tools`)
     if (tool.stage?.app === undefined) this.bad('ask_and_apply.tool', `"${a.tool}" must have \`stage: { app: ... }\`: the held call is the one this section writes`)
     const props = (tool.input as { properties?: Record<string, { type?: string }> }).properties ?? {}
-    for (const k of ['article', 'quote', 'replacement', 'reason']) if (props[k]?.type !== 'string') this.bad('ask_and_apply.tool', `"${a.tool}" must take "${k}" (text)`)
+    for (const k of [this.d.texts?.name ?? 'article', 'quote', 'replacement', 'reason']) if (props[k]?.type !== 'string') this.bad('ask_and_apply.tool', `"${a.tool}" must take "${k}" (text)`)
     if (!a.waits.includes('{id}')) this.bad('ask_and_apply.waits', 'must say `{id}`')
-    if (!a.applied.includes('{id}') || !a.applied.includes('{article}')) this.bad('ask_and_apply.applied', 'must say `{id}` and `{article}`')
+    const noun = this.d.texts?.name ?? 'article'
+    if (!a.applied.includes('{id}') || !a.applied.includes(`{${noun}}`)) this.bad('ask_and_apply.applied', `must say \`{id}\` and \`{${noun}}\``)
   }
 
   // -- actions and flows -------------------------------------------------------

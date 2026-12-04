@@ -1,0 +1,47 @@
+{
+ "case_version": "0.1",
+ "name": "a decision supported by its passage",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n",
+    "claims": [
+     {
+      "text": "We will ship on Friday.",
+      "passage": "Ben: so we ship on Friday, agreed."
+     }
+    ]
+   }
+  ]
+ },
+ "model": [
+  {
+   "when": {
+    "system": "You check a decision of a meeting"
+   },
+   "reply": {
+    "json": {
+     "verdict": "supported",
+     "why": "The passage says they ship on Friday."
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "claim-check",
+   "input": {
+    "meeting": "m-7"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "lines": "c1 supported: The passage says they ship on Friday."
+   }
+  ]
+ }
+}

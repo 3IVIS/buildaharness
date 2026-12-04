@@ -125,6 +125,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.mail_data`](#partsmail_data) | code / step | Data controls for mail: what may be done on its own, the spending cap, disconnecting one account (token, cache, settings, host extras; with the steps to revoke the grant at the provider) and deleting all mail data. |
 | [`parts.mail_draft`](#partsmail_draft) | code / step | Reply drafting with marked gaps and a facts check: a reply in the owner's voice that states only facts from the thread, memory or what the owner said, with a marked gap (the shared gap marker) where it lacks one. The thread is the only source for the facts check, which runs by default only for a draft the model reports as stating a date, price or commitment, is behind the spend cap, and marks claims the thread does not back with the shared unverified mark; a check that could not run says so. The article model and the claim check are ports. Saved to Drafts, never sent. |
 | [`parts.mail_first_run`](#partsmail_first_run) | code / step | Which step of a mail app's first run comes next: the mail account first, then the AI connection, then the app. Pure; with no mail account an app opens a sample mailbox instead. |
+| [`parts.mail_html_rules`](#partsmail_html_rules) | code / wiring | The string rules of the safe mail HTML reader: the allow-list of elements, the formatting that is harmless (colour, weight, alignment, sized text, padding, each against a strict pattern; no url(), position or negative margin), when text is hidden from a person (display none, zero size, text colour equal to its background), which link targets are kept (http, https, mailto, tel), a link whose text names another host than its destination, the sandboxed frame's document (a CSP that loads nothing) and a display name that shows another address. Everything is a function of strings; the DOM walk that reads elements stays the app's. |
 | [`parts.mail_imap_sign_in`](#partsmail_imap_sign_in) | code / wiring | Connecting an IMAP account with an app password: the typed input is checked and resolved to a server (a preset, or a plain host name; no scheme, no port), the hosts are registered and the password handed to the platform's keychain, the login is tested by listing the folders, and only then is the account record saved; any failure after the password was stored removes it again, so a wrong try leaves nothing behind. Failures come back as one error with a code (invalid_input, wrong_password, host_unreachable, host_rejected, server_error, duplicate) and a sentence for the screen, specific to the provider where that helps. Also: the provider for a saved account behind the permission switches, reopening after a restart, signing out, and turning an Apple Mail account description into form values (never a password). |
 | [`parts.mail_junk`](#partsmail_junk) | code / step | Layered junk judgement. Exact signals first, with no model: senders and domains that fill the owner's Junk folder and that the owner never wrote to, and senders whose mail the owner kept. Then the sender profile (person, business, newsletter, notification, cold outreach, suspicious, unknown: only the deceptive kinds can be spam) and one model call per sender for the rest, shown a few of the owner's own examples. Then guards that only ever lower a verdict: mail from anyone the owner wrote to is never spam, and a thread with no triage record, or one that needs a reply, is never spam. Doubt is unsure, and unsure leaves the mail where it is. Learning counts only mail the privacy gate lets a model read. |
 | [`parts.mail_local`](#partsmail_local) | code / step | Mail already downloaded to this computer by a desktop mail program, as an account behind the one provider interface: read-only access through a source port (accounts, mailboxes, message rows, recipients, raw bodies, a cheap change mark), listing, reading and searching by subject and sender, changes (move, read, flag, save a draft) only through an optional actions port, and never sending or deleting. Also the folder kinds from names (and, for names in another language, one model question that sees folder names only), the owner's own address inferred from the Sent folder, and recent inbox counts per account. Apple Mail's scripted actions are one adapter: a named, allow-listed action with plain arguments, never script text built from mail. |
@@ -194,6 +195,7 @@ Every part is an ordinary function in a published library. `import` says which. 
 | [`parts.resolve_flow`](#partsresolve_flow) | code / wiring | Resolving the issues of a text one category at a time: the wanted categories in a fixed order, a stop honoured between categories (the ones already worked on keep what they did), the acceptance of prepared suggestions last when asked, and the wording each action reports (suggested changes added and where to accept them, accepted and no longer fitting, checked of total, dismissed or confirmed). |
 | [`parts.responsive_layout`](#partsresponsive_layout) | code / helper | Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it. |
 | [`parts.sample_mode`](#partssample_mode) | code / wiring | Sample mode: the app runs on invented data with no network and no model. A model client that refuses every call with the app's sample message, the answer a chat message gets, whether a backend name is the sample's, and the choice between sample, live and unavailable data. |
+| [`parts.sample_plan`](#partssample_plan) | code / wiring | A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app. |
 | [`parts.scripted_client`](#partsscripted_client) | code / helper | A deterministic model client for tests and demos, with no network, key or model: structured calls are answered by an intercept the app gives, then by the first side call whose marker the system prompt contains (an inert default), else by the next scripted response in order; running out throws; plain chat streams fixed chunks. |
 | [`parts.search_panel_state`](#partssearch_panel_state) | code / helper | The state of a search panel as a reducer: the typed query, the hits of the last search (none until one ran), whether a search is running and which hit is expanded. A blank query clears the results instead of searching; a failed search keeps the old results. Generic over the hit type. |
 | [`parts.section_changes`](#partssection_changes) | code / wiring | What a change did to a text, read by comparing the text before and after: sections added, removed, renamed or moved, the sections whose wording changed and what was done to each (written, cleared, rewritten, added to, shortened, reworded), said in a sentence without asking a model. Also the stretch of text that differs and the passage worth lighting after a job (not when it is most of the text). |
@@ -3692,6 +3694,28 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 
 **IMAP sign-in.** `signInImap({ platform, store, newId?, now? }, input)` resolves the typed server (`resolveImapServer`: a preset, or plain host names), registers the hosts and hands the password to `platform.transportFor(id, server)`, tests the login by listing folders, then saves the record; a failure after the password was stored calls `platform.clearPassword(id)` and throws an `ImapSignInError` (`describeImapFailure` words it per provider). `buildImapProvider`, `reopenImapAccount`, `removeImapAccount` and `suggestImapSettings` (form values from an Apple Mail account) go with it. The `ImapPlatform` is the host's: the desktop app's transport talks to Rust, which keeps the password.
 
+## parts.mail_html_rules
+
+The string rules of the safe mail HTML reader: the allow-list of elements, the formatting that is harmless (colour, weight, alignment, sized text, padding, each against a strict pattern; no url(), position or negative margin), when text is hidden from a person (display none, zero size, text colour equal to its background), which link targets are kept (http, https, mailto, tel), a link whose text names another host than its destination, the sandboxed frame's document (a CSP that loads nothing) and a display name that shows another address. Everything is a function of strings; the DOM walk that reads elements stays the app's.
+
+- **Import:** `@buildaharness/runtime`: `safeStyleText`, `isHiddenStyle`, `linkTarget`, `linkMismatch`, `mailLinkMarkup`, `mailFrameDocument`, `plainTextAsMailHtml`, `senderMismatch`, `escapeMailHtml`, `styleProperties`, `declaredStyle`, `declaredBackground`, `normaliseCss`, `safeSize`, `safePadding`, `isSafeColour`, `isRemoteSource`, `shownHost`, `hostOf`, `MAIL_ALLOWED_TAGS`, `MAIL_DROP_WITH_CONTENT`, `MAIL_PRESENTATIONAL`, `MAIL_STYLE_RULES`
+- **Types:** `HiddenInput`, `SafeStyleInput`, `SenderCheck`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure: a value that does not match is dropped.
+- **Limits:** A safety path: the allow-lists are the allow-lists, and the sanitiser output is pinned byte for byte by the reader tests. Reading elements (a DOM parser) is the app's platform binding.
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `safeStyleText` | The formatting of one element that is safe to show, as a style value (empty when none). | tag: string, style: string, align: string, bgcolor: string, colorAttribute: string | string |
+| `linkTarget` | The link target to keep, or nothing for another scheme, a relative or a fragment link. | href: string | none |
+| `linkMismatch` | Whether the link text names another host than the destination. | text: string, href: string | boolean |
+| `senderMismatch` | Whether a display name shows an address on another domain than the real one, with a detail sentence. | from: object | mismatch: boolean, detail?: string |
+
+### Usage note
+
+The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_TAGS`, `MAIL_DROP_WITH_CONTENT`, `MAIL_PRESENTATIONAL`; `safeStyleText({ tag, style, align, bgcolor, colorAttribute })` keeps only formatting that passes a strict pattern (colour, weight, alignment, sized text, padding; no `url()`, no position, no negative margin) and returns a style value; `isHiddenStyle` says whether text is invisible (display none, zero size, text colour equal to its background); `linkTarget` keeps only http, https, mailto and tel targets; `linkMismatch(text, href)` flags a link whose text names another host; `mailLinkMarkup`, `mailFrameDocument(body, allowRemoteImages)` (a CSP that loads nothing) and `plainTextAsMailHtml`; `senderMismatch(from)` flags a display name that shows another address. All take strings and return strings or booleans. The DOM walk that reads elements and calls them stays in the app (a DOM parser is a platform binding). This is a safety path: a value that does not match is dropped, never passed through.
+
 ## parts.mail_imap_sign_in
 
 Connecting an IMAP account with an app password: the typed input is checked and resolved to a server (a preset, or a plain host name; no scheme, no port), the hosts are registered and the password handed to the platform's keychain, the login is tested by listing the folders, and only then is the account record saved; any failure after the password was stored removes it again, so a wrong try leaves nothing behind. Failures come back as one error with a code (invalid_input, wrong_password, host_unreachable, host_rejected, server_error, duplicate) and a sentence for the screen, specific to the provider where that helps. Also: the provider for a saved account behind the permission switches, reopening after a restart, signing out, and turning an Apple Mail account description into form values (never a password).
@@ -5646,6 +5670,25 @@ chooseDataSource({ sample: false, liveAvailable: false, fallbackToSample: true }
 
 - **Effects:** none; nothing leaves the machine. The invented data and its text are the app's.
 
+## parts.sample_plan
+
+A nine-task plan with every task status (complete, running, pending, waiting for a person, blocked, failed, cancelled), as plain data, for demos and the plan viewer's tests. The viewer snapshot is made from it by the app.
+
+- **Import:** `@buildaharness/runtime`: `sampleNineTaskPlan`
+- **Types:** `SamplePlan`, `SamplePlanTask`
+- **Model calls:** 0. **Approval:** none. **Effects:** none
+- **Failure:** never. Pure data.
+- **Limits:** Demo data only; turning it into the viewer snapshot is the app's (bound to its plan types).
+- **Support:** langgraph: missing, crewai: missing, mastra: missing, microsoft_agent_framework: missing
+
+| Operation | What it does | Input | Output |
+|---|---|---|---|
+| `sampleNineTaskPlan` | The plan: success criteria, rationale and nine tasks. |  | none |
+
+### Usage note
+
+`sampleNineTaskPlan()` (`sample-plan.ts`) returns a nine-task plan with every task status (complete, running, pending, human required, blocked, failed, cancelled) as plain data, for demos and the plan viewer's tests. The app turns it into its viewer snapshot.
+
 ## parts.scripted_client
 
 A deterministic model client for tests and demos, with no network, key or model: structured calls are answered by an intercept the app gives, then by the first side call whose marker the system prompt contains (an inert default), else by the next scripted response in order; running out throws; plain chat streams fixed chunks.
@@ -6696,8 +6739,8 @@ Reads a string argument of a model's tool call.
 
 Keeps one turn's tool outcomes and resolves a live control state from them, so the tool gate refuses a retry loop: eight counted failures deny, the ninth call is refused. A call that found nothing is free twice, then counts.
 
-- **Import:** `@buildaharness/runtime`: `createTurnControlPlaneState`, `recordToolOutcome`, `moreRestrictiveControlState`, `toolAvailabilityManifest`, `toolManifestFromDesign`
-- **Types:** `TurnControlPlaneState`, `ToolOutcome`, `DesignedTool`, `ControlState`
+- **Import:** `@buildaharness/runtime`: `createTurnControlPlaneState`, `recordToolOutcome`, `moreRestrictiveControlState`, `toolAvailabilityManifest`, `toolManifestFromDesign`, `toolDefinitionFromDesign`, `declaredToolDefinition`, `declaredToolNames`
+- **Types:** `TurnControlPlaneState`, `ToolOutcome`, `DesignedTool`, `DeclaredToolData`, `ControlState`
 - **Model calls:** 0. **Approval:** none. **Effects:** none
 - **Failure:** reports. Never throws for a tool outcome. With pinNormal the state records but stays at allow.
 - **Limits:** In memory and for one turn: a resumed turn starts again. It does not decide; the tool gate does.
@@ -6709,6 +6752,9 @@ Keeps one turn's tool outcomes and resolves a live control state from them, so t
 | `recordToolOutcome` | Record one call's outcome and resolve the control state again. | outcome: object | permission?: "ALLOW" \| "DENY", execution_mode?: string, escalation?: string |
 | `moreRestrictiveControlState` | Whichever of two control states restricts tool use more; a tie keeps the first. | a: object, b: object | ControlState |
 | `toolManifestFromDesign` | The tool manifest the tool gate reads, from the `tools` section of a design: each tool with its effect and its effect class. | tools: object |  |
+| `toolDefinitionFromDesign` | What the model is told about one tool, from a design tool: its name, its description and its input schema (no input means no arguments; strict_input false leaves additionalProperties false out). Throws for a tool with no description. | name: string, tool: object | name: string, description: string, input_schema: object |
+| `declaredToolDefinition` | The definition of one named tool of a design's `tools` section; throws for a name the design does not have. | tools: object, name: string | name: string, description: string, input_schema: object |
+| `declaredToolNames` | The names of the tools of a design that carry a description, in the design's order. | tools: object | array |
 | `toolAvailabilityManifest` | Every named tool as available. | toolNames: array<string> |  |
 
 ### Usage note

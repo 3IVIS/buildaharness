@@ -1,0 +1,77 @@
+{
+ "case_version": "0.1",
+ "name": "a plain answer",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+   }
+  ]
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks"
+   },
+   "reply": {
+    "json": {
+     "intent": "chat",
+     "riskLevel": "LOW",
+     "riskReason": "no effect",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You help with the minutes"
+   },
+   "reply": "Hello, I can help with the minutes."
+  },
+  {
+   "when": {
+    "system": "claims work that was not recorded"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "hi"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "reply": "Hello, I can help with the minutes.",
+    "risk": "LOW",
+    "approvalRequired": "false"
+   }
+  ]
+ }
+}

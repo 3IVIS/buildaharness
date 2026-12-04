@@ -1,0 +1,43 @@
+{
+ "case_version": "0.1",
+ "name": "a text seeded with 2 versions saves as version 3",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n",
+    "versions": 2
+   }
+  ]
+ },
+ "steps": [
+  {
+   "run": "versions",
+   "input": {
+    "meeting": "m-7"
+   }
+  },
+  {
+   "run": "save",
+   "input": {
+    "meeting": "m-7",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Monday.\n\n# Action items\nDraft the budget\n",
+    "label": "Moved"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "lines": "v2 saved Seeded\nv1 saved Seeded"
+   },
+   {
+    "version": "3"
+   }
+  ],
+  "texts": {
+   "m-7#versions": "3"
+  }
+ }
+}

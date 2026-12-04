@@ -1,0 +1,44 @@
+{
+ "case_version": "0.1",
+ "name": "a judge that cannot answer leaves the decision unchecked",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n",
+    "claims": [
+     {
+      "text": "We will ship on Friday.",
+      "passage": "Ben: we ship Friday."
+     }
+    ]
+   }
+  ]
+ },
+ "model": [
+  {
+   "when": {
+    "system": "You check a decision of a meeting"
+   },
+   "reply": {
+    "fail": "model unavailable"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "claim-check",
+   "input": {
+    "meeting": "m-7"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "lines": "c1 unchecked"
+   }
+  ]
+ }
+}
