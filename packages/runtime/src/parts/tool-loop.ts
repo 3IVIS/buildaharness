@@ -389,3 +389,97 @@ export async function persistPausedLoop<R extends { kind: string }, P extends Pa
   await save.store.set(save.key(rest.pendingActionId), save.state(resume as NonNullable<P['resume']>))
   return rest as Omit<P, 'resume'>
 }
+
+// ---- the flat loop's wrappers ---------------------------------------------------------------------------------------------
+
+/** The tools offered to the model, in order: each group counts only when its tool context is configured. */
+export function toolsFromGroups<T>(groups: ReadonlyArray<readonly [enabled: boolean, tools: readonly T[]]>): T[] {
+  return groups.flatMap(([enabled, tools]) => (enabled ? [...tools] : []))
+}
+
+/** The conversation a turn starts with: the system prompt, the transcript so far, the user's message. */
+export function startLoopMessages(systemPrompt: string, transcript: readonly ChatMessage[], userMessage: string): ChatMessage[] {
+  return [{ role: 'system', content: systemPrompt }, ...transcript, { role: 'user', content: userMessage }]
+}
+
+/** What a paused flat loop keeps so it can go on after the approval (the stored shape is the app's own, a superset of this). */
+export interface PausedLoopSnapshot {
+  messages: ChatMessage[]
+  iterationsUsed: number
+  assistantContent: string
+  toolCall: ToolCallResult
+}
+
+/** The conversation a resumed loop continues with: the paused one, the assistant message that held the staged call, the call's result. */
+export function resumeLoopMessages(state: Pick<PausedLoopSnapshot, 'messages' | 'assistantContent' | 'toolCall'>, toolResultText: string): ChatMessage[] {
+  return [
+    ...state.messages,
+    { role: 'assistant', content: state.assistantContent, toolCalls: [state.toolCall] },
+    { role: 'tool', content: toolResultText, toolCallId: state.toolCall.id },
+  ]
+}
+
+/** The iteration budget a paused loop has left after the approval: never less than one. */
+export function remainingIterations(maxSteps: number, iterationsUsed: number): number {
+  return Math.max(1, maxSteps - iterationsUsed)
+}
+
+/**
+ * The per-attempt budget of a harness-driven loop: a fixed headroom below the app's own ceiling, so the tool gate's same-turn
+ * deny (a fixed count of failures, not scaled to the ceiling) gets to fire before the budget does. Never below the floor.
+ */
+export function recoveryIterationBudget(maxSteps: number, headroom: number, floor = 3): number {
+  return Math.max(floor, maxSteps - headroom)
+}
+
+export interface FlatLoopOutcome<S, P extends PausedResult> {
+  result: ToolLoopResult<S, P>
+  iterationsUsed: number
+  sources: S[]
+}
+
+/** A new flat loop: build the conversation, run the iterations, keep the pause (if any). */
+export async function runFlatToolLoop<S, P extends PausedResult, R>(ports: {
+  systemPrompt: string
+  transcript: readonly ChatMessage[]
+  userMessage: string
+  maxSteps: number
+  iterate(messages: ChatMessage[], maxIterations: number): Promise<FlatLoopOutcome<S, P>>
+  persist(outcome: FlatLoopOutcome<S, P> & { messages: ChatMessage[]; iterationsUsed: number }): Promise<R>
+}): Promise<R> {
+  const messages = startLoopMessages(ports.systemPrompt, ports.transcript, ports.userMessage)
+  const outcome = await ports.iterate(messages, ports.maxSteps)
+  return ports.persist({ ...outcome, messages })
+}
+
+/** A flat loop that paused on a staged call, continued after the approval: the iterations used so far carry over. */
+export async function resumeFlatToolLoop<S, P extends PausedResult, R>(ports: {
+  state: PausedLoopSnapshot
+  toolResultText: string
+  maxSteps: number
+  iterate(messages: ChatMessage[], maxIterations: number): Promise<FlatLoopOutcome<S, P>>
+  persist(outcome: FlatLoopOutcome<S, P> & { messages: ChatMessage[]; iterationsUsed: number }): Promise<R>
+}): Promise<R> {
+  const messages = resumeLoopMessages(ports.state, ports.toolResultText)
+  const outcome = await ports.iterate(messages, remainingIterations(ports.maxSteps, ports.state.iterationsUsed))
+  return ports.persist({ ...outcome, messages, iterationsUsed: ports.state.iterationsUsed + outcome.iterationsUsed })
+}
+
+/** One finished call as the control plane records it: the call key, and a summary that never carries the full (maybe untrusted) text. */
+export function toolOutcomeRecord(call: { name: string; input: Record<string, unknown> }, result: { ok: boolean; negative?: boolean; text: string }, quoteChars = 200): {
+  toolName: string
+  ok: boolean
+  negative: boolean | undefined
+  callKey: string
+  summary: string
+} {
+  const { name, input } = call
+  const { ok, negative, text } = result
+  return {
+    toolName: name,
+    ok,
+    negative,
+    callKey: `${name}:${JSON.stringify(input)}`,
+    summary: negative ? `${name} found nothing: ${text.slice(0, quoteChars)}` : ok ? `${name} succeeded` : `${name} failed: ${text.slice(0, quoteChars)}`,
+  }
+}

@@ -24,11 +24,12 @@ const reply = z.union([
     })
     .strict(),
 ])
+const replyEntry = z.union([reply, z.object({ when: z.object({ system: text.optional(), user: text.optional() }).strict(), reply }).strict()])
 const rule = z
   .object({
     when: z.object({ system: text.optional(), user: text.optional(), tool: z.string().optional(), afterTool: z.boolean().optional() }).strict().optional(),
     reply: reply.optional(),
-    replies: z.array(reply).optional(),
+    replies: z.array(replyEntry).optional(),
   })
   .strict()
   .refine((r) => (r.reply === undefined) !== (r.replies === undefined), 'a rule needs either reply or replies')

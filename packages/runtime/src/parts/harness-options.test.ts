@@ -5,6 +5,11 @@ interface Opts { steps: number; skip?: true; hook?: (x: string) => string; extra
 const o = harnessOptionsBuilder<Opts>()
 
 describe('harnessOptionsBuilder', () => {
+  it('flags: a table of switches, each true while on and present as undefined while off, in table order', () => {
+    const out = o.assemble([o.set('steps', 1), ...o.flags([['skip', true], ['other', 0 as unknown]])])
+    expect(out).toEqual({ steps: 1, skip: true, other: undefined })
+    expect(Object.keys(out)).toEqual(['steps', 'skip', 'other'])
+  })
   it('keeps the keys in the order of the entries, a later entry for a key winning', () => {
     expect(Object.keys(o.assemble([o.set('other', 'a'), o.set('steps', 1), o.set('other', 'b')]))).toEqual(['other', 'steps'])
     expect(o.assemble([o.set('other', 'a'), o.set('steps', 1), o.set('other', 'b')]).other).toBe('b')

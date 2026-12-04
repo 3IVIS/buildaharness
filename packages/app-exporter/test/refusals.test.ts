@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { ExportError, loadPartCatalogue } from '../src/index.js'
+import { refusedKeys } from '../src/plan.js'
 import { docTriage, exportDesign, notes } from './designs.js'
 
 // The shipped descriptions, for the tests of what the exporter refuses for support; the others lower with every part claimed.
@@ -187,5 +188,24 @@ describe('the report part and actions written by hand', () => {
     const e = refused(d, { runtime: 'langgraph', ...shipped() })
     expect(paths(e)).toEqual(['custom_actions.archive'])
     expect(e.issues[0]!.message).toContain('hand-written action')
+  })
+})
+
+describe('keys only the generated project carries', () => {
+  it('names the path of a folder tool and of the guard history notice', () => {
+    const d = docTriage() as Record<string, any>
+    d.tools = { files: { folder: { setting: 'inbox' } } }
+    d.turn = { chat: { guard: { history: { action_record: { marker: '[Recorded', notice: 'removed' } } } } }
+    const e = refused(d, { runtime: 'langgraph', ...shipped() })
+    expect(paths(e)).toContain('tools.files.folder')
+    expect(paths(e)).toContain('turn.chat.guard.history.action_record.notice')
+    const folder = e.issues.find((i) => i.path === 'tools.files.folder')!
+    expect(folder.message).toContain('exports do not carry it')
+  })
+
+  it('finds them on the design as written, and leaves identity.homepage and identity.legacy alone', () => {
+    expect(refusedKeys({ identity: { homepage: 'https://x', legacy: {} }, tools: { a: { use: 'x' } }, turn: { t: { guard: { history: {} } } } })).toEqual([])
+    expect(refusedKeys({ tools: { a: { folder: {} } } }).map((i) => i.path)).toEqual(['tools.a.folder'])
+    expect(refusedKeys(null)).toEqual([])
   })
 })

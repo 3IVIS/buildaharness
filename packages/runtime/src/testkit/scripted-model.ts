@@ -55,8 +55,18 @@ export interface ScriptedRule {
   /** Given to every matching call. */
   reply?: ScriptedReply
   /** Given to matching calls one each; once used up, the rule no longer matches. Instead of `reply`. */
-  replies?: ScriptedReply[]
+  replies?: ScriptedReplyEntry[]
 }
+
+/**
+ * One entry of `replies`: a reply, or `{ when, reply }` that is given only to a call whose request holds the `system`/`user`
+ * texts. A call takes the first unused entry it fits, so calls that arrive at once (a judge asked the same question twice in
+ * parallel, a third time on disagreement) are scripted by what they ask, not by which comes first.
+ */
+export type ScriptedReplyEntry = ScriptedReply | { when: Pick<ScriptedWhen, 'system' | 'user'>; reply: ScriptedReply }
+
+const isWhenEntry = (e: ScriptedReplyEntry): e is { when: Pick<ScriptedWhen, 'system' | 'user'>; reply: ScriptedReply } =>
+  typeof e === 'object' && e !== null && 'when' in e && 'reply' in e
 
 /** For answers data cannot express (built from the request, held back, or a particular error). Undefined: no answer. */
 export type ReplyFunction = (call: ScriptedCall) => ScriptedReply | undefined | Promise<ScriptedReply | undefined>
@@ -114,12 +124,16 @@ function fromRules(rules: readonly ScriptedRule[]): ReplyFunction {
   rules.forEach((rule, i) => {
     if ((rule.reply === undefined) === (rule.replies === undefined)) throw new Error(`scripted model: rule ${i + 1} needs either reply or replies`)
   })
-  const used = rules.map(() => 0)
+  const taken = rules.map(() => new Set<number>())
   return (call) => {
     for (const [i, rule] of rules.entries()) {
       if (!matches(rule.when, call)) continue
       if (rule.replies === undefined) return rule.reply
-      if (used[i]! < rule.replies.length) return rule.replies[used[i]!++]
+      const at = rule.replies.findIndex((e, k) => !taken[i]!.has(k) && (!isWhenEntry(e) || matches(e.when, call)))
+      if (at < 0) continue
+      taken[i]!.add(at)
+      const entry = rule.replies[at]!
+      return isWhenEntry(entry) ? entry.reply : entry
     }
     return undefined
   }

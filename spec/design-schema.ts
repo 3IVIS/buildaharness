@@ -240,6 +240,32 @@ const Judgement = z
     system: z.string().min(1).describe('The instructions. The generator adds the text that says what outside-content tags mean, unless `own_untrusted_notice` is true.'),
     own_untrusted_notice: z.boolean().optional().describe('The `system` text already says what the `<untrusted_external_content>` tags mean, so the generator adds nothing after it. Refused by exports.'),
     chunk_before_render: z.boolean().optional().describe('Mail judgement: cut the listing into batches of `batch_size` first and drop withheld threads from each batch afterwards (Aielia: 16 asked, then 4), instead of batching only the readable threads. Pair it with the port\'s `list_withheld`. Refused by exports.'),
+    junk: z
+      .object({
+        signals: z.enum(['learned', 'none']).optional().describe('`learned` (default): senders and domains that fill the owner\'s Junk folder and that the owner never wrote to, counted from the mailbox itself, and the addresses the owner wrote to (their mail is never spam). `none`: no signals.'),
+        learn: z
+          .object({
+            min_sender: z.number().int().min(1).optional().describe('Junk messages a sender needs to be learned (default 2).'),
+            min_domain: z.number().int().min(1).optional().describe('Junk messages a domain needs, from two addresses at least (default 3).'),
+            min_purity: z.number().min(0).max(1).optional().describe('Share of the sender\'s (or domain\'s) inbound mail that sits in Junk (default 0.8).'),
+          })
+          .strict()
+          .optional(),
+        profiles: z.object({ records: Ident }).strict().optional().describe('A record kind with `kind` and `reason` per sender address (lower-case id): a thread whose newest sender has one is decided from it without the model; the deceptive kinds (`suspicious`, `cold_outreach`) are spam candidates, every other kind is not spam.'),
+        reply_guard: z.object({ records: Ident }).strict().optional().describe('A record kind with `needsReply` per thread (the review records): a spam call on a thread with no record, or one that needs a reply, becomes `unsure`. Without it no thread is held back for a reply.'),
+      })
+      .strict()
+      .optional()
+      .describe('Mail judgement: the junk pipeline of Aielia (parts.mail_junk). Learned signals, sender kinds, then the model with one question per sender, then the guards that only ever lower a spam call (a thread the owner wrote in or to, a thread that needs a reply). The `system` text, `list_key` `junk` and the entry `{threadId, verdict, reason}` are the model layer; the record needs `basis`, `userOverridden` and `judgedAt` record fields and a `pin` on `userOverridden`. Refused by exports.'),
+    thread_view: z
+      .object({
+        header: z.enum(['counted', 'plain']).optional().describe('The line above a thread\'s messages: `counted` (default) is `Thread "<id>" (N message(s), oldest first):`, `plain` is `Thread "<id>":`.'),
+        messages: z.number().int().min(1).max(50).optional().describe('Newest messages of a thread shown (default 5).'),
+        body_chars: z.number().int().min(1).max(100000).optional().describe('Characters of one message body shown (default 2000), cut without a marker.'),
+      })
+      .strict()
+      .optional()
+      .describe('Mail judgement: what a model is shown of a thread (parts.mail_judge). Without it: the counted header, 5 messages of 2000 characters. Aielia\'s junk request is `{header: "plain", messages: 3, body_chars: 1200}`. Refused by exports.'),
     source: z.object({ port: Ident }).strict().describe('The folder port whose documents are judged. They reach the model wrapped, never raw.'),
     records: Ident.describe('The record store that keeps the answers.'),
     list_key: Ident.describe('The answer is {"<list_key>": [entry, ...]}.'),

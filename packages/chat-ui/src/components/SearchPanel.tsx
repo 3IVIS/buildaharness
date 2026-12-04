@@ -1,7 +1,7 @@
 import { useReducer } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { formatTimestamp } from '../format-timestamp'
-import { clipAtWord, highlightSegments, stripMarkdown, initialSearchState, searchPanelReducer, searchQueryToRun, canSubmitSearch, roleLabel, hitAriaLabel, noResultsText } from '@buildaharness/runtime'
+import { highlightSegments, initialSearchState, searchPanelReducer, canSubmitSearch, noResultsText, searchHitView, runSearchFlow } from '@buildaharness/runtime'
 
 interface Props {
   /** Bound to assistant.searchTranscript — cross-session by design, same as the CLI's /search (see assistant.ts's doc comment on searchTranscript). */
@@ -37,18 +37,12 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
 
   async function handleSearch(e: React.FormEvent): Promise<void> {
     e.preventDefault()
-    const trimmed = searchQueryToRun(query)
-    if (!trimmed) {
-      dispatch({ type: 'clear' })
-      return
-    }
-    dispatch({ type: 'start' })
-    try {
-      dispatch({ type: 'done', hits: await search(trimmed) })
-    } catch (err) {
-      dispatch({ type: 'failed' })
-      throw err
-    }
+    await runSearchFlow(query, search, {
+      clear: () => dispatch({ type: 'clear' }),
+      start: () => dispatch({ type: 'start' }),
+      done: (found) => dispatch({ type: 'done', hits: found }),
+      failed: () => dispatch({ type: 'failed' }),
+    })
   }
 
   return (
@@ -80,8 +74,7 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
         {hits !== null && hits.length > 0 && (
           <ul className="search-panel__results">
             {hits.map((hit, i) => {
-              const content = stripMarkdown(hit.content)
-              const when = formatTimestamp(hit.at)
+              const { content, when, roleText, label, snippet } = searchHitView(hit, formatTimestamp)
               return (
               <li key={i} className="search-panel__result">
                 <button
@@ -97,14 +90,14 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
                   // spec's name-from-content algorithm, each child's own contribution is trimmed
                   // before concatenation, so "about " immediately followed by <mark>garden</mark>
                   // collapses to "aboutgarden" with no space at all.
-                  aria-label={hitAriaLabel(hit.role, when, content)}
+                  aria-label={label}
                 >
                   <span className="search-panel__result-meta" aria-hidden="true">
-                    <span className="search-panel__result-role" data-role={hit.role}>{roleLabel(hit.role)}</span>{' '}
+                    <span className="search-panel__result-role" data-role={hit.role}>{roleText}</span>{' '}
                     <span className="search-panel__result-at">{when}</span>
                   </span>{' '}
                   <span className="search-panel__result-snippet" aria-hidden="true">
-                    {highlightMatches(clipAtWord(content, 160), query)}
+                    {highlightMatches(snippet, query)}
                   </span>
                 </button>
                 {expandedIndex === i && (

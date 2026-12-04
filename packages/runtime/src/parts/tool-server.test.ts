@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { EventEmitter } from 'node:events'
 import {
-  createToolGateClient, createToolServerStager, createReminderFile, runGatedTool, createToolFailureInjector, toolText,
+  createToolGateClient, createToolServerStager, createReminderFile, runGatedTool, createToolFailureInjector, createToolHandlers, toolText,
+  type ToolHandlerPorts,
   type GateSocket,
 } from '../tool-server'
 
@@ -146,5 +147,89 @@ describe('createToolFailureInjector', () => {
     i.reset()
     expect(i.take({ BENCHMARK_TOOL_FAILURE: '{"remaining":1}' })).toContain('injected')
     expect(i.take({ BENCHMARK_TOOL_FAILURE: '{bad' })).toBeUndefined()
+  })
+})
+
+describe('createToolHandlers', () => {
+  function setup(over: Partial<ToolHandlerPorts> = {}) {
+    const reported: unknown[][] = []
+    const staged: unknown[] = []
+    const files = new Map<string, string>([['/w/a.txt', 'hello']])
+    const ports: ToolHandlerPorts = {
+      reportToolResult: async (...a) => { reported.push(a) },
+      resolvePath: async (p) => { if (p.startsWith('..')) throw new Error('outside'); return `/w/${p}` },
+      readTextFile: async (p) => files.get(p),
+      listNames: async () => ['a.txt', 'b.txt'],
+      stage: async (payload) => { staged.push(payload); return { id: 'id1' } },
+      delegate: async () => undefined,
+      fetchText: async () => 'page',
+      tagUntrusted: (t) => `<u>${t}</u>`,
+      search: async (q) => `<u>${q}</u>`,
+      isEmailAddress: (v) => v.includes('@'),
+      ...over,
+    }
+    return { h: createToolHandlers(ports), reported, staged }
+  }
+
+  it('reads a file and marks a missing one negative', async () => {
+    const { h } = setup()
+    expect(await h.readFile('a.txt')).toEqual({ text: 'hello', report: {} })
+    expect(await h.readFile('nope.txt')).toEqual({ text: 'File not found: nope.txt', isError: true, report: { ok: false, notFound: true } })
+  })
+
+  it('fails the first calls with an injected symptom', async () => {
+    const { h } = setup({ takeInjectedFailure: () => 'boom' })
+    expect((await h.listDirectory('.')).text).toBe('Error: boom')
+  })
+
+  it('lists names joined by newline', async () => {
+    expect((await setup().h.listDirectory('.')).text).toBe('a.txt\nb.txt')
+  })
+
+  it('stages a write, a shell command and an email, and refuses before staging', async () => {
+    const { h, staged } = setup()
+    expect((await h.stageWrite('a.txt', 'x')).content[0].text).toContain('Staged a write to "a.txt" (id: id1)')
+    expect((await h.stageShell('ls', undefined)).content[0].text).toContain('in "/w/."')
+    expect((await h.stageEmail({ to: 'a@b', subject: 's', body: 'b', cc: 'c@d' })).content[0].text).toContain('Staged an email to a@b')
+    expect(staged).toEqual([{ kind: 'write', path: 'a.txt', content: 'x' }, { kind: 'shell', command: 'ls', cwd: '/w/.' }, { kind: 'email', to: 'a@b', subject: 's', body: 'b', cc: 'c@d' }])
+    const before = staged.length
+    expect((await h.stageWrite('../x', 'y')).isError).toBe(true)
+    const bad = await h.stageEmail({ to: 'a@b', subject: 's', body: 'b', bcc: 'nope' })
+    expect(bad.content[0].text).toBe('Error: "bcc" is not a valid email address: nope')
+    expect(staged.length).toBe(before)
+  })
+
+  it('fetches with the page raw to the parent and tagged to the model, or takes the parent\'s answer', async () => {
+    const a = setup()
+    expect((await a.h.fetchUrl('u')).text).toBe('<u>page</u>')
+    expect(a.reported[0]).toEqual(['fetch_url', { url: 'u' }, 'page'])
+    const b = setup({ delegate: async () => 'finished' })
+    expect((await b.h.fetchUrl('u')).text).toBe('finished')
+    expect(b.reported).toEqual([])
+  })
+
+  it('recall_memory reports unavailable without the parent', async () => {
+    expect((await setup().h.recallMemory(undefined)).isError).toBe(true)
+    const r = setup({ delegate: async (t, i) => `${t}:${JSON.stringify(i)}` })
+    expect((await r.h.recallMemory('d1')).text).toBe('recall_memory:{"id":"d1"}')
+  })
+
+  it('creates and lists reminders, declining a fact-shaped one without a report', async () => {
+    const list: { id: string; rawText: string; createdAt: string; dueAt: null; done: boolean }[] = []
+    const reminders = {
+      file: '/r.json',
+      create: async (_f: string, t: string) => { const r = { id: 'r1', rawText: t, createdAt: '', dueAt: null, done: false }; list.push(r); return r },
+      read: async () => list,
+      textIsFact: (t: string) => t.startsWith("I'm"),
+      messageIsFactOnly: () => false,
+    }
+    const { h, reported } = setup({ reminders })
+    expect((await h.listReminders()).text).toBe('No reminders yet.')
+    expect((await h.createReminder('call mom')).text).toBe('Reminder created: "call mom" (id r1).')
+    expect((await h.listReminders()).text).toBe('- call mom')
+    expect((await h.createReminder("I'm vegetarian")).text).toContain('Not created as a reminder')
+    expect(list.length).toBe(1)
+    expect((await h.createReminder("I'm vegetarian")).report).toBeUndefined()
+    expect(reported).toEqual([])
   })
 })

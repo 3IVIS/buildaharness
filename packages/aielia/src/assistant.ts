@@ -24,12 +24,9 @@ import {
   type TokenUsage,
   createUsageAccumulator,
   replyLogLine,
-  foldUsage,
   createTurnGuard,
   startTurn,
   turnSignal,
-  correctionOptions,
-  isAcceptedCorrection,
   createEntryStages,
   runPrepareStage,
   runStandingRulesStage,
@@ -37,7 +34,6 @@ import {
   createSourcesReadRecord,
   clearSessionSequence,
   createRetryBudget,
-  runReplyAuditStage,
   selectGoalScope,
   applyStandingConstraints,
   type GoalPort,
@@ -45,10 +41,11 @@ import {
   runTrivialStage,
   runDraftStage,
   runTasksStage,
-  runHarnessStage,
+  runHarnessStageWithPorts,
   takeSteeringNotes,
   returnUnconsumedSteering,
-  deliverTurnResult,
+  createTurnDelivery,
+  readNextStepContext,
   TurnNotes,
   runTurnStages,
   proceedTurn,
@@ -117,7 +114,7 @@ import { createSteeringReconcileChannel } from './goal-graph-reconcile.js'
 import { loadGoalGraphRecord, saveGoalGraphRecord, createEmptyGoalGraphRecord } from './goal-graph-store.js'
 import { proposeNextSteps, proposeTurnNextSteps } from './next-step-proposer.js'
 import { checkReplyGrounding, semanticGroundingEnabled } from './grounding-check.js'
-import { buildNextStepContext, type NextStepContext } from './next-step-context.js'
+import type { NextStepContext } from './next-step-context.js'
 import type { GoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
 import { selectActiveThread } from './goal-thread-scheduler.js'
 import { resolveTurnGoalThread } from './goal-thread-identity.js'
@@ -562,6 +559,8 @@ export class PersonalAssistant {
   private readonly planSketch: PlanSketchService
   /** What a tool loop that stopped becomes (the shared loop-pause part over this app's approval service and result shapes). */
   private readonly loopPause: ReturnType<typeof createLoopPause<AssistantTurnResult, PlanRecord, string, AssistantToolStep, ResumeOptions, Pick<TurnIntentClassification, 'riskLevel'>>>
+  /** What happens to a finished result (the shared turn delivery part over this app's audit, log, spend and post-turn hook). */
+  private readonly deliverResult: ReturnType<typeof createTurnDelivery<AssistantTurnResult, TurnOptions>>
   private readonly turnInterpreter: TurnInterpreter
   private readonly harnessBridge: HarnessBridge
   private readonly responseService: ResponseService
@@ -673,6 +672,60 @@ export class PersonalAssistant {
       escalated: (stop, classification) => ({ status: 'escalated', reply: null, reason: stop.reason, riskLevel: classification.riskLevel }),
       resumedClassification: { riskLevel: 'HIGH' },
     })
+    this.deliverResult = createTurnDelivery<AssistantTurnResult, TurnOptions>({
+      sourcesRead: { get: (id) => this.sourcesRead.get(id), note: (id, sources) => this.sourcesRead.note(id, sources as AssistantSource[] | undefined) },
+      // The system's own action record goes into the stored transcript only, never into the reply that is shown. A marker in the
+      // reply is the model imitating it (it claimed writes and test runs that never happened in benchmark scenarios 05 and 13).
+      forgedRecord: { contains: containsActionRecord, strip: stripActionRecord, notice: FORGED_ACTION_RECORD_NOTE },
+      replyLoggedEarly: () => this.replyLoggedEarly,
+      log: (sessionId, kind, content) => this.onDebugLog?.({ kind, sessionId, content }),
+      // cachedInputTokens is included here (not just in the usage/cost UI) specifically so it's visible in the same terminal log stream as
+      // every other debug-log line — the only way to confirm, from a real live response, whether a given backend/model is actually reporting
+      // prompt-cache hits at all (several OpenAI-compatible providers, OpenRouter included, only populate usage.prompt_tokens_details.cached_tokens
+      // for some underlying models).
+      replyLine: (r) => replyLogLine({ status: r.status, riskLevel: r.riskLevel, usage: r.usage, text: r.reply ?? (r.questions?.length ? formatAskQuestions(r.questions) : r.reason) ?? '(no reply)' }),
+      auditEnabled: () => this.replyAuditOn,
+      // Reply audit: claims of work the system did not record, promises of work not done, unverified outside facts.
+      audit: {
+        budget: this.auditRetryBudget,
+        recorded: () => this.actionApproval.appliedActions.slice(this.userMessageActionsStart),
+        commandOutputCount: () => this.actionApproval.recentCommandOutputs.length,
+        run: ({ sessionId, userMessage, flagged, recorded, earlierSourcesRead }, onUsage) => auditReply(
+          {
+            userMessage,
+            reply: flagged.reply as string,
+            actions: [...recorded],
+            actionDetails: this.actionApproval.appliedActionDetails.slice(this.userMessageActionsStart),
+            earlierActions: this.actionApproval.appliedActions.slice(0, this.userMessageActionsStart),
+            recentCommandOutputs: this.actionApproval.recentCommandOutputs,
+            sourcesRead: (flagged.sources ?? []).map((src) => `${src.tool}: ${src.path}`),
+            earlierSourcesRead,
+            lookupUnavailable: this.actionApproval.networkDenied(sessionId),
+          },
+          this.llmClient,
+          this.model,
+          onUsage,
+          { checkNonAnswer: true },
+        ),
+        retryTurn: (nudge, options) => this.turn(nudge, options),
+      },
+      // Every return path leaves proposerKind unset — stamp the one runTurn resolved (defaults to 'posthoc').
+      proposerKind: () => this.lastProposerKind,
+      // R7: after a full turn, propose next steps. Best-effort — proposeTurnNextSteps never throws — and its one LLM call is folded into
+      // this turn's usage/spend like every other call the turn made.
+      nextSteps: {
+        enabled: () => this.goalGraphSuggestMode === 'enabled',
+        propose: async ({ sessionId, userMessage }, r) => {
+          const usage: TokenUsage[] = []
+          const bigPicture = await this.nextStepContext(sessionId, { currentUserMessage: userMessage, sources: r.sources })
+          const steps = await proposeTurnNextSteps({ userMessage, reply: r.reply as string }, this.llmClient, this.goalGraphSuggestMode, this.model, (u) => usage.push(u), bigPicture)
+          return { steps, usage }
+        },
+      },
+      recordSpend: (sessionId, usage) => this.session.recordSpend(sessionId, usage),
+      afterDelivered: ({ sessionId, options, writesBefore }, r) => this.maybeStartMemoryReview(sessionId, r, this.memoryService.writeCount !== writesBefore, options),
+      traceEnd: (sessionId, status) => this.onTrace?.({ kind: 'turn_end', sessionId, status: status as AssistantTurnResult['status'] }),
+    })
     // AL8b: LLM injection detection is routed through the layer policy; it can only be skipped on a
     // non-linguistic proof of safety (fetched content is untrusted by definition, so that means no
     // tool-capable next step). Non-adaptive modes install no gate ⇒ always detect.
@@ -744,23 +797,8 @@ export class PersonalAssistant {
    * thread is the one the graph currently marks active; for a thread that just finished it is that
    * thread.
    */
-  private async nextStepContext(
-    sessionId: string,
-    opts: { focusThreadId?: string; currentUserMessage?: string; sources?: AssistantSource[] },
-  ): Promise<NextStepContext> {
-    try {
-      const transcript = await this.session.getTranscript(sessionId)
-      const goalGraph = (await this.goalPort.load(sessionId)) ?? undefined
-      return buildNextStepContext({
-        transcript,
-        currentExchange: opts.currentUserMessage === undefined ? undefined : { userMessage: opts.currentUserMessage },
-        goalGraph,
-        focusThreadId: opts.focusThreadId ?? goalGraph?.activeThreadId ?? undefined,
-        sources: opts.sources,
-      })
-    } catch {
-      return {}
-    }
+  private nextStepContext(sessionId: string, opts: { focusThreadId?: string; currentUserMessage?: string; sources?: AssistantSource[] }): Promise<NextStepContext> {
+    return readNextStepContext({ transcript: (id) => this.session.getTranscript(id), goalGraph: (id) => this.goalPort.load(id) }, sessionId, opts)
   }
 
   /** Logs a message that arrived while a turn was running, at receipt time (its `user_message` is only logged when it is processed). */
@@ -811,80 +849,8 @@ export class PersonalAssistant {
     // The guard first lets a previous stopped turn, which may still be waiting on its model call, die (its gate is still armed) before this turn re-arms the gate.
     return this.turnGuard.run<AssistantTurnResult>(signal, async (start) => {
       const result = await start(() => this.runTurn(userMessage, options, sessionId))
-      // What happens to the finished result (shared `turn_stages` part): the sources it read join the session's record, a forged action record is
-      // removed, the reply is logged, the audit may correct it once, next steps are proposed, the spend is recorded and the turn is closed.
-      return deliverTurnResult(result, {
-        // Reads from earlier turns, as the reply audit must see them; this turn's own reads join the record after the snapshot.
-        earlierSourcesRead: () => this.sourcesRead.get(sessionId),
-        noteSourcesRead: (sources) => this.sourcesRead.note(sessionId, sources as AssistantSource[] | undefined),
-        // The system's own action record goes into the stored transcript only, never into the reply that is shown. A marker in the
-        // reply is the model imitating it (it claimed writes and test runs that never happened in benchmark scenarios 05 and 13).
-        forgedRecord: { contains: containsActionRecord, strip: stripActionRecord, notice: FORGED_ACTION_RECORD_NOTE },
-        replyLoggedEarly: () => this.replyLoggedEarly,
-        log: {
-          note: (content) => this.onDebugLog?.({ kind: 'note', sessionId, content }),
-          reply: (content) => this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content }),
-          nextSteps: (content) => this.onDebugLog?.({ kind: 'next_steps', sessionId, content }),
-        },
-        // cachedInputTokens is included here (not just in the usage/cost UI) specifically so it's visible in the same terminal log stream as
-        // every other debug-log line — the only way to confirm, from a real live response, whether a given backend/model is actually reporting
-        // prompt-cache hits at all (several OpenAI-compatible providers, OpenRouter included, only populate usage.prompt_tokens_details.cached_tokens
-        // for some underlying models).
-        replyLine: (r) => replyLogLine({ status: r.status, riskLevel: r.riskLevel, usage: r.usage, text: r.reply ?? (r.questions?.length ? formatAskQuestions(r.questions) : r.reason) ?? '(no reply)' }),
-        auditEnabled: this.replyAuditOn,
-        // Reply audit: claims of work the system did not record, promises of work not done, unverified outside facts.
-        audit: (flagged, { forgedRecord, earlierSourcesRead }) => {
-          const recorded = this.actionApproval.appliedActions.slice(this.userMessageActionsStart)
-          const note = (content: string): void => this.onDebugLog?.({ kind: 'note', sessionId, content })
-          return runReplyAuditStage<AssistantTurnResult>(flagged, {
-            userMessage,
-            recorded,
-            commandOutputCount: this.actionApproval.recentCommandOutputs.length,
-            isCorrection: !!options.auditRetry,
-            forgedRecord,
-            runAudit: (onUsage) => auditReply(
-              {
-                userMessage,
-                reply: flagged.reply as string,
-                actions: recorded,
-                actionDetails: this.actionApproval.appliedActionDetails.slice(this.userMessageActionsStart),
-                earlierActions: this.actionApproval.appliedActions.slice(0, this.userMessageActionsStart),
-                recentCommandOutputs: this.actionApproval.recentCommandOutputs,
-                sourcesRead: (flagged.sources ?? []).map((src) => `${src.tool}: ${src.path}`),
-                earlierSourcesRead,
-                lookupUnavailable: this.actionApproval.networkDenied(sessionId),
-              },
-              this.llmClient,
-              this.model,
-              onUsage,
-              { checkNonAnswer: true },
-            ),
-            budget: this.auditRetryBudget,
-            // The flagged reply was already streamed to the screen; the corrected one follows it, so mark where it starts.
-            markCorrection: () => options.onToken?.('\n\n— Correcting my last answer —\n'),
-            recordSpend: (usage) => this.session.recordSpend(sessionId, usage),
-            retryTurn: (nudge) => this.turn(nudge, correctionOptions(options, sessionId)),
-            // A retry that pauses for the user is a normal correction in progress: it is returned as before.
-            acceptCorrection: (r) => isAcceptedCorrection(r.status),
-            note,
-          })
-        },
-        // Every return path leaves proposerKind unset — stamp the one runTurn resolved (defaults to 'posthoc').
-        proposerKind: () => this.lastProposerKind,
-        // R7: after a full turn, propose next steps. Best-effort — proposeTurnNextSteps never throws — and its one LLM call is folded into
-        // this turn's usage/spend like every other call the turn made.
-        nextStepsEnabled: this.goalGraphSuggestMode === 'enabled',
-        proposeNextSteps: async (r) => {
-          const usage: TokenUsage[] = []
-          const bigPicture = await this.nextStepContext(sessionId, { currentUserMessage: userMessage, sources: r.sources })
-          const steps = await proposeTurnNextSteps({ userMessage, reply: r.reply as string }, this.llmClient, this.goalGraphSuggestMode, this.model, (u) => usage.push(u), bigPicture)
-          return { steps, usage }
-        },
-        foldUsage,
-        recordSpend: (usage) => this.session.recordSpend(sessionId, usage),
-        afterDelivered: (r) => { if (!options.pendingActionId) this.maybeStartMemoryReview(sessionId, r, this.memoryService.writeCount !== writesBefore, options) },
-        traceEnd: (status) => this.onTrace?.({ kind: 'turn_end', sessionId, status: status as AssistantTurnResult['status'] }),
-      })
+      // What happens to the finished result (shared `turn_delivery` part): sources, forged record, log, the audit and its one correction, next steps, spend, close.
+      return this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
     }, {
       onStopped: () => {
         this.onTrace?.({ kind: 'turn_end', sessionId, status: 'cancelled' })
@@ -1646,12 +1612,12 @@ export class PersonalAssistant {
     },
     harness: async (ctx) => {
       const { options, sessionId, transcriptKey, userMessage, accumulateUsage, goalThreadId, facts, classification, initialTasks, activePlan, planQuestionPlan, setAsidePlan, draftReply, askModeEnabled, optInPlan, oneLoopSources, oneLoopBatchBudget, steeringAdapter, notes } = ctx
-      let sources = ctx.sources
-      let batchBudgetTrace = ctx.batchBudgetTrace
-      // Shared `turn_stages` part: one harness run and the result for each way it ends (paused, finished, a structured-question escalation,
-      // the harness-driven tool loop stopping for approval); whatever steering the run never classified goes back to the caller's own channel.
-      const result = await runHarnessStage({
-        run: () => this.harnessBridge.run({
+      // Shared `harness_stage_ports` part over the turn's reads: what the harness-driven proposer gathered (sources: R3, batch budget: R4) is read
+      // back after the run, and each result builder is given those reads, the usage so far and its sink. The fields below are what every result shares.
+      const built = { sessionId, transcriptKey, userMessage, draftReply, classification, activePlan, goalThreadId }
+      const result = await runHarnessStageWithPorts({
+        reads: { sources: ctx.sources, batchBudgetTrace: ctx.batchBudgetTrace, proposedSources: oneLoopSources, proposedBatchBudget: oneLoopBatchBudget },
+        run: (sources) => this.harnessBridge.run({
           sessionId,
           userMessage,
           facts,
@@ -1683,36 +1649,17 @@ export class PersonalAssistant {
           },
           ...notes.callbacks(),
         }),
-        // R3: oneLoopSources is only set on the flag-ON path, and only gets pushed to once the harness run has actually dispatched tool calls
-        // through the proposer — so it can only be read back afterward. R4: the batch counterpart, set once the run reached 'synthesize'.
-        afterRun: () => {
-          if (oneLoopSources) sources = oneLoopSources.length > 0 ? oneLoopSources : undefined
-          if (oneLoopBatchBudget) batchBudgetTrace = oneLoopBatchBudget()
-        },
-        buildPaused: async (outcome) => this.responseService.buildPausedResult({
-          sessionId, transcriptKey, userMessage, draftReply, classification, activePlan,
-          checkpoint: outcome.checkpoint,
-          lastVerification: outcome.lastVerification,
-          layerActivity: outcome.layerActivity,
-          sources, batchBudgetTrace,
-          usageTotal: ctx.usage.total(),
-          onUsage: accumulateUsage,
-          goalThreadId,
-          taskNotes: outcome.taskNotes,
+        usageTotal: () => ctx.usage.total(),
+        onUsage: accumulateUsage,
+        buildPaused: async (base, outcome) => this.responseService.buildPausedResult({
+          ...built, ...base, checkpoint: outcome.checkpoint, lastVerification: outcome.lastVerification, layerActivity: outcome.layerActivity, taskNotes: outcome.taskNotes,
         }),
-        buildSuccess: async (outcome) => this.responseService.buildSuccessResult({
-          sessionId, transcriptKey, userMessage, draftReply, classification, activePlan,
-          result: outcome.result,
-          lastVerification: outcome.lastVerification,
-          layerActivity: outcome.layerActivity,
-          sources, batchBudgetTrace,
-          usageTotal: ctx.usage.total(),
-          onUsage: accumulateUsage,
-          goalThreadId,
-          taskNotes: outcome.taskNotes,
+        buildSuccess: async (base, outcome) => this.responseService.buildSuccessResult({
+          ...built, ...base, result: outcome.result, lastVerification: outcome.lastVerification, layerActivity: outcome.layerActivity, taskNotes: outcome.taskNotes,
         }),
         // Only a note no proposer drained needs to reach the user directly.
-        decorate: (built) => (notes.hasUndrainedReview() ? { ...built, reviewNotice: reviewNoticeText(notes.reviewReasons) } : built),
+        undrainedReview: () => (notes.hasUndrainedReview() ? reviewNoticeText(notes.reviewReasons) : undefined),
+        withReviewNotice: (built, reviewNotice) => ({ ...built, reviewNotice }),
         askModeEnabled,
         // Q2 — a populated `blocker.questions` (Q0) with the effective askMode enabled promotes to needs_clarification instead of the terminal
         // escalated/reply:null path; flag-off or no `questions` at all falls straight through to buildEscalatedResult, byte-identical to pre-Q2.
@@ -1723,14 +1670,12 @@ export class PersonalAssistant {
         // R3 of the internal plan: the harness-driven proposer's counterpart to the flag-OFF needs_approval/escalated branches of the draft
         // stage — execute.ts rethrows a HarnessPauseSignal (which OneLoopPause implements) unexamined, so it propagates out of
         // harnessBridge.run() as a thrown error rather than a `{ status: 'paused' }` outcome.
-        stoppedLoop: async (err) => {
-          if (!(err instanceof OneLoopPause)) return undefined
-          // The turn stops here for a staged write/command: put the request's tasks on its goal thread now, or Goals says "no tasks yet".
-          await this.responseService.syncGoalThread(sessionId, goalThreadId, initialTasks, accumulateUsage)
-          // P10: activePlan/err.currentTaskId give buildToolLoopPauseResult what it needs for the INV-36 trust check — this is the only call
-          // site with a real answer for "which task was RUNNING".
-          return () => this.loopPause.buildPauseResult(sessionId, transcriptKey, userMessage, err.result, classification, activePlan, err.currentTaskId, { onToken: options.onToken, onToolStep: options.onToolStep })
-        },
+        asLoopStop: (err) => (err instanceof OneLoopPause ? err : undefined),
+        // The turn stops here for a staged write/command: put the request's tasks on its goal thread now, or Goals says "no tasks yet".
+        beforeStopResult: () => this.responseService.syncGoalThread(sessionId, goalThreadId, initialTasks, accumulateUsage),
+        // P10: activePlan/err.currentTaskId give buildToolLoopPauseResult what it needs for the INV-36 trust check — this is the only call
+        // site with a real answer for "which task was RUNNING".
+        stopResult: (err) => this.loopPause.buildPauseResult(sessionId, transcriptKey, userMessage, err.result, classification, activePlan, err.currentTaskId, { onToken: options.onToken, onToolStep: options.onToolStep }),
         // R4: whatever the steering channel never got around to classifying this turn goes back onto the caller's own channel, never dropped.
         cleanup: () => returnUnconsumedSteering(steeringAdapter, options.steeringChannel),
       })

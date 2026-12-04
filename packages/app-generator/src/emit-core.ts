@@ -5,7 +5,7 @@ import type { ActionCode } from './flow.js'
 import { neededFeatures } from './emit-features.js'
 import type { JudgementInfo, Model, MoveInfo } from './model.js'
 import { MAIL_DECISIONS_IMPORT, changeLogExposed, mailApprovalsImport, mailApprovalsKinds, mailApprovalsParam, mailDecisionsLine } from './emit-mail-decisions.js'
-import { MAIL_JUDGEMENT_PARTS, clockParam, mailJudgementImports, mailJudgementSignature, normalisedLine, pinnedOption, readsMail, recordFieldLines, recordFieldTypes } from './emit-mail-judgement.js'
+import { MAIL_JUDGEMENT_PARTS, clockParam, mailJudgePartsLine, mailJudgementImports, mailJudgementSignature, normalisedLine, pinnedOption, readsMail, recordFieldLines, recordFieldTypes } from './emit-mail-judgement.js'
 import { Lines, camel, importsUsed, longString, member, pascal, prop, str, type ImportCandidate } from './text.js'
 
 const RUNTIME = '@buildaharness/runtime'
@@ -289,7 +289,7 @@ export function judgementFile(j: JudgementInfo, header: string): string {
     code.block('return {', () => {
       if (mail) code.push(...MAIL_JUDGEMENT_PARTS.slice(0, 2))
       else code.push('// id, basis (a hash of the text, so an edited file is judged again), render (the permission gate, then the wrapped text) and', '// readId (the model is shown the name escaped; its answer is read back to the real name)')
-      code.push(mail ? MAIL_JUDGEMENT_PARTS[2]! : '...documentJudgeParts(folder),', def.own_untrusted_notice ? 'system: PROMPT,' : 'system: `${PROMPT}\\n\\n${UNTRUSTED_CONTENT_PROMPT}`,', `listKey: ${j.constant}.listKey,`, `entry: ${j.entryType},`, `entryId: (entry) => ${member('entry', def.id_field)},`)
+      code.push(mail ? mailJudgePartsLine(def) : '...documentJudgeParts(folder),', def.own_untrusted_notice ? 'system: PROMPT,' : 'system: `${PROMPT}\\n\\n${UNTRUSTED_CONTENT_PROMPT}`,', `listKey: ${j.constant}.listKey,`, `entry: ${j.entryType},`, `entryId: (entry) => ${member('entry', def.id_field)},`)
       code.block('toRecord: (entry, item) => ({', () => {
         for (const [key, p] of props) {
           const value = member('entry', key)

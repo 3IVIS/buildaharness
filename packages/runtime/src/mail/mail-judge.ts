@@ -26,6 +26,11 @@ export interface MailJudgeOptions {
   layout?: 'messages' | 'thread'
   /** Messages shown per thread, newest last ('messages' layout; default 5). */
   maxMessages?: number
+  /**
+   * The line above the messages ('messages' layout). 'counted' (default): `Thread "<id>" (N message(s), oldest first):`. 'plain': `Thread "<id>":`, which is
+   * how Aielia's junk request opens (`header: 'plain', maxMessages: 3, maxBodyChars: 1200` reproduces it).
+   */
+  header?: 'counted' | 'plain'
 }
 
 export interface MailJudgeParts {
@@ -43,6 +48,7 @@ export function mailJudgeParts(items: Pick<MailThreadItems, 'mail'>, options: Ma
   const max = Math.max(1, options.maxChars ?? 6000)
   const maxMessages = Math.max(1, options.maxMessages ?? 5)
   const messagesLayout = (options.layout ?? 'messages') === 'messages'
+  const plainHeader = options.header === 'plain'
   return {
     id: (t) => t.id,
     // the thread is judged again when mail is added to it or removed from it
@@ -67,7 +73,8 @@ export function mailJudgeParts(items: Pick<MailThreadItems, 'mail'>, options: Ma
           else shown.push(input.text)
         }
         if (shown.length === 0) return { skip: blocked ?? 'excluded' }
-        return { text: `Thread ${JSON.stringify(thread.id)} (${ordered.length} message(s), oldest first):\n${shown.join('\n---\n')}` }
+        const head = plainHeader ? `Thread ${JSON.stringify(thread.id)}:` : `Thread ${JSON.stringify(thread.id)} (${ordered.length} message(s), oldest first):`
+        return { text: `${head}\n${shown.join('\n---\n')}` }
       }
       if (!read.messages.every((m) => mayReadMessage(source.account, m, folders))) return { skip: 'not_readable' }
       const parts = [`Thread: ${oneLine(thread.id)}`, `Subject: ${oneLine(thread.subject)}`]

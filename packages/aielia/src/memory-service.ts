@@ -2,18 +2,18 @@ import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySe
 import {
   admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, mergeTurnFacts,
   withholdForgotten as coreWithholdForgotten,
-  knownFactKeys, candidateFromStatedFact,
-  FactMemoryService, FactMemoryWiring, FactEventTransaction, FactSessionDigests,
+  candidateFromStatedFact,
+  FactMemoryService, FactMemoryFacade, FactMemoryWiring, FactEventTransaction, FactSessionDigests, flagDefaultOn, flagDefaultOff,
   type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
   summarizeMemory, activeRemindersView } from '@buildaharness/runtime'
-import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient, TokenUsage, ChatMessage } from '@buildaharness/runtime'
+import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient } from '@buildaharness/runtime'
 import { explicitEnvOverride } from './layer-policy-wiring.js'
 import { extractFactsFromTurn, migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
 import { checkForContradictions, semanticContradictionEnabled, type Corroboration } from './contradiction-checker.js'
 import { DigestStore, writeDigest, endConversation, type SessionDigest } from './episodic-digest.js'
 import { SUMMARY_HEADER } from './transcript-compaction.js'
 import type { StatedFact, FactCategory, } from './turn-intent-classifier.js'
-import { eventFromAudit, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type EventSink, type EventFilter, type MemoryEvent, type MemoryEventDraft } from './memory-events.js'
+import { eventFromAudit, MEMORY_EVENTS_KEY, MEMORY_EVENTS_KEEP, type MemoryEventDraft } from './memory-events.js'
 import { KeyValueFactRepository, type FactRepository } from './fact-repository.js'
 import { withMemoryWriteLock } from './memory-write-lock.js'
 import { DEFAULT_MEMORY_WRITE_MODE, type MemoryWriteMode, type CrossTurnWriter } from './memory-governance.js'
@@ -21,7 +21,6 @@ import {
   memoryConsolidationEnabled, memoryRetentionDays, proposeConsolidationOps, findArchiveCandidates,
   type ConsolidationProposal,
 } from './memory-consolidation.js'
-import type { VerifiedReviewOp } from './memory-reviewer.js'
 import {
   DEFAULT_MEMORY_BUDGET_CHARS as CONTRACT_BUDGET_CHARS, AUDIT_LOG_KEEP as CONTRACT_AUDIT_LOG_KEEP, STORE_KEYS,
   TIER_PRIORITY as CONTRACT_TIER_PRIORITY,
@@ -232,11 +231,6 @@ export interface RecordFactsResult {
   corroborations: Corroboration[]
 }
 
-/** Live keyed durable facts as `{key, text}`, newest first, one per key, capped; empty when keyed supersession is off. */
-function knownKeysOf(durable: UserFact[], limit = 30): { key: string; text: string }[] {
-  return memoryBudgetedRenderEnabled() ? knownFactKeys(durable, limit) : []
-}
-
 /**
  * `AUDIT_MEMORY_BUDGETED_RENDER` gate (M1 of the agent memory framework plan). Gates budgeted/
  * priority rendering, keyed supersession and usage fields. `=0`/`off` restores `slice(-FACT_CAP)`
@@ -244,27 +238,22 @@ function knownKeysOf(durable: UserFact[], limit = 30): { key: string; text: stri
  * `0`/`false`/`off`/`no`/`disabled` restores the legacy path. Read fresh each call; this is the one read point.
  */
 export function memoryBudgetedRenderEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_MEMORY_BUDGETED_RENDER ?? '').trim().toLowerCase()
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_MEMORY_BUDGETED_RENDER', env)
 }
 
 /** `AUDIT_MEMORY_WRITE_GATE`: semantic secret redaction + injection judgement before promotion, failing closed. Default OFF until the real-model pilot (plan defaults rule); `1/true/on/yes/enabled` enables. */
 export function memoryWriteGateEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(String(source.AUDIT_MEMORY_WRITE_GATE ?? '').trim().toLowerCase())
+  return flagDefaultOff('AUDIT_MEMORY_WRITE_GATE', env)
 }
 
 /** `AUDIT_MEMORY_AUDIT_LOG`: append-only `memory:audit`. Default OFF until the pilot; `=0` restores the unlogged path. */
 export function memoryAuditLogEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(String(source.AUDIT_MEMORY_AUDIT_LOG ?? '').trim().toLowerCase())
+  return flagDefaultOff('AUDIT_MEMORY_AUDIT_LOG', env)
 }
 
 /** `AUDIT_MEMORY_EVENTS`: metadata-only transition events (kind, reason code, source refs, ids; no fact text unless the audit log is on). Default ON; `=0`/`off` restores no events. */
 export function memoryEventsEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(String(source.AUDIT_MEMORY_EVENTS ?? '').trim().toLowerCase())
+  return flagDefaultOn('AUDIT_MEMORY_EVENTS', env)
 }
 
 /** Outcome of `admitCandidate()` for one candidate. `session` = kept session-scoped only, never durable or pending. */
@@ -302,10 +291,7 @@ export function renderFactsBlock(inScope: UserFact[], budgetChars: number): Rend
  * `buildTurnFacts()` below. Same shape as `semanticContradictionEnabled()` (contradiction-checker.ts).
  */
 export function modelInferredFactsEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_MODEL_INFERRED_FACTS ?? '').trim().toLowerCase()
-  if (raw === '') return true
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_MODEL_INFERRED_FACTS', env)
 }
 
 /**
@@ -338,14 +324,11 @@ class MemoryTransaction extends FactEventTransaction {}
 
 /**
  * Owns fact/reminder/experience reads that feed each turn's system prompt, fact capture, and the
- * `/memory`/`/memory export` read-only snapshots — the "what has this assistant learned" surface
- * of PersonalAssistant, split out in Phase 4d of the architecture remediation plan. `llmClient`/
- * `model` were added in Phase 3 of the fact-extraction-confidence plan — `recordFacts()`'s
- * entry-time consistency check and the promotion-time check in `confirmPendingFact()` both run
- * the same `checkForContradictions` the harness's own per-turn contradiction hook already uses,
- * rather than building a second mechanism.
+ * `/memory`/`/memory export` read-only snapshots. The public methods that only delegate (record, stage, consolidate, confirm,
+ * undo, forget, load, digests) are the shared `FactMemoryFacade`; this class keeps the app's types, stores, flags, the single
+ * durable commit point and the snapshots over its experience store.
  */
-export class MemoryService {
+export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction, AuditOp, DigestStore, PendingFact, ConsolidationProposal> {
   /** Every fact list goes through this seam (see fact-repository.ts); the key-value implementation keeps today's keys. */
   private readonly repo: FactRepository
 
@@ -364,15 +347,16 @@ export class MemoryService {
     /** Time source for every timestamp this service writes (extractedAt of stated facts, audit `at`, retiredAt, usage flush). Injectable so the cross-runtime conformance fixtures are byte-reproducible; default is wall-clock, i.e. no behaviour change. */
     private readonly clock: () => string = () => new Date().toISOString(),
   ) {
+    super()
     this.repo = new KeyValueFactRepository(memory)
     // Transactions, the event funnel, the audit-log append and the session-edge digests are the shared wiring part; the single
     // durable commit point (commitDurable) and the audit funnel (appendAudit) stay below, where the structural tests pin them.
-    this.wiring = new FactMemoryWiring<UserFact, AuditOp, MemoryTransaction>({
+    const wiring = new FactMemoryWiring<UserFact, AuditOp, MemoryTransaction>({
       repo: this.repo, raw: memory, lock: withMemoryWriteLock, makeTransaction: (repo) => new MemoryTransaction(repo), clock: () => this.clock(),
       keys: { audit: AUDIT_LOG_KEY, events: MEMORY_EVENTS_KEY, consolidationState: CONSOLIDATION_STATE_KEY },
       auditKeep: AUDIT_LOG_KEEP, eventsKeep: MEMORY_EVENTS_KEEP, eventsStored: () => memoryEventsEnabled(),
     })
-    this.digestWiring = new FactSessionDigests<UserFact, DigestStore>({
+    const digestWiring = new FactSessionDigests<UserFact, DigestStore>({
       isMemoryOff: () => this.isMemoryOff(),
       makeStore: () => new DigestStore(this.memory),
       write: (args, onUsage) => writeDigest(this.memory, this.llmClient, args, this.model(), onUsage),
@@ -380,14 +364,11 @@ export class MemoryService {
       queueCandidates: (sessionId, candidates) => this.queueFlushCandidates(sessionId, candidates),
       summaryHeader: SUMMARY_HEADER,
     })
-    this.core = this.makeCore()
+    this.bindFactMemory({
+      core: this.makeCore(), wiring, digests: digestWiring, repo: this.repo,
+      keys: { durable: DURABLE_FACTS_KEY, proposals: CONSOLIDATION_PROPOSALS_KEY, archive: ARCHIVED_FACTS_KEY }, migrate: migrateFact,
+    })
   }
-
-  private readonly wiring: FactMemoryWiring<UserFact, AuditOp, MemoryTransaction>
-  private readonly digestWiring: FactSessionDigests<UserFact, DigestStore>
-
-  /** The orchestration (record, stage, consolidate, confirm, undo, forget, load, usage) is the shared part; this class keeps the app's own types, stores, flags and the single durable commit point. */
-  private readonly core: FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction>
 
   private makeCore(): FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction> {
     return new FactMemoryService<UserFact, StatedFact, ExternalContradictionInput, Corroboration, MemoryTransaction>({
@@ -461,39 +442,6 @@ export class MemoryService {
     return this.core.submitCandidate(writer, candidate, sessionId, opts)
   }
 
-  /** Number of in-scope facts the last budgeted render could not show — `/memory` says "N facts not shown this turn". */
-  get lastDroppedCount(): number { return this.core.lastDroppedCount }
-  set lastDroppedCount(n: number) { this.core.lastDroppedCount = n }
-  /** Incremented whenever recordFacts() or stageReviewerOps() changes any memory store; the M4 trigger compares it before and after a turn. */
-  get writeCount(): number { return this.core.writeCount }
-  set writeCount(n: number) { this.core.writeCount = n }
-  private get lastInjection(): MemoryInjection | undefined { return this.core.lastInjection }
-
-  /** The facts block most recently injected into a prompt (what the M4 reviewer must strip from its input). */
-  getInjectedBlock(): string { return this.core.lastInjectedBlock }
-
-  /**
-   * Keys of the live durable facts, with their text, for the classifier prompt (M1 key stability:
-   * the model reuses a stored key for a new value of the same attribute instead of inventing a
-   * variant that would miss supersession). Newest first, capped so the prompt stays small. Empty
-   * when keyed supersession is off.
-   */
-  async getKnownFactKeys(limit = 30): Promise<{ key: string; text: string }[]> {
-    return knownKeysOf(await this.getDurableFacts(), limit)
-  }
-
-  /** Durable facts in stored order — the list a reviewer `retire` op's `targetId` indexes into. */
-  async getDurableFacts(): Promise<UserFact[]> {
-    return (await this.repo.list<UserFact>(DURABLE_FACTS_KEY)).map(migrateFact)
-  }
-
-
-  /** Stages the post-turn reviewer's operations (the rules are the shared part's): nothing reaches durable memory except through the governance route. */
-  async stageReviewerOps(sessionId: string, ops: readonly VerifiedReviewOp[], durableSnapshot: readonly UserFact[], signal?: AbortSignal): Promise<StageReviewerResult> {
-    return this.core.stageReviewerOps(sessionId, ops, durableSnapshot, signal)
-  }
-
-
   /**
    * M2: the ONLY place `DURABLE_FACTS_KEY` is written. Every add, replace, retire, remove, confirm
    * and usage-flush goes through here, so a new writer cannot skip the audit log. A structural test
@@ -504,6 +452,11 @@ export class MemoryService {
     await this.appendAudit(drafts, repo)
   }
 
+  /** Stamps seq/at and adds the events to the stored log (when `AUDIT_MEMORY_EVENTS` is on); `transaction()` hands them to the extra sinks once the commit has landed. */
+  private async emitEvents(drafts: MemoryEventDraft[], repo: MemoryTransaction): Promise<void> {
+    return this.wiring.emitEvents(drafts, repo)
+  }
+
   /** `repo` joins the caller's transaction; without it the append is a transaction of its own. */
   private async appendAudit(drafts: AuditDraft[], repo?: MemoryTransaction): Promise<void> {
     if (drafts.length === 0) return
@@ -511,48 +464,8 @@ export class MemoryService {
     // Every writer reaches here (commitDurable included), so every change to memory also emits its event.
     await this.emitEvents(drafts.map((d) => eventFromAudit(d, memoryAuditLogEnabled())), repo)
     if (!memoryAuditLogEnabled()) return
-    await this.appendAuditEntries(drafts, repo)
+    await this.wiring.appendAuditEntries(drafts, repo)
   }
-
-  /** Extra destinations for events (the eval collector); each receives every event, whether or not the stored log is on. */
-  addEventSink(sink: EventSink): void {
-    this.wiring.addEventSink(sink)
-  }
-
-  /** Stamps seq/at and adds the events to the stored log (when `AUDIT_MEMORY_EVENTS` is on); `transaction()` hands them to the extra sinks once the commit has landed. */
-  private async emitEvents(drafts: MemoryEventDraft[], repo: MemoryTransaction): Promise<void> {
-    return this.wiring.emitEvents(drafts, repo)
-  }
-
-  /** `/memory history events [fact]`: the newest transition events, optionally for one fact id or attribute key. */
-  async getEvents(limit = 50, filter: EventFilter = {}): Promise<MemoryEvent[]> {
-    return this.wiring.getEvents<MemoryEvent>(limit, filter)
-  }
-
-  private async appendAuditEntries(drafts: AuditDraft[], repo: MemoryTransaction): Promise<void> {
-    return this.wiring.appendAuditEntries(drafts, repo)
-  }
-
-  /** `/memory history` — newest last; the last `limit` entries. */
-  async getAuditLog(limit = 20): Promise<AuditEntry[]> {
-    return this.wiring.getAuditLog(limit) as Promise<AuditEntry[]>
-  }
-
-  /** `/memory undo <seq>` — restores the pre-image of one audit entry exactly, then appends an `undo` entry (the rule is the shared part's). */
-  async undoAudit(seq: number, sessionId = 'undo'): Promise<{ ok: boolean; message: string }> {
-    return this.core.undoAudit(seq, sessionId)
-  }
-
-  /** Durable + session facts for `sessionId`, plus the ready-to-splice system-prompt block (see the shared part's `loadFacts`). */
-  async loadFacts(sessionId: string, opts: { record?: boolean } = {}): Promise<{ facts: UserFact[]; factsBlock: string; knownFactKeys: { key: string; text: string }[] }> {
-    return this.core.loadFacts(sessionId, opts)
-  }
-
-  /** `/memory forget <n>` — removes the nth entry (over `loadFacts()`'s durable-first order) from whichever store(s) hold it; `erase` also scrubs the audit log. */
-  async forgetFact(index: number, sessionId: string, erase = false): Promise<UserFact | undefined> {
-    return this.core.forgetFact(index, sessionId, erase)
-  }
-
 
   /**
    * reminderStore is cross-session durable (clearSession() never touches it, same tier as
@@ -568,69 +481,6 @@ export class MemoryService {
   async loadActiveReminders(): Promise<{ activeReminders: ReminderRecord[]; remindersBlock: string }> {
     return activeRemindersView(await this.reminderStore.list(), FACT_CAP)
   }
-
-  /** Captures this turn's facts (see the shared part's `recordFacts`: entry-time consistency check, retraction, corroboration, keyed supersession). Callers must fold the returned contradictions into the turn's notice before it is finalized. */
-  async recordFacts(
-    sessionId: string,
-    userMessage: string,
-    statedFacts: StatedFact[],
-    onUsage?: (usage: TokenUsage) => void,
-  ): Promise<RecordFactsResult> {
-    return this.core.recordFacts(sessionId, userMessage, statedFacts, onUsage)
-  }
-
-  /** Proposes consolidation and archive changes; applies NOTHING (staged). See the shared part's `runConsolidation` for the cost gate. */
-  async runConsolidation(
-    opts: { manual?: boolean; onUsage?: (usage: TokenUsage) => void } = {},
-  ): Promise<{ status: 'disabled' | 'needs_audit_log' | 'busy' | 'skipped' | 'ran' | 'failed'; proposed: number; modelCalls: number; projectedChars?: number; usedChars?: number }> {
-    return this.core.runConsolidation(opts)
-  }
-
-
-  async getConsolidationProposals(): Promise<ConsolidationProposal[]> {
-    return (await this.repo.list<ConsolidationProposal>(CONSOLIDATION_PROPOSALS_KEY))
-  }
-
-  /** `/memory archive` — what staged forgetting has set aside. Nothing in it is deleted. */
-  async getArchivedFacts(): Promise<UserFact[]> {
-    return (await this.repo.list<UserFact>(ARCHIVED_FACTS_KEY))
-  }
-
-  /** `/memory consolidate dismiss <n>`: drops the proposal and remembers its signature so it is not raised again. */
-  async dismissProposal(index: number): Promise<ConsolidationProposal | undefined> {
-    return this.core.dismissProposal(index)
-  }
-
-  /** `/memory consolidate accept <n>`: the user's explicit yes; applies one staged proposal as one audit group (undo reverts it all). */
-  async acceptProposal(index: number, sessionId = 'memory'): Promise<{ ok: boolean; message: string }> {
-    return this.core.acceptProposal(index, sessionId)
-  }
-
-  /** `/memory archive restore <n>`: puts an archived entry back among the live facts (audited; undoable). */
-  async restoreArchivedFact(listIndex: number, sessionId = 'memory'): Promise<UserFact | undefined> {
-    return this.core.restoreArchivedFact(listIndex, sessionId)
-  }
-
-  /** `/memory confirm <n>` — promotes the nth pending entry to durable memory; the promotion-time contradiction check is advisory only. */
-  async confirmPendingFact(index: number, onUsage?: (usage: TokenUsage) => void): Promise<PendingConfirmationOutcome | undefined> {
-    return this.core.confirmPendingFact(index, onUsage)
-  }
-
-  /** `/memory reject <n>` — removes the nth pending entry and records it as rejected (`user_explicit`). */
-  async rejectPendingFact(index: number): Promise<PendingFact | undefined> {
-    return this.core.rejectPendingFact(index)
-  }
-
-  /** `/memory confirm <category>` — bulk-confirms every pending entry in one category (one check per fact; each moves on its own). */
-  async confirmPendingCategory(category: FactCategory, onUsage?: (usage: TokenUsage) => void): Promise<PendingConfirmationOutcome[]> {
-    return this.core.confirmPendingCategory(category, onUsage)
-  }
-
-  /** `/memory reject <category>` — bulk-rejects every pending entry in one category. */
-  async rejectPendingCategory(category: FactCategory): Promise<PendingFact[]> {
-    return this.core.rejectPendingCategory(category)
-  }
-
 
   /**
    * Read-only snapshot of what this session/assistant has learned: durable facts extracted
@@ -669,11 +519,6 @@ export class MemoryService {
     }
   }
 
-  /** What the most recent turn's facts block contained (undefined before the first turn). Set only by the turn path, never by read-only views. */
-  getLastInjection(): MemoryInjection | undefined {
-    return this.lastInjection
-  }
-
   /** `/memory archive`: entries a keyed update replaced, newest first. M5 EXTENSION POINT: its archive store joins here (and in `exportMemory`) when it exists. */
   async listArchive(): Promise<UserFact[]> {
     const retired = (await this.repo.list<UserFact>(RETIRED_FACTS_KEY))
@@ -684,51 +529,6 @@ export class MemoryService {
   /** Strips one fact's images from the audit log (entries stay, marked `erased`); a transaction of its own when none is given. */
   private async eraseFromAuditLog(fact: UserFact, repo?: MemoryTransaction): Promise<void> {
     return this.core.eraseFromAuditLog(fact, repo)
-  }
-
-  /** `/memory archive forget <n>`: permanently erases one archived entry (index over `listArchive()`), including its pre-images in the audit log. */
-  async forgetArchived(index: number): Promise<UserFact | undefined> {
-    return this.core.forgetArchived(index)
-  }
-
-
-  /** Read-only health snapshot (`/doctor`, memory panel). Never touches usage counters or the last-injection record. */
-  async getMemoryStatus(sessionId: string): Promise<MemoryStatus> {
-    return this.core.status(sessionId)
-  }
-
-  /** M3 (D4): `/memory forget digest <id>` or, with no id, every digest. Returns how many were removed. */
-  async forgetDigests(id?: string): Promise<number> {
-    return this.digestWiring.forget(id)
-  }
-
-  /** M3: read-only digest reader over the same store the recall tool uses. */
-  get digests(): DigestStore {
-    return this.digestWiring.store
-  }
-
-  /** Token usage of the most recent digest/flush calls made by this service (cost per session edge). */
-  get digestUsage(): { inputTokens: number; outputTokens: number; costUsd: number } {
-    return this.digestWiring.usage
-  }
-
-  /**
-   * M3 session-edge digest (`/new`, exit). One bounded call, fail-open (the rule is the shared part's): output is judged and
-   * redacted by `admitCandidate` (see episodic-digest.ts) and stored at `episodic:<id>`; it never touches durable facts.
-   * Callers gate on `episodicDigestEnabled()`; never call from inside a turn.
-   */
-  async writeSessionDigest(sessionId: string, transcript: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<SessionDigest | null> {
-    return this.digestWiring.writeSessionDigest(sessionId, transcript, onUsage)
-  }
-
-  /** M3: ends the conversation's digest identity so the next conversation under the same session id gets a new digest. Call after `writeSessionDigest`. */
-  async endDigestConversation(sessionId: string): Promise<void> {
-    return this.digestWiring.endDigestConversation(sessionId)
-  }
-
-  /** M3 pre-compaction flush: called with exactly the messages compaction is about to drop. Candidates go to the pending queue only, never durable. Fail-open: 0 on any failure. */
-  async flushBeforeCompaction(sessionId: string, older: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<number> {
-    return this.digestWiring.flushBeforeCompaction(sessionId, older, onUsage)
   }
 
   /** Judges flush candidates and queues the survivors through the one cross-turn entry point (the rule is the shared part's). */

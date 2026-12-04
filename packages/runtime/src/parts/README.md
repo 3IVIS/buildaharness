@@ -438,7 +438,24 @@ const saved = await persistPausedLoop(out.result, { store, key: (id) => `loop-pe
 - **What it does:** the generic half of a tool-using turn. One iteration asks the model, nudges once on an empty reply, never shows leaked tool-call syntax, runs each proposed call through the gate, records the outcome, folds the result back, and streams the final answer with markup held back. The loop ends with `final`, `needs_approval` (from the app's `stage` port) or `escalated`; when the steps run out one tool-less summary call is made.
 - **Ports:** `llm`, `tools`, `gate(call)` (allow, deny, require_approval; usually the tool gate over the control plane), `execute(call)`, `stage` (calls that pause for approval, and calls a backend already staged), `hooks` (reporting, trace, outcome recording), `callOptions` (model and backend gate hooks, passed straight to the client). Pause storage is `persistPausedLoop` over any `{ set }` store.
 - **Batch research and investigation (`tool-batch.ts`):** one request naming N similar lookups is resolved item by item, each in its own bounded sub-loop. `batchProbeCount` and `projectBatch` probe first and project the rest (a large projection needs confirmation, `batchConfirmationReason`); `trimmedAverage`/`nextItemBudget` calibrate each allowance (`BATCH_*` constants); `deadEndStopRule` and `resolutionFromSubLoop` end and map a sub-loop; `resolveRemainingBatchItems` runs the rest under the turn ceiling; `synthesizeBatchReply` writes one reply and appends the items never attempted; `buildBatchBudgetTrace` measures the turn. `runInvestigation` is a bounded read-only investigation (web search, reminders, a breadth-first workspace read; `INVESTIGATION_WALK_*`).
+- **Wrappers of the flat and batch loops (`tool-loop.ts`, `tool-batch.ts`):** `runFlatToolLoop`/`resumeFlatToolLoop` build (or rebuild after an approval, `resumeLoopMessages`) the conversation, run the iterations under the step ceiling (`remainingIterations`; `recoveryIterationBudget` for the harness-driven loop) and hand the outcome to the app's `persist`. `toolsFromGroups` lists the configured tools in order; `toolOutcomeRecord` shapes one finished call for the control plane. `resolveBatchItemLoop` runs one item in its own sub-loop (item prompt, fresh dead-end window, result as resolution) and `runBatchLoop` is the gated entry: probe, calibrate, confirm or resolve and synthesize.
 - **Not this:** what a tool is (names, running, staging kinds, source quoting) and the pending-state format stay the app's. Held by the differential snapshots in `packages/aielia/src/agent-loop.differential.test.ts`; support is `missing` in all four frameworks.
+
+## Source weighing
+
+`createSourceExcerpts({ rules, excerptChars, make })` says which tool results are sources: the first rule naming the tool gives the key (a path, a query), `from(tool, input, text)` builds the source from the first `excerptChars` of the result and `push(sources, ...)` adds it (nothing for another tool). `createSourceWeigher({ assess, record, turnStore, harnessStore?, render })` is one turn's weigher: the first judged weighing is recorded in the turn's evidence store and in the harness's when it has one, and an answer that did not weigh the sources comes back as the note to answer again with; a weighing that could not be made, or a second one, does nothing. What a source is, which model judges it and the wording stay the app's.
+
+## Batch confirmation
+
+`createBatchConfirmation({ store, prefix?, newId?, format? })` keeps what a batch turn needs while the person decides on a large projection: `save(turn, gate)` stores the request and the probed results under `batch-pending:<id>` and gives the id, `load(id)`, `discard(id)`. Without `format` the state is stored as it is, unversioned (the shape Aielia has always stored); with a `defineFormat` format it is written with its version and read through the upgrade steps (a value that cannot be read completely loads as nothing).
+
+## Loop notes
+
+`createLoopNoteMessages({ review, recovery, steering, investigation })` turns a table of headers (`{ header, layout?: 'bullets' | 'paragraphs' }`) into the four message builders the harness proposer wants; `renderLoopNote(wording, items)` is the one layout rule (header, newline, `- item` lines or items separated by a blank line). The words are the app's.
+
+## Tool step summaries
+
+`createToolStepSummaries({ inProgress, settled?, fallback? })` gives `summarize(tool, input)` and `summarizeSettled(tool, input)` over tables of summarisers by tool name (an unknown tool reads `Calling <tool>`; a tool without a settled entry reads as it did under way). `stripToolServerPrefix(name, prefix?, separator?)` gives the bare name of an `mcp__<server>__<tool>` name.
 
 ## Durable plans
 
@@ -972,6 +989,7 @@ const o = harnessOptionsBuilder<HarnessRunOptions>()
 const options = o.assemble([
   o.set('max_steps', 5),
   o.flag('skipVerification', !verificationOn),                 // key present: true, or undefined
+  ...o.flags([['skipReviewerPass', !reviewerOn], ['retryFailedTask', retryOn]]),   // a table of switches, each as flag(key, on)
   o.gated('contradictionChecker', wired, () => checker),       // built only while wired
   o.group(hasConstraints, () => ({ callerConstraints, onConstraintRevision })),   // keys exist only while on
   o.set('onLayerActivity', forwardLayerActivity((event) => trace(event))),
@@ -994,6 +1012,10 @@ o.assemble([/* ... */, sem.contradictionChecker, sem.semanticChangeReviewer, sem
 - The semantic checks of one harness run by name: one port per check (typed from the harness's own option types) and one gate per check. A check whose gate is off is never read and leaves its key present with `undefined`; the groups (`hypotheses`, `reviewerRevision`, `callerConstraints`, `tokenBudget`) add their keys only while on.
 - The part returns the entries by name, so the app keeps the order of the keys it needs.
 - **Not here:** what a check asks the model, the flags and the plan that decide the gates, the notes. No model call of its own.
+
+## Harness turn signals
+
+`buildTurnSignals({ classification, toTaskRisk, tasks, hasDurablePlan, toolEffects, exercised, untrustedContentInContext })` is the turn's complexity signal: risk (through the app's mapping), task count, durable plan, the tools whose effect is write, execute or unknown (consequential), the tools exercised, the classifier's verdicts and the run state (each finished task an outcome, a failed one a failure). `filterNewContradictions(contradictions, statementById, { seen, record, has })` keeps the conflicts not surfaced before this session and remembers each one kept; the signature is the beliefs' statements (an id with none stands for itself), sorted and joined. `checkpointProgress(checkpoint, { maxSteps, hasPlan, planPosition })` is what a caller sees while a run is going: steps used, the node just run and, with a durable plan, its position and each task's status.
 
 ## Harness turn context
 
@@ -1299,6 +1321,8 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 
 `stageProposedCalls(response, ports)` finds the calls of a model reply that must be staged for approval instead of run. `ports.tools` is the table of staging tools in lookup order (the first one proposed wins and the rest of the reply is not run); each has `configured`, `preflight` (a refusal the model sees), `execute` (a throw is a rejection the model can correct) and `describe` (id, kind, reason; a throw is an error of the turn). `adoptStaged` takes a call a backend staged itself. Returns `{ kind: 'paused', result }`, `{ kind: 'rejected', call, error }` or undefined.
 
+`shellApprovalReason(command, cwd, mayLeaveWorkspace)` words the approval prompt of a shell command (with the extra warning when it may leave its working directory); `unreadWriteRefusal(input, ports)` is the tool error for a write over an existing file the conversation has not read.
+
 ## Tool gate client
 
 `createToolGateClient({ port, connect })` is the tool server's side of the tool-proposal gate (the part of `@buildaharness/runtime/tool-server`). `requestToolGate(tool, input)` asks the parent whether a read-only call may run (`{ decision: 'allow' | 'deny', reason? }`); `reportToolResult(tool, input, text, ok?, notFound?)` tells it what the call returned (capped at 6000 characters); `requestToolExecution(tool, input)` asks it to run a network tool itself (text, undefined when declined or unreachable, throws the parent's error). One persistent connection, newline-delimited JSON, one round trip in flight. It fails open: no port, a connection error, an unparseable answer or silence past the timeout (3 s; 60 s for an execution) resolve to `allow` (`{ handled: false }` for an execution), and the cached connection is dropped. `port` is read at every call; `connect` returns a `net.Socket`-shaped object, so the part holds no Node import.
@@ -1314,6 +1338,14 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 ## Tool server skeleton
 
 `runGatedTool({ requestToolGate, reportToolResult }, tool, input, run)` is the common shape of a read-only tool: ask the gate (a deny returns `Denied: <reason>` as an error), run, report the outcome when `run` returns `report`, and report and return `Error: <message>` when it throws. `run` returns `{ text, isError?, report?: { ok?, notFound? } }`. `toolText`, `toolError` and `errorMessage` build the MCP result shape. `createToolFailureInjector()` is the eval harness's injected failures (`BENCHMARK_TOOL_FAILURE`), inert when unset. The tool table, descriptions and wording stay in the server; the MCP SDK still does the JSON-RPC framing.
+
+## Tool server handlers
+
+`createToolHandlers(ports)` holds the bodies of a tool server's tools: `readFile`, `listDirectory`, `stageWrite`, `stageShell`, `stageEmail`, `fetchUrl`, `webSearch`, `recallMemory`, `createReminder`, `listReminders`; the staging ones return the MCP result shape; the read-only ones return a `GatedOutcome` that the server runs behind `runGatedTool` (the gate stays named at each registration in the server's table, where a structural test pins it). Staging tools only stage (a pending-action record through `ports.stage`), validating the path or address first, so nothing is staged for an out-of-workspace path, and there is no safe subset that skips approval. `fetchUrl` and `webSearch` take the parent's finished answer (`ports.delegate`) when it gives one; otherwise a fetched page is reported to the parent raw and returned to the model through `ports.tagUntrusted`. `recallMemory` is served by the parent or reports unavailable. `createReminder` refuses a fact-shaped text (the host's lexical `textIsFact` / `messageIsFactOnly`) without reporting it. The tool table, descriptions, schemas, file system, sockets and lexical patterns stay in the server.
+
+## Fact memory facade
+
+`FactMemoryFacade` is a class an app's memory class extends: the public methods that only delegate to the shared service, the event and audit wiring and the digests (`recordFacts`, `loadFacts`, `forgetFact`, `undoAudit`, `stageReviewerOps`, `runConsolidation`, the proposal and archive methods, `confirmPendingFact`/`rejectPendingFact` and the category forms, `getMemoryStatus`, `getEvents`, `getAuditLog`, `getDurableFacts`, `getKnownFactKeys`, the digest calls, `lastDroppedCount`, `writeCount`). The app's constructor builds `FactMemoryService`, `FactMemoryWiring` and `FactSessionDigests` from its ports and calls `bindFactMemory({ core, wiring, digests, repo, keys, migrate })` once; before that every method throws `fact memory is not bound`. The app's own types ride as type arguments. The single durable commit point and the audit funnel stay in the app's class.
 
 ## Environment flags
 
@@ -1486,13 +1518,25 @@ if (answerChatCommand(message, commandPorts)) return
 void mountChatApp(mountPorts)
 ```
 
+## Chat turn run
+
+`runChatTurn(ports, message, request)` is what a chat screen does around one model turn: say so (with the Retry fields) when there is no assistant, start the live turn, call the assistant with callbacks that feed the live state and the plan tasks, show what the shared presentation made of the result, refresh the plan views, turn a failure into an error entry that Retry can send again, and at the end release what was held back while it ran (messages sent mid-turn, declined approvals, settings saved mid-turn, the steering queue). The presentation, the error classification and the screen's state are ports.
+
+## Settings save
+
+`saveChatSettings(ports, patch)` is a Save click after the form has prepared its patch: while a turn runs the patch is merged into the queued one and applied the moment the turn ends; otherwise it is stored, read back, resolved, shown, checked for an unusable limit, and the assistant is rebuilt on it. `applyHostAnswer` shows what the desktop host allows and turns a declined shell request off in the settings.
+
+## Chat session actions
+
+`undoLastTurnFlow`, `clearConversationFlow`, `exportTranscriptFlow`, `deleteAllDataFlow`, `openPanelFlow` and `memoryPanelActionFlow` are the header and panel actions of a chat screen around the assistant: undo the last exchange (with a notice that clears itself), end the conversation and reset what the screen derived, export a transcript that has something in it, delete everything the browser keeps after a yes, open a panel as loading and then with data, and run one memory action with its busy flag and reload. `submitChatMessage` is what Send does with the composer's text (a command the screen answers, the setup prompt, a steering message while busy, or a turn) and `declineApprovalFlow` what a declined approval does (resume a staged action, or record the decline now or when the running turn ends). Each does nothing while the assistant is starting.
+
 ## Settings form
 
 `settingsFormReducer` holds the edited copy, the message above Save, the saving flag and the folder picked; `submitSettingsForm` is a Save click (prepare the patch, show the message or send it while saving); `layerGroupViews` turns the layer list into rows; `positiveNumberOrUndefined` and `positiveIntegerOrUndefined` read number fields.
 
 ## Panel views
 
-Rows and labels of the small panels: the memory panel (`MEMORY_MODE_OPTIONS`, `pendingFactRow`, `historyRows`, `digestLine`), the goals panel (`taskSummaryText`, `threadBadge`, `goalsPanelState`), search hits (`roleLabel`, `hitAriaLabel`) and the plan graph export (`planExportMeta`, `isViewerReady`).
+Rows and labels of the small panels: the memory panel (`MEMORY_MODE_OPTIONS`, `pendingFactRow`, `historyRows`, `digestLine`), the goals panel (`taskSummaryText`, `threadBadge`, `goalsPanelState`), search hits (`roleLabel`, `hitAriaLabel`) and the plan graph export (`planExportMeta`, `isViewerReady`). What a panel still decided for itself: `listSelector` (the 1-based number a button passes), `memoryPanelLists` (the optional lists with their defaults), `searchHitView` (a hit as plain text with who, when, accessible name and snippet), `runSearchFlow` (a blank query clears, a failure is reported and passed on) and `goalThreadRow` (badge, visibility and siblings labels).
 
 ## CLI handlers
 
@@ -1540,3 +1584,16 @@ const outcome = await runTextUpdate(before, markdown, { analyze: true }, { recon
 ```ts
 const entries = await runRepoSearch(claimIds, { shouldStop }, { reader, cachedIndex, startIndex, dropIndex, claimsOf, search, record })
 ```
+
+## Turn delivery
+
+`createTurnDelivery(ports)` returns `(result, { sessionId, userMessage, options, writesBefore }) => Promise<result>`: the shared delivery of a finished turn with the reply audit wired over the call. The sources it read join the session record, a forged action record is removed, the reply is logged, the audit may correct it once under a bounded budget (the correction runs under the call's options marked as a correction, `onToken` gets a marker line first, and a correction that throws or does not finish keeps the delivered reply with the notice), next steps are proposed and their usage folded in, the spend is recorded, the post-turn hook runs unless the call resumed something by id, and the turn is closed. `readNextStepContext(ports, sessionId, opts)` is the best-effort bigger picture for the next-step proposers (empty when a read fails). The audit's input, the log wording, the next-step call and the hook are the app's.
+
+```ts
+const deliver = createTurnDelivery({ sourcesRead, forgedRecord, replyLoggedEarly, log, replyLine, auditEnabled, audit, proposerKind, nextSteps, recordSpend, afterDelivered, traceEnd })
+const result = await deliver(turnResult, { sessionId, userMessage, options, writesBefore })
+```
+
+## Harness stage ports
+
+`harnessStageInputs(ports)` (and `runHarnessStageWithPorts`) builds the inputs of the shared harness stage: sources and batch budget a proposer gathered are read back after the run (an empty list means none), result builders get those reads with the usage so far and its sink, the review notice is added only when a note was never drained, and the tool loop stopping for approval goes through `asLoopStop`, `beforeStopResult` and `stopResult`. Generic over the outcome, result, source, budget, usage and stop types.

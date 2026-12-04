@@ -18,9 +18,11 @@ import {
   wrapUntrusted, withInjectionWarning, createToolRegistry, stageProposedCalls,
   stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
   EMPTY_REPLY_NUDGE, type ToolLoopStepPorts, type StageOutcome,
-  batchItemPrompt, deadEndStopRule, resolutionFromSubLoop, batchProbeCount, projectBatch, batchConfirmationReason,
   resolveRemainingBatchItems as resolveRemainingItems, synthesizeBatchReply as synthesizeReply, runInvestigation,
-  buildBatchBudgetTrace, BATCH_PROBE_ITEM_CAP, createFlatProposer, createBatchProposer, tracedToolPolicy,
+  createFlatProposer, createBatchProposer, tracedToolPolicy,
+  toolsFromGroups, startLoopMessages, recoveryIterationBudget, runFlatToolLoop, resumeFlatToolLoop, toolOutcomeRecord,
+  resolveBatchItemLoop, runBatchLoop, createSourceExcerpts, createSourceWeigher, createBatchConfirmation, createLoopNoteMessages,
+  shellApprovalReason as sharedShellApprovalReason, unreadWriteRefusal,
   type GenericBatchItemResolution, type BatchBudgetTrace,
 } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
@@ -41,11 +43,29 @@ import { RECALL_TOOLS, executeRecallTool, recallToolEnabled, type DigestReader }
 
 /** How much of each tool result is kept on its AssistantSource for the answer-claim grounding check. */
 const GROUNDING_EXCERPT_CHARS = 6000
+
+// Which tool results are sources and how each is quoted: Aielia's rules and source shape, the lookup is the shared source_weighing part.
+const sourceExcerpts = createSourceExcerpts<AssistantSource>({
+  rules: [
+    { tools: ['read_file', 'list_directory'], key: (input) => String(input.path) },
+    { tools: ['web_search', 'fetch_url'], key: (input) => String(input.query ?? input.url) },
+  ],
+  excerptChars: GROUNDING_EXCERPT_CHARS,
+  make: (tool, path, excerpt) => ({ tool: tool as AssistantSource['tool'], path, excerpt }),
+})
+
+// The words of the notes put in front of the model; the layout under each header is the shared loop_notes part.
+const noteMessages = createLoopNoteMessages({
+  review: { header: '[a pre-check found the request above may conflict with something the user told you earlier — say so plainly in your answer (flag it, or ask how to proceed) rather than silently going along with it]' },
+  recovery: { header: '[the previous attempt just failed]' },
+  steering: { header: '[the user sent the following while you were working on the request above — apply it to your answer]' },
+  investigation: { header: '[trajectory-supervisor investigation findings — read-only evidence gathered because the run had stalled]', layout: 'paragraphs' },
+})
 import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import { summarizeToolStep, type AssistantToolStep } from './tool-step.js'
 import { REVIEW_NOTE_PREFIX } from './review-checker.js'
 import { optInLayerEnabled, type EscalationPlan } from './layer-policy-wiring.js'
-import { sourceReliabilityEnabled, assessSourceReliability, recordSourceAssessments, renderSourceNote } from './source-reliability.js'
+import { sourceReliabilityEnabled, assessSourceReliability, recordSourceAssessments, renderSourceNote, type SourceAssessment, type SourceWeighing } from './source-reliability.js'
 import { RECOVERY_NOTE_PREFIX } from './recovery-note.js'
 import { HYPOTHESIS_NOTE_PREFIX, hypothesisContextMessage } from './semantic-hypotheses.js'
 import { REVISION_NOTE_PREFIX, revisionContextMessage } from './reviewer-revision.js'
@@ -157,12 +177,7 @@ export interface BatchPendingState {
  * catch.
  */
 function shellApprovalReason(command: string, cwd: string): string {
-  const base = `Proposes running: ${command}\n  (cwd: ${cwd})`
-  if (!commandMayLeaveWorkspace(command)) return base
-  return (
-    `${base}\n  [Warning: this command references a path outside its working directory — unlike file writes, ` +
-    'shell commands are not filesystem-sandboxed once approved; approval is the only gate.]'
-  )
+  return sharedShellApprovalReason(command, cwd, commandMayLeaveWorkspace(command))
 }
 
 /**
@@ -200,14 +215,7 @@ export class AgentLoop {
    * call the turn makes, including across batch items.
    */
   createControlPlaneState(): TurnControlPlaneState {
-    const toolNames = [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ].map((tool) => tool.name)
+    const toolNames = this.configuredTools().map((tool) => tool.name)
     // AUDIT_CONTROL_STATE_TOOL_POLICY (feature-value audit, eval-only): the one read site.
     return createTurnControlPlaneState(toolNames, { pinNormal: !controlStateToolPolicyEnabled() })
   }
@@ -274,7 +282,6 @@ export class AgentLoop {
     // AUDIT_SEMANTIC_SOURCE_RELIABILITY: the single read site. The sources are weighed at most once per
     // turn, and an answer that did not weigh them is revised at most once.
     const weighSources = optInLayerEnabled('source_reliability', sourceReliabilityEnabled(), this.optInPlan)
-    let sourcesWeighed = false
     // The loop of the proposer (iteration budget, shared answer, step instructions, notes, control-state fold, pause) is the
     // shared harness_proposer part; the tool step, the wording of every note, source weighing and the pause error stay here.
     return createFlatProposer<ToolLoopResult>({
@@ -287,36 +294,31 @@ export class AgentLoop {
       ),
       fallback: (result) => this.withFallbackReply(result, undefined, input.onToken),
       notes: {
-        review: { prefix: REVIEW_NOTE_PREFIX, message: (bodies) => `[a pre-check found the request above may conflict with something the user told you earlier — say so plainly in your answer (flag it, or ask how to proceed) rather than silently going along with it]\n${bodies.map((n) => `- ${n}`).join('\n')}` },
-        recovery: { prefix: RECOVERY_NOTE_PREFIX, message: (bodies) => `[the previous attempt just failed]\n${bodies.map((n) => `- ${n}`).join('\n')}` },
+        review: { prefix: REVIEW_NOTE_PREFIX, message: noteMessages.review },
+        recovery: { prefix: RECOVERY_NOTE_PREFIX, message: noteMessages.recovery },
         hypothesis: { prefix: HYPOTHESIS_NOTE_PREFIX, message: hypothesisContextMessage },
         revision: { prefix: REVISION_NOTE_PREFIX, message: revisionContextMessage },
-        steering: (notes) => `[the user sent the following while you were working on the request above — apply it to your answer]\n${notes.map((n) => `- ${n}`).join('\n')}`,
-        investigation: (findings) => `[trajectory-supervisor investigation findings — read-only evidence gathered because the run had stalled]\n${findings.join('\n\n')}`,
+        steering: noteMessages.steering,
+        investigation: noteMessages.investigation,
       },
       takeSteeringNotes: input.takeSteeringNotes,
       stepInstruction: input.stepInstruction,
       shareAnswer: input.shareAnswer,
+      // Under claude-cli the tool loop runs inside the subprocess, so no source note can be spliced in before the answer exists; the
+      // sources are weighed after it instead (once per turn), and an answer that leaned on a less reliable one is asked for again once
+      // with the assessment in front of the model. Both evidence stores carry the judgment: the harness's (what answerClaim reads) and
+      // this turn's own (what the tool-control plane reasons over). The once-per-turn gate and the recording are the shared source_weighing part.
       weighAnswer: weighSources
-        ? async (content, toolCtx) => {
-            if (sourcesWeighed) return undefined
-            // Under claude-cli the tool loop runs inside the subprocess, so no source note can be spliced in
-            // before the answer exists; the sources are weighed after it instead, and an answer that leaned on a
-            // less reliable one is asked for again once with the assessment in front of the model.
-            const weighing = await assessSourceReliability(
+        ? createSourceWeigher<SourceAssessment, SourceWeighing, ToolExecutorContext>({
+            assess: (content) => assessSourceReliability(
               { question: input.userMessage, sources: input.sources, reply: content },
               this.llmClient, this.model(), input.onUsage,
-            )
-            if (!weighing) return undefined
-            sourcesWeighed = true
-            // Both evidence stores carry the judgment: the harness's (what answerClaim reads) and this
-            // turn's own (what the tool-control plane reasons over).
-            if (weighing.assessments.length > 0) {
-              recordSourceAssessments(controlPlaneState.evidenceStore, weighing.assessments)
-              if (typeof toolCtx.evidenceStore?.addObservation === 'function') recordSourceAssessments(toolCtx.evidenceStore, weighing.assessments)
-            }
-            return weighing.weighed ? undefined : renderSourceNote(weighing)
-          }
+            ),
+            record: (store, assessments) => recordSourceAssessments(store as Parameters<typeof recordSourceAssessments>[0], assessments),
+            turnStore: controlPlaneState.evidenceStore,
+            harnessStore: (toolCtx: ToolExecutorContext) => (typeof toolCtx.evidenceStore?.addObservation === 'function' ? toolCtx.evidenceStore : undefined),
+            render: renderSourceNote,
+          })
         : undefined,
       // Same persistence the flat loop does (see persistPausedLoop).
       persistPause: (result, iteration) => this.persistPausedLoop(result, {
@@ -351,19 +353,8 @@ export class AgentLoop {
     stepInstruction?: (taskId: string) => string | undefined,
     shareAnswer?: () => boolean,
   ): { proposer: (toolCtx: ToolExecutorContext) => Promise<unknown>; sources: AssistantSource[] } {
-    const tools = [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ]
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...transcript,
-      { role: 'user', content: userMessage },
-    ]
+    const tools = this.configuredTools()
+    const messages = startLoopMessages(systemPrompt, transcript, userMessage)
     const sources: AssistantSource[] = []
     const proposer = this.createHarnessProposer({
       messages, tools, sessionId, userMessage,
@@ -380,7 +371,7 @@ export class AgentLoop {
       // threshold and silently preempted it before it ever ran. A fixed, small reservation
       // stays out of that mechanism's way for any maxSteps large enough for it to matter, at
       // the cost of a genuinely small maxSteps (e.g. 6) leaving little room for either.
-      maxIterations: Math.max(3, this.maxSteps - RECOVERY_HEADROOM),
+      maxIterations: recoveryIterationBudget(this.maxSteps, RECOVERY_HEADROOM),
       sources, onToken, onToolStep, onUsage, riskHint, takeSteeringNotes, stepInstruction, shareAnswer,
     })
     return { proposer, sources }
@@ -440,12 +431,7 @@ export class AgentLoop {
       resolveItem: (item, budget, allItems) => this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
       resolveRemaining: (probed, remaining) => this.resolveRemainingBatchItems(probed, remaining, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
       synthesize: (resolutions, notAttempted) => this.synthesizeBatchReply(userMessage, systemPrompt, resolutions, notAttempted, onToken, onUsage),
-      storeConfirmation: async ({ probedResults, remainingItems, projectedTotal }) => {
-        const pendingActionId = crypto.randomUUID()
-        const pendingState: BatchPendingState = { userMessage, systemPrompt, sessionId, probedResults, remainingItems, projectedTotal }
-        await this.memory.set(`batch-pending:${pendingActionId}`, pendingState)
-        return pendingActionId
-      },
+      storeConfirmation: (gate) => this.batchConfirmation().save({ userMessage, systemPrompt, sessionId }, gate),
       confirmationError: ({ reason, pendingActionId }) => new OneLoopPause({ kind: 'needs_approval', reason, pendingActionId, pendingActionKind: 'batch' }),
     })
   }
@@ -488,14 +474,13 @@ export class AgentLoop {
     riskHint: TurnIntentClassification['riskLevel'] = 'LOW',
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<ToolLoopResult> {
-    const tools = this.flatLoopTools()
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...transcript,
-      { role: 'user', content: userMessage },
-    ]
-    const { result, iterationsUsed, sources } = await this.runToolIterations(messages, this.maxSteps, tools, sessionId, userMessage, onToken, onToolStep, onUsage, undefined, riskHint, controlPlaneState)
-    return this.persistPausedLoop(result, { sessionId, userMessage, riskHint, messages, sources, iterationsUsed })
+    const tools = this.configuredTools()
+    // The shape (build the conversation, iterate, keep a pause) is the shared tool_loop part.
+    return runFlatToolLoop<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>, ToolLoopResult>({
+      systemPrompt, transcript, userMessage, maxSteps: this.maxSteps,
+      iterate: (messages, maxIterations) => this.runToolIterations(messages, maxIterations, tools, sessionId, userMessage, onToken, onToolStep, onUsage, undefined, riskHint, controlPlaneState),
+      persist: ({ result, messages, sources, iterationsUsed }) => this.persistPausedLoop(result as ToolLoopResult, { sessionId, userMessage, riskHint, messages, sources, iterationsUsed }),
+    })
   }
 
   /** Replaces an empty final answer (the model returned nothing twice) with fallbackFinalReply, shown through onToken like any answer. */
@@ -503,15 +488,16 @@ export class AgentLoop {
     return withSharedFallbackReply(result, actions, onToken)
   }
 
-  private flatLoopTools(): ToolDefinition[] {
-    return [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ]
+  /** The tools offered to the model: each group of tools when its context is configured (reminders always), the recall tool when enabled. */
+  private configuredTools(): ToolDefinition[] {
+    return toolsFromGroups<ToolDefinition>([
+      [!!this.fileTools, FILE_TOOLS],
+      [!!this.webTools, WEB_TOOLS],
+      [!!this.shellTools, SHELL_TOOLS],
+      [!!this.actionTools, ACTION_TOOLS],
+      [true, REMINDER_TOOLS],
+      [true, this.recallTools()],
+    ])
   }
 
   /**
@@ -555,19 +541,15 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     actions: string[] | undefined = state.actions,
   ): Promise<ToolLoopResult> {
-    const messages: ChatMessage[] = [
-      ...state.messages,
-      { role: 'assistant', content: state.assistantContent, toolCalls: [state.toolCall] },
-      { role: 'tool', content: toolResultText, toolCallId: state.toolCall.id },
-    ]
-    const remaining = Math.max(1, this.maxSteps - state.iterationsUsed)
-    const { result, iterationsUsed, sources } = await this.runToolIterations(
-      messages, remaining, this.flatLoopTools(), state.sessionId, state.userMessage, onToken, onToolStep, onUsage,
-      undefined, state.riskHint, this.createControlPlaneState(), state.sources, true, actions,
-    )
-    return this.persistPausedLoop(result, {
-      sessionId: state.sessionId, userMessage: state.userMessage, riskHint: state.riskHint,
-      messages, sources, iterationsUsed: state.iterationsUsed + iterationsUsed, actions,
+    return resumeFlatToolLoop<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>, ToolLoopResult>({
+      state, toolResultText, maxSteps: this.maxSteps,
+      iterate: (messages, remaining) => this.runToolIterations(
+        messages, remaining, this.configuredTools(), state.sessionId, state.userMessage, onToken, onToolStep, onUsage,
+        undefined, state.riskHint, this.createControlPlaneState(), state.sources, true, actions,
+      ),
+      persist: ({ result, messages, sources, iterationsUsed }) => this.persistPausedLoop(result as ToolLoopResult, {
+        sessionId: state.sessionId, userMessage: state.userMessage, riskHint: state.riskHint, messages, sources, iterationsUsed, actions,
+      }),
     })
   }
 
@@ -647,19 +629,14 @@ export class AgentLoop {
    * read the file. A write is a full replacement, so it has to be based on what the file really holds.
    */
   private async unreadExistingFile(sessionId: string, input: Record<string, unknown>, turnSources: AssistantSource[]): Promise<string | undefined> {
-    if (!this.fileTools || typeof input.path !== 'string') return undefined
-    let existing: string | undefined
-    try {
-      existing = await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, input.path)
-    } catch {
-      return undefined // an out-of-workspace path is rejected by the executor with its own message
-    }
-    if (existing === undefined) return undefined
-    const root = this.fileTools.workspaceRoot
-    const relative = workspaceRelative(root, input.path)
-    if (turnSources.some((src) => src.tool === 'read_file' && workspaceRelative(root, src.path) === relative)) return undefined
-    if (this.sessionKnowsFile?.(sessionId, relative)) return undefined
-    return `"${input.path}" already exists and has not been read in this conversation, so a write would replace it with contents you have not seen. Read it with read_file first, then write the full updated content.`
+    const fileTools = this.fileTools
+    if (!fileTools) return undefined
+    return unreadWriteRefusal(input, {
+      exists: async (path) => (await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, path)) !== undefined,
+      relative: (path) => workspaceRelative(fileTools.workspaceRoot, path),
+      readThisTurn: (relative) => turnSources.some((src) => src.tool === 'read_file' && workspaceRelative(fileTools.workspaceRoot, src.path) === relative),
+      knownToSession: (relative) => this.sessionKnowsFile?.(sessionId, relative) === true,
+    })
   }
 
   private async runToolIterationStep(
@@ -756,7 +733,7 @@ export class AgentLoop {
           }
           if (!this.webTools || (tool !== 'fetch_url' && tool !== 'web_search')) return undefined
           const text = await this.executeToolCall(tool, input, userMessage, onUsage)
-          sources.push({ tool, path: String(input.query ?? input.url), excerpt: text.slice(0, GROUNDING_EXCERPT_CHARS) })
+          sourceExcerpts.push(sources, tool, input, text)
           return text
         },
         onToolResult: (tool, input, resultText, ok, notFound) => {
@@ -764,20 +741,10 @@ export class AgentLoop {
           // it makes itself — before this, a claude-cli turn's failures never reached the state checkToolPolicy reads,
           // so the gate evaluated every call against a state that could not change (14 ALLOWs after 13 failed reads).
           if (controlPlaneState) {
-            recordToolOutcome(controlPlaneState, {
-              toolName: tool,
-              // a missing file is the tool working and answering "no" — see ToolOutcome.negative
-              ok: ok || notFound === true,
-              negative: notFound === true,
-              callKey: `${tool}:${JSON.stringify(input)}`,
-              summary: notFound ? `${tool} found nothing: ${resultText.slice(0, 200)}` : ok ? `${tool} succeeded` : `${tool} failed: ${resultText.slice(0, 200)}`,
-            })
+            // a missing file is the tool working and answering "no" — see ToolOutcome.negative
+            recordToolOutcome(controlPlaneState, toolOutcomeRecord({ name: tool, input }, { ok: ok || notFound === true, negative: notFound === true, text: resultText }))
           }
-          if (tool === 'read_file' || tool === 'list_directory') {
-            sources.push({ tool, path: String(input.path), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          } else if (tool === 'web_search' || tool === 'fetch_url') {
-            sources.push({ tool, path: String(input.query ?? input.url), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          }
+          sourceExcerpts.push(sources, tool, input, resultText)
         },
       },
       isDeclared: isDeclaredTool,
@@ -810,11 +777,7 @@ export class AgentLoop {
           // Only a call that actually succeeded grounds the reply in something
           // real — a rejected path/URL or tool error is reported to the
           // model but isn't a source.
-          if (call.name === 'read_file' || call.name === 'list_directory') {
-            sources.push({ tool: call.name, path: String(call.input.path), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          } else if (call.name === 'web_search' || call.name === 'fetch_url') {
-            sources.push({ tool: call.name, path: String(call.input.query ?? call.input.url), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          }
+          sourceExcerpts.push(sources, call.name, call.input, resultText)
         },
         failed: (call, err, resultText) => {
           // Also logged here (not just fed to the model) — this catch otherwise leaves the
@@ -830,13 +793,7 @@ export class AgentLoop {
         // full resultText (which can be large or come from untrusted web content).
         outcome: ({ call, ok, negative, text }) => {
           if (!controlPlaneState) return
-          recordToolOutcome(controlPlaneState, {
-            toolName: call.name,
-            ok,
-            negative,
-            callKey: `${call.name}:${JSON.stringify(call.input)}`,
-            summary: negative ? `${call.name} found nothing: ${text.slice(0, 200)}` : ok ? `${call.name} succeeded` : `${call.name} failed: ${text.slice(0, 200)}`,
-          })
+          recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
         },
       },
     }
@@ -931,30 +888,18 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<BatchItemResolution> {
-    const tools = [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ]
-    const itemPrompt = batchItemPrompt(item, batchItems.length)
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: itemPrompt },
-    ]
-
-    const trackYield = deadEndStopRule(
-      (toolName) => toolName === 'web_search' || toolName === 'fetch_url',
-      (toolName, resultText) => classifyToolYield(toolName as 'web_search' | 'fetch_url', resultText) === 'dead_end',
-    )
-
-    const { result, iterationsUsed, deadEndStopped } = await this.runToolIterations(
-      messages, budget, tools, sessionId, itemPrompt, undefined, onToolStep, onUsage, trackYield, undefined, controlPlaneState,
-    )
-
-    return resolutionFromSubLoop<AssistantSource>(item, { result, iterationsUsed, deadEndStopped })
+    const tools = this.configuredTools()
+    // The item prompt, the fresh dead-end window and the mapping of the sub-loop's result are the shared tool_batch part.
+    return resolveBatchItemLoop<AssistantSource>({
+      item, budget, allItems: batchItems, systemPrompt,
+      deadEnd: {
+        isTracked: (toolName) => toolName === 'web_search' || toolName === 'fetch_url',
+        isDeadEnd: (toolName, resultText) => classifyToolYield(toolName as 'web_search' | 'fetch_url', resultText) === 'dead_end',
+      },
+      run: (messages, itemBudget, itemPrompt, trackYield) => this.runToolIterations(
+        messages, itemBudget, tools, sessionId, itemPrompt, undefined, onToolStep, onUsage, trackYield, undefined, controlPlaneState,
+      ),
+    })
   }
 
   /**
@@ -1024,56 +969,20 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<ToolLoopResult> {
-    // Probe phase: N==3 probes just item[0] so at least one item stays unprobed even for the
-    // smallest qualifying batch; larger batches probe the first two.
-    const probeCount = batchProbeCount(items.length)
-    const probeItems = items.slice(0, probeCount)
-    const remainingItems = items.slice(probeCount)
+    // Probe, calibrate, confirmation gate (a large projection pauses instead of silently spending it; the probed results are stored, not
+    // discarded), remaining items, synthesis: the shared tool_batch part. The stored confirmation is the shared batch_confirmation part.
+    return runBatchLoop<AssistantSource, BatchItemResolution>({
+      items,
+      resolveItem: (item, budget, allItems) => this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
+      resolveRemaining: (probed, remaining) => this.resolveRemainingBatchItems(probed, remaining, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
+      synthesize: (resolutions, notAttempted) => this.synthesizeBatchReply(userMessage, systemPrompt, resolutions, notAttempted, onToken, onUsage),
+      storeConfirmation: (gate) => this.batchConfirmation().save({ userMessage, systemPrompt, sessionId }, gate),
+    })
+  }
 
-    const probeResolutions: BatchItemResolution[] = []
-    for (const item of probeItems) {
-      probeResolutions.push(await this.resolveBatchItem(item, BATCH_PROBE_ITEM_CAP, items, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState))
-    }
-
-    // Calibrate.
-    const { projectedTotal, needsConfirmation } = projectBatch(probeResolutions, remainingItems.length)
-
-    // Confirmation gate: a large projection pauses instead of silently spending it, reusing the
-    // same needs_approval shape risk-classifier.ts's bulk-reminder gate already established.
-    // Probed results are persisted (not discarded) so approving resumes without re-probing, and
-    // declining still returns them as real findings.
-    if (needsConfirmation) {
-      const pendingActionId = crypto.randomUUID()
-      const pendingState: BatchPendingState = {
-        userMessage,
-        systemPrompt,
-        sessionId,
-        probedResults: probeResolutions,
-        remainingItems,
-        projectedTotal,
-      }
-      await this.memory.set(`batch-pending:${pendingActionId}`, pendingState)
-      return {
-        kind: 'needs_approval',
-        reason: batchConfirmationReason(projectedTotal, remainingItems.length),
-        pendingActionId,
-        pendingActionKind: 'batch',
-      }
-    }
-
-    // Remaining items.
-    const { resolutions, notAttempted } = await this.resolveRemainingBatchItems(
-      probeResolutions,
-      remainingItems,
-      systemPrompt,
-      sessionId,
-      onToolStep,
-      onUsage,
-      controlPlaneState,
-    )
-    const content = await this.synthesizeBatchReply(userMessage, systemPrompt, resolutions, notAttempted, onToken, onUsage)
-    const sources = resolutions.flatMap((r) => r.sources)
-    return { kind: 'final', content, sources, batchBudget: buildBatchBudgetTrace(items.length, projectedTotal, resolutions) }
+  /** Where the probed results wait while the person decides on a large batch (`batch-pending:<id>`, read by ActionApprovalService). */
+  private batchConfirmation() {
+    return createBatchConfirmation<BatchItemResolution>({ store: this.memory })
   }
 
   /**

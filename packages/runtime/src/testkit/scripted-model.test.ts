@@ -23,6 +23,15 @@ describe('scriptedModel', () => {
     expect(await model.callChatSync(ask('s', 'u'))).toBe('after')
   })
 
+  it('gives a replies entry that names a prompt only to a call that asks it, whatever the order', async () => {
+    const model = scriptedModel([
+      { when: { system: 'judge' }, replies: [{ when: { user: 'B' }, reply: 'for B' }, { when: { user: 'A' }, reply: 'for A' }, { when: { user: 'A' }, reply: 'for A again' }, 'anything'] },
+    ])
+    const answers = await Promise.all([model.callChatSync(ask('judge', 'A')), model.callChatSync(ask('judge', 'B')), model.callChatSync(ask('judge', 'A')), model.callChatSync(ask('judge', 'C'))])
+    expect(answers).toEqual(['for A', 'for B', 'for A again', 'anything'])
+    await expect(model.callChatSync(ask('judge', 'B'))).rejects.toThrow('no reply')
+  })
+
   it('keeps a call it cannot answer, even when the caller swallows the failure', async () => {
     const model = scriptedModel([{ when: { user: 'x' }, reply: 'ok' }])
     await model.callChatSync(ask('s', 'y')).catch(() => {})

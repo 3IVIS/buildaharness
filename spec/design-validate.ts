@@ -1123,6 +1123,28 @@ class Checker {
       }
       if (j.own_untrusted_notice && !j.system.includes('untrusted_external_content')) this.bad(`${at}.own_untrusted_notice`, 'the system text does not mention <untrusted_external_content>, so nothing would tell the model what the tags mean')
       if (j.chunk_before_render && !this.mailboxOf(j.source.port)) this.bad(`${at}.chunk_before_render`, 'is for a judgement over a mailbox port')
+      if (j.thread_view && !this.mailboxOf(j.source.port)) this.bad(`${at}.thread_view`, 'is for a judgement over a mailbox port')
+      if (j.junk) {
+        if (!this.mailboxOf(j.source.port)) this.bad(`${at}.junk`, 'is for a judgement over a mailbox port')
+        if (j.list_key !== 'junk') this.bad(`${at}.list_key`, 'a junk judgement is answered as {"junk": [...]}: the list key must be "junk"')
+        const want = ['threadId', 'verdict', 'reason']
+        for (const k of want) if (!props[k]) this.bad(`${at}.entry.properties`, `a junk judgement needs "${k}" in the entry`)
+        const verdict = props.verdict
+        if (verdict && (verdict.type !== 'string' || ![...(('enum' in verdict && verdict.enum) || [])].every((v) => ['likely_spam', 'not_spam', 'unsure'].includes(String(v))) || !('enum' in verdict && verdict.enum))) this.bad(`${at}.entry.properties.verdict`, 'must be a string enum of likely_spam, not_spam, unsure')
+        for (const k of ['basis', 'userOverridden', 'judgedAt']) if (!j.record_fields?.[k]) this.bad(`${at}.record_fields.${k}`, `a junk judgement keeps "${k}" in its record`)
+        if (!j.pin || j.pin.field !== 'userOverridden' || j.pin.equals !== true) this.bad(`${at}.pin`, 'must be {field: "userOverridden", equals: true}: a verdict set by hand is never changed')
+        for (const [key, ref] of [['profiles', j.junk.profiles], ['reply_guard', j.junk.reply_guard]] as const) {
+          if (!ref) continue
+          const other = Object.values(this.d.judgements ?? {}).find((x) => x.records === ref.records)
+          if (!other) this.bad(`${at}.junk.${key}.records`, `"${ref.records}" is not the records of a judgement`)
+          else if (other === j) this.bad(`${at}.junk.${key}.records`, 'cannot be this judgement\'s own records')
+          else {
+            const need = key === 'profiles' ? ['kind', 'reason'] : ['needsReply']
+            for (const k of need) if (!other.entry.properties[k]) this.bad(`${at}.junk.${key}.records`, `the judgement of "${ref.records}" has no "${k}" in its entry`)
+            if (key === 'reply_guard' && other.entry.properties.needsReply && other.entry.properties.needsReply.type !== 'boolean') this.bad(`${at}.junk.${key}.records`, '"needsReply" must be a boolean')
+          }
+        }
+      }
       const fields = j.record_fields ?? {}
       for (const key of Object.keys(fields)) if (props[key]) this.bad(`${at}.record_fields.${key}`, 'is also a property of the entry: a record field is not in the answer')
       for (const [key, form] of Object.entries(j.normalise ?? {})) {
@@ -1727,7 +1749,7 @@ class Checker {
       if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
     }
     for (const [name, j] of Object.entries(this.d.judgements ?? {})) {
-      for (const key of ['own_untrusted_notice', 'chunk_before_render', 'record_fields', 'normalise', 'pin'] as const) if (j[key] !== undefined) this.bad(`judgements.${name}.${key}`, 'exports do not carry this: it is for the generated project')
+      for (const key of ['own_untrusted_notice', 'chunk_before_render', 'thread_view', 'junk', 'record_fields', 'normalise', 'pin'] as const) if (j[key] !== undefined) this.bad(`judgements.${name}.${key}`, 'exports do not carry this: it is for the generated project')
       for (const [k, p] of Object.entries(j.entry.properties)) if (p.type === 'object') this.bad(`judgements.${name}.entry.properties.${k}`, 'exports do not carry a nested object in an answer: use scalars and lists')
     }
     if (this.d.model?.cap === 'optional') this.bad('model.cap', 'exports always carry their spending cap setting: an optional cap is for the generated project')

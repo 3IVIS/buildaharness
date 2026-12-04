@@ -23,6 +23,27 @@ export function envOf(d: AppDesign, setting: string): string {
   return d.settings[setting]?.env ?? `${d.identity.envPrefix}_${upperSnake(setting)}`
 }
 
+/**
+ * Refusals for design keys that only the generated project carries, found on the design as written so each names its own path
+ * (the section-level refusal says only `tools` or `turn`). `identity.homepage` and `identity.legacy` are not refused: they
+ * describe the project, and an export ignores them.
+ */
+export function refusedKeys(raw: unknown): Issue[] {
+  const issues: Issue[] = []
+  const d = (raw ?? {}) as { tools?: Record<string, { folder?: unknown } | null>; turn?: Record<string, { guard?: { history?: { action_record?: { notice?: unknown } } } } | null> }
+  for (const [name, tool] of Object.entries(d.tools ?? {})) {
+    if (tool && typeof tool === 'object' && tool.folder !== undefined) {
+      issues.push({ path: `tools.${name}.folder`, message: 'a tool that lists or reads the files of a folder setting is written by the generator for its own project; exports do not carry it. Remove the tool to export, or use the generated project' })
+    }
+  }
+  for (const [name, turn] of Object.entries(d.turn ?? {})) {
+    if (turn && typeof turn === 'object' && turn.guard?.history?.action_record?.notice !== undefined) {
+      issues.push({ path: `turn.${name}.guard.history.action_record.notice`, message: 'cleaning the reply that is shown to the person is done by the generated chat; exports do not carry it. Remove `notice` to export, or use the generated project' })
+    }
+  }
+  return issues
+}
+
 /** Reads the design into the data the steps are configured with. Problems that only exports have are in `issues`. */
 export function planSteps(d: AppDesign): StepsPlan {
   const issues: Issue[] = []

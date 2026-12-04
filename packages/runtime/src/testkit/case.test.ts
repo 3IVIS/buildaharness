@@ -101,6 +101,18 @@ describe('app cases', () => {
     expect(parseCase({ ...base, expect: { toolResults: ['x'] } }).expect.toolResults).toEqual(['x'])
   })
 
+  it('reads a replies entry that names a prompt, and refuses one with unknown keys', async () => {
+    const c = parseCase({
+      ...base,
+      files: { 'a.txt': 'pay' },
+      model: [{ when: { system: 'review' }, replies: [{ when: { user: 'other.txt' }, reply: { fail: 'wrong entry' } }, { when: { user: 'a.txt' }, reply: { json: { judged: [{ id: 'a.txt', needsAction: true }] } } }] }],
+      steps: [{ run: 'review' }],
+      expect: { records: { 'a.txt': { needsAction: true } } },
+    })
+    assertCase(c, await runCase(c, app))
+    expect(() => parseCase({ ...base, model: [{ replies: [{ when: { user: 'a', tool: 'x' }, reply: 'r' }] }] })).toThrow('model.0')
+  })
+
   it('refuses unknown keys and paths that leave the folder', () => {
     expect(() => parseCase({ ...base, expects: {} })).toThrow('case:')
     expect(() => parseCase({ ...base, files: { '../x': '' } })).toThrow('files')

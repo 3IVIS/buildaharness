@@ -73,3 +73,38 @@ export async function stageProposedCalls<P extends PausedResult>(
   }
   return undefined
 }
+
+/** The approval prompt for a proposed shell command; a command that names a path outside its working directory carries the extra warning (approval is its only gate then). */
+export function shellApprovalReason(command: string, cwd: string, mayLeaveWorkspace: boolean): string {
+  const base = `Proposes running: ${command}\n  (cwd: ${cwd})`
+  if (!mayLeaveWorkspace) return base
+  return (
+    `${base}\n  [Warning: this command references a path outside its working directory — unlike file writes, ` +
+    'shell commands are not filesystem-sandboxed once approved; approval is the only gate.]'
+  )
+}
+
+/**
+ * The tool error for a write over an existing file that this conversation has not read, or undefined when the write may go ahead (a
+ * new file, or one read or written already). A write is a full replacement, so it has to be based on what the file really holds.
+ */
+export async function unreadWriteRefusal(input: Record<string, unknown>, ports: {
+  /** Whether the file exists; may throw for a path the executor rejects with its own message (then there is no refusal here). */
+  exists(path: string): Promise<boolean>
+  /** The path as the reads are recorded (relative to the workspace). */
+  relative(path: string): string
+  /** Whether a read of this file happened earlier this turn. */
+  readThisTurn(relativePath: string): boolean
+  /** Whether the session has read or written it before. */
+  knownToSession(relativePath: string): boolean
+}): Promise<string | undefined> {
+  if (typeof input.path !== 'string') return undefined
+  try {
+    if (!(await ports.exists(input.path))) return undefined
+  } catch {
+    return undefined
+  }
+  const relative = ports.relative(input.path)
+  if (ports.readThisTurn(relative) || ports.knownToSession(relative)) return undefined
+  return `"${input.path}" already exists and has not been read in this conversation, so a write would replace it with contents you have not seen. Read it with read_file first, then write the full updated content.`
+}

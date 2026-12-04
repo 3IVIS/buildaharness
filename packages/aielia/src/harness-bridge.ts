@@ -5,8 +5,6 @@ import {
   type Task,
   type CheckpointStore,
   type TurnSignals,
-  deriveConsequentialTools,
-  computeRunState,
   type LayerActivityEvent,
   type HarnessCheckpoint,
   type FailureModeEntry,
@@ -22,7 +20,7 @@ import {
   type UpdateChannel,
 } from '@buildaharness/harness'
 import { decideSupervisorDirective } from './supervisor-decider.js'
-import { flagDefaultOn, flagDefaultOff, semanticCheckEntries, createPlanPacing, resolveTurnPlans, createFactSeeder, reviewFactStatements, createTurnTelemetry, createLayerUse, createTaskNotes, type TurnTelemetry, runHarnessTurn, discardPausedHarnessRun, harnessOptionsBuilder, forwardLayerActivity, layerLine } from '@buildaharness/runtime'
+import { flagDefaultOn, flagDefaultOff, semanticCheckEntries, createPlanPacing, resolveTurnPlans, createFactSeeder, reviewFactStatements, createTurnTelemetry, createLayerUse, createTaskNotes, buildTurnSignals, filterNewContradictions, checkpointProgress, type TurnTelemetry, runHarnessTurn, discardPausedHarnessRun, harnessOptionsBuilder, forwardLayerActivity, layerLine } from '@buildaharness/runtime'
 import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
 import { DEFAULT_ONE_LOOP_MODE, type OneLoopMode } from './one-loop-flag.js'
 import { tierForFact, isKnowledgeTier, factReliability, type UserFact } from './fact-extraction.js'
@@ -264,22 +262,15 @@ export class HarnessBridge {
     // tools actually exercised (write_file/run_shell_command never reach a harness run — a pending
     // approval always returns needs_approval/is auto-applied first) and so made "consequential" a
     // misnomer. What was exercised still drives the evidence-escalation gate, via `exercisedTools`.
-    const complexitySignal: TurnSignals = {
-      riskLevel: toTaskRiskLevel(classification.riskLevel),
-      taskCount: initialTasks.length,
+    const complexitySignal: TurnSignals = buildTurnSignals({
+      classification,
+      toTaskRisk: toTaskRiskLevel,
+      tasks: initialTasks,
       hasDurablePlan: activePlan !== null,
-      consequentialTools: deriveConsequentialTools(Object.keys(TOOL_EFFECT_CLASS), TOOL_EFFECT_CLASS),
-      exercisedTools: new Set(sources?.map(s => s.tool) ?? []),
-      needsGrounding: classification.needsGrounding,
-      ambiguity: classification.ambiguity,
-      userPosture: classification.userPosture,
-      pushbackOnPriorTurn: classification.pushbackOnPriorTurn,
-      statesConstraint: classification.statesConstraint,
-      runState: computeRunState({
-        outcomes: initialTasks.filter(t => t.status === 'COMPLETE' || t.status === 'FAILED').map(t => t.status === 'FAILED'),
-        untrustedContentInContext: (sources?.length ?? 0) > 0,
-      }),
-    }
+      toolEffects: TOOL_EFFECT_CLASS,
+      exercised: sources?.map((s) => s.tool) ?? [],
+      untrustedContentInContext: (sources?.length ?? 0) > 0,
+    })
 
     // AL8a: one policy per turn; the semantic escalation hooks below are gated through it.
     const escalationSignals = { ...complexitySignal, isTrivial: classification.isTrivial }
@@ -350,15 +341,11 @@ export class HarnessBridge {
         contradiction: async (newBeliefs: BeliefCandidate[], existingBeliefs: BeliefCandidate[]) => {
           const { contradictions } = await checkForContradictions(newBeliefs, existingBeliefs, this.llmClient, this.model(), usageFor('semantic_contradiction'))
           const statementById = new Map([...newBeliefs, ...existingBeliefs].map((b) => [b.id, b.statement]))
-          const seen = await this.assistantSession.getNotifiedContradictions(sessionId)
-          const filtered: typeof contradictions = []
-          for (const c of contradictions) {
-            const signature = [...c.beliefIds].map((id) => statementById.get(id) ?? id).sort().join(' ')
-            if (seen.has(signature)) continue
-            await this.assistantSession.recordNotifiedContradiction(sessionId, seen, signature)
-            filtered.push(c)
-          }
-          return filtered
+          return filterNewContradictions(contradictions, statementById, {
+            seen: () => this.assistantSession.getNotifiedContradictions(sessionId),
+            record: (seen, signature) => this.assistantSession.recordNotifiedContradiction(sessionId, seen, signature),
+            has: (seen, signature) => seen.has(signature),
+          })
         },
         changeReview: (input: { changeDescription: string; highConfidenceBeliefs: BeliefCandidate[]; hypothesisPredictions: string[] }) =>
           checkSemanticReviewConflict(input.changeDescription, input.highConfidenceBeliefs, input.hypothesisPredictions, this.llmClient, this.model(), usageFor('change_review')),
@@ -424,20 +411,19 @@ export class HarnessBridge {
         // kind a "Why?" panel can key off of — and also collect it into
         // AssistantTrace.layerActivity for a caller that never wires onTrace.
         o.set('onLayerActivity', forwardLayerActivity<LayerTraceEvent>((e) => this.onTrace?.(e))),
-        // AUDIT_VERIFICATION (feature-value audit, Phase C5, eval-only) → skip verify() entirely.
-        // Default ON — unchanged shipped behaviour; skipVerification stays undefined.
-        o.flag('skipVerification', !verificationEnabled()),
-        // AUDIT_REVIEWER_PASS (feature-value audit, Phase C6, eval-only) → skip reviewerPass()
-        // (and any reviewer_pass_2 re-run) entirely, including its C1/C2 sub-mechanisms. Default
-        // ON — unchanged shipped behaviour; skipReviewerPass stays undefined.
-        o.flag('skipReviewerPass', !reviewerPassEnabled()),
-        // AUDIT_CONTROL_STATE_GATE (feature-value audit, control_state, eval-only) → the harness's
-        // own ControlState stays ALLOW/NORMAL (no gate BLOCK/ESCALATE). Default ON — unchanged.
-        o.flag('skipControlState', !controlStateGateEnabled()),
-        // AUDIT_EXPERIENCE_LEARNING (default off): journal every executed task and teach the experience store when the run ends.
-        o.flag('experienceLearning', optInLayerEnabled('experience_learning', experienceLearningEnabled(), optInPlan)),
-        o.flag('retryFailedTask', retryFailedTaskEnabled()),
-        o.flag('retryFailedSystemErrors', retrySystemErrorsEnabled()),
+        // The switches, as a table (key, on): AUDIT_VERIFICATION and AUDIT_REVIEWER_PASS (eval-only, default ON) and
+        // AUDIT_CONTROL_STATE_GATE (default ON) skip their layer when switched OFF, so their entries are the negation and stay
+        // undefined in the shipped default; AUDIT_EXPERIENCE_LEARNING (default off) journals executed tasks and teaches the
+        // experience store when the run ends; AUDIT_RETRY_FAILED_TASK (default off) and AUDIT_RETRY_SYSTEM_ERRORS (default on)
+        // re-queue a failed task after a ladder switch.
+        ...o.flags([
+          ['skipVerification', !verificationEnabled()],
+          ['skipReviewerPass', !reviewerPassEnabled()],
+          ['skipControlState', !controlStateGateEnabled()],
+          ['experienceLearning', optInLayerEnabled('experience_learning', experienceLearningEnabled(), optInPlan)],
+          ['retryFailedTask', retryFailedTaskEnabled()],
+          ['retryFailedSystemErrors', retrySystemErrorsEnabled()],
+        ]),
         // Trajectory Supervisor GATHER_EVIDENCE host (S5). Inert unless a supervisorDecider is
         // also wired and returns a GATHER_EVIDENCE directive at a stall edge; absent → the
         // harness degrades GATHER_EVIDENCE to CONTINUE.
@@ -573,17 +559,12 @@ export class HarnessBridge {
         this.onTrace?.({ kind: 'checkpoint_discarded', sessionId, failedAttempts })
       },
       onCheckpoint: (checkpoint) => {
-          // Live, mid-run plan position — computed from the same live task-graph snapshot
-          // updatePlanFromRun uses post-turn, just run once per checkpoint instead of once at
-          // the very end, so a caller sees "step 3/7" while the run is still going.
-          const planPosition = activePlan ? this.planService.computePlanPosition(activePlan, checkpoint.runState.taskGraph.tasks) ?? undefined : undefined
-          onProgress?.({
-            stepsUsed: checkpoint.progress.stepsUsed,
+          // Live, mid-run plan position, from the same live task-graph snapshot updatePlanFromRun uses post-turn, so a caller sees "step 3/7" while the run is going.
+          onProgress?.(checkpointProgress(checkpoint, {
             maxSteps: this.maxSteps,
-            currentNode: checkpoint.progress.nodeExecutionOrder.at(-1),
-            planPosition,
-            planTasks: activePlan ? checkpoint.runState.taskGraph.tasks.map((t) => ({ id: t.id, status: t.status })) : undefined,
-          })
+            hasPlan: activePlan !== null,
+            planPosition: (tasks) => this.planService.computePlanPosition(activePlan as PlanRecord, tasks as Task[]),
+          }))
           const node = checkpoint.progress.nodeExecutionOrder.at(-1)
           if (node) this.onTrace?.({ kind: 'harness_node', node, stepsUsed: checkpoint.progress.stepsUsed })
       },

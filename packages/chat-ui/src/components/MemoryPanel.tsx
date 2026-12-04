@@ -1,6 +1,6 @@
 import type { MemorySummary, MemoryStatus, AuditEntry, MemoryWriteMode, ConsolidationProposal, SessionDigest } from '@buildaharness/aielia'
 import { formatMemoryStatus, factStatusLabel } from '@buildaharness/aielia'
-import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine } from '@buildaharness/runtime'
+import { MEMORY_MODE_OPTIONS, memorySavingLabel, showTidyButton, pendingFactRow, proposalLine, historyRows, canRestoreArchived, digestLine, listSelector, memoryPanelLists } from '@buildaharness/runtime'
 
 type Fact = MemorySummary['facts'][number]
 
@@ -66,9 +66,7 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
     )
   }
   const { status, summary, history, archive } = data
-  const restorable = data.restorableCount ?? 0
-  const proposals = data.proposals ?? []
-  const digests = data.digests ?? []
+  const { restorable, proposals, digests } = memoryPanelLists(data)
   return (
     <div className="memory-panel">
       <header className="memory-panel__header">
@@ -102,8 +100,8 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
                 {pendingFactRow(f).flags.map((flag) => <span key={flag} className="memory-panel__flag"> {flag}</span>)}
-                <button type="button" disabled={busy} aria-label={`Confirm pending ${i + 1}`} onClick={() => onConfirm(String(i + 1))}>Confirm</button>
-                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Reject pending ${i + 1}`} onClick={() => onReject(String(i + 1))}>Reject</button>
+                <button type="button" disabled={busy} aria-label={`Confirm pending ${i + 1}`} onClick={() => onConfirm(listSelector(i))}>Confirm</button>
+                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Reject pending ${i + 1}`} onClick={() => onReject(listSelector(i))}>Reject</button>
               </li>
             ))}
           </ol>
@@ -117,8 +115,8 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
             {proposals.map((p, i) => (
               <li key={p.id}>
                 <span>{proposalLine(p)}</span>
-                {onAcceptProposal && <button type="button" disabled={busy} aria-label={`Accept proposal ${i + 1}`} onClick={() => onAcceptProposal(String(i + 1))}>Accept</button>}
-                {onDismissProposal && <button type="button" disabled={busy} aria-label={`Dismiss proposal ${i + 1}`} onClick={() => onDismissProposal(String(i + 1))}>Dismiss</button>}
+                {onAcceptProposal && <button type="button" disabled={busy} aria-label={`Accept proposal ${i + 1}`} onClick={() => onAcceptProposal(listSelector(i))}>Accept</button>}
+                {onDismissProposal && <button type="button" disabled={busy} aria-label={`Dismiss proposal ${i + 1}`} onClick={() => onDismissProposal(listSelector(i))}>Dismiss</button>}
               </li>
             ))}
           </ol>
@@ -134,8 +132,8 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
                 {factStatusLabel(f, summary.pending) && <span className="memory-panel__status"> ({factStatusLabel(f, summary.pending)})</span>}
-                <button type="button" disabled={busy} aria-label={`Forget fact ${i + 1}`} onClick={() => onForget(String(i + 1))}>Forget</button>
-                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Erase fact ${i + 1} permanently`} title="Forget and remove from history, so it cannot be undone" onClick={() => onForget(String(i + 1), true)}>Erase</button>
+                <button type="button" disabled={busy} aria-label={`Forget fact ${i + 1}`} onClick={() => onForget(listSelector(i))}>Forget</button>
+                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Erase fact ${i + 1} permanently`} title="Forget and remove from history, so it cannot be undone" onClick={() => onForget(listSelector(i), true)}>Erase</button>
               </li>
             ))}
           </ol>
@@ -165,8 +163,8 @@ export function MemoryPanel({ data, message, busy, onConfirm, onReject, onForget
             {archive.map((f, i) => (
               <li key={`${f.text}|${f.extractedAt}`}>
                 <span>{f.text}</span>
-                {canRestoreArchived(i, restorable, Boolean(onRestoreArchived)) && onRestoreArchived && <button type="button" disabled={busy} aria-label={`Restore archived fact ${i + 1}`} onClick={() => onRestoreArchived(String(i + 1))}>Restore</button>}
-                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Erase archived fact ${i + 1}`} onClick={() => onForgetArchived(String(i + 1))}>Erase</button>
+                {canRestoreArchived(i, restorable, Boolean(onRestoreArchived)) && onRestoreArchived && <button type="button" disabled={busy} aria-label={`Restore archived fact ${i + 1}`} onClick={() => onRestoreArchived(listSelector(i))}>Restore</button>}
+                <button type="button" className="memory-panel__danger" disabled={busy} aria-label={`Erase archived fact ${i + 1}`} onClick={() => onForgetArchived(listSelector(i))}>Erase</button>
               </li>
             ))}
           </ol>

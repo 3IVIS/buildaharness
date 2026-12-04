@@ -1,5 +1,5 @@
 import type { GoalGraphState, GoalThreadView } from '@buildaharness/aielia'
-import { goalVisibilityLabel, taskSummaryText, threadBadge, siblingsLabel, goalsPanelState } from '@buildaharness/runtime'
+import { taskSummaryText, goalThreadRow, goalsPanelState } from '@buildaharness/runtime'
 import { formatTimestamp } from '../format-timestamp'
 
 interface Props {
@@ -13,16 +13,15 @@ function TaskSummary({ tasks }: { tasks: GoalThreadView['tasks'] }): React.JSX.E
 }
 
 function ThreadRow({ thread }: { thread: GoalThreadView }): React.JSX.Element {
+  const { badge, visibility, siblings } = goalThreadRow(thread)
   return (
     <li className="goals-panel__thread">
       <div className="goals-panel__thread-header">
         {/* One status badge: ACTIVE for the active thread (else its own status), so the same word never shows twice. */}
-        {threadBadge(thread).active
-          ? <span className="goals-panel__active-badge">{threadBadge(thread).text}</span>
-          : <span className="goals-panel__status" data-status={thread.status}>{threadBadge(thread).text}</span>}
-        {goalVisibilityLabel(thread.visibility) && (
-          <span className="goals-panel__visibility" data-visibility={thread.visibility}>{goalVisibilityLabel(thread.visibility)}</span>
-        )}
+        {badge.active
+          ? <span className="goals-panel__active-badge">{badge.text}</span>
+          : <span className="goals-panel__status" data-status={thread.status}>{badge.text}</span>}
+        {visibility && <span className="goals-panel__visibility" data-visibility={thread.visibility}>{visibility}</span>}
       </div>
       <div className="goals-panel__success-criteria">{thread.successCriteria}</div>
       {thread.suggestions && thread.suggestions.length > 0 && (
@@ -36,9 +35,7 @@ function ThreadRow({ thread }: { thread: GoalThreadView }): React.JSX.Element {
       )}
       <div className="goals-panel__thread-footer">
         <TaskSummary tasks={thread.tasks} />
-        {siblingsLabel(thread.relationToSiblings, thread.siblingIds) && (
-          <span className="goals-panel__siblings">{siblingsLabel(thread.relationToSiblings, thread.siblingIds)}</span>
-        )}
+        {siblings && <span className="goals-panel__siblings">{siblings}</span>}
         <span className="goals-panel__updated-at">updated {formatTimestamp(thread.updatedAt)}</span>
       </div>
     </li>

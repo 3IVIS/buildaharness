@@ -7,7 +7,7 @@ import { validateDesign, validateDesignShape, type AppDesign, type PartCatalogue
 import { loadPartCatalogue } from './catalogue.js'
 import { ExportError, type Issue } from './errors.js'
 import { lowerAction, type LoweredFlow } from './lower.js'
-import { planSteps } from './plan.js'
+import { planSteps, refusedKeys } from './plan.js'
 import { createSteps } from './lib/steps-lib.js'
 import { STEPS_LIB_SOURCE } from './lib-source.generated.js'
 import { hostFile, mastraPackageFile, mastraStepsFile, readmeFile, stepsFile, stepExportName } from './emit.js'
@@ -85,6 +85,7 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   const catalogue = options.catalogue ?? loadPartCatalogue()
   // `exportTo` is the validator's name for it; `exportTargets` is the name the design notes use, so both are given.
   const checked = validateDesign(raw, catalogue, { exportTo: [runtime], exportTargets: [runtime] } as ValidateOptions)
+  const own = refusedKeys(raw)
   const all = Object.keys(((raw as { actions?: object } | null)?.actions) ?? {})
 
   const only = options.only?.length ? [...new Set(options.only)] : undefined
@@ -99,15 +100,15 @@ export function exportDesign(raw: unknown, options: ExportOptions): ExportResult
   if (checked.ok) d = checked.design
   else {
     const shaped = validateDesignShape(raw)
-    if (!shaped.ok) throw new ExportError('The design cannot be exported:', checked.issues)
-    const kept = forSelection(checked.issues, shaped.design, selected, all)
+    if (!shaped.ok) throw new ExportError('The design cannot be exported:', [...own, ...checked.issues])
+    const kept = [...own, ...forSelection(checked.issues, shaped.design, selected, all)]
     if (kept.length) throw new ExportError('The design cannot be exported:', kept)
     d = shaped.design
   }
   const leftOut = all.filter((n) => !selected.has(n))
 
   const planned = planSteps(d)
-  const issues: Issue[] = [...forSelection(planned.issues, d, selected, all)]
+  const issues: Issue[] = [...(checked.ok ? own : []), ...forSelection(planned.issues, d, selected, all)]
   const warnings = [...planned.warnings]
   if (d.exports && !d.exports.includes(runtime)) warnings.push(`The design lists exports ${JSON.stringify(d.exports)}, which does not include ${runtime}.`)
 

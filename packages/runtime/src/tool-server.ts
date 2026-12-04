@@ -10,3 +10,5 @@ export { createReminderFile, REMINDERS_FILE_KEY } from './parts/tool-server-remi
 export type { ReminderFilePorts, ReminderFileRecord, ReminderFile } from './parts/tool-server-reminders'
 export { runGatedTool, toolText, toolError, errorMessage, createToolFailureInjector, DEFAULT_INJECTED_FAILURE_SYMPTOM } from './parts/tool-server-skeleton'
 export type { ToolServerResult, GatedToolPorts, GatedOutcome, ToolFailureInjector } from './parts/tool-server-skeleton'
+export { createToolHandlers } from './parts/tool-server-handlers'
+export type { ToolHandlerPorts, ToolHandlers } from './parts/tool-server-handlers'

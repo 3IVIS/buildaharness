@@ -18,6 +18,8 @@ export interface HarnessOptionsBuilder<T> {
   gated<K extends keyof T>(name: K, on: unknown, make: () => T[K]): HarnessOptionEntry
   /** The key is always present: `true` while `on`, otherwise undefined. For the switches that only ever mean "yes". */
   flag<K extends keyof T>(name: K, on: unknown): HarnessOptionEntry
+  /** A table of switches, in key order: each is `flag(name, on)`. The flag-driven part of an options list as data. */
+  flags(table: ReadonlyArray<readonly [keyof T, unknown]>): HarnessOptionEntry[]
   /** Several keys that exist only while `on` (the keys are absent otherwise). `make` runs only while `on`. */
   group(on: unknown, make: () => Partial<T>): HarnessOptionEntry
   /** The options object: the entries applied in order, so a later entry for the same key wins. */
@@ -29,6 +31,7 @@ export function harnessOptionsBuilder<T extends object>(): HarnessOptionsBuilder
     set: (name, value) => ({ kind: 'set', name: name as string, value }),
     gated: (name, on, make) => ({ kind: 'gated', name: name as string, on, make }),
     flag: (name, on) => ({ kind: 'gated', name: name as string, on, make: () => true }),
+    flags: (table) => table.map(([name, on]) => ({ kind: 'gated', name: name as string, on, make: () => true }) as HarnessOptionEntry),
     group: (on, make) => ({ kind: 'spread', on, make: make as () => Record<string, unknown> }),
     assemble: (entries) => {
       const out: Record<string, unknown> = {}

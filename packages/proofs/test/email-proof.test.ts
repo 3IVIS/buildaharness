@@ -76,7 +76,7 @@
 //    (`Thread "id":` with every shown message and a rule between them, 3 messages of 1200 characters; generated: the shared thread layout).
 // Runtime options R1 to R4 (all built in wave 9; the generator passes them, runtime/src/mail/mail-decisions.test.ts covers them alone):
 // R1 `mailThreadSource(source, { exceptKinds })`  R2 `createMailDecisions(..., { immediateRestore })`  R3 `{ applyWithoutAsking }`  R4 `MailDecisions.changes()`.
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -755,5 +755,147 @@ describe('features and the spend cap', () => {
     // D9 closed (wave 8): `model.cap: optional`, the setting has no default
     expect(config.budgetUsd).toBeUndefined()
     expect(DEFAULT_MAIL_PERMISSIONS).not.toHaveProperty('spendCapUsd')
+  })
+})
+
+// ---------- the junk judgement with signals and guards, and its request layout (wave 17) ----------
+// D13 above listed what the design could not say. Now it can: judgement `thread_view` (`header: plain`, messages, body_chars) gives Aielia's request layout, and
+// judgement `junk` (learned signals, sender kinds, reply guard, one question per sender, the guards that only lower a spam call) runs `classifyMailJunk`, which is
+// `classifyJunk` over the threads of the mailbox behind the privacy gate. Two projects are generated from the fixture with the key added (no change to the fixture).
+// Differences kept, by kind: the review hook of the reply guard (Aielia reviews the threads the model called spam; the design reads review records that are there, so a
+// thread with none is `unsure`), `judgedAt` (the real time in the generated app, the injected clock in the test), the owner's examples in the request (the design shows none).
+describe('the junk judgement with signals, guards and Aielia\'s request layout', () => {
+  const variants: Array<{ dir: string; gen: any }> = []
+  const build = async (mutate: (junk: any, design: any) => void) => {
+    const root = await mkdtemp(join(tmpdir(), 'bah-emailjunk-'))
+    const designFile = join(root, 'email-junk.app.json')
+    const d = JSON.parse(await readFile(FIXTURE, 'utf8'))
+    delete d.cases
+    mutate(d.judgements.junk, d)
+    await writeFile(designFile, JSON.stringify(d))
+    const out = join(root, 'project')
+    const { files } = await generateFromFile(designFile)
+    await writeProject(files, out)
+    await linkWorkspaceLibraries(out)
+    const load = async (file: string) => import(/* @vite-ignore */ pathToFileURL(join(out, file)).href)
+    const g = { createApp: (await load('src/app.ts')).createApp, settings: (await load('src/settings.ts')).settings }
+    variants.push({ dir: root, gen: g })
+    return g
+  }
+  afterAll(async () => {
+    for (const v of variants) await rm(v.dir, { recursive: true, force: true })
+  })
+  const NOW_ISO = '2026-11-20T10:00:00.000Z'
+  const junkAnswer = (user: string): string => JSON.stringify({ junk: [...user.matchAll(/^Thread ("(?:[^"\\]|\\.)*")/gm)].map((m) => { const id = JSON.parse(m[1]!) as string; const n = [...id].reduce((a, c) => a + c.charCodeAt(0), 0); return { threadId: id, verdict: (['likely_spam', 'not_spam', 'unsure'] as const)[n % 3], reason: `reason ${n}` } }) })
+
+  /** The corpus with no withheld thread, plus a sender that fills the Junk folder (and has one thread in the inbox). */
+  function mailboxWithSpammer() {
+    const s = scenario({ withhold: false, archive: false })
+    const template = s.mailbox.messages.find((m) => m.folderIds.length === 1 && m.folderIds[0] === 'fld-inbox')!
+    const spam = (id: string, thread: string, folder: string) => ({ ...structuredClone(template), id, threadId: thread, providerId: id, folderIds: [folder], from: { address: 'spammer@junk-sender.example' }, flags: { read: false, starred: false, draft: false } })
+    const extra = [spam('zz-j1', 'zz-tj1', 'fld-junk'), spam('zz-j2', 'zz-tj2', 'fld-junk'), spam('zz-i1', 'zz-ti1', 'fld-inbox')]
+    for (const m of extra) {
+      s.mailbox.messages.push(m as never)
+      s.mailbox.threads.push({ ...structuredClone(s.mailbox.threads[0]!), id: m.threadId, providerId: m.threadId, subject: m.subject, messageIds: [m.id], folderIds: m.folderIds, lastMessageAt: m.date } as never)
+    }
+    return s
+  }
+  const readableThreads = async (provider: FakeEmailProvider) => {
+    const folders = await provider.listFolders()
+    const skip = new Set(folders.filter((f) => ['sent', 'drafts', 'trash', 'junk'].includes(f.kind)).map((f) => f.id))
+    const out: Array<{ thread: any; messages: any[] }> = []
+    for (const t of (await provider.listThreads(folders.find((f) => f.kind === 'inbox')!.id)).items) {
+      const read = await provider.getThread(t.id)
+      if (read.messages.every((m) => !m.folderIds.some((f) => skip.has(f)))) out.push({ thread: read.thread, messages: read.messages })
+    }
+    return { folders, out }
+  }
+
+  it.skipIf(problem)('thread_view reproduces the request layout of classifyJunk: the same blocks for the same threads', async () => {
+    const { classifyJunk, InMemoryJunkStore } = await import('@buildaharness/runtime/mail')
+    const g = await build((j) => { j.thread_view = { header: 'plain', messages: 3, body_chars: 1200 } })
+    const s = mailboxWithSpammer()
+    const hwProvider = new FakeEmailProvider(structuredClone(s.mailbox))
+    const { folders, out } = await readableThreads(hwProvider)
+    // one thread per sender, so that Aielia's grouping asks about every thread
+    const seen = new Set<string>()
+    const items = out.filter((i) => { const f = i.messages[0]!.from.address.toLowerCase(); if (seen.has(f)) return false; seen.add(f); return true })
+    const hwAsked: string[] = []
+    await classifyJunk(items as never, { account: hwProvider.account, folders: folders as never, signals: { junkSenders: [], junkDomains: [], correspondents: [] }, model: async (_s, u) => (hwAsked.push(u), junkAnswer(u)), store: new InMemoryJunkStore(), now: () => NOW_ISO })
+    const client = scriptedModel((call) => ({ json: JSON.parse(junkAnswer(call.user)) }))
+    const provider = new FakeEmailProvider(structuredClone(s.mailbox))
+    const { config } = g.settings.resolve({ mayReadMail: true, sendMail: false })
+    const app = g.createApp(config, { fs: fakeFs(), dataDir: '/data', settings: createMemorySettingsStore(), client, mailbox: { provider: () => provider } })
+    expect((await app.session.start('judge-junk', {}).done).status).toBe('done')
+    const blocks = (users: string[]): string[] => users.flatMap((u) => u.split('\n\n=====\n\n')).sort()
+    const hwBlocks = blocks(hwAsked)
+    const genBlocks = blocks(client.calls.map((c) => c.user))
+    const ids = new Set(items.map((i) => i.thread.id))
+    expect(hwBlocks.length).toBe(ids.size)
+    // every block Aielia sends for a thread is, byte for byte, what the design sends for it
+    for (const b of hwBlocks) expect(genBlocks, b.slice(0, 80)).toContain(b)
+    expect(hwBlocks[0]).toMatch(/^Thread "[^"]+":\n/)
+  })
+
+  it.skipIf(problem)('junk: signals, sender kinds, correspondents and the reply guard decide as classifyJunk does, thread by thread', async () => {
+    const { classifyJunk, InMemoryJunkStore, learnJunkSignals } = await import('@buildaharness/runtime/mail')
+    const g = await build((j, d) => {
+      j.thread_view = { header: 'plain', messages: 3, body_chars: 1200 }
+      j.junk = { signals: 'learned', reply_guard: { records: 'triage' } }
+      expect(d.records.triage.persist).toBe(true)
+    })
+    // the project typechecks with the junk call
+    expect(await tsc(join(variants[variants.length - 1]!.dir, 'project'), ['--noEmit'])).toEqual({ code: 0, out: '' })
+    expect(await readFile(join(variants[variants.length - 1]!.dir, 'project/src/actions/judge-junk.ts'), 'utf8').catch(() => '')).toContain('classifyMailJunk(')
+    const s = mailboxWithSpammer()
+    const hwProvider = new FakeEmailProvider(structuredClone(s.mailbox))
+    const { folders, out } = await readableThreads(hwProvider)
+    expect(out.length).toBeGreaterThan(10)
+    const all = (await Promise.all(folders.map((f) => hwProvider.listMessages(f.id)))).flatMap((p) => p.items)
+    const signals = learnJunkSignals(all, folders as never, [hwProvider.account.address], undefined, { account: hwProvider.account })
+    expect(signals.junkSenders).toContain('spammer@junk-sender.example')
+    expect(signals.correspondents.length).toBeGreaterThan(0)
+    // the review records both sides have: some threads reviewed as needing no reply, some needing one, the rest not reviewed
+    const ids = out.map((i) => i.thread.id)
+    const needs = (id: string): boolean | undefined => { const k = ids.indexOf(id) % 3; return k === 0 ? false : k === 1 ? true : undefined }
+    const triage = new Map<string, boolean>()
+    for (const id of [...ids, 'zz-ti1']) { const v = needs(id); if (v !== undefined) triage.set(id, v) }
+    triage.set('zz-ti1', false)
+    const hwStore = new InMemoryJunkStore()
+    const hwAsked: string[] = []
+    await classifyJunk(out as never, {
+      account: hwProvider.account, folders: folders as never, signals, model: async (_s, u) => (hwAsked.push(u), junkAnswer(u)), store: hwStore, now: () => NOW_ISO, skipJudged: true,
+      triage: { get: async (id) => (triage.has(id) ? ({ threadId: id, needsReply: triage.get(id)! } as never) : undefined), put: async () => undefined },
+    })
+    const client = scriptedModel((call) => ({ json: JSON.parse(junkAnswer(call.user)) }))
+    const provider = new FakeEmailProvider(structuredClone(s.mailbox))
+    const { config } = g.settings.resolve({ mayReadMail: true, sendMail: false })
+    const app = g.createApp(config, { fs: fakeFs(), dataDir: '/data', settings: createMemorySettingsStore(), client, mailbox: { provider: () => provider } })
+    for (const [id, v] of triage) await app.triageStore.put(id, { threadId: id, needsReply: v, category: 'other', priority: 'low', urgency: 'none', reason: 'r', userOverridden: false, triagedAt: NOW_ISO })
+    expect((await app.session.start('judge-junk', {}).done).status).toBe('done')
+    const hw = Object.fromEntries(hwStore.all().map((v) => [v.threadId, v]))
+    expect(Object.keys(hw).length).toBeGreaterThan(10)
+    const bases = new Set<string>()
+    for (const id of ids) {
+      const rec = (await app.junkStore.get(id))?.record
+      const want = hw[id]
+      if (!want) { expect(rec, id).toBeUndefined(); continue }
+      expect(rec, id).toBeDefined()
+      expect({ verdict: rec.verdict, basis: rec.basis, reason: rec.reason, userOverridden: rec.userOverridden }, id).toEqual({ verdict: want.verdict, basis: want.basis, reason: want.reason, userOverridden: want.userOverridden })
+      bases.add(`${want.verdict}/${want.basis}`)
+    }
+    // the layers all took part: a learned signal, a correspondent, the model, and a guard that lowered a spam call
+    expect(hw['zz-ti1']).toMatchObject({ verdict: 'likely_spam', basis: 'exact' })
+    expect([...bases].some((b) => b.endsWith('/correspondent'))).toBe(true)
+    expect([...bases].some((b) => b === 'unsure/guard')).toBe(true)
+    expect([...bases].some((b) => b.endsWith('/model'))).toBe(true)
+    // the same questions: the model is asked about the same threads on both sides
+    const askedIds = (users: string[]): string[] => users.flatMap((u) => [...u.matchAll(/^Thread ("(?:[^"\\]|\\.)*")/gm)].map((m) => JSON.parse(m[1]!) as string)).sort()
+    expect(askedIds(client.calls.map((c) => c.user))).toEqual(askedIds(hwAsked))
+    // a verdict set by hand is kept on a second run, with `again` too
+    const one = ids.find((id) => hw[id]?.basis === 'model')!
+    await app.junkStore.put(one, { ...(await app.junkStore.get(one))!.record, verdict: 'not_spam', userOverridden: true, reason: 'Set by the user.' })
+    await app.session.start('judge-junk', { again: true }).done
+    expect((await app.junkStore.get(one))?.record).toMatchObject({ verdict: 'not_spam', userOverridden: true, reason: 'Set by the user.' })
   })
 })

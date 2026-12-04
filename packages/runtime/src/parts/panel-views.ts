@@ -2,6 +2,9 @@
 // The panel draws the rows and wires the buttons; the labels, the "which button shows" rules and the section headings are decided here, without a screen.
 // Structurally typed: the panel's own record types satisfy these shapes.
 
+import { clipAtWord, stripMarkdown } from './view-text'
+import { searchQueryToRun } from './search-state'
+
 // ---- memory
 
 export interface WriteModeOption<M extends string> { value: M; label: string }
@@ -105,3 +108,40 @@ export const isViewerReady = (data: unknown, fromViewer: boolean): boolean => fr
 
 /** The line shown when the viewer page could not load. */
 export const viewerLoadErrorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+// ---- what the panels still decided for themselves
+
+/** The 1-based number a panel button passes (the same number `/memory forget <n>` takes), as text. */
+export const listSelector = (index: number): string => String(index + 1)
+
+/** The optional lists of the memory panel's data, with their defaults: nothing restorable, no proposals, no digests. */
+export function memoryPanelLists<P, D>(data: { restorableCount?: number; proposals?: P[]; digests?: D[] }): { restorable: number; proposals: P[]; digests: D[] } {
+  return { restorable: data.restorableCount ?? 0, proposals: data.proposals ?? [], digests: data.digests ?? [] }
+}
+
+export interface SearchHitRow { content: string; when: string; roleText: string; label: string; snippet: string }
+/** How one search hit reads: the plain text (markdown stripped), when, who, the accessible name (plain text, the highlighting is decoration) and the clipped snippet. */
+export function searchHitView<At>(hit: { role: string; content: string; at: At }, formatWhen: (at: At) => string, assistantName = 'Aielia', snippetChars = 160): SearchHitRow {
+  const content = stripMarkdown(hit.content)
+  const when = formatWhen(hit.at)
+  return { content, when, roleText: roleLabel(hit.role, assistantName), label: hitAriaLabel(hit.role, when, content, assistantName), snippet: clipAtWord(content, snippetChars) }
+}
+
+/** A submitted search: a blank query clears the results; otherwise the search runs and its hits (or its failure, which is passed on) are reported. */
+export async function runSearchFlow<H>(query: string, search: (query: string) => Promise<H[]>, report: { clear(): void; start(): void; done(hits: H[]): void; failed(): void }): Promise<void> {
+  const trimmed = searchQueryToRun(query)
+  if (!trimmed) return report.clear()
+  report.start()
+  try {
+    report.done(await search(trimmed))
+  } catch (err) {
+    report.failed()
+    throw err
+  }
+}
+
+export interface GoalThreadRowView { badge: { text: string; active: boolean }; visibility: string | null; siblings: string | null }
+/** The labels of one goal thread row: its single status badge, the visibility label (none when there is nothing to say) and the siblings label. */
+export function goalThreadRow(t: { isActive: boolean; status: string; visibility: GoalVisibility; relationToSiblings?: string; siblingIds?: readonly unknown[] }): GoalThreadRowView {
+  return { badge: threadBadge(t), visibility: goalVisibilityLabel(t.visibility) || null, siblings: siblingsLabel(t.relationToSiblings, t.siblingIds) }
+}

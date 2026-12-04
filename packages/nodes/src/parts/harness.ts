@@ -38,7 +38,7 @@ export const harnessParts = [
     role: 'wiring',
     implementation: { import: RUNTIME, exports: ['harnessOptionsBuilder', 'forwardLayerActivity', 'layerLine'], types: ['HarnessOptionEntry', 'HarnessOptionsBuilder', 'LayerReport', 'LayerEvent'] },
     operations: [
-      { export: 'harnessOptionsBuilder', description: 'The typed helpers for one options type: set(key, value), gated(key, on, make), flag(key, on), group(on, make) and assemble(entries).', input: obj({}), code: [], returns: 'HarnessOptionsBuilder' },
+      { export: 'harnessOptionsBuilder', description: 'The typed helpers for one options type: set(key, value), gated(key, on, make), flag(key, on), flags(table of [key, on]), group(on, make) and assemble(entries).', input: obj({}), code: [], returns: 'HarnessOptionsBuilder' },
       { export: 'forwardLayerActivity', description: 'The hook that passes each layer report to the app\'s event channel; nothing without a channel.', input: obj({}), code: [optional('emit', 'The app\'s event channel.')] },
       { export: 'layerLine', description: 'The layer-activity event for one line of a named layer, its reason cut to a length (default 200).', input: obj({ layer: str, fired: bool, reason: str, max: num }, ['layer', 'fired', 'reason']), code: [] },
     ],
@@ -93,5 +93,22 @@ export const harnessParts = [
     failure: reports('Never throws.', [], []),
     limits: 'Which plan is active and how a risk is assigned are the app\'s. No model call. Exports to a framework do not carry it (support is missing).',
     docs: note('Plan pacing'),
+  }),
+  part({
+    id: 'parts.harness_turn_signals',
+    description: 'The per-turn pieces of a harness run that read the turn\'s classification and the session, in no app\'s own types. The complexity signal: risk (mapped by the app), task count, durable plan, which tools are consequential (write, execute or unknown effect), the tools exercised, the classifier\'s verdicts and the run state. The filter that keeps a conflict already surfaced this session from being surfaced again (its signature is its beliefs\' statements, sorted). The live progress record of a checkpoint: steps used, the node just run and, with a durable plan, its position and each task\'s status.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['buildTurnSignals', 'filterNewContradictions', 'checkpointProgress'], types: ['SignalClassification', 'TurnSignalInput', 'NotifiedContradictionPorts', 'CheckpointShape', 'CheckpointProgress'] },
+    operations: [
+      { export: 'buildTurnSignals', description: 'The turn\'s complexity signal from the classification, the tasks, the tool effects and what was exercised.', input: obj({}), code: [code('input', '`classification`, `toTaskRisk`, `tasks`, `hasDurablePlan`, `toolEffects`, `exercised`, `untrustedContentInContext`.', 'TurnSignalInput')] },
+      { export: 'filterNewContradictions', description: 'Keep the conflicts not surfaced before this session, remembering each one kept.', input: obj({}), code: [code('contradictions', 'The conflicts found.'), code('statementById', 'Belief id to statement.'), code('ports', '`seen`, `record`, `has`.', 'NotifiedContradictionPorts')] },
+      { export: 'checkpointProgress', description: 'What a caller sees while a run is going.', input: obj({}), code: [code('checkpoint', 'The run\'s checkpoint.', 'CheckpointShape'), code('options', '`maxSteps`, `hasPlan`, `planPosition(tasks)`.')], returns: 'CheckpointProgress' },
+    ],
+    modelCalls: '0',
+    effects: effects('none'),
+    failure: reports('A throw in a port is passed through unchanged.', []),
+    limits: 'The classification is read structurally (an app\'s own has at least these fields); the risk mapping, the tool effects, the plan and the session store are the app\'s.',
+    docs: note('Harness turn signals'),
   }),
 ]

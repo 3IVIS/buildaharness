@@ -189,6 +189,8 @@ export interface ClassifyJunkOptions {
   messagesPerThread?: number
   /** Keep an earlier verdict for a thread with nothing new since it was judged. */
   skipJudged?: boolean
+  /** The instructions the model gets (default `JUNK_SYSTEM_PROMPT`). A design's own text goes here. */
+  system?: string
   /**
    * Reviews threads for replies (fills `triage`). Called once, with only the threads the model called spam, so the reply guard does not need every
    * thread reviewed first. Without it, a spam call on an unreviewed thread is only `unsure`.
@@ -294,7 +296,7 @@ export async function classifyJunk(items: readonly TriageThread[], o: ClassifyJu
   const spec: JudgeSpec<Sender, z.infer<typeof EntrySchema>, Judged> = {
     id: (g) => g.id,
     render: async (g) => ({ text: g.text }),
-    system: JUNK_SYSTEM_PROMPT,
+    system: o.system ?? JUNK_SYSTEM_PROMPT,
     userMessage: (texts) => `${examples ? `${examples}\n\n=====\n\n` : ''}${texts.join('\n\n=====\n\n')}`,
     listKey: 'junk',
     entry: EntrySchema,

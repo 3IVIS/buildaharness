@@ -62,4 +62,29 @@ describe('panel views', () => {
     expect(p.viewerLoadErrorText(new Error('x'))).toBe('x')
     expect(p.viewerLoadErrorText('y')).toBe('y')
   })
+  it('numbers list buttons from 1 and defaults the memory lists', () => {
+    expect(p.listSelector(0)).toBe('1')
+    expect(p.memoryPanelLists({})).toEqual({ restorable: 0, proposals: [], digests: [] })
+    expect(p.memoryPanelLists({ restorableCount: 2, proposals: ['a'], digests: ['d'] })).toEqual({ restorable: 2, proposals: ['a'], digests: ['d'] })
+  })
+  it('reads a search hit as plain text with a snippet', () => {
+    const v = p.searchHitView({ role: 'assistant', content: '**bold** words '.repeat(30), at: 5 }, (at) => `t${at}`)
+    expect(v.roleText).toBe('Aielia')
+    expect(v.when).toBe('t5')
+    expect(v.content.startsWith('bold words')).toBe(true)
+    expect(v.label).toBe(`Aielia message, t5: ${v.content}`)
+    expect(v.snippet.length).toBeLessThanOrEqual(163)
+  })
+  it('runs a search: blank clears, a hit list is reported, a failure is reported and passed on', async () => {
+    const log: string[] = []
+    const report = { clear: () => log.push('clear'), start: () => log.push('start'), done: (h: string[]) => log.push(`done ${h.length}`), failed: () => log.push('failed') }
+    await p.runSearchFlow('   ', async () => ['x'], report)
+    await p.runSearchFlow(' a ', async (q) => [q, q], report)
+    await expect(p.runSearchFlow('a', async () => { throw new Error('x') }, report)).rejects.toThrow('x')
+    expect(log).toEqual(['clear', 'start', 'done 2', 'start', 'failed'])
+  })
+  it('labels a goal thread row once', () => {
+    expect(p.goalThreadRow({ isActive: true, status: 'x', visibility: 'done', relationToSiblings: 'parallel', siblingIds: ['a', 'b'] })).toMatchObject({ badge: { text: 'ACTIVE', active: true }, siblings: 'parallel siblings' })
+    expect(p.goalThreadRow({ isActive: false, status: 'paused', visibility: 'carried_over' }).badge).toEqual({ text: 'paused', active: false })
+  })
 })

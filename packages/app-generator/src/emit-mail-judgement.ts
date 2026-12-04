@@ -22,6 +22,52 @@ export const MAIL_JUDGEMENT_PARTS: string[] = [
   '...mailJudgeParts(items),',
 ]
 
+/** The parts line of a mail judgement: with `thread_view`, what a model is shown of a thread is set (header, messages, body characters). */
+export function mailJudgePartsLine(def: Pick<DesignJudgement, 'thread_view'>): string {
+  const v = def.thread_view
+  if (!v) return MAIL_JUDGEMENT_PARTS[2]!
+  const options = [v.header !== undefined ? `header: ${str(v.header)}` : '', v.messages !== undefined ? `maxMessages: ${v.messages}` : '', v.body_chars !== undefined ? `maxBodyChars: ${v.body_chars}` : ''].filter(Boolean)
+  return options.length ? `...mailJudgeParts(items, { ${options.join(', ')} }),` : MAIL_JUDGEMENT_PARTS[2]!
+}
+
+/** True when the judgement over a mailbox is the junk one (signals, sender profiles, guards): `junk` is declared. */
+export const isJunkJudgement = (j: Pick<JudgementInfo, 'mailbox' | 'def'>): boolean => j.mailbox !== undefined && j.def.junk !== undefined
+
+/** What the junk call of an action reads beyond its own judgement: the stores of the records it names. */
+export interface JunkCallContext {
+  j: JudgementInfo
+  judgements: ReadonlyMap<string, JudgementInfo>
+  mailbox: string
+  ask: string
+  store: string
+  /** The code that gives a store of a record kind (a dependency). */
+  storeOf(judgement: JudgementInfo): string
+  /** `again` as the flow reads it, when the step has the input. */
+  again?: string
+}
+
+/**
+ * The lines that judge a mailbox for spam (parts.mail_junk): the junk call of the runtime, not `judgeBatchFrom`. The signals are learned from the
+ * mailbox, a sender with a kind is decided from its profile, and the reply guard reads the review records the design names; the guards only ever
+ * lower a spam call. `thread_view` sets the messages and characters shown. The result is read like a judgement's.
+ */
+export function junkCallLines(c: JunkCallContext): string[] {
+  const d = c.j.def.junk!
+  const owner = (records: string): JudgementInfo => [...c.judgements.values()].find((x) => x.def.records === records)!
+  const lines = [`await classifyMailJunk(${c.mailbox}, {`, `  ask: ${c.ask},`, `  store: ${c.store},`, `  system: ${c.j.fn}(${c.mailbox}).system,`]
+  if (d.signals === 'none') lines.push("  signals: 'none',")
+  if (d.learn) lines.push(`  learn: { ${Object.entries({ minSender: d.learn.min_sender, minDomain: d.learn.min_domain, minPurity: d.learn.min_purity }).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}: ${v}`).join(', ')} },`)
+  if (d.profiles) lines.push(`  profiles: ${c.storeOf(owner(d.profiles.records))} as never,`)
+  if (d.reply_guard) lines.push(`  replyGuard: ${c.storeOf(owner(d.reply_guard.records))},`)
+  if (c.j.def.batch_size !== undefined) lines.push(`  batchSize: ${c.j.constant}.batchSize,`)
+  if (c.j.def.concurrency !== undefined) lines.push(`  concurrency: ${c.j.constant}.concurrency,`)
+  if (c.j.def.thread_view?.messages !== undefined) lines.push(`  messagesPerThread: ${c.j.def.thread_view.messages},`)
+  if (c.j.def.thread_view?.body_chars !== undefined) lines.push(`  maxBodyChars: ${c.j.def.thread_view.body_chars},`)
+  if (c.again) lines.push(`  ...(${c.again} ? { again: true } : {}),`)
+  lines.push('  shouldStop: ctx.shouldStop,', '  signal: ctx.signal,', '})')
+  return lines
+}
+
 /** What a judgement file over a mailbox imports besides the usual. */
 export const mailJudgementImports: ImportCandidate[] = [
   { module: MAIL, name: 'mailJudgeParts' },
@@ -33,6 +79,7 @@ export const mailJudgementImports: ImportCandidate[] = [
 export const mailActionImports: ImportCandidate[] = [
   { module: RUNTIME, name: 'judgeBatchFrom' },
   { module: MAIL, name: 'MailThreadItems', type: true },
+  { module: MAIL, name: 'classifyMailJunk' },
 ]
 
 /** The dependency an action has on the mailbox of a judgement: a function, so a mailbox that is not connected fails when asked, not when the app starts. */

@@ -314,3 +314,62 @@ export async function runInvestigation(req: InvestigationRequestData, ports: Inv
 
   return findings
 }
+
+// ---- the batch wrappers ---------------------------------------------------------------------------------------------------
+
+/**
+ * One batch item in its own bounded sub-loop: the single-item prompt, a fresh dead-end window (never shared across items, so a
+ * hard item cannot stop an easier one behind it), the sub-loop run under the item's budget, and its result as the item's resolution.
+ */
+export async function resolveBatchItemLoop<S>(ports: {
+  item: string
+  budget: number
+  allItems: string[]
+  systemPrompt: string
+  /** Which tools' results count towards the dead-end window, and whether a result is a dead end. */
+  deadEnd: { isTracked(tool: string): boolean; isDeadEnd(tool: string, resultText: string): boolean; window?: number }
+  /** Run the ordinary loop over these messages for at most `budget` iterations, stopping when `stopRule` says so. */
+  run(messages: ChatMessage[], budget: number, itemPrompt: string, stopRule: (tool: string, resultText: string) => 'continue' | 'stop'): Promise<{ result: BatchSubLoopResult<S>; iterationsUsed: number; deadEndStopped?: boolean }>
+}): Promise<BatchItemResolution<S>> {
+  const itemPrompt = batchItemPrompt(ports.item, ports.allItems.length)
+  const messages: ChatMessage[] = [
+    { role: 'system', content: ports.systemPrompt },
+    { role: 'user', content: itemPrompt },
+  ]
+  const stopRule = deadEndStopRule(ports.deadEnd.isTracked, ports.deadEnd.isDeadEnd, ports.deadEnd.window)
+  const outcome = await ports.run(messages, ports.budget, itemPrompt, stopRule)
+  return resolutionFromSubLoop<S>(ports.item, outcome, ports.deadEnd.window)
+}
+
+/** What a batch turn returns: a pause for the person's yes on a large projection, or the one final reply. */
+export type BatchLoopResult<S> =
+  | { kind: 'needs_approval'; reason: string; pendingActionId: string; pendingActionKind: 'batch' }
+  | { kind: 'final'; content: string; sources: S[]; batchBudget: BatchBudgetTrace }
+
+/**
+ * The gated batch entry point: probe the first items (keeping one unprobed), calibrate the per-item budget on their real cost, then
+ * either pause for confirmation (a large projection; the probed results are stored, not discarded) or resolve the rest and write
+ * the one reply. The one-loop proposer (parts.harness_proposer) walks the same phases one per main-loop iteration.
+ */
+export async function runBatchLoop<S, R extends BatchItemResolution<S>>(ports: {
+  items: string[]
+  resolveItem(item: string, budget: number, allItems: string[]): Promise<R>
+  resolveRemaining(probed: R[], remaining: string[]): Promise<{ resolutions: R[]; notAttempted: string[] }>
+  synthesize(resolutions: R[], notAttempted: string[]): Promise<string>
+  storeConfirmation(state: { probedResults: R[]; remainingItems: string[]; projectedTotal: number }): Promise<string>
+  probeItemCap?: number
+}): Promise<BatchLoopResult<S>> {
+  const { items } = ports
+  const probeCount = batchProbeCount(items.length)
+  const remainingItems = items.slice(probeCount)
+  const probeResolutions: R[] = []
+  for (const item of items.slice(0, probeCount)) probeResolutions.push(await ports.resolveItem(item, ports.probeItemCap ?? BATCH_PROBE_ITEM_CAP, items))
+  const { projectedTotal, needsConfirmation } = projectBatch(probeResolutions, remainingItems.length)
+  if (needsConfirmation) {
+    const pendingActionId = await ports.storeConfirmation({ probedResults: probeResolutions, remainingItems, projectedTotal })
+    return { kind: 'needs_approval', reason: batchConfirmationReason(projectedTotal, remainingItems.length), pendingActionId, pendingActionKind: 'batch' }
+  }
+  const { resolutions, notAttempted } = await ports.resolveRemaining(probeResolutions, remainingItems)
+  const content = await ports.synthesize(resolutions, notAttempted)
+  return { kind: 'final', content, sources: resolutions.flatMap((r) => r.sources), batchBudget: buildBatchBudgetTrace(items.length, projectedTotal, resolutions) }
+}

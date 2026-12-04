@@ -50,4 +50,17 @@ export const memoryParts = [
     limits: 'The classes are built with `new` (they are not functions, so they have no operation here). The app supplies the store, the write lock, the transaction class, the clock, the keys, the flags and the model call that writes a digest; it keeps its fact type and the single durable commit point (the one place that writes the durable list, pinned by a structural test). No model call of its own: the digest call is the port. Exports to a framework do not carry it (support is missing).',
     docs: note('Fact memory wiring'),
   }),
+  part({
+    id: 'parts.fact_memory_facade',
+    description: 'The public face of a fact-memory service: the methods an app\'s memory class would repeat as one-liners over the shared service, the event and audit wiring and the session-edge digests (record facts, stage reviewer operations, load, forget, undo, consolidate and its proposals, the archive, confirm and reject pending entries singly or by category, the status, the event and audit readers and the digest calls). An app extends it with its own types and binds the three parts once.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['FactMemoryFacade'], types: ['FactMemoryFacadeParts'] },
+    operations: [],
+    effects: effects('reversible', ['the app\'s fact lists, audit log and event log, through the shared service']),
+    approval: 'none',
+    failure: reports('Used before it is bound it throws; every other error is the shared service\'s, passed through unchanged.', [], ['Error']),
+    limits: 'A class to extend, not a function, so it has no operation here. The app keeps its constructor and ports, the single durable commit point and the audit funnel (a structural test pins both to one place in its text), the on/off switch and the snapshots that read its own experience store. No model call of its own. Exports to a framework do not carry it (support is missing).',
+    docs: note('Fact memory facade'),
+  }),
 ]

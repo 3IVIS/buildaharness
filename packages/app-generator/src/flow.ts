@@ -2,7 +2,7 @@
 // the steps that have a reviewed template: no interpreter, no graph at run time. One function per template.
 import type { DesignAction } from '@buildaharness/flow-spec/design'
 import type { Model } from './model.js'
-import { mailActionImports, mailboxDep, readsMail } from './emit-mail-judgement.js'
+import { junkCallLines, mailActionImports, mailboxDep, readsMail } from './emit-mail-judgement.js'
 import { compileMailDecisionAction, mailDecisionOf } from './emit-mail-decisions.js'
 import { Lines, importsUsed, camel, member, oneLine, pascal, prop, sentence, str, type ImportCandidate } from './text.js'
 
@@ -220,19 +220,30 @@ export function compileAction(m: Model, name: string, action: DesignAction, head
       if (pass === 2) {
         out.push(`// ${oneLine(n.id)}: judge the ${mail ? 'mail threads' : 'documents'}, ${j.def.batch_size ?? 20} to a model call (parts.judge_batch, ${mail ? 'judgeBatchFrom' : 'judgeBatch'})`)
         out.push(`await ${ready}()`)
-        if (mail) {
+        if (mail && j.def.junk) {
           const mailbox = fresh('mailbox')
-          out.push(`const ${mailbox} = ${openBox}()`, `${used ? `const ${result} = ` : ''}await judgeBatchFrom(${mailbox}, ${j.fn}(${mailbox}), {`)
-        } else out.push(`${used ? `const ${result} = ` : ''}await judgeBatch(${items}, ${j.fn}(${folder}), {`)
-        out.indent()
-        out.push(`ask: ${ask},`, `store: ${store},`)
-        if (j.def.batch_size !== undefined) out.push(`batchSize: ${j.constant}.batchSize,`)
-        if (j.def.concurrency !== undefined) out.push(`concurrency: ${j.constant}.concurrency,`)
-        if (mail && j.def.chunk_before_render) out.push('chunkBeforeRender: true,')
-        if (again) out.push(`...(${again} ? { again${again === 'again' ? '' : `: ${again}`} } : {}),`)
-        out.push('shouldStop: ctx.shouldStop,', 'signal: ctx.signal,', `progress: { label: ${str(`Judging ${sentence(j.name)}`)}, emit: ctx.progress },`)
-        out.dedent()
-        out.push('})')
+          const storeOf = (o: typeof j): string => needDep(`${camel(o.def.records)}Store`, `RecordStore<${o.recordType}>`)
+          const [first, ...rest] = junkCallLines({ j, judgements: m.judgements, mailbox, ask, store, storeOf, ...(again ? { again } : {}) })
+          out.push(`const ${mailbox} = ${openBox}()`, `${used ? `const ${result} = ` : ''}${first}`)
+          out.indent()
+          for (const line of rest.slice(0, -1)) out.push(line.replace(/^ {2}/, ''))
+          out.dedent()
+          out.push(rest[rest.length - 1]!)
+        } else {
+          if (mail) {
+            const mailbox = fresh('mailbox')
+            out.push(`const ${mailbox} = ${openBox}()`, `${used ? `const ${result} = ` : ''}await judgeBatchFrom(${mailbox}, ${j.fn}(${mailbox}), {`)
+          } else out.push(`${used ? `const ${result} = ` : ''}await judgeBatch(${items}, ${j.fn}(${folder}), {`)
+          out.indent()
+          out.push(`ask: ${ask},`, `store: ${store},`)
+          if (j.def.batch_size !== undefined) out.push(`batchSize: ${j.constant}.batchSize,`)
+          if (j.def.concurrency !== undefined) out.push(`concurrency: ${j.constant}.concurrency,`)
+          if (mail && j.def.chunk_before_render) out.push('chunkBeforeRender: true,')
+          if (again) out.push(`...(${again} ? { again${again === 'again' ? '' : `: ${again}`} } : {}),`)
+          out.push('shouldStop: ctx.shouldStop,', 'signal: ctx.signal,', `progress: { label: ${str(`Judging ${sentence(j.name)}`)}, emit: ctx.progress },`)
+          out.dedent()
+          out.push('})')
+        }
       }
       const outs: Record<string, [string, string, Role]> = {
         status: [`${result}.status`, STATUS, 'judgeStatus'],

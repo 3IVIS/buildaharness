@@ -15,7 +15,7 @@ model.unmatched    // must be empty
 ```
 
 - **Choosing:** the first rule whose conditions all hold. `system` and `user` are exact substrings (a list: all of them) of the system messages and the last user message; also `tool` (offered) and `afterTool`. This routes a test script; it judges no meaning.
-- **Replies:** a string, or `content` / `json`, `toolCalls`, `fail`, `usage`. `reply` repeats; `replies` are used once each.
+- **Replies:** a string, or `content` / `json`, `toolCalls`, `fail`, `usage`. `reply` repeats; `replies` are used once each. A `replies` entry may be `{ "when": { "user": "...", "system": "..." }, "reply": ... }`: it is given only to a call whose request holds those texts, and a call takes the first unused entry it fits, so parallel calls (a judge asked twice at once, a third time on disagreement) are scripted by what they ask, not by arrival order. Plain entries keep the old behaviour.
 - **Other forms:** a function `(call) => reply | undefined` (also async, to hold a call with `gate()`), and `inOrder([...])`.
 - **No match:** the call throws and is kept in `unmatched`, because parts that survive a failed call would otherwise hide it.
 - **Several kinds of call:** give each its own rule on the opening of its system prompt.
