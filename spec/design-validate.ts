@@ -108,6 +108,8 @@ const EXPORT_REFUSAL: Record<string, string> = {
   chat_app: 'the chat entry point is written over the generated turn, loop and memory',
   transcript: 'a searchable conversation (parts.transcript_index) is not supported in any framework yet (support: missing)',
   judges: 'a fixed question to a model (parts.judge) is not exported: the exports have no turn stage to call it from (support: missing)',
+  claims: 'claims checked by a judge (parts.judge) are not exported: the exports have no turn stage to call it from (support: missing)',
+  ask_and_apply: 'an edit proposed by a model and applied on a yes (parts.ask_and_apply, anchored_proposals) is not supported in any framework yet (support: missing)',
   texts: 'a store of texts (parts.versioned_format, text_anchor, anchored_proposals, versions, keyed_queue) is not supported in any framework yet (support: missing)',
 }
 const SUPPORTED_NODE_TYPES = ['input', 'output', 'registered_node', 'condition', 'transform']
@@ -283,6 +285,9 @@ class Checker {
     this.decisions()
     this.appSteps()
     this.customActions()
+    this.claims()
+    this.askAndApply()
+    this.readTools()
     for (const [name, action] of Object.entries(this.d.actions)) this.action(name, action)
     this.exportRules()
   }
@@ -1030,7 +1035,8 @@ class Checker {
       fits(j.fail_safe.verdict, `${at}.fail_safe.verdict`)
       if (j.skip) fits(j.skip.verdict, `${at}.skip.verdict`)
       const seen = new Set<string>()
-      for (const [i, u] of j.used_by.entries()) {
+      if (j.used_by === undefined && this.d.claims?.judge !== name) this.bad(`${at}.used_by`, 'is needed: say which stage of a turn calls the judge (only a judge of `claims` is called without one)')
+      for (const [i, u] of (j.used_by ?? []).entries()) {
         const here = `${at}.used_by[${i}]`
         const turn = this.d.turn?.[u.turn]
         if (!turn) {
@@ -1396,7 +1402,90 @@ class Checker {
       for (const side of ['input', 'output'] as const) {
         for (const r of action[side].required ?? []) if (!action[side].properties[r]) this.bad(`${at}.${side}.required`, `"${r}" is not a property`)
       }
+      if (action.body !== undefined) this.customBody(name, action)
     }
+  }
+
+  /** What a generated body takes and gives: the names and types the body reads, so a design that renames one is told. */
+  private customBody(name: string, action: NonNullable<AppDesignType["custom_actions"]>[string]): void {
+    const at = `custom_actions.${name}`
+    const body = action.body!
+    const SHAPES: Record<string, { input: Record<string, [string, boolean]>; output: Record<string, string> }> = {
+      text_create: { input: { title: ['string', true], markdown: ['string', true] }, output: { id: 'string' } },
+      text_save: { input: { article: ['string', true], markdown: ['string', true], label: ['string', false] }, output: { version: 'number' } },
+      text_undo: { input: { article: ['string', true] }, output: { version: 'number' } },
+      text_versions: { input: { article: ['string', true] }, output: { lines: 'string' } },
+      text_comments: { input: { article: ['string', true] }, output: { lines: 'string' } },
+      text_comment: { input: { article: ['string', true], quote: ['string', true], text: ['string', true] }, output: { id: 'string' } },
+      claim_add: { input: { article: ['string', true], claim: ['string', true], passage: ['string', true] }, output: { id: 'string' } },
+      claim_check: { input: { article: ['string', true] }, output: { lines: 'string' } },
+    }
+    const shape = SHAPES[body]!
+    if (!this.d.texts) this.bad(`${at}.body`, `"${body}" is written over \`texts\`: the design has none`)
+    if (body.startsWith('claim_') && !this.d.claims) this.bad(`${at}.body`, `"${body}" is written over \`claims\`: the design has none`)
+    const props = action.input.properties as Record<string, { type: string }>
+    const outs = action.output.properties as Record<string, { type: string }>
+    for (const [k, [type, needed]] of Object.entries(shape.input)) {
+      if (!props[k]) this.bad(`${at}.input.properties`, `"${body}" reads "${k}": add it (${type})`)
+      else if (props[k]!.type !== type) this.bad(`${at}.input.properties.${k}`, `must be ${type}`)
+      else if (needed && !(action.input.required ?? []).includes(k)) this.bad(`${at}.input.required`, `"${k}" is needed`)
+    }
+    for (const k of Object.keys(props)) if (!shape.input[k]) this.bad(`${at}.input.properties.${k}`, `"${body}" does not read "${k}"`)
+    for (const [k, type] of Object.entries(shape.output)) {
+      if (!outs[k]) this.bad(`${at}.output.properties`, `"${body}" gives "${k}": add it (${type})`)
+      else if (outs[k]!.type !== type) this.bad(`${at}.output.properties.${k}`, `must be ${type}`)
+      else if (!(action.output.required ?? []).includes(k)) this.bad(`${at}.output.required`, `"${k}" is needed`)
+    }
+    for (const k of Object.keys(outs)) if (!shape.output[k]) this.bad(`${at}.output.properties.${k}`, `"${body}" does not give "${k}"`)
+  }
+
+
+  private claims(): void {
+    const c = this.d.claims
+    if (!c) return
+    const t = this.d.texts
+    if (!t) return this.bad('claims', 'needs `texts`: the claims are a list of the text\'s metadata')
+    if (!t.format.lists.includes(c.list)) this.bad('claims.list', `"${c.list}" is not a list of the metadata (texts.format.lists)`)
+    const j = this.d.judges?.[c.judge]
+    if (!j) return this.bad('claims.judge', `"${c.judge}" is not in judges`)
+    if (j.input !== 'text') this.bad('claims.judge', `"${c.judge}" must take \`input: text\``)
+    if (j.verdict.field !== undefined) this.bad('claims.judge', `"${c.judge}" must give the whole answer (no verdict.field): claims reads "${c.verdict_field}" and the reason from it`)
+    const field = j.answer[c.verdict_field]
+    if (!field) this.bad('claims.verdict_field', `"${c.verdict_field}" is not a field of the answer of "${c.judge}"`)
+    else if (field.choices && !field.choices.includes(c.supported)) this.bad('claims.supported', `"${c.supported}" is not one of the choices of "${c.verdict_field}" (${field.choices.join(', ')})`)
+    if (c.reason_field !== undefined && !j.answer[c.reason_field]) this.bad('claims.reason_field', `"${c.reason_field}" is not a field of the answer of "${c.judge}"`)
+    if (!this.d.model) this.bad('claims', 'asks a model: the design needs `model`')
+  }
+
+  private readTools(): void {
+    const r = this.d.texts?.read_tools
+    if (!r) return
+    for (const [key, name] of Object.entries(r)) {
+      const at = `texts.read_tools.${key}`
+      const tool = this.d.tools?.[name as string]
+      if (!tool) {
+        this.bad(at, `"${String(name)}" is not in tools`)
+        continue
+      }
+      if (tool.effect !== 'read' || tool.stage) this.bad(at, `"${String(name)}" must be a read tool, not held`)
+      const props = (tool.input as { properties?: Record<string, { type?: string }> }).properties ?? {}
+      for (const k of key === 'sections' ? ['article'] : ['article', 'heading']) if (props[k]?.type !== 'string') this.bad(at, `"${String(name)}" must take "${k}" (text)`)
+      if (key === 'section' && !this.d.texts!.sections) this.bad(at, 'a section is a heading of the text: `texts.sections` is needed')
+    }
+  }
+
+  private askAndApply(): void {
+    const a = this.d.ask_and_apply
+    if (!a) return
+    if (!this.d.texts) this.bad('ask_and_apply', 'needs `texts`: the model proposes an edit of a text')
+    if (!this.d.chat_app) this.bad('ask_and_apply', 'needs `chat_app`: the held call is answered through the chat')
+    const tool = this.d.tools?.[a.tool]
+    if (!tool) return this.bad('ask_and_apply.tool', `"${a.tool}" is not in tools`)
+    if (tool.stage?.app === undefined) this.bad('ask_and_apply.tool', `"${a.tool}" must have \`stage: { app: ... }\`: the held call is the one this section writes`)
+    const props = (tool.input as { properties?: Record<string, { type?: string }> }).properties ?? {}
+    for (const k of ['article', 'quote', 'replacement', 'reason']) if (props[k]?.type !== 'string') this.bad('ask_and_apply.tool', `"${a.tool}" must take "${k}" (text)`)
+    if (!a.waits.includes('{id}')) this.bad('ask_and_apply.waits', 'must say `{id}`')
+    if (!a.applied.includes('{id}') || !a.applied.includes('{article}')) this.bad('ask_and_apply.applied', 'must say `{id}` and `{article}`')
   }
 
   // -- actions and flows -------------------------------------------------------
@@ -1744,7 +1833,7 @@ class Checker {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
     if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
-    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['chat_app', this.d.chat_app], ['transcript', this.d.transcript], ['texts', this.d.texts], ['judges', this.d.judges]]
+    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['chat_app', this.d.chat_app], ['transcript', this.d.transcript], ['texts', this.d.texts], ['claims', this.d.claims], ['ask_and_apply', this.d.ask_and_apply], ['judges', this.d.judges]]
     for (const [name, value] of sections) {
       if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
     }

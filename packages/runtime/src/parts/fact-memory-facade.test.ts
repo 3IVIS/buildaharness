@@ -48,3 +48,42 @@ describe('FactMemoryFacade', () => {
     expect(await f.getMemoryStatus('s1')).toEqual({ s: 's1' })
   })
 })
+
+describe('FactMemoryFacade snapshots', () => {
+  function bound() {
+    const { p } = parts({ d: [{ text: 'a' }], a: [{ text: 'set aside' }], r: [{ text: 'old1' }, { text: 'old2' }] })
+    const core = p.core as any
+    core.pendingList = async () => [{ text: 'pend' }]
+    core.loadFacts = async () => ({ facts: [{ text: 'a' }], factsBlock: '', knownFactKeys: [] })
+    ;(p.wiring as any).getAuditLog = async () => [{ seq: 1, op: 'add', factId: 'x|1', before: { text: 't', extractedAt: 'e' }, erased: false }]
+    ;(p.digests as any).store.exportAll = async () => [{ id: 'dg' }]
+    p.keys = { ...p.keys, retired: 'r' }
+    p.snapshots = {
+      reminders: async () => [{ rawText: 'r' }], experience: () => ({ strategy_weights: { w: 1 }, decompositions: [1, 2, 3], recovery_sequences: [4] }),
+      previewLimit: 2, clock: () => 'T', writeMode: () => 'auto', isMemoryOff: async () => false,
+    }
+    const f = new Probe()
+    f.bind(p)
+    return f
+  }
+
+  it('cuts the summary to the preview limit and exports everything uncut in a fixed key order', async () => {
+    const f = bound()
+    const s = await f.memorySummary<any>('s')
+    expect(s.experience.decompositions).toEqual([3, 2])
+    const e = await f.memoryExport<any>('s')
+    expect(Object.keys(e)).toEqual(['exportedAt', 'facts', 'reminders', 'pending', 'experience', 'digests', 'retired', 'audit', 'governance'])
+    expect(e.experience.decompositions).toEqual([1, 2, 3])
+    expect(e.retired).toEqual([{ text: 'set aside' }, { text: 'old2' }, { text: 'old1' }])
+    expect(e.governance).toEqual({ mode: 'auto', off: false })
+  })
+
+  it('refuses a snapshot without its ports', async () => {
+    const { p } = parts({})
+    const f = new Probe()
+    f.bind(p)
+    await expect(f.memorySummary('s')).rejects.toThrow('no snapshot ports')
+    await expect(f.listArchive()).rejects.toThrow('no retired key')
+  })
+})
+

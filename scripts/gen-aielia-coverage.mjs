@@ -116,7 +116,7 @@ for (const f of files) {
     problems.push(`unknown status "${entry.status}": ${f}`)
     continue
   }
-  rows.push({ app: appOf(f), file: f, lines, kind, status, appLines, buildLines, appReason, partBuilt: !!entry.partBuilt, part: entry.part, queue: entry.queue, sharedValue })
+  rows.push({ moves: entry.moves, app: appOf(f), file: f, lines, kind, status, appLines, buildLines, appReason, partBuilt: !!entry.partBuilt, part: entry.part, queue: entry.queue, sharedValue })
 }
 for (const k of Object.keys(map)) if (!files.includes(k)) problems.push(`in the map but no such source file: ${k}`)
 if (problems.length) {
@@ -167,6 +167,8 @@ for (const app of apps) {
 }
 out.push('', '## Largest remaining to-build modules (build lines)', '', '| Module | Build lines | Part | Queue | Part built |', '|---|---|---|---|---|')
 for (const r of rows.filter((x) => x.kind === 'build').sort((a, b) => b.buildLines - a.buildLines).slice(0, 30)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.buildLines} | ${r.part} | ${r.queue} | ${r.partBuilt ? 'yes' : 'no'} |`)
+out.push('', '## Functions still to move, by module (build lines per function, measured; wording, types, JSX and platform calls are not listed)', '', '| Module | Build lines | Functions to move |', '|---|---|---|')
+for (const r of rows.filter((x) => x.kind === 'build' && x.moves).sort((a, b) => b.buildLines - a.buildLines)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.buildLines} | ${r.moves.replace(/\|/g, '/')} |`)
 for (const app of apps) {
   out.push('', `## ${app}`, '', '| Module | Lines | Status |', '|---|---|---|')
   for (const r of rows.filter((x) => x.app === app)) out.push(`| \`${r.file.replace(/^packages\//, '')}\` | ${r.lines} | ${r.status} |`)

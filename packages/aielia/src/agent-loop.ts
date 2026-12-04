@@ -20,7 +20,7 @@ import {
   EMPTY_REPLY_NUDGE, type ToolLoopStepPorts, type StageOutcome,
   resolveRemainingBatchItems as resolveRemainingItems, synthesizeBatchReply as synthesizeReply, runInvestigation,
   createFlatProposer, createBatchProposer, tracedToolPolicy,
-  toolsFromGroups, startLoopMessages, recoveryIterationBudget, runFlatToolLoop, resumeFlatToolLoop, toolOutcomeRecord,
+  toolsFromGroups, startLoopMessages, recoveryIterationBudget, runFlatToolLoop, resumeFlatToolLoop, toolOutcomeRecord, createToolStepWiring, createBackendToolOptions,
   resolveBatchItemLoop, runBatchLoop, createSourceExcerpts, createSourceWeigher, createBatchConfirmation, createLoopNoteMessages,
   shellApprovalReason as sharedShellApprovalReason, unreadWriteRefusal,
   type GenericBatchItemResolution, type BatchBudgetTrace,
@@ -667,18 +667,19 @@ export class AgentLoop {
     | { done: true; result: ToolLoopResult; deadEndStopped?: boolean }
     | { done: false; dispatchedAnyToolCall: boolean }
   > {
-    // Reports a step immediately, before the call executes — a caller wants to see "reading
-    // notes.txt" while it's happening, not just after the fact.
-    const reportStep = (tool: string, input: Record<string, unknown>): void => {
-      onToolStep?.({ tool, input, summary: summarizeToolStep(tool, input) })
-    }
-    // A second, follow-up report fired only when tool-policy denies a call reportStep already
-    // announced — see AssistantToolStep.deniedReason's doc comment. Without this, a denied
-    // read-only call was invisible to the user: the model saw the denial in its own conversation,
-    // but nothing was ever printed to say the call didn't happen.
-    const reportDenied = (tool: string, input: Record<string, unknown>, reason: string): void => {
-      onToolStep?.({ tool, input, summary: summarizeToolStep(tool, input), deniedReason: reason })
-    }
+    // What the step reports (step lines, trace, debug log, sources, the fold into the turn's ControlState) is the shared tool_step_wiring
+    // part; the trace/log sinks, the tool wording and the control-plane record are this app's.
+    const wiring = createToolStepWiring<AssistantToolStep>({
+      sessionId, onToolStep,
+      summarize: summarizeToolStep,
+      trace: (event) => this.onTrace?.(event),
+      debugLog: (entry) => this.onDebugLog?.(entry),
+      keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
+      // Phase 4c: this call's outcome feeds the same live ControlState checkToolPolicy reads at the next iteration: a short summary only,
+      // never the full resultText (which can be large or come from untrusted web content).
+      recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+    })
+    const { reportStep } = wiring
 
     // The iteration itself (empty-reply nudge, leaked-tool-call guard, streamed final answer, gate, run, record) is the shared
     // tool_loop part; what is Chat's is passed in: the model options (claude-cli gate hooks), the gate, how a tool runs, and
@@ -696,57 +697,22 @@ export class AgentLoop {
       },
       ownNudges: [EMPTY_REPLY_NUDGE, RECORD_ONLY_REPLY_NUDGE],
       streamOptions: { model: this.model(), onUsage },
-      // For the claude-cli backend, this one call may run several tool round trips
-      // internally (Claude Code's own agentic loop) before returning — onToolStep here is
-      // what makes those otherwise-invisible calls show up live; for the proxy backend,
-      // this backend option is simply never invoked (one call = one round trip, already
-      // visible below), so reportStep covers it there instead.
-      callOptions: {
-        model: this.model(),
-        onToolStep: onToolStep ? (event) => reportStep(event.tool, event.input) : undefined,
-        onUsage,
-        // Phase D0: for a backend that can intercept its own internal tool loop before a
-        // read-only call executes (currently ClaudeCliLLMClient — see its own doc comment),
-        // this is the propose→gate half of propose→gate→execute: the exact same deterministic
-        // checkToolPolicy gate the manual dispatch loop already runs for every call it
-        // makes directly, now also covering the calls this backend used to resolve invisibly.
-        // A backend without such an internal loop (the proxy client) never calls this — its
-        // calls come back as response.toolCalls and are gated inline instead.
-        onToolProposal: async (tool, input) => {
-          const policy = this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState)
-          if (policy.decision === 'ALLOW') return { decision: 'allow' }
-          reportDenied(tool, input, policy.reason)
-          return { decision: 'deny', reason: policy.reason }
-        },
-        // The report half: a backend that runs its own tool loop (claude-cli) hands back what each
-        // read-only call returned, so this turn's sources carry the raw text the grounding check
-        // compares the reply to — the manual dispatch loop does the same for the calls it
-        // makes itself. Same tools and same `path` meaning as that loop's own source push.
-        // Run fetch_url / web_search on this side when web tools are configured, so a claude-cli
-        // fetch gets the same SSRF guard, injected fetch and LLM injection check the manual dispatch
-        // loop gives the proxy backend (executeToolCall). Declines (undefined) without webTools —
-        // the MCP server then fetches for itself, as before.
-        onToolExecute: async (tool, input) => {
-          if (tool === 'recall_memory') {
-            // Served on this side: the MCP subprocess has no digest store. Already passed the gate above.
-            return this.digestReader && recallToolEnabled() ? this.executeToolCall(tool, input, userMessage, onUsage) : undefined
-          }
-          if (!this.webTools || (tool !== 'fetch_url' && tool !== 'web_search')) return undefined
-          const text = await this.executeToolCall(tool, input, userMessage, onUsage)
-          sourceExcerpts.push(sources, tool, input, text)
-          return text
-        },
-        onToolResult: (tool, input, resultText, ok, notFound) => {
-          // Fold this call's outcome into the turn's ControlState, exactly as the manual dispatch loop does for the calls
-          // it makes itself — before this, a claude-cli turn's failures never reached the state checkToolPolicy reads,
-          // so the gate evaluated every call against a state that could not change (14 ALLOWs after 13 failed reads).
-          if (controlPlaneState) {
-            // a missing file is the tool working and answering "no" — see ToolOutcome.negative
-            recordToolOutcome(controlPlaneState, toolOutcomeRecord({ name: tool, input }, { ok: ok || notFound === true, negative: notFound === true, text: resultText }))
-          }
-          sourceExcerpts.push(sources, tool, input, resultText)
-        },
-      },
+      // For the claude-cli backend this one call may run several tool round trips internally: its steps show live, each read-only call is
+      // gated by the same checkToolPolicy as the manual loop, fetch_url / web_search / recall_memory are served on this side (same SSRF guard,
+      // injected fetch and injection check as the proxy backend; the MCP subprocess has no digest store), and each result is reported back.
+      callOptions: createBackendToolOptions({
+        model: this.model(), onUsage, showSteps: !!onToolStep, wiring,
+        gate: (tool) => this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState),
+        allows: (decision) => decision === 'ALLOW',
+        served: [
+          { tools: ['recall_memory'], enabled: () => !!this.digestReader && recallToolEnabled(), asSource: false },
+          { tools: ['fetch_url', 'web_search'], enabled: () => !!this.webTools, asSource: true },
+        ],
+        execute: (tool, input) => this.executeToolCall(tool, input, userMessage, onUsage),
+        keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
+        // A claude-cli turn's failures reach the state checkToolPolicy reads, exactly as the manual dispatch loop's do.
+        recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+      }),
       isDeclared: isDeclaredTool,
       // Phase 4/4c: deterministic, harness-state-informed gate, checked before this call
       // executes rather than only classified in advance and never re-checked — see
@@ -761,41 +727,7 @@ export class AgentLoop {
       // A missing file is the tool working and answering "no such file", not a fault (ToolOutcome.negative).
       isNotFound: (err) => err instanceof ToolNotFoundError,
       stage: (response) => this.stageCalls(response, sources, sessionId, reportStep),
-      hooks: {
-        step: reportStep,
-        denied: reportDenied,
-        refused: (call) => this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false }),
-        stagingRejected: (call) => this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false }),
-        note: (content) => this.onDebugLog?.({ kind: 'note', sessionId, content }),
-        succeeded: (call, resultText) => {
-          this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: true })
-          this.onDebugLog?.({
-            kind: 'tool_call',
-            sessionId,
-            content: `${call.name}(${JSON.stringify(call.input)}) →\n${resultText.slice(0, 4000)}${resultText.length > 4000 ? `\n… (truncated, ${resultText.length} chars total)` : ''}`,
-          })
-          // Only a call that actually succeeded grounds the reply in something
-          // real — a rejected path/URL or tool error is reported to the
-          // model but isn't a source.
-          sourceExcerpts.push(sources, call.name, call.input, resultText)
-        },
-        failed: (call, err, resultText) => {
-          // Also logged here (not just fed to the model) — this catch otherwise leaves the
-          // real cause invisible everywhere: it never reaches App.tsx's own catch (no
-          // exception propagates past this point), and the model's own paraphrase of the
-          // error in its final reply is rarely the actual message.
-          console.error(`[tool call failed] ${call.name}`, err)
-          this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false })
-          this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${call.name}(${JSON.stringify(call.input)}) → ${resultText}` })
-        },
-        // Phase 4c: feed this call's outcome into the same live ControlState checkToolPolicy
-        // reads at the top of the next iteration of this loop — a short summary only, never the
-        // full resultText (which can be large or come from untrusted web content).
-        outcome: ({ call, ok, negative, text }) => {
-          if (!controlPlaneState) return
-          recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text }))
-        },
-      },
+      hooks: wiring.hooks,
     }
     return stepToolLoop(messages, dispatchedAnyToolCall, ports)
   }

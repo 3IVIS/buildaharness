@@ -10,8 +10,8 @@
  * default"), so every consumer goes through `resolveLayerPolicyMode` / `isAdaptivePolicyEnabled`.
  */
 import { DEFAULT_LAYER_POLICY_MODE, LAYER_POLICY_MODES, type LayerPolicyMode } from '@buildaharness/harness'
+import { modeReaders } from '@buildaharness/runtime'
 import { MODE_FEATURES } from './mode-switch-table.js'
-import { modeFromEnv } from './mode-from-env.js'
 
 export type { LayerPolicyMode }
 export { DEFAULT_LAYER_POLICY_MODE }
@@ -35,11 +35,9 @@ export function isPolicyRecordingEnabled(mode: LayerPolicyMode | undefined): boo
   return resolveLayerPolicyModeFromConfig(mode) !== 'static'
 }
 
-/** Unset/empty ⇒ default silently; an unrecognized value ⇒ default with a warning naming `varName`. */
-export function normalizeLayerPolicyMode(raw: string | undefined, varName = 'ASSISTANT_LAYER_POLICY'): LayerPolicyMode {
-  return modeFromEnv<LayerPolicyMode>(MODE_FEATURES.layerPolicyMode, raw, varName)
-}
+const READERS = modeReaders<LayerPolicyMode>(MODE_FEATURES.layerPolicyMode)
 
-export function resolveLayerPolicyMode(env: NodeJS.ProcessEnv): LayerPolicyMode {
-  return normalizeLayerPolicyMode(env.ASSISTANT_LAYER_POLICY)
-}
+/** Unset/empty ⇒ default silently; an unrecognized value ⇒ default with a warning naming `varName`. */
+export const normalizeLayerPolicyMode = READERS.normalize
+
+export const resolveLayerPolicyMode = READERS.resolve

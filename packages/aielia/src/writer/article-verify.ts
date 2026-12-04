@@ -1,3 +1,4 @@
+import { pickCheckTargets } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim } from './article-model.js'
 import { effectiveSourceStatus } from './article-rules.js'
 
@@ -40,14 +41,8 @@ export const DEFAULT_VERIFY_PAGES = 3
  * The claims to verify, in text order: the factual ones that are not already supported by a check that still counts. Named claims are taken
  * even when supported (the writer asked for them). At most `limit` are taken; the count of the rest is returned.
  */
-export function verifyTargets(meta: ArticleMeta, claimIds: readonly string[] | undefined, limit: number): { ids: string[]; leftOver: number } {
-  const wanted = claimIds ? new Set(claimIds) : undefined
-  const pool = [...meta.claims]
-    .filter((c) => c.kind === 'factual')
-    .filter((c) => (wanted ? wanted.has(c.id) : effectiveSourceStatus(c, meta.sources) !== 'supported'))
-    .sort((a, b) => a.position - b.position)
-  return { ids: pool.slice(0, limit).map((c) => c.id), leftOver: Math.max(0, pool.length - limit) }
-}
+export const verifyTargets = (meta: ArticleMeta, claimIds: readonly string[] | undefined, limit: number): { ids: string[]; leftOver: number } =>
+  pickCheckTargets(meta.claims, claimIds, limit, (c) => effectiveSourceStatus(c, meta.sources) === 'supported')
 
 /** The lookup that still applies to the claim (its text has not changed since), or undefined. */
 export function currentLookup(claim: Claim): NonNullable<Claim['lookup']> | undefined {

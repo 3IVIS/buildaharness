@@ -53,6 +53,18 @@ import {
   type TurnDesign,
   type TurnStageHandlers,
   type UsageAccumulator,
+  confirmPendingFact,
+  rejectPendingFact,
+  forgetListedFact,
+  forgetArchivedFact,
+  acceptMemoryProposal,
+  dismissMemoryProposal,
+  restoreArchivedMemory,
+  undoMemoryChange,
+  sketchWithSpend,
+  readPlanGraph,
+  type PendingFactPorts,
+  type MemoryChangePorts,
 } from '@buildaharness/runtime'
 import { gateLlmClient } from './turn-abort.js'
 import { detectHomogeneousBatchList } from './batch-list-detector.js'
@@ -209,18 +221,6 @@ export type MemoryPendingOutcome =
   | { ok: false; error: string }
 
 const FACT_CATEGORIES: FactCategory[] = ['identity', 'health', 'preference', 'location', 'occupation', 'relationships', 'project', 'other']
-
-/** `selector` matches a FactCategory name (case-insensitive) — used by confirmPendingFact/rejectPendingFact to distinguish `/memory confirm health` from `/memory confirm 3`. */
-function asFactCategory(selector: string): FactCategory | undefined {
-  const normalized = selector.trim().toLowerCase()
-  return FACT_CATEGORIES.find((c) => c === normalized)
-}
-
-/** `/memory`'s pending listing is 1-based for the user; MemoryService's confirm/reject take a 0-based index. Returns undefined for anything that isn't a positive integer. */
-function parsePendingIndex(selector: string): number | undefined {
-  const n = Number.parseInt(selector.trim(), 10)
-  return Number.isInteger(n) && n >= 1 ? n - 1 : undefined
-}
 
 export interface TurnOptions {
   sessionId?: string
@@ -565,6 +565,22 @@ export class PersonalAssistant {
   private readonly harnessBridge: HarnessBridge
   private readonly responseService: ResponseService
   private readonly askClarification: AskClarificationService
+  /** The stores behind `/memory confirm|reject|forget` (the shared session-commands part reads the selectors and words the outcomes). */
+  private readonly pendingFacts: PendingFactPorts<UserFact, FactCategory> = {
+    categories: FACT_CATEGORIES,
+    confirmCategory: (category) => this.memoryService.confirmPendingCategory(category),
+    confirmIndex: (index) => this.memoryService.confirmPendingFact(index),
+    rejectCategory: (category) => this.memoryService.rejectPendingCategory(category),
+    rejectIndex: (index) => this.memoryService.rejectPendingFact(index),
+    forget: (index, sessionId, erase) => this.memoryService.forgetFact(index, sessionId, erase),
+    forgetArchived: (index) => this.memoryService.forgetArchived(index),
+  }
+  private readonly memoryChanges: MemoryChangePorts = {
+    acceptProposal: (index, sessionId) => this.memoryService.acceptProposal(index, sessionId),
+    dismissProposal: (index) => this.memoryService.dismissProposal(index),
+    restoreArchived: (index, sessionId) => this.memoryService.restoreArchivedFact(index, sessionId),
+    undoAudit: (seq, sessionId) => this.memoryService.undoAudit(seq, sessionId),
+  }
 
   constructor(options: PersonalAssistantOptions) {
     // Inside the abort gate: a stopped turn must not wait out a hedged attempt. The note is what makes a slow endpoint visible in the activity log.
@@ -958,17 +974,12 @@ export class PersonalAssistant {
 
   /** M5: `/memory consolidate accept <n>` (1-based). */
   async acceptMemoryProposal(selector: string, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    const n = parsePendingIndex(selector)
-    if (n === undefined) return { ok: false, message: 'Usage: /memory consolidate accept <n>' }
-    return this.memoryService.acceptProposal(n, sessionId)
+    return acceptMemoryProposal(this.memoryChanges, selector, sessionId)
   }
 
   /** M5: `/memory consolidate dismiss <n>` (1-based). */
   async dismissMemoryProposal(selector: string): Promise<{ ok: boolean; message: string }> {
-    const n = parsePendingIndex(selector)
-    if (n === undefined) return { ok: false, message: 'Usage: /memory consolidate dismiss <n>' }
-    const p = await this.memoryService.dismissProposal(n)
-    return p ? { ok: true, message: `Dismissed proposal #${n + 1}; it will not be raised again.` } : { ok: false, message: `No proposal #${n + 1}.` }
+    return dismissMemoryProposal(this.memoryChanges, selector)
   }
 
   /** How many entries at the head of `listArchivedFacts()` were set aside by staged forgetting (M5) and can be restored; the rest were replaced by a newer statement. */
@@ -978,10 +989,7 @@ export class PersonalAssistant {
 
   /** `/memory archive restore <n>` (1-based, over the same numbered listing as `/memory archive`). */
   async restoreArchivedMemory(selector: string, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    const n = parsePendingIndex(selector)
-    if (n === undefined) return { ok: false, message: 'Usage: /memory archive restore <n>' }
-    const fact = await this.memoryService.restoreArchivedFact(n, sessionId)
-    return fact ? { ok: true, message: `Restored: ${fact.text}` } : { ok: false, message: `No archived fact #${n + 1}.` }
+    return restoreArchivedMemory(this.memoryChanges, selector, sessionId)
   }
 
   /**
@@ -1050,13 +1058,7 @@ export class PersonalAssistant {
    * plan record, else `null`. Never throws and never creates a record.
    */
   async getPlanGraph(sessionId: string): Promise<PlanRecord | GoalGraphRecord | null> {
-    try {
-      const goalGraph = await this.goalPort.load(sessionId)
-      if (goalGraph && goalGraph.threads.length > 0) return goalGraph
-      return await this.planService.loadPlanRecord(sessionId)
-    } catch {
-      return null
-    }
+    return readPlanGraph({ loadGoalGraph: (id) => this.goalPort.load(id), loadPlan: (id) => this.planService.loadPlanRecord(id) }, sessionId)
   }
 
   /**
@@ -1070,18 +1072,13 @@ export class PersonalAssistant {
    * an ordinary `turn()` — just none of `turn()`'s classification/tool-loop/plan-mode machinery.
    */
   async sketchPlan(sessionId: string, request: string): Promise<AssistantTurnResult> {
-    const check = await this.session.checkSpendCapForTurn(sessionId)
-    if (!check.allowed) {
-      return { status: 'escalated', reply: null, reason: check.reason, proposerKind: 'posthoc' }
-    }
-    let usage: TokenUsage | undefined
-    const result = await this.planSketch.sketch(request, (u) => {
-      usage = u
-    })
-    result.usage = usage
-    result.proposerKind = 'posthoc'
-    await this.session.recordSpend(sessionId, usage)
-    return result
+    return sketchWithSpend<AssistantTurnResult>({
+      checkSpend: (id) => this.session.checkSpendCapForTurn(id),
+      sketch: (text, onUsage) => this.planSketch.sketch(text, onUsage),
+      refused: (reason) => ({ status: 'escalated', reply: null, reason, proposerKind: 'posthoc' }),
+      recordSpend: (id, usage) => this.session.recordSpend(id, usage),
+      stamp: (result) => { result.proposerKind = 'posthoc' },
+    }, sessionId, request)
   }
 
   /** Scoped recovery for a stuck harness checkpoint — see AssistantSession.clearCheckpoint's doc comment. */
@@ -1127,32 +1124,12 @@ export class PersonalAssistant {
    * matching how every other contradiction check in this codebase never gates belief admission.
    */
   async confirmPendingFact(selector: string): Promise<MemoryPendingOutcome> {
-    const category = asFactCategory(selector)
-    if (category) {
-      const outcomes = await this.memoryService.confirmPendingCategory(category)
-      if (outcomes.length === 0) return { ok: false, error: `No pending facts in category "${category}".` }
-      return { ok: true, facts: outcomes.map((o) => o.fact), conflictNotices: outcomes.map((o) => o.conflictNotice).filter((n): n is string => Boolean(n)) }
-    }
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory confirm <n> or /memory confirm <category>' }
-    const outcome = await this.memoryService.confirmPendingFact(index)
-    if (!outcome) return { ok: false, error: `No pending fact #${index + 1}.` }
-    return { ok: true, facts: [outcome.fact], conflictNotices: outcome.conflictNotice ? [outcome.conflictNotice] : [] }
+    return confirmPendingFact(this.pendingFacts, selector)
   }
 
   /** `/memory reject <n|category>` — mirror of confirmPendingFact, see its doc comment for `selector`'s shape. */
   async rejectPendingFact(selector: string): Promise<MemoryPendingOutcome> {
-    const category = asFactCategory(selector)
-    if (category) {
-      const rejected = await this.memoryService.rejectPendingCategory(category)
-      if (rejected.length === 0) return { ok: false, error: `No pending facts in category "${category}".` }
-      return { ok: true, facts: rejected, conflictNotices: [] }
-    }
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory reject <n> or /memory reject <category>' }
-    const fact = await this.memoryService.rejectPendingFact(index)
-    if (!fact) return { ok: false, error: `No pending fact #${index + 1}.` }
-    return { ok: true, facts: [fact], conflictNotices: [] }
+    return rejectPendingFact(this.pendingFacts, selector)
   }
 
   /**
@@ -1164,11 +1141,7 @@ export class PersonalAssistant {
    * in the audit log with the fact's text (so `/memory undo` can restore it); `erase` also scrubs that text.
    */
   async forgetFact(selector: string, sessionId: string, erase = false): Promise<MemoryPendingOutcome> {
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory forget <n>' }
-    const fact = await this.memoryService.forgetFact(index, sessionId, erase)
-    if (!fact) return { ok: false, error: `No fact #${index + 1}.` }
-    return { ok: true, facts: [fact], conflictNotices: [] }
+    return forgetListedFact(this.pendingFacts, selector, sessionId, erase)
   }
 
   /** `/memory history` — the newest audit-log entries (M2). Empty unless `AUDIT_MEMORY_AUDIT_LOG` is on. */
@@ -1183,9 +1156,7 @@ export class PersonalAssistant {
 
   /** `/memory undo <seq>` — restores the pre-image of one audit entry (M2). */
   async undoMemoryChange(selector: string, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    const seq = Number(selector)
-    if (!Number.isInteger(seq) || seq <= 0) return { ok: false, message: 'Usage: /memory undo <seq>' }
-    return this.memoryService.undoAudit(seq, sessionId)
+    return undoMemoryChange(this.memoryChanges, selector, sessionId)
   }
 
   /** `/memory` governance mode (M6) — takes effect on the next write. */
@@ -1224,11 +1195,7 @@ export class PersonalAssistant {
 
   /** `/memory archive forget <n>` — permanently erases one archived entry and its history pre-images. */
   async forgetArchivedFact(selector: string): Promise<MemoryPendingOutcome> {
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory archive forget <n>' }
-    const fact = await this.memoryService.forgetArchived(index)
-    if (!fact) return { ok: false, error: `No archived fact #${index + 1}.` }
-    return { ok: true, facts: [fact], conflictNotices: [] }
+    return forgetArchivedFact(this.pendingFacts, selector)
   }
 
   /** `/memory consolidate` — runs the registered consolidator (M5). Until M5 registers one this reports `unavailable`. */

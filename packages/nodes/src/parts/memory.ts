@@ -52,7 +52,7 @@ export const memoryParts = [
   }),
   part({
     id: 'parts.fact_memory_facade',
-    description: 'The public face of a fact-memory service: the methods an app\'s memory class would repeat as one-liners over the shared service, the event and audit wiring and the session-edge digests (record facts, stage reviewer operations, load, forget, undo, consolidate and its proposals, the archive, confirm and reject pending entries singly or by category, the status, the event and audit readers and the digest calls). An app extends it with its own types and binds the three parts once.',
+    description: 'The public face of a fact-memory service: the methods an app\'s memory class would repeat as one-liners over the shared service, the event and audit wiring and the session-edge digests (record facts, stage reviewer operations, load, forget, undo, consolidate and its proposals, the archive, confirm and reject pending entries singly or by category, the status, the event and audit readers and the digest calls). An app extends it with its own types and binds the three parts once. It also gives the read-only snapshots: the archive list, the memory summary (experience lists cut to a preview limit, newest first) and the full export (uncut, with digests, archive, audit log without forgotten pre-images and the governance state), over snapshot ports the app supplies.',
     kind: 'code',
     role: 'wiring',
     implementation: { import: RUNTIME, exports: ['FactMemoryFacade'], types: ['FactMemoryFacadeParts'] },

@@ -4,18 +4,16 @@
  * default; 'disabled' silences only the *passive* background check — the explicit
  * `aielia update` command still works either way.
  */
+import { modeReaders } from '@buildaharness/runtime'
 import { MODE_FEATURES } from './mode-switch-table.js'
-import { modeFromEnv } from './mode-from-env.js'
 
 export type UpdateCheckMode = 'enabled' | 'disabled'
 
-export const DEFAULT_UPDATE_CHECK_MODE: UpdateCheckMode = 'enabled'
+const READERS = modeReaders<UpdateCheckMode>(MODE_FEATURES.updateCheckMode)
+
+export const DEFAULT_UPDATE_CHECK_MODE: UpdateCheckMode = READERS.default
 
 /** An unset/empty value falls back silently; an unrecognized one falls back with a warning naming `varName`. */
-export function normalizeUpdateCheckMode(raw: string | undefined, varName = 'ASSISTANT_UPDATE_CHECK'): UpdateCheckMode {
-  return modeFromEnv<UpdateCheckMode>(MODE_FEATURES.updateCheckMode, raw, varName)
-}
+export const normalizeUpdateCheckMode = READERS.normalize
 
-export function resolveUpdateCheckMode(env: NodeJS.ProcessEnv): UpdateCheckMode {
-  return normalizeUpdateCheckMode(env.ASSISTANT_UPDATE_CHECK)
-}
+export const resolveUpdateCheckMode = READERS.resolve

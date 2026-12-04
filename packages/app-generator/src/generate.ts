@@ -18,6 +18,7 @@ import { planFiles } from './emit-plans.js'
 import { goalFiles } from './emit-goals.js'
 import { judgeFiles } from './emit-judges.js'
 import { textsFiles } from './emit-write.js'
+import { writePartFiles } from './emit-write-parts.js'
 import { turnFiles } from './emit-turn.js'
 import { chatApprovalFiles } from './emit-tools.js'
 import { harnessFiles } from './emit-harness.js'
@@ -134,7 +135,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   const files: GeneratedFile[] = []
   try {
   for (const [name, action] of Object.entries(d.actions)) actions.push((at = `actions.${name}`, compileAction(m, name, action, header)))
-  for (const [name, action] of Object.entries(d.custom_actions ?? {})) actions.push((at = `custom_actions.${name}`, compileCustom(name, action, header)))
+  for (const [name, action] of Object.entries(d.custom_actions ?? {})) actions.push((at = `custom_actions.${name}`, compileCustom(name, action, header, d)))
   at = 'chat_app'
   actions.push(...chatActions(d, header))
   const add = (path: string, content: string): void => void files.push({ path, content })
@@ -169,6 +170,7 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   for (const f of goalFiles(d, header)) add(f.path, f.content)
   at = 'texts'
   for (const f of textsFiles(d, header)) add(f.path, f.content)
+  for (const f of writePartFiles(d, header)) add(f.path, f.content)
   at = 'turn'
   for (const f of turnFiles(d, header)) add(f.path, f.content)
   at = 'judges'

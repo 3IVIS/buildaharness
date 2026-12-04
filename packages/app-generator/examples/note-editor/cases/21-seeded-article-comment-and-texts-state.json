@@ -1,0 +1,25 @@
+{
+ "case_version": "0.1",
+ "name": "a seeded article takes a comment, and the state of the texts is asserted",
+ "seed": {
+  "texts": [{ "id": "a-7", "title": "Trees", "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n" }]
+ },
+ "model": [],
+ "steps": [
+  { "run": "comment", "input": { "article": "a-7", "quote": "Roots go deep.", "text": "Say how deep." } },
+  { "run": "comments", "input": { "article": "a-7" } },
+  { "run": "save", "input": { "article": "a-7", "markdown": "# Intro\nOaks are tall.\n", "label": "Shorter" } }
+ ],
+ "expect": {
+  "outcomes": [
+   { "id": "wc1@a-7" },
+   { "lines": "wc1@a-7 [open] anchored \"Roots go deep.\": Say how deep." },
+   { "version": "1" }
+  ],
+  "texts": {
+   "a-7": "# Intro\nOaks are tall.\n",
+   "a-7#versions": "1",
+   "a-7#comments": "open"
+  }
+ }
+}

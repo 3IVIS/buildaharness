@@ -24,21 +24,21 @@
  * for it inside the harness's iteration loop (Phase 4 wires that in via the scope×urgency
  * classifier) — see that phase's own notes for the actual reconciliation behavior.
  */
+import { modeReaders } from '@buildaharness/runtime'
 import { MODE_FEATURES } from './mode-switch-table.js'
-import { modeFromEnv } from './mode-from-env.js'
 
 export type GoalGraphMode = 'enabled' | 'disabled'
 
-export const DEFAULT_GOAL_GRAPH_MODE: GoalGraphMode = 'enabled'
+const READERS = modeReaders<GoalGraphMode>(MODE_FEATURES.goalGraphMode)
+
+export const DEFAULT_GOAL_GRAPH_MODE: GoalGraphMode = READERS.default
 
 /**
  * The single place a resolved `config.goalGraphMode` becomes a boolean. `AssistantConfig.goalGraphMode`
  * stays out of DEFAULT_CONFIG (undefined = "the package owns the default"), so every consumer must
  * fall back to DEFAULT_GOAL_GRAPH_MODE rather than compare `=== 'enabled'` against a possibly-undefined value.
  */
-export function isGoalGraphEnabled(mode: GoalGraphMode | undefined): boolean {
-  return (mode ?? DEFAULT_GOAL_GRAPH_MODE) === 'enabled'
-}
+export const isGoalGraphEnabled = READERS.enabled
 
 /**
  * Shared by cli.ts (reads `process.env.ASSISTANT_GOAL_GRAPH`) and chat-ui's App.tsx (reads Vite's
@@ -48,10 +48,6 @@ export function isGoalGraphEnabled(mode: GoalGraphMode | undefined): boolean {
  * typo-tolerance-with-a-warning convention normalizeOneLoopMode/normalizeAskMode/normalizePlanMode
  * use.
  */
-export function normalizeGoalGraphMode(raw: string | undefined, varName = 'ASSISTANT_GOAL_GRAPH'): GoalGraphMode {
-  return modeFromEnv<GoalGraphMode>(MODE_FEATURES.goalGraphMode, raw, varName)
-}
+export const normalizeGoalGraphMode = READERS.normalize
 
-export function resolveGoalGraphMode(env: NodeJS.ProcessEnv): GoalGraphMode {
-  return normalizeGoalGraphMode(env.ASSISTANT_GOAL_GRAPH)
-}
+export const resolveGoalGraphMode = READERS.resolve

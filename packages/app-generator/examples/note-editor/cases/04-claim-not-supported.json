@@ -1,0 +1,53 @@
+{
+ "case_version": "0.1",
+ "name": "claim not supported",
+ "model": [
+  {
+   "when": {
+    "system": "You check a claim against a source passage"
+   },
+   "reply": {
+    "json": {
+     "verdict": "not_supported",
+     "why": "the passage gives no height"
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "new-article",
+   "input": {
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "add-claim",
+   "input": {
+    "article": "a-1",
+    "claim": "Oaks are tall",
+    "passage": "Oaks reach 30 metres."
+   }
+  },
+  {
+   "run": "check",
+   "input": {
+    "article": "a-1"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "a-1"
+   },
+   {
+    "id": "c1"
+   },
+   {
+    "lines": "c1 not_supported: the passage gives no height"
+   }
+  ]
+ }
+}

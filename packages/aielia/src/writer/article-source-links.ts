@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askAndApply, nextNumberedId, sectionAt, textUnitAt, wrapUntrusted, type TextRange, type TextUnit } from '@buildaharness/runtime'
+import { askAndApply, attachSourceToRange, listAnswer, nextNumberedId, proposedLink, textUnitAt, wrapUntrusted, type TextRange, type TextUnit } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Link } from './article-model.js'
 
 /**
@@ -27,30 +27,19 @@ export function attachSourceToText(meta: ArticleMeta, markdown: string, range: T
   if (!meta.sources.some((s) => s.id === sourceId)) return { ok: false, reason: `No source ${sourceId}.` }
   const unit = textUnitAt(markdown, range.start, range.end)
   if (!unit) return { ok: false, reason: 'There is no text there to attach a source to.' }
-  let next = meta
-  let targets = claimsInRange(next, unit)
-  let created = false
-  if (targets.length === 0) {
-    const section = sectionAt(next.sections, unit.start)
-    if (!section) return { ok: false, reason: 'That text is not inside a section.' }
-    const claim: Claim = { id: nextClaimId(next), sectionId: section.id, quote: unit.quote, position: unit.start, kind: 'factual', author: 'writer', authorAt: now, confirmed: true, sourceStatus: 'attached' }
-    next = { ...next, claims: [...next.claims, claim] }
-    targets = [claim]
-    created = true
-  }
-  const claimIds: string[] = []
-  for (const c of targets) {
-    claimIds.push(c.id)
-    const existing = next.links.find((l) => l.kind === 'supported_by' && l.from.id === c.id && l.to.id === sourceId)
-    if (existing) {
-      // a drawn link by the writer replaces a mere proposal
-      if (existing.origin === 'proposed') next = { ...next, links: next.links.map((l) => (l.id === existing.id ? { ...l, origin: 'drawn' as const } : l)) }
-      continue
-    }
-    const link: Link = { id: nextLinkId(next), from: { type: 'claim', id: c.id }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'drawn', at: now }
-    next = { ...next, links: [...next.links, link], claims: next.claims.map((x) => (x.id === c.id && x.sourceStatus === 'none' ? { ...x, sourceStatus: 'attached' as const } : x)) }
-  }
-  return { ok: true, meta: next, claimIds, createdClaim: created }
+  const r = attachSourceToRange<ArticleMeta['sections'][number], Claim, Link, ArticleMeta>(meta, unit, {
+    claimsIn: (claims, within) => claimsInRange({ ...meta, claims: [...claims] }, within),
+    newClaim: (m, sectionId, u) => ({ id: nextClaimId(m), sectionId, quote: u.quote, position: u.start, kind: 'factual', author: 'writer', authorAt: now, confirmed: true, sourceStatus: 'attached' }),
+    newLink: (m, claimId) => ({ id: nextLinkId(m), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'drawn', at: now }),
+    isSupportOf: (l, claimId) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId,
+    linkId: (l) => l.id,
+    isProposed: (l) => l.origin === 'proposed',
+    asDrawn: (l) => ({ ...l, origin: 'drawn' as const }),
+    withSource: (c) => (c.sourceStatus === 'none' ? { ...c, sourceStatus: 'attached' as const } : c),
+    claimId: (c) => c.id,
+    noSection: 'That text is not inside a section.',
+  })
+  return r.ok ? { ok: true, meta: r.record, claimIds: r.claimIds, createdClaim: r.createdClaim } : r
 }
 
 export interface SourceLinkProposal {
@@ -86,10 +75,7 @@ export async function proposeSourceLinks(
   if (factual.length === 0) return { status: 'proposed', meta, added: [], skipped: [] }
   return askAndApply<Record<string, unknown>[], SourceLinkProposal>({
     client: llmClient, callType: 'source_links', system: SYSTEM_PROMPT, input: { source: wrapUntrusted(source.passage), claims: factual.map((c) => ({ id: c.id, text: c.quote })) }, schema: SCHEMA, model, onUsage,
-    read: (answer) => {
-      const list = (answer as { claims?: unknown } | null)?.claims
-      return Array.isArray(list) ? (list as Record<string, unknown>[]) : undefined
-    },
+    read: listAnswer<Record<string, unknown>>('claims'),
     failed: () => failed,
     apply: (list) => {
       let next = meta
@@ -104,8 +90,7 @@ export async function proposeSourceLinks(
         if (next.links.some((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === input.sourceId)) continue
         const relation = typeof item.relation === 'string' ? item.relation : 'related'
         const reason = typeof item.reason === 'string' ? item.reason : ''
-        const confidence = typeof item.confidence === 'number' ? Math.min(1, Math.max(0, item.confidence)) : undefined
-        const link: Link = { id: nextLinkId(next), from: { type: 'claim', id: claimId }, to: { type: 'source', id: input.sourceId }, kind: 'supported_by', origin: 'proposed', confidence, reason: `${relation}${reason ? `: ${reason}` : ''}`, at: now }
+        const link = proposedLink<Link>(next.links, { from: { type: 'claim', id: claimId }, to: { type: 'source', id: input.sourceId }, kind: 'supported_by', confidence: item.confidence, reason: `${relation}${reason ? `: ${reason}` : ''}`, now, make: (base) => base as Link })
         added.push(link)
         next = { ...next, links: [...next.links, link] }
       }

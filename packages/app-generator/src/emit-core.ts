@@ -1,5 +1,6 @@
 // The parts of the project that come straight from the design's tables: identity, settings, ports, the model, judgements,
 // decisions and the wiring of the app. Design text enters the code only through `str` and the name functions of text.ts.
+import { wiresTexts } from './emit-write-parts.js'
 import type { DesignJudgement, DesignSetting } from '@buildaharness/flow-spec/design'
 import type { ActionCode } from './flow.js'
 import { neededFeatures } from './emit-features.js'
@@ -80,6 +81,7 @@ export function portsFile(m: Model, header: string): string {
     code.push('/** Small saved values, such as the spending total. Persistent in the app, in memory in tests. */', 'settings: SettingsStore', 'configFile: string')
     if (m.hasModel) code.push('/** A model client of your own (tests); the configured backend is used when absent. */', 'client?: ILLMClient')
     if (m.hasFeatures) code.push("/** The operator's environment: a variable here pins a feature. Absent: nothing is pinned. */", 'env?: Readonly<Record<string, string | undefined>>')
+    if (wiresTexts(m.d)) code.push('/** The id of a new text. Absent: random. A test gives a fixed sequence. */', 'newId?: () => string')
     if (m.usesMailbox) code.push('/** Where mail comes from: the provider for each mailbox of the design. Written by the host; absent in the command line until it is. */', 'mailbox?: MailboxHost')
     if (m.usesBytes) code.push("/** What identifies a file's content for a move: bytes, not text. Absent in tests, which use the default. */", 'fingerprint?: (path: string) => Promise<string | undefined>')
   })
@@ -370,14 +372,18 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     if (m.hasModel) code.push('/** The model and its spending total; made on first use. */', 'model(): Promise<Model>')
     if (d.chat_app) code.push("/** The chat: `ask`, answers to held calls, the facts waiting for a yes. */", 'chat: Chat')
     if (m.hasFeatures) code.push("/** The design's features: values, choices and the rows of a settings screen. */", 'features: Features')
+    if (wiresTexts(d)) code.push("/** The texts of the design (`texts`): create, read, change, comment, save, restore. */", 'texts: Texts')
+    if (d.claims) code.push("/** The claims of the design (`claims`): add one, check them against their passages. */", 'claims: Claims')
+    if (d.ask_and_apply?.system !== undefined) code.push('/** The model proposes an edit for an instruction; it is held as a suggestion until a yes. */', 'edits: ReturnType<typeof createEditSuggester>')
     if (changeLogExposed(m)) code.push('/** What was changed in the mailbox, and what was put back: newest first. */', 'changeLog: MailDecisions[\'changes\']')
   })
   code.blank()
-  const pick = ["'fs'", "'dataDir'", "'settings'", ...(m.hasModel ? ["'client'"] : []), ...(m.usesBytes ? ["'fingerprint'"] : []), ...(m.hasFeatures ? ["'env'"] : []), ...(m.usesMailbox ? ["'mailbox'"] : [])]
+  const pick = ["'fs'", "'dataDir'", "'settings'", ...(m.hasModel ? ["'client'"] : []), ...(m.usesBytes ? ["'fingerprint'"] : []), ...(m.hasFeatures ? ["'env'"] : []), ...(wiresTexts(d) ? ["'newId'"] : []), ...(m.usesMailbox ? ["'mailbox'"] : [])]
   code.block(`export function createApp(config: Config, platform: Pick<Platform, ${pick.join(' | ')}>): App {`, () => {
     if (!(m.usesMailbox && m.ports.size === 0 && !m.hasDecisions)) code.push('const { fs } = platform')
     if (m.hasFeatures) code.push('const features = createAppFeatures(platform.settings, platform.env)')
-    if (records.length || movers.length) code.push('const adapter = dataAdapter(platform)')
+    if (records.length || movers.length || wiresTexts(d)) code.push('const adapter = dataAdapter(platform)')
+    if (wiresTexts(d)) code.push(`const texts = createTexts({ memory: adapter${m.hasFeatures ? ', ...(platform.env ? { env: platform.env } : {})' : ''}, ...(platform.newId ? { newId: platform.newId } : {}) })`)
     for (const r of records) code.push(`const ${camel(r)}Store = adapterRecordStore<${recordType(r)}>(adapter, ${str(`${r}:`)}${pinnedOption(m, r)})`)
     for (const mv of movers) code.push(`const ${mv.mover} = ${mv.create}(fs, ${m.ports.get(mv.def.port)!.rootFn}(config), adapter${mv.def.fingerprint === 'bytes' ? ', platform.fingerprint' : ''})`)
     if (m.mails.size) code.push(mailDecisionsLine(m))
@@ -403,8 +409,10 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       }
       code.blank()
     }
+    if (d.claims) code.push('const claims = createClaims({ texts, memory: adapter, judges: async () => createJudges({ llm: (await getModel(platform.client)).llm }) })')
+    if (d.ask_and_apply?.system !== undefined) code.push('const edits = createEditSuggester({ texts, model: () => getModel(platform.client) })')
     if (d.chat_app) {
-      code.push(`const chat = createChat(buildOptions(config, chatPlatform(platform, { model: () => getModel(platform.client), hooks: createChatHooks({ config, fs, settings: platform.settings${d.turn![d.chat_app.turn]!.stages.some((s) => s.use.startsWith('app:')) || Object.keys(d.judges ?? {}).length > 0 ? ', model: () => getModel(platform.client)' : ''} })${m.hasFeatures ? ', features' : ''} })))`)
+      code.push(`const chat = createChat(buildOptions(config, chatPlatform(platform, { model: () => getModel(platform.client), hooks: createChatHooks({ config, fs, settings: platform.settings${wiresTexts(d) ? ', texts' : ''}${d.turn![d.chat_app.turn]!.stages.some((s) => s.use.startsWith('app:')) || Object.keys(d.judges ?? {}).length > 0 ? ', model: () => getModel(platform.client)' : ''} })${m.hasFeatures ? ', features' : ''} })))`)
     }
     code.blank()
     code.block('const session = createAppSession({', () => {
@@ -430,6 +438,9 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       ...(m.hasModel ? ['model: () => getModel(platform.client)'] : []),
       ...(d.chat_app ? ['chat'] : []),
       ...(m.hasFeatures ? ['features'] : []),
+      ...(wiresTexts(d) ? ['texts'] : []),
+      ...(d.claims ? ['claims'] : []),
+      ...(d.ask_and_apply?.system !== undefined ? ['edits'] : []),
       ...(changeLogExposed(m) ? ['changeLog: () => mail.changes()'] : []),
     ]
     code.push(`return { ${returned.join(', ')} }`)
@@ -460,6 +471,12 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     { module: './decisions/approvals.js', name: 'createAppApprovals' },
     MAIL_DECISIONS_IMPORT,
     mailApprovalsImport,
+    { module: './texts.js', name: 'createTexts' },
+    { module: './texts.js', name: 'Texts', type: true },
+    { module: './claims.js', name: 'createClaims' },
+    { module: './claims.js', name: 'Claims', type: true },
+    { module: './judges.js', name: 'createJudges' },
+    { module: './ask-and-apply.js', name: 'createEditSuggester' },
     { module: './features.js', name: 'createAppFeatures' },
     { module: './features.js', name: 'needing' },
     { module: './mailboxes.js', name: 'connectMailbox' },

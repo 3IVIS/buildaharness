@@ -1,33 +1,15 @@
-import { createMemorySettingsStore, omitUndefined, type ILLMClient } from '@buildaharness/runtime'
-import { InMemoryEmailCache, syncForWindow, type EmailProvider, type ReviewWindow, type WorkbenchEvent } from '@buildaharness/aielia'
+import type { ILLMClient } from '@buildaharness/runtime'
+import { createRemoteMailboxWith, type RemoteMailboxOptionsOf } from '@buildaharness/runtime/mail'
+import type { WorkbenchEvent } from '@buildaharness/aielia'
 import { assembleMailbox } from './mailbox-assemble'
 import type { SampleMailbox } from './sample-mode'
 
-export interface RemoteMailboxOptions {
-  /** A provider for a signed-in account (IMAP, Graph, Gmail), already wrapped in `GuardedProvider` so a switched-off action is refused before it reaches the server. */
-  provider: EmailProvider
-  /** What the screen calls this mailbox, for example "Fastmail: me@example.org". */
-  label: string
-  windowDays?: ReviewWindow
-  factsCheck?: () => boolean
-  now?: Date
-  llm?: ILLMClient
-  /** The account's move switch, read each time. */
-  canMove?: () => boolean
-  onEvent?: (e: WorkbenchEvent) => void
-  /** Called as the first sync runs, so the screen can show it is working. */
-  onProgress?: (done: number, total: number) => void
-}
+/** The options of a signed-in mailbox (a provider already wrapped in `GuardedProvider`, the label the screen shows, the model connection and the account's move switch). */
+export type RemoteMailboxOptions = RemoteMailboxOptionsOf<ILLMClient, WorkbenchEvent>
 
 /**
  * The live mailbox for a signed-in account, in the same shape as the Apple Mail one: sync the review window into a cache, then hand over to the shared
  * `assembleMailbox`. The account's read switch decides whether the capabilities (and so the model) see this mailbox at all: with it off the mailbox
  * can be read and searched but no mail text goes to the model.
  */
-export async function createRemoteMailbox(o: RemoteMailboxOptions): Promise<SampleMailbox> {
-  const cache = new InMemoryEmailCache()
-  await syncForWindow(o.provider, cache, createMemorySettingsStore(), o.windowDays ?? 30, omitUndefined({ now: o.now }))
-  const llm = o.provider.account.aieliaMayRead ? o.llm : undefined
-  // Options that are not set are left out (`omitUndefined`), so the mailbox's own defaults apply.
-  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], omitUndefined({ llm, factsCheck: o.factsCheck, windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, canMove: o.canMove, now: o.now, onEvent: o.onEvent }))
-}
+export const createRemoteMailbox = (o: RemoteMailboxOptions): Promise<SampleMailbox> => createRemoteMailboxWith(o, assembleMailbox)

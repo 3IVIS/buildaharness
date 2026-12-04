@@ -152,3 +152,52 @@ export function batchDeclineReply(probed: readonly { item: string; content: stri
   const notAttempted = remaining.map((i) => `- ${i}`).join('\n')
   return `Here's what I found before stopping, as requested:\n\n${findings}\n\nNot attempted:\n${notAttempted}`
 }
+
+/** An applied write, revert or email as the part reads it (a command has its own wording: `shellStatusLine`). */
+export type AppliedForReply =
+  | { kind: 'write'; path: string; content: string }
+  | { kind: 'revert'; revertedEntryId: string; restore: readonly { path: string }[]; remove: readonly string[] }
+  | { kind: 'email'; to: string; subject: string }
+
+/** The reply to a write, an undo or an email that was carried out: what was done, never a diff (the reader saw it before approving). */
+export function appliedActionReply(applied: AppliedForReply): string {
+  if (applied.kind === 'write') {
+    const lineCount = applied.content === '' ? 0 : applied.content.replace(/\n$/, '').split('\n').length
+    const byteCount = new TextEncoder().encode(applied.content).length
+    return `Wrote "${applied.path}" (${lineCount} line${lineCount === 1 ? '' : 's'}, ${byteCount} byte${byteCount === 1 ? '' : 's'}).`
+  }
+  if (applied.kind === 'revert') {
+    const parts: string[] = []
+    if (applied.restore.length > 0) parts.push(`restored ${applied.restore.map((r) => `"${r.path}"`).join(', ')}`)
+    if (applied.remove.length > 0) parts.push(`removed ${applied.remove.map((p) => `"${p}"`).join(', ')}`)
+    return `Reverted "${applied.revertedEntryId}" — ${parts.join(' and ')}.`
+  }
+  return `Sent the email to ${applied.to} — subject "${applied.subject}".`
+}
+
+/** The first line of a command's result: what ran, how it ended and how long it took. */
+export function shellStatusLine(applied: { command: string; execution: { exitCode?: number | null; timedOut?: boolean } }, durationMs?: number): string {
+  return `Ran \`${applied.command}\` (exit code ${applied.execution.exitCode ?? 'n/a'}${applied.execution.timedOut ? ', timed out' : ''}${durationMs !== undefined ? `, ${formatDuration(durationMs)}` : ''}):`
+}
+
+/** The tool call as the debug log names it, for any applied action. */
+export function appliedToolCallLabel(applied: { kind: string; path?: string; revertedEntryId?: string; to?: string; subject?: string; command?: string; cwd?: string }): string {
+  return applied.kind === 'write' ? `write_file({"path":"${applied.path}"})`
+    : applied.kind === 'revert' ? `undo_action({"id":"${applied.revertedEntryId}"})`
+    : applied.kind === 'email' ? `send_email({"to":"${applied.to}","subject":"${applied.subject}"})`
+    : `run_shell_command({"command":"${applied.command}","cwd":"${applied.cwd}"})`
+}
+
+/** Adds one call's token usage to the running total (the cost stays absent until some call reports one). */
+export function addTokenUsage(total: { inputTokens: number; outputTokens: number; costUsd?: number } | undefined, u: { inputTokens: number; outputTokens: number; costUsd?: number }): { inputTokens: number; outputTokens: number; costUsd?: number } {
+  return {
+    inputTokens: (total?.inputTokens ?? 0) + u.inputTokens,
+    outputTokens: (total?.outputTokens ?? 0) + u.outputTokens,
+    costUsd: u.costUsd !== undefined ? (total?.costUsd ?? 0) + u.costUsd : total?.costUsd,
+  }
+}
+
+/** Whether an earlier assistant message of a paused tool loop proposed one of the named tools (so a decline cannot claim nothing was run). */
+export function proposedAnyOf(messages: readonly { role: string; toolCalls?: readonly { name: string }[] }[] | undefined, names: ReadonlySet<string>): boolean {
+  return messages?.some((m) => m.role === 'assistant' && m.toolCalls?.some((c) => names.has(c.name))) === true
+}

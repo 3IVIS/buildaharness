@@ -9,7 +9,7 @@ import { ICONS, PLAN_LINE_PREFIX } from './cli-icons.js'
 import { PlanGraphPane } from './PlanGraphPane.js'
 import type { VizNode } from './plan-viz/types.js'
 import { stripTerminalControls } from '@buildaharness/app-node'
-import { formatLivenessLabel, LIVENESS_COUNTER_AFTER_S, LogViewBridge, PlanPaneBridge, PromptViewBridge, SettableViewStore, stripLeadingLabel, TurnActivityTracker, type LogViewLine, type LogViewState, type PendingPrompt, type PlanPaneView } from '@buildaharness/runtime'
+import { echoChatTurn, formatLivenessLabel, LIVENESS_COUNTER_AFTER_S, LogViewBridge, PlanPaneBridge, PromptViewBridge, refreshStatusAndPlan, SettableViewStore, stripLeadingLabel, TurnActivityTracker, type LogViewLine, type LogViewState, type PendingPrompt, type PlanPaneView } from '@buildaharness/runtime'
 import { renderMarkdownLine, renderDiffLine, renderNeedsApprovalLine } from './markdown-line.js'
 
 // "Indent everything coming from the assistant" — a uniform left margin on every assistant-reply
@@ -287,15 +287,8 @@ export function TuiApp(props: TuiAppProps): React.JSX.Element {
 
   const handleSubmitChat = useCallback(
     (line: string) => {
-      // Only a genuine new chat turn gets blank margins around it — a resolved
-      // approval/clarification prompt answer (handleSubmitPrompt below) stays visually grouped
-      // with the turn it belongs to, not treated as a turn of its own. No "you>" prefix (see
-      // `LogLineText`'s doc comment) — the gray shading plus these margins on both sides do the
-      // job the label used to.
-      eventLog.pushTurnMargin()
-      eventLog.pushEchoLine('', line)
-      eventLog.pushTurnMargin()
-      eventLog.beginTurn()
+      // Only a genuine new chat turn gets blank margins around it (echoChatTurn); a resolved approval/clarification answer (handleSubmitPrompt below) stays grouped with its turn.
+      echoChatTurn(eventLog, line)
       onSubmitChat(line)
     },
     [eventLog, onSubmitChat],
@@ -486,13 +479,10 @@ export async function runTuiApp(options: RunTuiAppOptions = {}): Promise<void> {
   }
 
   instanceRef = instance
-  const refreshStatus = async (): Promise<void> => {
-    status.set(await instance.getStatusIndicators())
-    if (planGraph.isOpen()) {
-      const nodes = await instance.getPlanGraphNodes()
-      if (nodes) planGraph.update(nodes)
-    }
-  }
+  const refreshStatus = (): Promise<void> => refreshStatusAndPlan({
+    indicators: () => instance.getStatusIndicators(), setStatus: (i) => status.set(i),
+    planOpen: () => planGraph.isOpen(), planNodes: () => instance.getPlanGraphNodes(), updatePlan: (n) => planGraph.update(n),
+  })
   await refreshStatus()
 
   const handleSubmitChat = (line: string): void => {

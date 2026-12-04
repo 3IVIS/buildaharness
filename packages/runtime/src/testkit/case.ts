@@ -42,7 +42,7 @@ const files = z.record(path, z.string())
 
 const step = z.union([
   /** Ask for an action. */
-  z.object({ run: z.string(), input: z.unknown().optional() }).strict(),
+  z.object({ run: z.string(), input: z.unknown().optional(), fails: z.boolean().optional() }).strict(),
   /** Answer the pending decision. */
   z.object({ decide: z.string() }).strict(),
   /** Change the folder behind the app's back. */
@@ -81,14 +81,26 @@ const expected = z
     notInCalls: z.array(z.string().min(1)).optional(),
     /** Texts the model was given as tool results: each must be inside one tool result of some request (what a tool returned, wrapped and flagged as the loop passed it on). */
     toolResults: z.array(z.string().min(1)).optional(),
+    /** The state of the app's texts afterwards, by key (see `CaseTarget.texts`). Only the keys named here are compared. */
+    texts: z.record(z.string()).optional(),
   })
   .strict()
 
+/** What a case puts in place before its steps (`seed`): texts with fixed ids, each with the claims it cites. */
+const seed = z
+  .object({
+    texts: z
+      .array(z.object({ id: z.string().min(1), title: z.string(), markdown: z.string(), claims: z.array(z.object({ text: z.string(), passage: z.string() }).strict()).optional() }).strict())
+      .optional(),
+  })
+  .strict()
+export type CaseSeed = z.infer<typeof seed>
+
 const appCase = z
-  .object({ case_version: z.literal('0.1'), name: z.string(), files: files.optional(), mailbox: mailboxData.optional(), config: z.record(z.unknown()).optional(), model: z.array(rule).default([]), steps: z.array(step), expect: expected })
+  .object({ case_version: z.literal('0.1'), name: z.string(), files: files.optional(), mailbox: mailboxData.optional(), config: z.record(z.unknown()).optional(), seed: seed.optional(), model: z.array(rule).default([]), steps: z.array(step), expect: expected })
   .strict()
 
-export type CaseStep = { run: string; input?: unknown } | { decide: string } | { write?: Record<string, string>; remove?: string[] }
+export type CaseStep = { run: string; input?: unknown; fails?: boolean } | { decide: string } | { write?: Record<string, string>; remove?: string[] }
 
 /** Everything observed in one run of a case. */
 export interface Observed {
@@ -102,6 +114,8 @@ export interface Observed {
   files: Record<string, string>
   /** The tool results the model was given (the `tool` messages of its requests), each once, in the order first seen. */
   toolResults?: string[]
+  /** The app's texts afterwards, by key (`CaseTarget.texts`). */
+  texts?: Record<string, string>
 }
 
 /** What a case asserts. A part left out is not compared; in `calls` a field left out is not compared. */
@@ -113,6 +127,8 @@ export interface Expected {
   notInCalls?: string[]
   /** Texts each of which must be inside a tool result the model was given. */
   toolResults?: string[]
+  /** Keys of the app's texts, each compared with its value; keys not named here are not compared. */
+  texts?: Record<string, string>
 }
 
 export interface AppCase {
@@ -123,6 +139,8 @@ export interface AppCase {
   mailbox?: CaseMailbox
   /** Settings the app starts with, by key. */
   config?: Record<string, unknown>
+  /** Put in place before the steps: texts with fixed ids (the target creates them). */
+  seed?: CaseSeed
   model: ScriptedRule[]
   steps: CaseStep[]
   expect: Expected
@@ -146,6 +164,7 @@ export interface CaseEnv {
   /** The case's mailbox, as a provider (an in-memory one); absent when the case has none. */
   mailbox?: EmailProvider
   config?: Record<string, unknown>
+  seed?: CaseSeed
 }
 
 /** The app under test, as the case drives it. The test writes this; nothing here depends on an app interface. */
@@ -154,6 +173,11 @@ export interface CaseTarget {
   run(action: string, input: unknown): Promise<Record<string, string> | void>
   decide?(choice: string): Promise<Record<string, string> | void>
   records?(): Promise<Record<string, unknown>>
+  /**
+   * The app's texts as strings by key: `<id>` the text itself, `<id>#versions` how many versions are saved, `<id>#suggestions` and
+   * `<id>#comments` the states in order, joined with a comma, `<id>#claims` how many. A case's `expect.texts` names the keys it checks.
+   */
+  texts?(): Promise<Record<string, string>>
 }
 
 export interface CaseRun extends Observed {
@@ -225,10 +249,20 @@ export async function runCase(c: AppCase, setup: (env: CaseEnv) => CaseTarget | 
   await fs.mkdir(root)
   await writeAll(fs, root, c.files ?? {})
   const model = scriptedModel(c.model)
-  const target = await setup({ fs, root, model, ...(c.mailbox ? { mailbox: mailboxOfCase(c.mailbox) } : {}), ...(c.config ? { config: c.config } : {}) })
+  const target = await setup({ fs, root, model, ...(c.mailbox ? { mailbox: mailboxOfCase(c.mailbox) } : {}), ...(c.config ? { config: c.config } : {}), ...(c.seed ? { seed: c.seed } : {}) })
   const outcomes: Record<string, string>[] = []
   for (const s of c.steps) {
-    if ('run' in s) outcomes.push((await target.run(s.run, s.input)) ?? {})
+    if ('run' in s && s.fails) {
+      // a step that must fail: the action ends failed or throws, and nothing else is observed of it
+      let failed = false
+      try {
+        await target.run(s.run, s.input)
+      } catch {
+        failed = true
+      }
+      if (!failed) throw new Error(`case: the step "${s.run}" was expected to fail and did not`)
+      outcomes.push({ failed: 'true' })
+    } else if ('run' in s) outcomes.push((await target.run(s.run, s.input)) ?? {})
     else if ('decide' in s) {
       if (!target.decide) throw new Error('case: it has a decide step, but the target cannot decide')
       outcomes.push((await target.decide(s.decide)) ?? {})
@@ -241,6 +275,7 @@ export async function runCase(c: AppCase, setup: (env: CaseEnv) => CaseTarget | 
     calls: model.calls.map(observeCall),
     unmatched: model.unmatched.map(observeCall),
     records: (await target.records?.()) ?? {},
+    ...(target.texts ? { texts: await target.texts() } : {}),
     outcomes,
     files: await readFolder(fs, root),
     toolResults: [...new Set(model.calls.flatMap((c) => c.messages.filter((m) => m.role === 'tool').map((m) => m.content)))],
@@ -285,6 +320,11 @@ export function checkCase(expect: Expected, observed: Observed & { unmatched?: O
     })
   }
   if (expect.files) compareMap('files', expect.files, observed.files, out)
+  for (const [key, want] of Object.entries(expect.texts ?? {})) {
+    const got = observed.texts?.[key]
+    if (got === undefined) out.push(`texts[${key}]: missing, expected ${show(want)}`)
+    else if (got !== want) out.push(`texts[${key}]: expected ${show(want)}, got ${show(got)}`)
+  }
   for (const text of expect.toolResults ?? []) {
     if (!(observed.toolResults ?? []).some((r) => r.includes(text))) out.push(`toolResults: no tool result the model was given holds ${show(text)}`)
   }

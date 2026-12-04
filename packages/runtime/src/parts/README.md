@@ -453,6 +453,14 @@ const saved = await persistPausedLoop(out.result, { store, key: (id) => `loop-pe
 
 `createLoopNoteMessages({ review, recovery, steering, investigation })` turns a table of headers (`{ header, layout?: 'bullets' | 'paragraphs' }`) into the four message builders the harness proposer wants; `renderLoopNote(wording, items)` is the one layout rule (header, newline, `- item` lines or items separated by a blank line). The words are the app's.
 
+## Harness run assembly
+
+`assembleHarnessRunOptions({ initialTasks, maxSteps, factExtractor, complexitySignal, layerPolicy, reevaluateLayerPolicy?, hooks, emit?, switches, runInvestigation?, supervisor, changeReviewFacts, onReviewConflict?, onFailureModeSwitch?, onLearnedStrategySwitch?, isCheckableCriterion?, onTaskNotAccomplished?, shouldPause?, askMode, updateChannel?, onUpdateChannelError, checks, gates, extras? })` returns the `HarnessRunOptions` of one run, keys in the order the harness has always been given them. It is `harness_options` and `harness_checks` put together: a switch (`switches` table) or a check whose gate is off leaves its key present with undefined; `hooks` answers the layer hook from the failure plan for `failure_match` and the live plan for every other layer; the supervisor's decider and question channel are wired together while `supervisor.on` holds, and each decision or question is one `layerLine('supervisor', ...)` on `emit`; `askMode` becomes `'enabled'`/`'disabled'`; a failed mid-turn update check is reported through `onUpdateChannelError` as `mid-turn update check failed: <message>`. What each check asks the model, the flags and plans behind the gates, and the event shape are the app's. Held by `packages/aielia/src/harness-bridge.differential.test.ts` and `harness-bridge-options.differential.test.ts`.
+
+## Tool step wiring
+
+`createToolStepWiring({ sessionId, onToolStep?, summarize, trace?, debugLog?, keepSource, recordOutcome?, logFailure?, debugChars? })` gives `reportStep(tool, input)`, `reportDenied(tool, input, reason)` (a second report of a call the gate refused) and the `hooks` the tool_loop part takes: a success is traced, logged (the result cut at `debugChars`, default 4000) and kept as a source; a failure is logged to the console and traced as failed; a refusal and a rejected staging trace as failed; an outcome goes to `recordOutcome` when there is one. `createBackendToolOptions({ model, onUsage, showSteps, wiring, gate, allows?, served, execute, keepSource, recordOutcome? })` gives the chat options for a backend that runs its own tool loop (claude-cli): its steps shown live, the gate before each read-only call (a refusal is reported, then denied), the `served` tool groups answered on this side (a group that is disabled, or a tool in no group, declines; only a group with `asSource` keeps a source), and each result reported back (a missing file is a negative outcome, not a fault). What a tool is, the gate and the trace event shapes beyond `tool_call` stay the app's. Held by `packages/aielia/src/agent-loop.differential.test.ts`.
+
 ## Tool step summaries
 
 `createToolStepSummaries({ inProgress, settled?, fallback? })` gives `summarize(tool, input)` and `summarizeSettled(tool, input)` over tables of summarisers by tool name (an unknown tool reads `Calling <tool>`; a tool without a settled entry reads as it did under way). `stripToolServerPrefix(name, prefix?, separator?)` gives the bare name of an `mcp__<server>__<tool>` name.
@@ -1426,6 +1434,46 @@ suggestionReport(category, added, none, model); acceptedReport(category, accepte
 - A row without a flag is locked; a row with `followsLayer` has no switch and is on exactly when its leader is; `requires` is reported by `layerWarnings` and the listing, never enforced.
 - `withLayerChoice` throws `LayerSettingError` for an unknown, locked or following id, so a typo never persists; `sanitizeLayerChoices` drops anything else from a saved value; `formatLayerListing` groups the rows, with the app's headings and footer.
 
+## Mode flag readers
+
+`modeReaders(def)` is the readers of one `mode` feature definition: `normalize(raw, varName?)` (the word a variable holds; unset or empty is the default; a word that is not one of the choices, an exact match with no trimming, warns once on stderr naming `varName` and reads as the default), `resolve(env)` (the definition's own variable in an environment object), `enabled(mode)` (an undefined mode counts as the default) and `default`. `modeFromEnv(def, raw, varName)` is the same rule for one word.
+
+`choiceOrDefault(choices, fallback)` is a reader that gives a word that is a choice and the fallback for anything else; `formatSwitchMap(value, empty)` shows a saved map of switches as `id=on id=off`, or `empty`.
+
+## Family switches
+
+`createFamilySwitches({ families, modeVar, onVar, offVar, defaultMode })` is a family of checks switched together. `resolveMode(env?)` reads `enabled` or `disabled` (trimmed, lower case; unset or empty is the default silently, anything else warns once). `resolveOff(env?)` is every family named in the off list, and, while the mode is `disabled`, every family not named in the on list (`all` names every family); off wins. `active(family, env?)`, `offEnvValue(env?)` (a comma list for a helper process) and `isFamily(word)`. The environment defaults to `process.env` when there is one.
+
+## Layer telemetry
+
+`recordLayerTelemetry(store, row, key)` stores a copy of a layer-outcome row in the experience store under `key`. No row, an unavailable store or a store that throws changes nothing, and it never throws.
+
+## Write article jobs
+
+What the Write chat starts, over ports (the screen's setters and the article service); the order of calls and what is said are here.
+
+- `verifyFromChatFlow(ports, repoOnly, said)`: says the writer's line (none for `null`), asks for an open article, runs the verification with the chat's model as a `verify` job, puts a stopped-early note before the report, and sets the refreshed article.
+- `checkFromChatFlow(ports, announce)`: saves the text, analyzes when the save changed no section, and says the `checkResultText` sentence.
+- `prepareFromText(ports, id, model, step, at)` and `prepareFromChatFlow(ports)`: a style sheet and links drawn from the text, summed up by `prepareSummary`.
+- `publishFlow(ports)`: asks for a label, reads sources and the folder again when allowed, publishes and says `publishNotice`. `exportArticleFlow(ports)`: the host's save, else `download`.
+- In all of them a stop is rethrown and any other failure is a line in the chat through `failureText`.
+
+## Mailbox assembly
+
+`assembleMailboxWith(parts, options, ports)` (in `@buildaharness/runtime/mail`) is the mailbox an Email screen shows: folders of every part (named with the part's suffix), the inbox newest first, `loadFolder`, the app, and `ask`, which cites the subjects the app returned or, with no model, says the `notConnectedReply`. The workbench, the app and the model call are ports; the capabilities run on the first part. `createLocalMailboxWith(options, { modelOf, assemble })` builds one provider per chosen local account (folder names resolved with names only, owner's address inferred), and `createRemoteMailboxWith(options, assemble)` syncs a signed-in account's window; in both the account's read switch keeps the model out entirely when it is off.
+
+## Write connection
+
+`createWriteConnection(options)` is the state under a writing page's model calls: `models` (`chat()`, `auto()`, `setChat`, `setAuto`, `suggestions`; a saved choice wins over the default and an empty one is ignored), `githubToken()` and `setGithubToken` (only when `keepGithubToken`: the writer's saved token wins over the host's), `permissions` (the cap in `spendCapUsd` applies at once), `llm` (every call through the cap, remembering the last error: `modelError()`, `clearModelError()`), `spend`, `spendByType()` and `reset()` (nothing spent, no cap, default models, the host's token). `onUsage` hears each counted call; `onChatModel` hears the chat model change. `unansweredReply({ modelError, reason, hint })` is the sentence for a turn that did not finish. `writeChatTurn(ports, message, articleId, live)` is one chat turn about the open article (Stopped for a cancelled turn, else the reply or why there was none) and `writeRecordTurn(ports, ...)` only the recording half, which a stop ends at once.
+
+## Terminal turn
+
+`echoChatTurn(log, line)` puts blank margins on both sides of an echoed chat line and begins the turn; a resolved approval or clarification answer does not go through it. `refreshStatusAndPlan(ports)` reads the status indicators again and, when the plan graph is open and has nodes, updates it.
+
+## Write article actions
+
+Small sequences of the Write screen over ports. `createArticleNamed` / `createArticleFlow` (a heading of the article's own name, opened), `renameArticleFlow`, `pickFolderFlow`, `useFolderFileFlow`, `removeRepoFlow`, `addNoteFlow` (a comment, a link as a web source, or the passage), `addSourceAndPlaceFlow` / `placeSourceFlow` (read a web source, then tie it to the selection or propose the claims it bears on), `openVersionFlow` (view, or compare after saving the draft), `deriveStyleFlow`. The selection steps are pure: `growSelectionStep(expand, text, now, stack)` (`whole` when the whole article is selected, else the new range and unit with the old range pushed), `shrinkSelectionStep(stack)` and `doubleClickSelectionStep(expand, text, at, pressedFrom, stack)` (the sentence, then larger units up to just below the whole article, then the sentence again). The caller keeps the stack and applies the returned selection.
+
 ## Approval resolution
 
 `createApprovalLedger()` is the state a service keeps while resolving staged actions by id after a yes.
@@ -1597,3 +1645,91 @@ const result = await deliver(turnResult, { sessionId, userMessage, options, writ
 ## Harness stage ports
 
 `harnessStageInputs(ports)` (and `runHarnessStageWithPorts`) builds the inputs of the shared harness stage: sources and batch budget a proposer gathered are read back after the run (an empty list means none), result builders get those reads with the usage so far and its sink, the review notice is added only when a note was never drained, and the tool loop stopping for approval goes through `asLoopStop`, `beforeStopResult` and `stopResult`. Generic over the outcome, result, source, budget, usage and stop types.
+
+## Turn interpretation
+
+`interpretIntentWithPorts(params, ports)` reads a message at the start of a turn and returns one of four decisions, writing nothing and tracing nothing: `bypass` (a per-task plan cancel, handled before any classification so it spends no model call), `needs_question` (the request names no specific action, so a question is asked before anything is staged), `needs_approval` (the message-level gate) or `proceed`. A medium-risk reminder request stores a record at once only when no tool loop will offer the reminder tool; an explicit go-ahead is never re-questioned; an unknown risk (the classifier failed) stays on the approval gate. `resolveTasksWithPorts(params, ports)` says which tasks a non-trivial turn runs: the message as one task, the decomposition when it is on, the active plan's steps (a question about the plan keeps the plan but runs one task; an abandon request drops it), and a reframe of a single non-low task's description. The classification, the plan store, the results and their wording are the app's.
+
+## Turn presentation
+
+`presentResult(result, wording)` decides once what every surface shows for a finished turn: a reply with its hints as data, an approval card (an action with its labels, or the message gate), a clarification (falling back to an escalation when it has no questions or id), a plan approval (an escalation when its id is missing), an escalation or a cancel, each with the reason there is no harness trace. The wording (default reasons, labels, the no-trace sentences) is given as `PresentationWording`.
+
+## Turn results
+
+The steps every result of a turn shares. `recordExchange(ports, input)` writes the user message and the reply, signals the reply is ready, checks the message's facts and returns the contradiction notice, in that order. `savePlanProgress` saves a plan's progress and traces it. `pacingReply(reported, next)` is the reply and note of a plan-pacing stop. `escalationReason(blocker)` is the question with its choices, else the missing information, else the reason. `syncGoalThreadEvidence`, `syncGoalThreadSafely` and `completeGoalThread` land a run's task evidence on the goal thread looked up by id (next steps proposed once, when the sync carries the thread to done and a failed proposal means none; the safe entries report a failure through `failed` instead of throwing).
+
+## Session commands
+
+The selectors and sentences of `/memory` and `/plan`: `parseListIndex` (1-based), `asCategory`, `confirmPendingFact`, `rejectPendingFact`, `forgetListedFact`, `forgetArchivedFact`, `acceptMemoryProposal`, `dismissMemoryProposal`, `restoreArchivedMemory`, `undoMemoryChange`, `sketchWithSpend` (a plan sketch is spend-checked before the call and its usage recorded) and `readPlanGraph` (the goal graph when it has threads, else the plan, null on failure). The stores are ports; the facts are a type parameter.
+
+## Startup checks
+
+```ts
+const failure = startupProblem({ dataDir, configProblem, approvalMode, stdinIsTty })   // a message, or undefined when the app may start
+if (failure !== undefined) throw new StartupError(failure)
+
+const prompt = createLazyPrompt(() => createInterface({ input, output }))   // opened on the first question
+await runFirstRun(options, { ask: prompt.ask, log, save }); prompt.close()
+```
+
+A configuration problem is reported before a missing terminal. Finding the problem, what is thrown and what prints it stay the app's.
+
+## File app stores
+
+```ts
+const { memory, experienceStore, checkpointStore, reminderStore } = await createFileAppStores(backend, dataDir)
+```
+
+The four stores live in the fixed sub-folders `transcripts`, `experience`, `checkpoints` and `reminders` under `dataDir`: that is the layout existing installs read, so it is set here and nowhere else.
+
+## Failure hint
+
+`failureHint(backend, { check, signIn }, signInBackend?)` (`failure-hint.ts`) is what to try after a model call failed, chosen by the backend and never by the wording of the error: the backend that fails when the person is not signed in (`claude-cli` by default) gets `signIn`, every other one gets `check`. The words are the app's.
+
+## Answer reading
+
+`listAnswer(key)`, `objectWithList(key)` (`answer-reading.ts`) are the `read` of `askAndApply` for the usual answer shapes: the array at one key, or the whole answer object when that array is there; anything else is undefined, so the step gives its failed result. `textOr(value, fallback)` is a model's string, trimmed, or the fallback when it is blank.
+
+## Link graph
+
+`drawLink`, `proposedLink`, `wouldCycle`, `nextLinkId`, `clampConfidence` (`link-graph.ts`) are typed links between the items of a record, generic over the app's link type. A link the person draws is origin `drawn` and a model can never change it; drawing one a model only proposed confirms it; an already existing one and, for the kind named `acyclic`, a circle are refused with the app's words. A link a model proposes gets its id, a confidence clamped to 0..1 and origin `proposed` in one place. The app builds its own link from the base with `make`.
+
+## Impact resolution
+
+`applyImpact(meta, answer, changed, ports)`, `applySourceImpacts`, `linkedItemIds`, `openingOf` (`impact-resolution.ts`) are everything around the judgement of what else a change touches. The model's `affected` list flags items for review (ids it made up are skipped and reported, a changed item is never flagged itself, an item is flagged once, and a refusal of the app's rule is reported); its `newLinks` are added only when both ends exist and the link is new. A changed source's per-claim judgement marks a claim for a re-check and, when likely wrong, flags its section. The prompt and the record are the app's.
+
+## Idea list
+
+`addIdeaToList`, `setIdeaStateIn`, `editIdeaIn`, `nextIdeaId` (`idea-list.ts`) keep a record's list of ideas: an idea needs text, may be tied to a known section, may not repeat one that is not dropped, and putting it back to open forgets where it was used. Generic over the idea type; the words and the state names are passed in.
+
+## Issue batches
+
+`issueCount`, `renderIssueLines`, `spanTouches`, `clipItemLabel`, `pickCheckTargets` (`issue-batches.ts`) work on what needs the person's attention in batches: count them, say them as plain lines for the answering model (a few per group, how many more are open, then those that need the person's choice), test whether a span touches a stretch of text, and pick the next claims to check (factual ones no check backs yet, in text order, up to a limit, named ones even when backed). Which item is in which batch is the app's.
+
+## Text source attach
+
+`attachSourceToRange(record, unit, ports)` (`text-source-attach.ts`) attaches a source to the text under the cursor: to the claims whose text overlaps it, or to a new claim made for it in the section it lies in. The links are hand-drawn, a drawn link replaces a proposal, and a claim with no source is marked as having one. Generic over the record; the claim, the link and the words are the ports'.
+
+## Capture turn
+
+`captureAndStore`, `recordMessage`, `buildCaptureContext`, `createMemoryCapturePort` (`capture-turn.ts`) are one turn of chat-held state: what a message adds (comments, decisions, corrections) is read by the app's own step and stored per article; a message that cannot be placed is held until the person says which article; the system prompt gets the record, the article text (clipped, wrapped as outside content when asked), the ideas, the style, the sources and what is still open, in that order. A failure of any kind gives the not-captured note, so an assistant cannot claim something was saved that was not. The port, the steps and the words are the app's (`CapturePort`, `CaptureSteps`, `CaptureWords`).
+
+## Store capture port
+
+`createStoreCapturePort(store, rule)` (`store-capture-port.ts`) is the capture port backed by a record store: each text's comments and corrections live in its own record, the active text and held changes in the settings; loading gathers every record, saving writes only the texts the message changed, each in its own turn through `rule.write`.
+
+## Comment ops
+
+`applyCommentOps`, `findComment`, `mergeCommentRecords` (`comment-ops.ts`) keep the comments, decisions and corrections a person states in chat, per article. A comment is found by its id or by the person's label (the latest wins); a decision ends the conflicts its comment was in on both sides; a conflict is always mutual; an op that cannot be applied is reported, never dropped silently. `mergeCommentRecords(current, base, next, ids)` keeps a change made to the same article in between (what was read, what is to be saved, what is stored now). Ids and stored shapes are the app's.
+
+## Proposal batch
+
+`acceptFromEnd(record, text, proposals, accept)` (`proposal-batch.ts`) accepts several proposed replacements in one go, from the end of the text to the start so an earlier one keeps its place; one that no longer fits is skipped and counted. The single accept is the app's.
+
+## Chat edit flow
+
+`runChatEdit(savedAs, ports)` (`chat-edit-flow.ts`) is the skeleton of a chat edit: save the present text as a version first, ask (the listener hears `asking`), drop the answer when the person stopped the run, end with the app's failed result on a failure, else apply (`applying`, with a short note). The question, the apply step and the result shapes are the app's.
+
+## Source upkeep
+
+`importPageAsText`, `importFileAsText`, `keepSourceLines`, `recheckSources`, `recheckFolderSources`, `findCandidates` (`source-upkeep.ts`) look after a text's sources over ports: open a page or a file as a new text, keep only some lines of a source (a dropped file can be narrowed, not widened), read the web sources again (at most 30, one after another) or the files of a folder, and look for pages that might back a claim (a web search on the claim's own words, pages already stored left out). What a source is, how a page becomes text and every refusal's wording are the app's.

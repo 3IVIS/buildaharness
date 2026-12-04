@@ -65,3 +65,27 @@ describe('approval ledger', () => {
     expect(await l.exclusive('x', async () => 'again')).toBe('again')
   })
 })
+
+import { appliedActionReply, shellStatusLine, appliedToolCallLabel, addTokenUsage, proposedAnyOf } from './approval-resolution'
+
+describe('applied action wording', () => {
+  it('words a write, an undo and an email', () => {
+    expect(appliedActionReply({ kind: 'write', path: 'a.txt', content: 'x\ny\n' })).toBe('Wrote "a.txt" (2 lines, 4 bytes).')
+    expect(appliedActionReply({ kind: 'write', path: 'a.txt', content: '' })).toBe('Wrote "a.txt" (0 lines, 0 bytes).')
+    expect(appliedActionReply({ kind: 'write', path: 'a.txt', content: 'x' })).toBe('Wrote "a.txt" (1 line, 1 byte).')
+    expect(appliedActionReply({ kind: 'revert', revertedEntryId: 'u1', restore: [{ path: 'a' }, { path: 'b' }], remove: ['c'] })).toBe('Reverted "u1" — restored "a", "b" and removed "c".')
+    expect(appliedActionReply({ kind: 'email', to: 'x@y', subject: 'S' })).toBe('Sent the email to x@y — subject "S".')
+  })
+  it('words a command and names each tool call', () => {
+    expect(shellStatusLine({ command: 'ls', execution: { exitCode: 0 } })).toBe('Ran `ls` (exit code 0):')
+    expect(shellStatusLine({ command: 'ls', execution: { exitCode: null, timedOut: true } }, 1500)).toBe('Ran `ls` (exit code n/a, timed out, 1.5 s):')
+    expect(appliedToolCallLabel({ kind: 'shell', command: 'ls', cwd: '/w' })).toBe('run_shell_command({"command":"ls","cwd":"/w"})')
+    expect(appliedToolCallLabel({ kind: 'revert', revertedEntryId: 'u' })).toBe('undo_action({"id":"u"})')
+  })
+  it('adds usage and spots a proposed staged tool', () => {
+    expect(addTokenUsage(undefined, { inputTokens: 1, outputTokens: 2 })).toEqual({ inputTokens: 1, outputTokens: 2, costUsd: undefined })
+    expect(addTokenUsage({ inputTokens: 1, outputTokens: 2, costUsd: 1 }, { inputTokens: 1, outputTokens: 1, costUsd: 2 })).toEqual({ inputTokens: 2, outputTokens: 3, costUsd: 3 })
+    expect(proposedAnyOf([{ role: 'assistant', toolCalls: [{ name: 'write_file' }] }], new Set(['write_file']))).toBe(true)
+    expect(proposedAnyOf(undefined, new Set(['write_file']))).toBe(false)
+  })
+})

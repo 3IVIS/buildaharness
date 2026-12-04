@@ -14,19 +14,17 @@ import {
   createArticleChatPort,
   createLlmClient,
   createMemoryAdapterArticleStore,
-  createSpendMeter,
   defaultWriteModels,
   loadPermissions,
   savePermissions,
   suggestedModels,
-  withSpendCap,
   type ArticleStore,
   type SpendSnapshot,
   type AssistantConfig,
   type WritePermissions,
   type WriterChatPort,
 } from '@buildaharness/aielia'
-import { createActivityLog, IndexedDBAdapter, rememberErrors, raceStop, readReferencePages, savedText, type ILLMClient } from '@buildaharness/runtime'
+import { createActivityLog, createWriteConnection, IndexedDBAdapter, raceStop, readReferencePages, writeChatTurn, writeRecordTurn, type ILLMClient } from '@buildaharness/runtime'
 import { getAssistantTestHooks } from '../assistant-test-hooks'
 import { createProxyWebTools, pageReader } from '../web-context'
 import { browserFolderPicker } from './folder-access'
@@ -119,59 +117,44 @@ export async function assembleWriteServices(parts: {
   const { store } = parts
   const backend = parts.backend ?? 'anthropic'
   const defaults = defaultWriteModels(backend, parts.configuredModel)
-  let chatModel = await savedText(store, CHAT_MODEL_KEY, defaults.chat)
-  let autoModel = await savedText(store, AUTO_MODEL_KEY, defaults.auto)
-
-  let githubToken = parts.githubToken
-  if (parts.keepGithubToken) {
-    const kept = await store.getSetting(GITHUB_TOKEN_KEY)
-    if (typeof kept === 'string' && kept.trim()) githubToken = kept.trim()
-  }
-
-  const meter = await createSpendMeter(store, { backend, model: chatModel })
-  // In the dev mirror, each counted call's usage as the client reported it (so a count that looks wrong can be traced to the backend).
-  const recordUsage = meter.record.bind(meter)
-  meter.record = async (usage, callType, model) => { mirrorPost('usage', 'call', { backend, callType, model, ...usage }); return recordUsage(usage, callType, model) }
-  let cap = (await loadPermissions(store)).spendCapUsd
-  // Every model call, the article steps and the chat alike, goes through the cap.
-  let lastModelError: string | undefined
-  const llm = rememberErrors(withSpendCap(parts.llm, meter, () => cap), (m) => { lastModelError = m })
-  const service = serializeByArticle(new ArticleService({ store, llm, fetchWeb: parts.fetchWeb, searchWeb: parts.searchWeb, modelFor: (role) => (role === 'writer' ? chatModel : autoModel) }))
+  let assistant: PersonalAssistant | undefined
+  // Every model call, the article steps and the chat alike, goes through the cap (the connection holds the models, the token, the spend and the cap).
+  const conn = await createWriteConnection({
+    store, llm: parts.llm, backend, defaults, suggestions: suggestedModels(backend),
+    keys: { chat: CHAT_MODEL_KEY, auto: AUTO_MODEL_KEY, githubToken: GITHUB_TOKEN_KEY },
+    githubToken: parts.githubToken, keepGithubToken: parts.keepGithubToken,
+    loadPermissions: () => loadPermissions(store), savePermissions: (p) => savePermissions(store, p),
+    // In the dev mirror, each counted call's usage as the client reported it (so a count that looks wrong can be traced to the backend).
+    onUsage: (usage) => mirrorPost('usage', 'call', usage),
+    onChatModel: (m) => assistant?.setModel?.(m),
+  })
+  const { llm, models } = conn
+  const service = serializeByArticle(new ArticleService({ store, llm, fetchWeb: parts.fetchWeb, searchWeb: parts.searchWeb, modelFor: (role) => (role === 'writer' ? models.chat() : models.auto()) }))
   const port = createArticleChatPort(store, service)
-  const assistant = await parts.buildAssistant(port, llm, chatModel)
+  const built = await parts.buildAssistant(port, llm, models.chat())
+  assistant = built
 
   return {
     backend,
     service,
     store,
     port,
-    async chat(message, activeArticleId, live) {
-      if (activeArticleId) await port.setActive(activeArticleId)
-      const used = chatModel
-      lastModelError = undefined
-      const result = await assistant.turn(message, { sessionId: SESSION_ID, ...(live?.signal ? { signal: live.signal } : {}), ...(live?.onToken ? { onToken: live.onToken } : {}) })
-      if (result.status === 'cancelled') return { reply: 'Stopped.', model: used, stopped: true }
-      // A turn that did not finish has no reply. The page says why instead of showing an empty answer: the model's own error when a call failed
-      // (the harness wraps it in text about risk checks), otherwise the reason the turn gives.
-      const why = lastModelError ?? result.reason
-      const hint = modelFailureHint(backend)
-      return { reply: result.reply ?? (why ? `I could not answer: ${why.replace(/[.\s]+$/, '')}. ${hint}` : `I could not answer, and the model gave no reason. ${hint}`), model: used }
-    },
-    async record(message, activeArticleId, live) {
-      if (activeArticleId) await port.setActive(activeArticleId)
-      const used = chatModel
+    chat: (message, activeArticleId, live) => writeChatTurn({
+      setActive: (id) => port.setActive(id), chatModel: models.chat, clearModelError: conn.clearModelError, modelError: conn.modelError, hint: modelFailureHint(backend),
+      turn: (m, o) => built.turn(m, { sessionId: SESSION_ID, ...o }),
+    }, message, activeArticleId, live),
+    record: (message, activeArticleId, live) => writeRecordTurn({
+      setActive: (id) => port.setActive(id), chatModel: models.chat, race: raceStop,
       // In the dev mirror, what the note-capturing call answered (its size and start), since it runs before every change and its output is paid for.
-      const seen = Object.create(llm) as typeof llm
-      seen.callChatStructured = async (...args: Parameters<typeof llm.callChatStructured>) => { const r = await llm.callChatStructured(...args); mirrorPost('capture', 'raw', { chars: r.content.length, head: r.content.slice(0, 500) }); return r }
-      const work = recordWriterMessage({ message, port }, seen, chatModel)
-      // A stop is honoured at once; the call itself finishes in the background and keeps what the writer said, which is harmless.
-      const outcome = await raceStop(work, live?.signal)
-      if (outcome === 'stopped') return { model: used, recorded: false, stopped: true }
-      return { model: used, recorded: outcome.status === 'captured' || outcome.status === 'off' }
-    },
-    async undoLastTurn() { await assistant.undoLastTurn(SESSION_ID) },
+      record: (m) => {
+        const seen = Object.create(llm) as typeof llm
+        seen.callChatStructured = async (...args: Parameters<typeof llm.callChatStructured>) => { const r = await llm.callChatStructured(...args); mirrorPost('capture', 'raw', { chars: r.content.length, head: r.content.slice(0, 500) }); return r }
+        return recordWriterMessage({ message: m, port }, seen, models.chat())
+      },
+    }, message, activeArticleId, live),
+    async undoLastTurn() { await built.undoLastTurn(SESSION_ID) },
     async intent(message, context, live) {
-      const read = await readWriterIntent({ message, ...context }, llm, autoModel, undefined, live?.signal)
+      const read = await readWriterIntent({ message, ...context }, llm, models.auto(), undefined, live?.signal)
       mirrorPost('intent', 'read', { message: message.slice(0, 200), ...read })
       return read
     },
@@ -180,60 +163,27 @@ export async function assembleWriteServices(parts: {
       mirrorPost('references', 'read', { urls, readChars: pages.map((p) => p.text.length), failed })
       return { block: pages.length ? ArticleService.referencePagesBlock(pages) : '', failed }
     },
-    models: {
-      chat: () => chatModel,
-      auto: () => autoModel,
-      async setChat(model) {
-        const m = model.trim()
-        if (!m) return
-        chatModel = m
-        assistant.setModel?.(m)
-        await store.setSetting(CHAT_MODEL_KEY, m)
-      },
-      async setAuto(model) {
-        const m = model.trim()
-        if (!m) return
-        autoModel = m
-        await store.setSetting(AUTO_MODEL_KEY, m)
-      },
-      suggestions: suggestedModels(backend),
-    },
-    permissions: {
-      get: () => loadPermissions(store),
-      async set(p) {
-        await savePermissions(store, p)
-        cap = p.spendCapUsd
-      },
-    },
+    models,
+    permissions: conn.permissions,
     canSearch: parts.searchWeb !== undefined,
     canReadPages: parts.fetchWeb !== undefined,
     pickFolder: parts.pickFolder,
     hostName: parts.hostName,
     githubFetch: parts.githubFetch,
-    get githubToken() { return githubToken },
-    setGithubToken: parts.keepGithubToken
-      ? async (token) => {
-          githubToken = token?.trim() || undefined
-          await store.setSetting(GITHUB_TOKEN_KEY, githubToken ?? '')
-        }
-      : undefined,
+    get githubToken() { return conn.githubToken() },
+    setGithubToken: conn.setGithubToken,
     saveFile: parts.saveFile,
     async deleteAllData() {
       // The conversation Write held with the assistant goes too (a leftover transcript is scratch state, so a failure there is not fatal).
-      try { await assistant.clearSession(SESSION_ID) } catch { /* nothing to remove */ }
+      try { await built.clearSession(SESSION_ID) } catch { /* nothing to remove */ }
       if (store.clearAll) await store.clearAll()
       else for (const a of await store.list()) await store.remove(a.id)
-      meter.reset()
-      cap = undefined
-      chatModel = defaults.chat
-      autoModel = defaults.auto
-      assistant.setModel?.(defaults.chat)
-      githubToken = parts.githubToken
+      conn.reset()
     },
     activity: createActivityLog(store, ACTIVITY_KEY),
-    spentUsd: () => meter.spentUsd(),
-    spend: { snapshot: () => meter.snapshot(), subscribe: (l) => meter.subscribe(l) },
-    spendByType: () => Object.entries(meter.byType()).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.usd - a.usd),
+    spentUsd: conn.spentUsd,
+    spend: conn.spend,
+    spendByType: conn.spendByType,
   }
 }
 

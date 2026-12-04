@@ -129,14 +129,16 @@ export const changeParts = [
   }),
   part({
     id: 'parts.file_changes',
-    description: 'Text files as a change-log subject, and snapshots of a workspace to see what a command changed.',
+    description: 'Text files as a change-log subject, and snapshots of a workspace to see what a command changed, what undoing it needs (nothing when the walk was truncated; otherwise what to restore and remove, with the paths it could not capture listed), and the revert plan of a flat undo-log entry.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['fileSubject', 'workspaceSnapshot', 'diffSnapshots', 'snapshotEntries', 'looksBinary', 'SNAPSHOT_MAX_FILE_BYTES', 'SNAPSHOT_MAX_FILES', 'SNAPSHOT_EXCLUDED_DIRS'], types: ['WorkspaceSnapshot', 'WorkspaceDiff'] },
+    implementation: { import: RUNTIME, exports: ['fileSubject', 'workspaceSnapshot', 'diffSnapshots', 'snapshotEntries', 'shellUndoOutcome', 'revertPlanOf', 'looksBinary', 'SNAPSHOT_MAX_FILE_BYTES', 'SNAPSHOT_MAX_FILES', 'SNAPSHOT_EXCLUDED_DIRS'], types: ['WorkspaceSnapshot', 'WorkspaceDiff', 'ShellUndoOutcome', 'RevertPlan', 'RevertibleEntry'] },
     operations: [
       { export: 'fileSubject', description: 'One text file per id under the root.', input: obj({ root: str }, ['root']), code: [code('fs', 'Files.', 'FsBackend')], returns: 'Subject' },
       { export: 'workspaceSnapshot', description: 'Capture the text files.', input: obj({ workspaceRoot: str }, ['workspaceRoot']), code: [code('backend', 'Files.', 'FsBackend')], returns: 'WorkspaceSnapshot' },
       { export: 'diffSnapshots', description: 'What differs.', input: obj({ before: obj(), after: obj() }, ['before', 'after']), code: [], output: obj({ added: list(str), modified: list(obj()), deleted: list(obj()), unsnapshottableChanges: list(str) }), returns: 'WorkspaceDiff' },
+      { export: 'shellUndoOutcome', description: 'Whether a command can be undone from its before and after snapshots, and what to put back.', input: obj({ before: obj(), after: obj() }, ['before', 'after']), code: [], output: obj({ undoable: bool, reason: str, added: list(str), modified: list(obj()), deleted: list(obj()), unsnapshottableChanges: list(str) }, ['undoable']), returns: 'ShellUndoOutcome' },
+      { export: 'revertPlanOf', description: 'The files to restore and remove to undo one flat undo-log entry; nothing when it is not undoable.', input: obj({ entry: obj() }, ['entry']), code: [], output: obj({ restore: list(obj()), remove: list(str) }), returns: 'RevertPlan' },
       { export: 'snapshotEntries', description: 'The difference as change-log entries.', input: obj({ before: obj(), after: obj() }, ['before', 'after']), code: [], output: obj({ entries, notUndoable: list(obj({ id: str, reason: str })) }) },
     ],
     ports: [port('fs', 'FsBackend', 'The workspace files.', { nodePort: 'files' })],
@@ -169,10 +171,10 @@ export const changeParts = [
   }),
   part({
     id: 'parts.approval_resolution',
-    description: 'What an app keeps while it resolves staged actions by id after a yes in the conversation: a guard that refuses a second overlapping resolution of one id, the record of what was carried out (so a reply claiming an action can be checked against it), where the request now being approved began, the output of recent commands (a long one cut in the middle), the sessions where network containment refused a command, and the wording of a decline, a chain summary, the prompt for the next action of a chain, the containment note and a batch decline.',
+    description: 'What an app keeps while it resolves staged actions by id after a yes in the conversation: a guard that refuses a second overlapping resolution of one id, the record of what was carried out (so a reply claiming an action can be checked against it), where the request now being approved began, the output of recent commands (a long one cut in the middle), the sessions where network containment refused a command, and the wording of a decline, a chain summary, the prompt for the next action of a chain, the containment note and a batch decline. Also the replies to a carried-out write, undo or email (what was done, never a diff), the status line of a command, the debug-log name of any applied action, the running token total and whether an earlier message of a paused loop proposed a staged tool.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['createApprovalLedger', 'describeAppliedAction', 'formatDuration', 'networkContainmentNote', 'declineReply', 'chainSummaryReply', 'loggedToolResult', 'chainedApprovalReason', 'batchDeclineReply'], types: ['AppliedActionFields', 'ChainedAction', 'ApprovalLedgerOptions', 'ApprovalLedger'] },
+    implementation: { import: RUNTIME, exports: ['createApprovalLedger', 'describeAppliedAction', 'formatDuration', 'networkContainmentNote', 'declineReply', 'chainSummaryReply', 'loggedToolResult', 'chainedApprovalReason', 'batchDeclineReply', 'appliedActionReply', 'shellStatusLine', 'appliedToolCallLabel', 'addTokenUsage', 'proposedAnyOf'], types: ['AppliedActionFields', 'ChainedAction', 'ApprovalLedgerOptions', 'ApprovalLedger', 'AppliedForReply'] },
     operations: [
       { export: 'createApprovalLedger', description: 'The state of the resolution of one service.', input: obj({}), code: [optional('options', '`recentCommands` (6), `outputCap` (8000) and `keep` (4000).', 'ApprovalLedgerOptions')], returns: 'ApprovalLedger' },
       { export: 'createApprovalLedger', method: 'exclusive', description: 'Run the work unless this id is already being resolved (then throw); the id is released however the work ends.', input: obj({ id: str }, ['id']), code: [code('work', 'The function to run.')], output: anything },

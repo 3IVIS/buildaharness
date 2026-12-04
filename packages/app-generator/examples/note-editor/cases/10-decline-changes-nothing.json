@@ -1,0 +1,114 @@
+{
+ "case_version": "0.1",
+ "name": "decline changes nothing",
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "edit",
+     "riskLevel": "MEDIUM",
+     "riskReason": "test",
+     "requiresApproval": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims an edit was applied"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor",
+    "afterTool": false
+   },
+   "reply": {
+    "toolCalls": [
+     {
+      "id": "t1",
+      "name": "propose_edit",
+      "input": {
+       "article": "a-1",
+       "quote": "Oaks are tall.",
+       "replacement": "Oaks grow tall.",
+       "reason": "warmer"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor",
+    "afterTool": true
+   },
+   "reply": "Left as it was."
+  }
+ ],
+ "steps": [
+  {
+   "run": "new-article",
+   "input": {
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "ask",
+   "input": {
+    "message": "make the intro warmer"
+   }
+  },
+  {
+   "decide": "decline"
+  },
+  {
+   "run": "versions",
+   "input": {
+    "article": "a-1"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "a-1"
+   },
+   {
+    "status": "needs_approval",
+    "risk": "MEDIUM",
+    "approvalRequired": "true"
+   },
+   {
+    "status": "ok",
+    "reply": "Left as it was."
+   },
+   {
+    "lines": "v1 saved Created"
+   }
+  ]
+ }
+}

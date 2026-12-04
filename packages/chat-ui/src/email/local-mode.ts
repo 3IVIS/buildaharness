@@ -1,58 +1,16 @@
-import { createMemorySettingsStore, omitUndefined, type ILLMClient } from '@buildaharness/runtime'
-import {
-  InMemoryEmailCache, LocalMailProvider, classifyLocalFolder, inferOwnAddress, resolveFolderKinds, syncForWindow,
-  type Account, type MailPrivacy, type ReviewWindow, type LocalMailActions, type LocalMailSource, type WorkbenchEvent,
-} from '@buildaharness/aielia'
+import { createLocalMailboxWith, type LocalMailboxOptionsOf } from '@buildaharness/runtime/mail'
+import type { ILLMClient } from '@buildaharness/runtime'
+import type { WorkbenchEvent } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { assembleMailbox, modelOf } from './mailbox-assemble'
 
-export interface LocalMailboxOptions {
-  source: LocalMailSource
-  /** The mail program's own account ids chosen on the setup screen. */
-  accountIds: string[]
-  actions?: LocalMailActions
-  /** Review window in days (default 30), the same choice the rest of Email offers. */
-  windowDays?: ReviewWindow
-  /** The user's read switch and exclusions for the chosen account. Absent: reading is on (choosing the account is the consent), nothing excluded. */
-  privacy?: MailPrivacy
-  factsCheck?: () => boolean
-  now?: Date
-  /** The app's own model connection. With it the mailbox gets the capabilities (catch-up, spam, rules, to-do, chat); without it the chat says it is not connected. */
-  llm?: ILLMClient
-  /** Everything the capabilities do (model calls with their prompts, tool calls, results): the trace, not what the person is shown. */
-  onEvent?: (e: WorkbenchEvent) => void
-}
+/** The options of a local mailbox. `llm` is the app's own model connection: with it the mailbox gets the capabilities (catch-up, spam, rules, to-do, chat); without it the chat says it is not connected. `onEvent` gets everything the capabilities do (the trace, not what the person is shown). */
+export type LocalMailboxOptions = LocalMailboxOptionsOf<ILLMClient, WorkbenchEvent>
 
 /**
- * The live, read-only mailbox over mail already on this computer, in the shape the Email screen shows. Each chosen account gets a provider and a cache,
- * is synced for the review window (a dated query in the program's own index), and its folders and messages are read from the cache. Choosing the account
- * on the setup screen is the consent to read it, so its AI read switch is on when a model is connected, unless the user has switched it off. There is no server to search, so the screen hides that action.
- *
- * With a model, folder names the name table does not know (another language) are resolved once, with the names only, and the owner's own address is
- * inferred from the Sent folder, so "people you have written to" works. The capabilities run on the FIRST chosen account.
+ * The live, read-only mailbox over mail already on this computer, in the shape the Email screen shows (the runtime's `createLocalMailboxWith`, bound to
+ * the app's own workbench). Each chosen account gets a provider and a cache, is synced for the review window, and read from the cache. Choosing the
+ * account on the setup screen is the consent to read it, so its AI read switch is on when a model is connected, unless the user has switched it off.
+ * There is no server to search, so the screen hides that action. The capabilities run on the FIRST chosen account.
  */
-export async function createLocalMailbox(o: LocalMailboxOptions): Promise<SampleMailbox> {
-  // Lives for the session: the review window and the covered range are re-derived on the next start.
-  const settings = createMemorySettingsStore()
-  const mayRead = o.privacy?.aieliaMayRead ?? true
-  // With the read switch off the model is not used at all, not even for folder names.
-  const llm = mayRead ? o.llm : undefined
-  const model = llm ? modelOf(llm) : undefined
-  const parts: Array<{ provider: LocalMailProvider; cache: InMemoryEmailCache; suffix: string }> = []
-  for (const [i, id] of o.accountIds.entries()) {
-    const paths = (await o.source.mailboxes()).filter((b) => b.accountId === id).map((b) => b.path)
-    const folderKinds = model ? await resolveFolderKinds(paths, model, o.privacy?.excludedFolders ?? []) : new Map()
-    const kindOf = (p: readonly string[]) => { const k = classifyLocalFolder(p); return k === 'custom' ? (folderKinds.get(p.join('/')) ?? 'custom') : k }
-    const own = model ? await inferOwnAddress(o.source, id, kindOf) : undefined
-    const account: Account = {
-      id: `local:${id}`, provider: 'apple_mail', address: own ?? 'this-computer@local', displayName: o.accountIds.length > 1 ? `Mail on this computer (${i + 1})` : 'Mail on this computer',
-      aieliaMayRead: model !== undefined, excludedFolders: o.privacy?.excludedFolders ?? [], excludedSenders: o.privacy?.excludedSenders ?? [],
-    }
-    const provider = new LocalMailProvider(omitUndefined({ account, source: o.source, localAccountId: id, folderKinds, actions: o.actions }))
-    const cache = new InMemoryEmailCache()
-    await syncForWindow(provider, cache, settings, o.windowDays ?? 30, omitUndefined({ now: o.now }))
-    parts.push({ provider, cache, suffix: o.accountIds.length > 1 ? ` (${i + 1})` : '' })
-  }
-  // Options that are not set are left out (`omitUndefined`), so the mailbox's own defaults apply.
-  return assembleMailbox(parts, omitUndefined({ llm, factsCheck: o.factsCheck, windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, canMove: o.actions ? () => true : undefined, now: o.now, onEvent: o.onEvent }))
-}
+export const createLocalMailbox = (o: LocalMailboxOptions): Promise<SampleMailbox> => createLocalMailboxWith(o, { modelOf, assemble: assembleMailbox })

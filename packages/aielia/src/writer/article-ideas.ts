@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askAndApply, wrapUntrusted } from '@buildaharness/runtime'
+import { addIdeaToList, askAndApply, editIdeaIn, listAnswer, setIdeaStateIn, wrapUntrusted, type IdeaListResult } from '@buildaharness/runtime'
 import type { ArticleMeta, Idea } from './article-model.js'
 import { renderStyleGuide } from './article-style.js'
 
@@ -9,38 +9,24 @@ import { renderStyleGuide } from './article-style.js'
  * Accepting a suggestion that carries ideas marks them used (see acceptSuggestion). Who added each idea, and with which model, is recorded.
  */
 
-function nextId(meta: ArticleMeta): string {
-  let n = (meta.ideas?.length ?? 0) + 1
-  while ((meta.ideas ?? []).some((i) => i.id === `id${n}`)) n++
-  return `id${n}`
-}
-
 export type IdeaResult = { ok: true; meta: ArticleMeta; idea: Idea } | { ok: false; reason: string }
 
+const WORDS = { noText: 'An idea needs some text.', noSection: (id: string) => `No section ${id}.`, duplicate: 'That idea is already in the list.', noIdea: (id: string) => `No idea ${id}.` }
+
+const sectionExists = (meta: ArticleMeta) => (id: string): boolean => meta.sections.some((s) => s.id === id)
+
+const withIdeas = (meta: ArticleMeta, r: IdeaListResult<Idea>): IdeaResult => (r.ok ? { ok: true, idea: r.idea, meta: { ...meta, ideas: r.ideas } } : r)
+
 export function addIdea(meta: ArticleMeta, input: { text: string; origin: Idea['origin']; model?: string; sectionId?: string }, now: string): IdeaResult {
-  const text = input.text.trim()
-  if (!text) return { ok: false, reason: 'An idea needs some text.' }
-  if (input.sectionId && !meta.sections.some((s) => s.id === input.sectionId)) return { ok: false, reason: `No section ${input.sectionId}.` }
-  if ((meta.ideas ?? []).some((i) => i.text === text && i.state !== 'dropped')) return { ok: false, reason: 'That idea is already in the list.' }
-  const idea: Idea = { id: nextId(meta), text, origin: input.origin, ...(input.model ? { model: input.model } : {}), ...(input.sectionId ? { sectionId: input.sectionId } : {}), state: 'open', createdAt: now }
-  return { ok: true, idea, meta: { ...meta, ideas: [...(meta.ideas ?? []), idea] } }
+  return withIdeas(meta, addIdeaToList<Idea>(meta.ideas ?? [], input, { sectionExists: sectionExists(meta), openState: 'open', droppedState: 'dropped', now, words: WORDS, make: (base) => base as Idea }))
 }
 
 export function setIdeaState(meta: ArticleMeta, id: string, state: Idea['state']): IdeaResult {
-  const idea = (meta.ideas ?? []).find((i) => i.id === id)
-  if (!idea) return { ok: false, reason: `No idea ${id}.` }
-  const next: Idea = { ...idea, state, ...(state === 'open' ? { usedIn: undefined } : {}) }
-  return { ok: true, idea: next, meta: { ...meta, ideas: meta.ideas.map((i) => (i.id === id ? next : i)) } }
+  return withIdeas(meta, setIdeaStateIn<Idea>(meta.ideas ?? [], id, state, { openState: 'open', words: WORDS }))
 }
 
 export function editIdea(meta: ArticleMeta, id: string, patch: { text?: string; sectionId?: string | null }): IdeaResult {
-  const idea = (meta.ideas ?? []).find((i) => i.id === id)
-  if (!idea) return { ok: false, reason: `No idea ${id}.` }
-  const text = patch.text !== undefined ? patch.text.trim() : idea.text
-  if (!text) return { ok: false, reason: 'An idea needs some text.' }
-  if (patch.sectionId && !meta.sections.some((s) => s.id === patch.sectionId)) return { ok: false, reason: `No section ${patch.sectionId}.` }
-  const next: Idea = { ...idea, text, sectionId: patch.sectionId === null ? undefined : (patch.sectionId ?? idea.sectionId) }
-  return { ok: true, idea: next, meta: { ...meta, ideas: meta.ideas.map((i) => (i.id === id ? next : i)) } }
+  return withIdeas(meta, editIdeaIn<Idea>(meta.ideas ?? [], id, patch, { sectionExists: sectionExists(meta), words: WORDS }))
 }
 
 export function removeIdea(meta: ArticleMeta, id: string): ArticleMeta {
@@ -84,10 +70,7 @@ export async function suggestIdeas(
       request: input.request?.trim() ?? '',
       styleGuide: renderStyleGuide(input.meta) || undefined,
     },
-    read: (answer) => {
-      const list = (answer as { ideas?: unknown } | null)?.ideas
-      return Array.isArray(list) ? (list as Record<string, unknown>[]) : undefined
-    },
+    read: listAnswer<Record<string, unknown>>('ideas'),
     failed: () => failed,
     apply: (list) => {
       let meta = input.meta

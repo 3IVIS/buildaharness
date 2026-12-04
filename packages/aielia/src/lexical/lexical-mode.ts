@@ -29,6 +29,7 @@
  * (`@buildaharness/harness`'s HARNESS_LEXICAL_*); `syncHarnessLexicalEnv` hands this mode to it.
  */
 import { setHarnessLexicalMode } from '@buildaharness/harness'
+import { createFamilySwitches } from '@buildaharness/runtime'
 
 export const LEXICAL_FAMILIES = [
   'fact-markers',
@@ -54,64 +55,31 @@ export const DEFAULT_LEXICAL_MODE: LexicalMode = 'disabled'
 
 type EnvLike = Record<string, string | undefined>
 
-function envSource(env?: EnvLike): EnvLike {
-  return env ?? (typeof process !== 'undefined' && process.env ? process.env : {})
-}
+const SWITCHES = createFamilySwitches<LexicalFamily>({
+  families: LEXICAL_FAMILIES,
+  modeVar: 'ASSISTANT_LEXICAL_MODE',
+  onVar: 'ASSISTANT_LEXICAL_ON',
+  offVar: 'ASSISTANT_LEXICAL_OFF',
+  defaultMode: DEFAULT_LEXICAL_MODE,
+})
 
-export function isLexicalFamily(v: string): v is LexicalFamily {
-  return (LEXICAL_FAMILIES as readonly string[]).includes(v)
-}
-
-const warned = new Set<string>()
-function warnOnce(message: string): void {
-  if (warned.has(message)) return
-  warned.add(message)
-  console.error(`[warning] ${message}`)
-}
+export const isLexicalFamily = SWITCHES.isFamily
 
 /** Unset/empty ⇒ default silently; an unrecognized value ⇒ default with a warning. */
-export function resolveLexicalMode(env?: EnvLike): LexicalMode {
-  const raw = String(envSource(env).ASSISTANT_LEXICAL_MODE ?? '').trim().toLowerCase()
-  if (raw === '') return DEFAULT_LEXICAL_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  warnOnce(`ASSISTANT_LEXICAL_MODE="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_LEXICAL_MODE}).`)
-  return DEFAULT_LEXICAL_MODE
-}
-
-function parseFamilies(varName: string, raw: string | undefined): Set<LexicalFamily> {
-  const out = new Set<LexicalFamily>()
-  for (const token of String(raw ?? '').split(',')) {
-    const name = token.trim().toLowerCase()
-    if (name === '') continue
-    if (name === 'all') for (const f of LEXICAL_FAMILIES) out.add(f)
-    else if (isLexicalFamily(name)) out.add(name)
-    else warnOnce(`${varName} names unknown family "${name}" — ignored (known: ${LEXICAL_FAMILIES.join(', ')}).`)
-  }
-  return out
-}
+export const resolveLexicalMode = SWITCHES.resolveMode
 
 /** Every family currently switched off: named in OFF, or not named in ON while the mode is disabled. */
-export function resolveLexicalOff(env?: EnvLike): ReadonlySet<LexicalFamily> {
-  const source = envSource(env)
-  const off = parseFamilies('ASSISTANT_LEXICAL_OFF', source.ASSISTANT_LEXICAL_OFF)
-  const on = parseFamilies('ASSISTANT_LEXICAL_ON', source.ASSISTANT_LEXICAL_ON)
-  if (resolveLexicalMode(source) === 'disabled') for (const f of LEXICAL_FAMILIES) if (!on.has(f)) off.add(f)
-  return off
-}
+export const resolveLexicalOff = SWITCHES.resolveOff
 
 /** True only if this family is switched on. */
-export function lexicalActive(family: LexicalFamily, env?: EnvLike): boolean {
-  return !resolveLexicalOff(env).has(family)
-}
+export const lexicalActive = SWITCHES.active
 
 /**
  * The off families as a comma list, for handing to an out-of-process helper (the MCP server). Always
  * pass it, even empty: the helper reads an unset variable as "every family off" (the default) and an
  * empty one as "none off".
  */
-export function lexicalOffEnvValue(env?: EnvLike): string {
-  return [...resolveLexicalOff(env)].join(',')
-}
+export const lexicalOffEnvValue = SWITCHES.offEnvValue
 
 /**
  * Hands this mode to the harness package's own lexical switch (`setHarnessLexicalMode`), so

@@ -1,4 +1,5 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
+import { requireStringArg } from '@buildaharness/runtime/tool-args'
 import {
   resolveInWorkspace,
   assertRealPathInWorkspace,
@@ -117,12 +118,6 @@ export interface ShellToolsContext extends ShellStagingContext {
 }
 
 export type ShellToolResult = { kind: 'staged_shell'; id: string; command: string; cwd: string }
-
-function requireStringArg(input: Record<string, unknown>, key: string): string {
-  const value = input[key]
-  if (typeof value !== 'string') throw new Error(`"${key}" argument must be a string`)
-  return value
-}
 
 /**
  * Executes run_shell_command by name. Never spawns anything itself — only stages, exactly like

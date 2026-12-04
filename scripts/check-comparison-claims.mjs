@@ -168,20 +168,27 @@ export const CLAIMS = [
     description: 'Aielia ships the hierarchical goal graph, mid-turn steering and next-step options ON by default.',
     expected: true,
     resolve: () =>
-      fileHas('packages/aielia/src/goal-graph-flag.ts', /DEFAULT_GOAL_GRAPH_MODE: GoalGraphMode = 'enabled'/) &&
-      fileHas('packages/aielia/src/goal-graph-suggest-flag.ts', /DEFAULT_GOAL_GRAPH_SUGGEST_MODE: GoalGraphSuggestMode = 'enabled'/),
+      // the defaults live in the mode switch table; each flag file reads its default from there
+      fileHas('packages/aielia/src/mode-switch-table.ts', /goalGraphMode: mode\('goalGraphMode',[^\n]*, 'enabled'\),/) &&
+      fileHas('packages/aielia/src/mode-switch-table.ts', /goalGraphSuggestMode: mode\('goalGraphSuggestMode',[^\n]*, 'enabled'\),/) &&
+      fileHas('packages/aielia/src/goal-graph-flag.ts', /DEFAULT_GOAL_GRAPH_MODE: GoalGraphMode = READERS\.default/) &&
+      fileHas('packages/aielia/src/goal-graph-suggest-flag.ts', /DEFAULT_GOAL_GRAPH_SUGGEST_MODE: GoalGraphSuggestMode = READERS\.default/),
   },
   {
     id: 'one_loop_default_on',
     description: 'The harness drives the tool-calling loop (ASSISTANT_ONE_LOOP) by default.',
     expected: true,
-    resolve: () => fileHas('packages/aielia/src/one-loop-flag.ts', /DEFAULT_ONE_LOOP_MODE: OneLoopMode = 'enabled'/),
+    resolve: () =>
+      fileHas('packages/aielia/src/mode-switch-table.ts', /oneLoopMode: mode\('oneLoopMode',[^\n]*, 'enabled'\),/) &&
+      fileHas('packages/aielia/src/one-loop-flag.ts', /DEFAULT_ONE_LOOP_MODE: OneLoopMode = READERS\.default/),
   },
   {
     id: 'plan_mode_default_off',
     description: 'The durable, approval-gated plan mode is opt-in (default "legacy"), not on by default.',
     expected: true,
-    resolve: () => fileHas('packages/aielia/src/plan-mode-flag.ts', /DEFAULT_PLAN_MODE: PlanRolloutMode = 'legacy'/),
+    resolve: () =>
+      fileHas('packages/aielia/src/mode-switch-table.ts', /planMode: mode\('planMode',[^\n]*, 'legacy', \['gated', 'legacy'\]\),/) &&
+      fileHas('packages/aielia/src/plan-mode-flag.ts', /DEFAULT_PLAN_MODE: PlanRolloutMode = READERS\.default/),
   },
   {
     id: 'reminder_tools_shipped',

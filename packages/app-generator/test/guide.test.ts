@@ -63,6 +63,22 @@ describe('the guide', () => {
     expect(files.find((f) => f.path === 'src/judges.ts')!.content).toContain('isInstructionJudge')
   })
 
+  it('the texts, claims, ask_and_apply and generated-body blocks it shows are the ones of the note editor example', () => {
+    const example = JSON.parse(readFileSync(join(here, '../examples/note-editor/design/note-editor.app.json'), 'utf8'))
+    const from = guide.indexOf('**`texts`, `claims` and `ask_and_apply`')
+    expect(from).toBeGreaterThanOrEqual(0)
+    const blockAt = (start: string): Record<string, unknown> => {
+      const open = guide.indexOf('```json\n' + start, from)
+      expect(open, start).toBeGreaterThanOrEqual(0)
+      return JSON.parse(guide.slice(open + '```json\n'.length, guide.indexOf('\n```', open)))
+    }
+    expect(blockAt('{\n  "texts"').texts).toEqual(example.texts)
+    expect(blockAt('{\n  "claims"').claims).toEqual(example.claims)
+    expect(blockAt('{\n  "ask_and_apply"').ask_and_apply).toEqual(example.ask_and_apply)
+    const actions = blockAt('{\n  "custom_actions"').custom_actions as Record<string, unknown>
+    for (const [name, action] of Object.entries(actions)) expect(action).toEqual(example.custom_actions[name])
+  })
+
   it('names every command it shows', () => {
     for (const word of ['buildaharness-generate', '--check', '--out', 'cases/']) expect(guide).toContain(word)
   })

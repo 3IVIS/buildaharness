@@ -1,11 +1,10 @@
 import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySequenceEntry, ExperienceStoreData, ExternalContradictionInput } from '@buildaharness/harness'
 import {
   admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, mergeTurnFacts,
-  withholdForgotten as coreWithholdForgotten,
   candidateFromStatedFact,
   FactMemoryService, FactMemoryFacade, FactMemoryWiring, FactEventTransaction, FactSessionDigests, flagDefaultOn, flagDefaultOff,
   type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
-  summarizeMemory, activeRemindersView } from '@buildaharness/runtime'
+  activeRemindersView } from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient } from '@buildaharness/runtime'
 import { explicitEnvOverride } from './layer-policy-wiring.js'
 import { extractFactsFromTurn, migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
@@ -56,8 +55,6 @@ export const CONSOLIDATION_PROPOSALS_KEY: string = STORE_KEYS.proposals
 export const ARCHIVED_FACTS_KEY: string = STORE_KEYS.archive
 
 export type AuditOp = 'add' | 'replace' | 'retire' | 'remove' | 'confirm' | 'reject' | 'undo' | 'archive' | 'restore'
-
-const withholdForgotten = (log: AuditEntry[]): AuditEntry[] => coreWithholdForgotten<UserFact, AuditOp>(log)
 
 export interface AuditEntry {
   seq: number
@@ -366,7 +363,11 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
     })
     this.bindFactMemory({
       core: this.makeCore(), wiring, digests: digestWiring, repo: this.repo,
-      keys: { durable: DURABLE_FACTS_KEY, proposals: CONSOLIDATION_PROPOSALS_KEY, archive: ARCHIVED_FACTS_KEY }, migrate: migrateFact,
+      keys: { durable: DURABLE_FACTS_KEY, proposals: CONSOLIDATION_PROPOSALS_KEY, archive: ARCHIVED_FACTS_KEY, retired: RETIRED_FACTS_KEY }, migrate: migrateFact,
+      snapshots: {
+        reminders: () => this.reminderStore.list(), experience: () => this.experienceStore.toJSON(), previewLimit: MEMORY_SUMMARY_PREVIEW_LIMIT,
+        clock: () => this.clock(), writeMode: () => this.writeMode(), isMemoryOff: () => this.isMemoryOff(),
+      },
     })
   }
 
@@ -491,10 +492,7 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
    * `/memory`.
    */
   async getMemorySummary(sessionId: string): Promise<MemorySummary> {
-    const { facts } = await this.loadFacts(sessionId, { record: false })
-    const reminders = await this.reminderStore.list()
-    const pending = await this.core.pendingList<PendingFact>()
-    return summarizeMemory(facts, reminders, pending, this.experienceStore.toJSON(), MEMORY_SUMMARY_PREVIEW_LIMIT)
+    return this.memorySummary<MemorySummary>(sessionId)
   }
 
   /**
@@ -505,25 +503,12 @@ export class MemoryService extends FactMemoryFacade<UserFact, StatedFact, Extern
    * export`.
    */
   async exportMemory(sessionId: string): Promise<MemoryExport> {
-    const summary = await this.getMemorySummary(sessionId)
-    return {
-      exportedAt: this.clock(),
-      facts: summary.facts,
-      reminders: summary.reminders,
-      pending: summary.pending,
-      experience: this.experienceStore.toJSON(),
-      digests: await this.digests.exportAll(),
-      retired: await this.listArchive(),
-      audit: withholdForgotten(await this.getAuditLog(Number.MAX_SAFE_INTEGER)),
-      governance: { mode: this.writeMode(), off: await this.isMemoryOff() },
-    }
+    return this.memoryExport<MemoryExport>(sessionId)
   }
 
   /** `/memory archive`: entries a keyed update replaced, newest first. M5 EXTENSION POINT: its archive store joins here (and in `exportMemory`) when it exists. */
   async listArchive(): Promise<UserFact[]> {
-    const retired = (await this.repo.list<UserFact>(RETIRED_FACTS_KEY))
-    // M5's set-aside store (restorable) comes first, then M6's replaced entries newest first; `restore`/`forget` index this one list.
-    return [...(await this.getArchivedFacts()), ...[...retired].reverse()]
+    return super.listArchive()
   }
 
   /** Strips one fact's images from the audit log (entries stay, marked `erased`); a transaction of its own when none is given. */

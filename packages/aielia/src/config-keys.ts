@@ -1,5 +1,5 @@
 import { LAYER_POLICY_MODES } from '@buildaharness/harness'
-import { formatChoices, parseSettingList, settingsEnvView, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingEnvContext, type SettingsRule } from '@buildaharness/runtime'
+import { choiceOrDefault, formatChoices, formatSwitchMap, parseSettingList, settingsEnvView, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingEnvContext, type SettingsRule } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 import { MEMORY_WRITE_MODES, resolveMemoryWriteMode } from './memory-governance.js'
 import { normalizeOneLoopMode } from './one-loop-flag.js'
@@ -28,18 +28,7 @@ export type EnvSurface = SharedEnvSurface
 export type EnvKeySpec = SharedEnvKeySpec<AssistantConfig>
 
 /** An unrecognised value (a typo included) falls back to 'proxy', never to some other valid-looking backend. */
-export function normalizeLlmBackend(raw: string): NonNullable<AssistantConfig['llmBackend']> {
-  switch (raw) {
-    case 'claude-cli':
-    case 'anthropic':
-    case 'openai':
-    case 'openrouter':
-    case 'deepseek':
-      return raw
-    default:
-      return 'proxy'
-  }
-}
+export const normalizeLlmBackend: (raw: string) => NonNullable<AssistantConfig['llmBackend']> = choiceOrDefault(['claude-cli', 'anthropic', 'openai', 'openrouter', 'deepseek', 'proxy'] as const, 'proxy')
 
 /** Comma-separated hostname list, trimmed, empties dropped (shellNetworkAllowlist). */
 export const parseShellNetworkAllowlist: (raw: string) => string[] = parseSettingList
@@ -55,10 +44,7 @@ const mode =
   (raw: string, { name }: SettingEnvContext): unknown =>
     normalize(raw, name)
 
-function formatLayers(value: unknown): string {
-  const changed = Object.entries((value ?? {}) as Record<string, boolean>)
-  return changed.length === 0 ? '(defaults; see /layers)' : changed.map(([id, on]) => `${id}=${on ? 'on' : 'off'}`).join(' ')
-}
+const formatLayers = (value: unknown): string => formatSwitchMap(value, '(defaults; see /layers)')
 
 const TABLE: Record<keyof AssistantConfig, SettingDef> = {
   llmBackend: {

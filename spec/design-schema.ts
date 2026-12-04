@@ -463,6 +463,10 @@ const CustomAction = z
     input: ObjectSchema.describe('What the action takes: scalar properties, which become command-line options.'),
     output: ObjectSchema.describe('What the action gives back: scalar properties, shown line by line on the command line.'),
     needs_features: z.array(FeatureId).optional().describe('Features that must be on for the action to run; it refuses with a clear message when one is off.'),
+    body: z
+      .enum(['text_create', 'text_save', 'text_undo', 'text_versions', 'text_comment', 'text_comments', 'claim_add', 'claim_check'])
+      .optional()
+      .describe('The generator writes the body over the design\'s `texts` (and `claims`): text_create (title, markdown: gives id), text_save (article, markdown, label?: gives version), text_undo (article: gives version, 0 when there is nothing earlier), text_versions and text_comments (article: give lines), text_comment (article, quote, text: gives id), claim_add (article, claim, passage: gives id), claim_check (article: gives lines). The action is then not yours to write.'),
   })
   .strict()
 
@@ -636,7 +640,7 @@ const JudgeDef = z
     skip: z.object({ when: z.literal('blank'), verdict: z.unknown() }).strict().optional().describe('`blank`: an empty text input needs no call and gives this verdict. Needs `input: text`.'),
     max_tokens: z.number().int().positive().optional(),
     temperature: z.number().min(0).max(2).optional(),
-    used_by: z.array(z.object({ turn: Ident, stage: Ident }).strict()).min(1).describe('Where a turn calls it: the stage, an `app:<name>` stage of that turn, whose function calls `judges.<name>`.'),
+    used_by: z.array(z.object({ turn: Ident, stage: Ident }).strict()).min(1).optional().describe('Where a turn calls it: the stage, an `app:<name>` stage of that turn, whose function calls `judges.<name>`. Left out when the judge is called by `claims`.'),
   })
   .strict()
 
@@ -1121,7 +1125,54 @@ const Texts = z
     feature_keys: z
       .record(z.string().min(1), z.object({ features: z.array(FeatureId).min(1), omit_zero_budgets: z.boolean().optional().describe('A budget at 0 means "none", and is left out of the permissions.') }).strict())
       .describe('Where the features are kept: each key holds one object of the features listed for it.'),
+    read_tools: z
+      .object({
+        sections: Ident.optional().describe('A tool (input `article`) whose body lists the headings of the text, one a line.'),
+        section: Ident.optional().describe('A tool (inputs `article`, `heading`) whose body gives the text of one section. Needs `texts.sections`.'),
+      })
+      .strict()
+      .optional()
+      .describe('Tools of the design whose bodies the generator writes over the texts.'),
     schema: TextSchema.optional().describe('The fields of the stored records (claims, sources, links, ideas, brief, style ...): a text whose metadata does not fit is refused when read, with the reason a zod schema gives.'),
+  })
+  .strict()
+
+/**
+ * Claims of a text and the passage each cites, checked one by one by a judge (`judges.<judge>`, input `text`): the claim list is a list of the
+ * text's metadata (`texts.format.lists`). A judge that cannot answer gives its fail-safe verdict, and the claim is reported with the marker
+ * `unchecked` instead of a verdict. The generator writes `src/claims.ts` and the bodies of the `claim_add` and `claim_check` actions.
+ */
+const Claims = z
+  .object({
+    list: z.string().min(1).describe('The list of claims in the metadata (`claims`).'),
+    text_field: z.string().min(1).describe('The field that holds the claim (`text`).'),
+    passage_field: z.string().min(1).describe('The field that holds the source passage (`passage`).'),
+    id_prefix: z.string().min(1).describe('Ids of claims start with this and a number (`c`).'),
+    judge: Ident.describe('The judge (`judges`) that checks one claim: its input is `Claim: <claim>\\nPassage: <passage>`.'),
+    verdict_field: z.string().min(1).describe('The field of the judge\'s answer that holds the verdict (`verdict`).'),
+    supported: z.string().min(1).describe('The value of that field that means the passage backs the claim (`supported`).'),
+    reason_field: z.string().min(1).optional().describe('The field of the answer that holds a short reason.'),
+    unchecked: z
+      .object({
+        marker: z.string().min(1).describe('What a claim is reported as when the judge could not answer (`unchecked`).'),
+        fail_open: z.boolean().optional().describe('An unchecked claim does not count against the text (`ok` stays true). Default: it does.'),
+      })
+      .strict(),
+  })
+  .strict()
+
+/**
+ * A tool through which the model proposes a replacement for a passage of a text. Nothing changes until a person says yes: the held call is
+ * a suggestion (`anchored_proposals`), a yes accepts it, a no rejects it, and an answer to a suggestion that is no longer pending (the passage
+ * changed, or it was answered already) is `gone`. The generator writes `held.stage` and `held.answer` of `src/chat-hooks.ts`.
+ */
+const AskAndApply = z
+  .object({
+    tool: Ident.describe('The tool of the design (`tools`) with `stage.app`: inputs `article`, `quote`, `replacement` and `reason`, all text.'),
+    by: z.string().min(1).describe('Who proposed it, as the suggestion records it (`assistant`).'),
+    system: z.string().min(1).optional().describe('Also writes `suggest(article, instruction)` (over `parts.ask_and_apply`): the model is asked once, with these instructions, for `{ quote, replacement, reason }` for the instruction, and the answer is proposed as a suggestion. A model that fails or answers with something unusable gives a refusal and changes nothing.'),
+    waits: z.string().min(1).describe('What the held call says while it waits ("The edit {id} waits for your yes."): `{id}` is the suggestion.'),
+    applied: z.string().min(1).describe('What a yes answers ("Applied edit {id} to {article}."): `{id}` and `{article}`.'),
   })
   .strict()
 
@@ -1143,6 +1194,8 @@ export const AppDesign = z
     commands: Commands.optional().describe('The command table, first run, provider setup and consent.'),
     chat_app: ChatApp.optional().describe('The chat app\'s entry point: `ask`, held calls answered, memory confirm and reject, generated over the turn.'),
     texts: Texts.optional().describe('A store of texts with suggestions, comments and saved versions (Write\'s articles).'),
+    claims: Claims.optional().describe('Claims of a text with the passage each cites, checked by a judge (needs `texts` and `judges`).'),
+    ask_and_apply: AskAndApply.optional().describe('A tool through which the model proposes an edit of a text that a yes applies (needs `texts` and `chat_app`).'),
     judges: z.record(Ident, JudgeDef).optional().describe('Fixed questions put to a model (`parts.judge`): prompt, answer shape, fail-safe verdict and the turn stage that calls each.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
@@ -1179,6 +1232,8 @@ export type DesignTurn = z.infer<typeof Turn>
 export type DesignTurnStage = z.infer<typeof TurnStage>
 export type DesignCommands = z.infer<typeof Commands>
 export type DesignTexts = z.infer<typeof Texts>
+export type DesignClaims = z.infer<typeof Claims>
+export type DesignAskAndApply = z.infer<typeof AskAndApply>
 export type DesignCommandRow = z.infer<typeof CommandRow>
 export type DesignKeyProvider = z.infer<typeof KeyProviderDef>
 export type DesignMoveDecision = z.infer<typeof MoveDecision>

@@ -1,3 +1,4 @@
+import { recordExchange, savePlanProgress, pacingReply, escalationReason, syncGoalThreadEvidence, syncGoalThreadSafely, completeGoalThread, type ExchangePorts, type PlanProgressPorts, type GoalSyncPorts } from '@buildaharness/runtime'
 import { renderPlanStopNote } from './plan-question.js'
 import { renderUnresolvedConstraintNote } from './constraint-check.js'
 import { NOT_ACCOMPLISHED_REPLY_PREFIX } from '@buildaharness/harness'
@@ -9,6 +10,7 @@ import {
   type VerificationResult,
   type LayerActivityEvent,
   type HarnessRunResult,
+  type ExternalContradictionInput,
 } from '@buildaharness/harness'
 import type { MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
 import { buildAnswerClaim } from './answer-claim.js'
@@ -16,7 +18,7 @@ import type { GroundingResult } from './grounding-check.js'
 import type { TurnIntentClassification } from './turn-intent-classifier.js'
 import type { PlanRecord } from './plan-store.js'
 import { PlanService } from './plan-service.js'
-import { loadGoalGraphRecord, saveGoalGraphRecord, createEmptyGoalGraphRecord, addThreadSuggestions, type GoalThread, type ThreadSuggestion } from './goal-graph-store.js'
+import { loadGoalGraphRecord, saveGoalGraphRecord, createEmptyGoalGraphRecord, addThreadSuggestions, type GoalGraphRecord, type GoalThread, type ThreadSuggestion } from './goal-graph-store.js'
 import { syncThreadFromTaskGraph } from './goal-thread-scheduler.js'
 import type { AssistantSession } from './assistant-session.js'
 import type { MemoryService } from './memory-service.js'
@@ -24,6 +26,8 @@ import type { AssistantSource } from './assistant-source.js'
 import type { BatchBudgetTrace } from './agent-loop.js'
 import type { AssistantTrace, AssistantTurnResult } from './assistant-types.js'
 import type { TraceEvent } from './trace-events.js'
+
+type GoalTaskIn = { id: string; status: string; description?: string; depends_on?: string[]; risk_level?: string }
 
 /** Drops the internal `excerpt` (raw tool text, grounding-check input only) so it never reaches a result, transcript or UI. */
 function publicSources(sources: AssistantSource[] | undefined): AssistantSource[] | undefined {
@@ -58,7 +62,37 @@ export class ResponseService {
     // answerClaim can only say `verified` for a reply that matched them. Absent when
     // AUDIT_SEMANTIC_GROUNDING is off — buildAnswerClaim then keeps its mechanical-only meaning.
     private readonly groundingChecker?: (input: { question: string; reply: string; sources: AssistantSource[] | undefined }, onUsage: ((usage: TokenUsage) => void) | undefined) => Promise<GroundingResult>,
-  ) {}
+  ) {
+    this.exchange = {
+      appendMessage: (sessionId, transcriptKey, role, content) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role, content }),
+      replyReady: (sessionId, reply) => this.session.replyReady(sessionId, reply),
+      // Phase 3 ordering constraint: recordFacts()'s entry-time consistency check must run, and its contradictions be folded into the turn's
+      // contradictionNotice, on every path that returns a result (see memory-service.ts's recordFacts doc comment).
+      recordFacts: (sessionId, userMessage, classification, onUsage) => this.memoryService.recordFacts(sessionId, userMessage, classification.statesDurableFacts, onUsage),
+      contradictionNotice: (sessionId, layerActivity, contradictions) => this.session.dedupedContradictionNotice(sessionId, layerActivity, contradictions),
+    }
+    this.planProgress = {
+      save: (sessionId, plan, tasks, notes) => this.planService.saveAndSummarize(sessionId, plan, tasks, notes),
+      planUpdated: (plan, planStatus) => this.onTrace?.({ kind: 'plan_updated', templateName: plan.templateName, completionPct: planStatus.completionPct }),
+    }
+    this.goalSync = {
+      enabled: this.memory !== undefined,
+      load: (sessionId) => loadGoalGraphRecord(this.memory as MemoryAdapter, sessionId, this.session.undoWorkspace()),
+      empty: createEmptyGoalGraphRecord,
+      save: (sessionId, record) => saveGoalGraphRecord(this.memory as MemoryAdapter, sessionId, record, this.session.undoWorkspace()),
+      sync: (record, threadId, tasks) => syncThreadFromTaskGraph(record, threadId, tasks as Parameters<typeof syncThreadFromTaskGraph>[2]),
+      thread: (record, threadId) => record.threads.find((t) => t.id === threadId),
+      statusOf: (thread) => thread.status,
+      proposeNextSteps: this.nextStepProposer,
+      addSuggestions: addThreadSuggestions,
+      threadTasks: (record, threadId) => record.threads.find((t) => t.id === threadId)?.tasks as GoalTaskIn[] | undefined,
+      failed: (what, err) => console.error(what === 'sync' ? '[goal-graph] syncing tasks after an approval pause failed:' : '[goal-graph] completing the thread after an approval failed:', err),
+    }
+  }
+
+  private readonly exchange: ExchangePorts<TurnIntentClassification, LayerActivityEvent, ExternalContradictionInput>
+  private readonly planProgress: PlanProgressPorts<PlanRecord, Parameters<PlanService['saveAndSummarize']>[2], NonNullable<AssistantTurnResult['planStatus']>>
+  private readonly goalSync: GoalSyncPorts<GoalGraphRecord, GoalThread, GoalTaskIn, ThreadSuggestion>
 
   /**
    * INV-42's concrete mechanism: mirrors the `activePlan`-based `saveAndSummarize` sync just
@@ -71,58 +105,13 @@ export class ResponseService {
    * resolved a `threadId` — exactly today's behavior either way (INV-43).
    */
   /** Public entry for the tool-level approval path (a staged write/command pauses the turn before any result builder runs): records the tasks on the goal thread so Goals shows them. */
-  async syncGoalThread(
-    sessionId: string,
-    threadId: string | undefined,
-    tasks: { id: string; status: string; description?: string; depends_on?: string[]; risk_level?: string }[],
-    onUsage?: (usage: TokenUsage) => void,
-  ): Promise<void> {
-    try {
-      await this.syncGoalThreadEvidence(sessionId, threadId, tasks, onUsage)
-    } catch (err) {
-      console.error('[goal-graph] syncing tasks after an approval pause failed:', err)
-    }
+  async syncGoalThread(sessionId: string, threadId: string | undefined, tasks: GoalTaskIn[], onUsage?: (usage: TokenUsage) => void): Promise<void> {
+    await syncGoalThreadSafely(this.goalSync, sessionId, threadId, tasks, onUsage)
   }
 
   /** Marks every counted task of `threadId` COMPLETE (the staged actions it was waiting on were approved and applied); a thread whose tasks all finish moves to DONE. */
   async completeGoalThread(sessionId: string, threadId: string | undefined, onUsage?: (usage: TokenUsage) => void): Promise<void> {
-    if (!threadId || !this.memory) return
-    try {
-      const record = await loadGoalGraphRecord(this.memory, sessionId, this.session.undoWorkspace())
-      const thread = record?.threads.find((t) => t.id === threadId)
-      if (!thread || thread.tasks.length === 0) return
-      await this.syncGoalThreadEvidence(sessionId, threadId, thread.tasks.map((t) => ({ ...t, status: 'COMPLETE' })), onUsage)
-    } catch (err) {
-      console.error('[goal-graph] completing the thread after an approval failed:', err)
-    }
-  }
-
-  private async syncGoalThreadEvidence(
-    sessionId: string,
-    threadId: string | undefined,
-    taskGraphTasks: { id: string; status: string; description?: string; depends_on?: string[]; risk_level?: string }[],
-    onUsage?: (usage: TokenUsage) => void,
-  ): Promise<void> {
-    if (!threadId || !this.memory) return
-    const fsPersistence = this.session.undoWorkspace()
-    const goalGraph = (await loadGoalGraphRecord(this.memory, sessionId, fsPersistence)) ?? createEmptyGoalGraphRecord()
-    let updated = syncThreadFromTaskGraph(goalGraph, threadId, taskGraphTasks as { id: string; status: 'PENDING' | 'RUNNING' | 'COMPLETE' | 'FAILED' | 'BLOCKED' | 'HUMAN_REQUIRED'; description?: string; depends_on?: string[]; risk_level?: 'LOW' | 'MEDIUM' | 'HIGH' }[])
-
-    // R7: propose next steps exactly once, on the sync that carries this thread to DONE (the
-    // before/after status comparison — a thread that was already DONE never re-proposes). One
-    // bounded LLM call; any failure just means no suggestions, never a failed turn. High and
-    // medium confidence suggestions are persisted on the thread as advisory nodes; low confidence
-    // ones are advisory for this turn only and are dropped by addThreadSuggestions.
-    const before = goalGraph.threads.find((t) => t.id === threadId)
-    const after = updated.threads.find((t) => t.id === threadId)
-    if (this.nextStepProposer && before && after && before.status !== 'DONE' && after.status === 'DONE') {
-      try {
-        updated = addThreadSuggestions(updated, threadId, await this.nextStepProposer(after, onUsage, sessionId))
-      } catch {
-        // best-effort — the thread is still correctly DONE
-      }
-    }
-    await saveGoalGraphRecord(this.memory, sessionId, updated, fsPersistence)
+    await completeGoalThread(this.goalSync, sessionId, threadId, onUsage)
   }
 
   async buildTrivialResult(params: {
@@ -137,16 +126,9 @@ export class ResponseService {
     onUsage?: (usage: TokenUsage) => void
   }): Promise<AssistantTurnResult> {
     const { sessionId, transcriptKey, userMessage, draftReply, classification, sources, batchBudgetTrace, usageTotal, onUsage } = params
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: draftReply })
-    this.session.replyReady(sessionId, draftReply)
-    // Phase 3 ordering constraint: recordFacts()'s entry-time consistency check must run, and its
-    // contradictions must be folded into the turn's contradictionNotice, before returning — a
-    // plain fact-stating message is exactly the shape most likely to hit this trivial fast path,
-    // so this can't be the one path that silently drops the signal (see memory-service.ts's
-    // recordFacts doc comment).
-    const { contradictions } = await this.memoryService.recordFacts(sessionId, userMessage, classification.statesDurableFacts, onUsage)
-    const contradictionNotice = await this.session.dedupedContradictionNotice(sessionId, [], contradictions)
+    // recordFacts()'s entry-time consistency check runs, and its contradictions are folded into the notice, before returning: a plain fact-stating
+    // message is exactly the shape most likely to hit this trivial fast path.
+    const contradictionNotice = await recordExchange(this.exchange, { sessionId, transcriptKey, userMessage, reply: draftReply, classification, layerActivity: [], onUsage })
     // No layer fired this turn — an empty trace rather than an absent one, so the "Why?"/"Run
     // detail" UI can still render (all 11 layer cells shown, none highlighted) instead of hiding
     // the panel outright, which read as broken rather than "skipped on purpose".
@@ -198,35 +180,16 @@ export class ResponseService {
     let reply = 'Paused.'
     let pausedNote: string | undefined
     if (activePlan) {
-      const { plan: updatedPlan, planStatus: ps } = await this.planService.saveAndSummarize(sessionId, activePlan, checkpoint.runState.taskGraph.tasks, taskNotes)
+      const { plan: updatedPlan, planStatus: ps } = await savePlanProgress(this.planProgress, sessionId, activePlan, checkpoint.runState.taskGraph.tasks, taskNotes)
       planStatus = ps
-      this.onTrace?.({ kind: 'plan_updated', templateName: updatedPlan.templateName, completionPct: ps.completionPct })
-      const next = this.planService.nextPendingTask(updatedPlan)
-      const pacingNote = next
-        ? `Ready to continue with: ${next.description}? (reply to proceed)`
-        : 'All plan steps have run — let me know if you want anything else.'
-      // draftReply (the LLM's own answer to this turn, computed and streamed to the caller via
-      // onToken well before the harness ever ran) must not be dropped here. It was already shown
-      // live to a streaming caller (cli.ts's streamedAnyTokens path prints nothing further once
-      // tokens have streamed, trusting that whatever gets returned/persisted below matches what's
-      // already on screen), so persisting only the pacing note would leave the transcript — and
-      // therefore /export, /search, and every later turn's LLM context — recording a reply the
-      // user never actually saw, while silently discarding the one they did.
-      reply = reportedReply.trim() ? `${reportedReply}\n\n${pacingNote}` : pacingNote
-      pausedNote = pacingNote
+      // draftReply (the model's own answer, already streamed to the caller) must not be dropped: persisting only the pacing note would leave the
+      // transcript recording a reply the user never saw and discarding the one they did.
+      ;({ reply, pausedNote } = pacingReply(reportedReply, this.planService.nextPendingTask(updatedPlan)))
     }
-    // Land this run's task evidence on the goal thread the turn was resolved to — for every turn,
-    // not only a plan-driven one. This used to sit inside the `if (activePlan)` block above, so an
-    // ordinary turn never synced to its thread (and no thread could ever reach DONE).
-    await this.syncGoalThreadEvidence(sessionId, goalThreadId, checkpoint.runState.taskGraph.tasks, onUsage)
+    // Land this run's task evidence on the goal thread for every turn, not only a plan-driven one.
+    await syncGoalThreadEvidence(this.goalSync, sessionId, goalThreadId, checkpoint.runState.taskGraph.tasks, onUsage)
 
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply })
-    this.session.replyReady(sessionId, reply)
-    // Phase 3 ordering constraint — see buildTrivialResult's comment: recordFacts() must run, and
-    // its contradictions must be folded in, before contradictionNotice is finalized below.
-    const { contradictions } = await this.memoryService.recordFacts(sessionId, userMessage, classification.statesDurableFacts, onUsage)
-    const contradictionNotice = await this.session.dedupedContradictionNotice(sessionId, layerActivity, contradictions)
+    const contradictionNotice = await recordExchange(this.exchange, { sessionId, transcriptKey, userMessage, reply, classification, layerActivity, onUsage })
 
     const trace: AssistantTrace = {
       nodeExecutionOrder: checkpoint.progress.nodeExecutionOrder,
@@ -301,25 +264,14 @@ export class ResponseService {
     const stopNote = activePlan && !baseReply.startsWith(NOT_ACCOMPLISHED_REPLY_PREFIX) ? renderPlanStopNote(activePlan, taskNotes) : ''
     const reply = `${baseReply}${stopNote}${renderUnresolvedConstraintNote(result.unresolvedConstraintViolations)}`
 
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply })
-    this.session.replyReady(sessionId, reply)
-    // Phase 3 ordering constraint — see buildTrivialResult's comment: recordFacts() must run, and
-    // its contradictions must be folded in, before contradictionNotice is finalized below.
-    const { contradictions } = await this.memoryService.recordFacts(sessionId, userMessage, classification.statesDurableFacts, onUsage)
-    const contradictionNotice = await this.session.dedupedContradictionNotice(sessionId, layerActivity, contradictions)
+    const contradictionNotice = await recordExchange(this.exchange, { sessionId, transcriptKey, userMessage, reply, classification, layerActivity, onUsage })
 
-    // Write the harness's resulting task statuses back onto the plan only on this success path —
-    // an aborted/errored turn leaves the stored plan as-is, so a crash mid-turn can't corrupt
-    // plan state; the plan simply gets resumed and re-driven next turn instead.
+    // Write the harness's resulting task statuses back onto the plan only on this success path: an aborted or errored turn leaves the stored plan as
+    // it was, so a crash mid-turn cannot corrupt plan state; the plan is resumed and re-driven next turn.
     let planStatus: AssistantTurnResult['planStatus']
-    if (activePlan) {
-      const { plan: updatedPlan, planStatus: ps } = await this.planService.saveAndSummarize(sessionId, activePlan, result.initResult.taskGraph.tasks, taskNotes)
-      planStatus = ps
-      this.onTrace?.({ kind: 'plan_updated', templateName: updatedPlan.templateName, completionPct: ps.completionPct })
-    }
+    if (activePlan) planStatus = (await savePlanProgress(this.planProgress, sessionId, activePlan, result.initResult.taskGraph.tasks, taskNotes)).planStatus
     // See the paused path: the thread sync applies to every turn, not only a plan-driven one.
-    await this.syncGoalThreadEvidence(sessionId, goalThreadId, result.initResult.taskGraph.tasks, onUsage)
+    await syncGoalThreadEvidence(this.goalSync, sessionId, goalThreadId, result.initResult.taskGraph.tasks, onUsage)
 
     const answerClaim = buildAnswerClaim({
       evidence: result.initResult.evidenceStore.observations,
@@ -341,15 +293,8 @@ export class ResponseService {
   }): Promise<AssistantTurnResult> {
     const { sessionId, transcriptKey, userMessage, err, classification } = params
     await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
-    // A Trajectory Supervisor ASK_USER (S3) carries a structured question (+ optional
-    // choices) — surface that verbatim rather than the generic missing_info join, so the
-    // caller shows the actual question. Falls back to missing_info / the bare reason.
-    const q = err.blocker.question
-    const reason = q
-      ? err.blocker.options?.length
-        ? `${q} (${err.blocker.options.join(' / ')})`
-        : q
-      : err.blocker.missing_info.join('; ') || err.blocker.reason
+    // A supervisor question (with its choices) is shown verbatim rather than the generic missing-information join.
+    const reason = escalationReason(err.blocker)
     this.onTrace?.({ kind: 'escalation', reason })
     // stepsUsed is always 0 here: the only place the pre-split code ever assigned a nonzero
     // stepsUsed before this catch ran is the harness success path, which is now fully inside

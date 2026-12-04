@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { runWriteJob, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, prepareSummary, verifyReportText, stoppedEarlyNote, checkResultText, publishNotice, folderFileNotice, sourceReadNotice, sourcePlacedNotice, exportFileName, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
+import { runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
 import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
@@ -363,17 +363,18 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const t = textRef.current
     if (!t) return
     const now = { start: t.selectionStart, end: t.selectionEnd }
-    const next = expandSelection(t.value, now)
-    if (!next) { setNotice('The whole article is already selected.'); return }
-    growth.current.push({ range: now, unit: next.unit })
-    setGrownUnit(next.unit)
-    applySelection(next.range)
+    const g = growSelectionStep(expandSelection, t.value, now, growth.current)
+    if (g.whole) { setNotice('The whole article is already selected.'); return }
+    growth.current = g.stack
+    setGrownUnit(g.unit)
+    applySelection(g.range)
   }
   const shrinkSelection = (): void => {
-    const back = growth.current.pop()
-    if (!back) { const t = textRef.current; if (t) applySelection({ start: t.selectionStart, end: t.selectionStart }); setGrownUnit(undefined); return }
-    setGrownUnit(growth.current.at(-1)?.unit)
-    applySelection(back.range)
+    const s = shrinkSelectionStep(growth.current)
+    growth.current = s.stack
+    if (!s.back) { const t = textRef.current; if (t) applySelection({ start: t.selectionStart, end: t.selectionStart }); setGrownUnit(undefined); return }
+    setGrownUnit(s.unit)
+    applySelection(s.back.range)
   }
   // Double-click: the sentence, then each larger unit, up to the one just below the whole article, then the sentence again.
   const pressedFrom = useRef<{ start: number; end: number } | undefined>()
@@ -381,17 +382,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const doubleClickText = (at: number): void => {
     const t = textRef.current
     if (!t) return
-    const prev = pressedFrom.current
+    const d = doubleClickSelectionStep(expandSelection, t.value, at, pressedFrom.current, growth.current)
     pressedFrom.current = undefined
-    const inside = prev !== undefined && at >= prev.start && at <= prev.end
-    let from = inside ? prev : { start: at, end: at }
-    let next = expandSelection(t.value, from, { wholeArticle: false })
-    if (!next && inside) { from = { start: at, end: at }; next = expandSelection(t.value, from, { wholeArticle: false }); growth.current = [] }
-    if (!next) return
-    if (!inside) growth.current = []
-    growth.current.push({ range: from, unit: next.unit })
-    setGrownUnit(next.unit)
-    applySelection(next.range)
+    growth.current = d.stack
+    if (!d.range) return
+    setGrownUnit(d.unit)
+    applySelection(d.range)
   }
   const [repoTick, setRepoTick] = useState(0)
   const [folder, setFolder] = useState<{ reader: FolderReader; files: string[] } | undefined>()
@@ -411,23 +407,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     await reload(id)
   }
 
-  async function createArticle(): Promise<void> {
-    const title = (await dialogs.ask('Name of the new article?'))?.trim()
-    if (!title) return
-    await run('Creating', async () => {
-      const id = await service.create(title, `# ${title}\n\n`)
-      await refreshList()
-      await select(id)
-    })
-  }
+  const articlePorts = { run: (label: string, work: () => Promise<void>, doneNote?: string) => run(label, work, true, doneNote ?? ''), service, refreshList, select }
+  const createArticle = (): Promise<void> => createArticleFlow({ ...articlePorts, askName: () => dialogs.ask('Name of the new article?') })
 
-  async function renameArticle(): Promise<void> {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const current = articles.find((a) => a.id === activeId)
-    const name = (await dialogs.ask('New name for this article?', { initial: current?.name ?? current?.title ?? '' }))?.trim()
-    if (!name) return
-    await run('Renaming', async () => { await service.rename(activeId, name); await refreshList() }, true, ' The article has its new name.')
-  }
+  const renameArticle = (): Promise<void> => renameArticleFlow({
+    ...articlePorts, activeId, sayInChat,
+    currentName: (id) => { const current = articles.find((a) => a.id === id); return current?.name ?? current?.title ?? '' },
+    askName: (initial) => dialogs.ask('New name for this article?', { initial }),
+  })
 
   function onType(value: string): void {
     const prev = draftRef.current
@@ -495,40 +482,25 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }
 
   // ---- publish, export, import
-  async function publish(): Promise<void> {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const label = await dialogs.ask('Label for this published version (optional)?')
-    await run('Publishing', async (step) => {
-      await flushDraft()
-      step('', 1)
-      const recheck = (permsRef.current ?? perms)?.recheckBeforePublish !== false ? await service.recheckSources(activeId, services.models.auto()) : undefined
-      const folderReport = folderRef.current && (permsRef.current ?? perms)?.recheckBeforePublish !== false ? await service.recheckFolder(activeId, folderRef.current.reader, services.models.auto()) : undefined
-      step('', 2)
-      const b = await service.publish(activeId, label?.trim() || undefined)
-      setBundle(b)
-      const r = computeReadiness(b.meta)
-      const open = r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview
-      setNotice(publishNotice({ open, recheck: recheck ? { changed: recheck.changed.length, unreachable: recheck.unreachable.length } : undefined, folder: folderReport ? { changed: folderReport.changed.length, missing: folderReport.missing.length } : undefined }))
-    }, true, '', 'publish')
-  }
+  const publish = (): Promise<void> => publishFlow<ArticleBundle>({
+    activeId, sayInChat, askLabel: () => dialogs.ask('Label for this published version (optional)?'), flushDraft, service, autoModel: () => services.models.auto(),
+    run: (label, work, kind) => run(label, work, true, '', kind as WorkKind),
+    recheckBeforePublish: () => (permsRef.current ?? perms)?.recheckBeforePublish !== false, folder: () => folderRef.current?.reader,
+    setBundle, setNotice: (text) => setNotice(text),
+    openItems: (b) => { const r = computeReadiness(b.meta); return r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview },
+  })
 
-  async function exportArticle(): Promise<void> {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const id = activeId
-    await run('Exporting the article', async () => {
-      const folder = await service.exportArticle(id)
-      const fileName = exportFileName(bundle?.meta)
-      const text = JSON.stringify(folder, null, 2)
-      // A host with its own way to save a file (a save dialog) is used; a browser tab gets a download link.
-      if (services.saveFile) { await services.saveFile(fileName, text); sayInChat(`The article was saved as ${fileName}.`); return }
+  const exportArticle = (): Promise<void> => exportArticleFlow({
+    activeId, sayInChat, run: (label, work) => run(label, work), service, meta: () => bundle?.meta, saveFile: services.saveFile,
+    // A browser tab gets a download link.
+    download: (name, text) => {
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-      a.download = fileName
+      a.download = name
       a.click()
       URL.revokeObjectURL(a.href)
-      sayInChat(`The article was exported as ${fileName}. Your browser has put it in your downloads.`)
-    })
-  }
+    },
+  })
 
   const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice, prepareFromText: (id, step, at) => prepareFromText(id, undefined, step as Step, at) })
   async function importArticle(file: File): Promise<void> {
@@ -546,17 +518,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const label = await dialogs.ask('Name this version (optional)?')
     change('Saving the version', async (id) => { await service.saveVersion(id, label) })
   }
-  const openVersion = (index: number, mode: 'view' | 'compare'): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    void run('Opening the version', async () => {
-      if (mode === 'compare') await flushDraft()
-      const snap = await service.getVersion(activeId, index)
-      setViewing(mode === 'view' ? { mode, index, markdown: snap.markdown } : { mode, index, markdown: snap.markdown, diff: await service.compareWithCurrent(activeId, index) })
-      setShowHistory(true)
-      if (!isWide()) setTab('text')
-      sayInChat(mode === 'view' ? 'That version is shown in the main window. Switch back with “Current”.' : 'That version is compared with the article as it is now in the main window.')
-    })
-  }
+  const openVersion = (index: number, mode: 'view' | 'compare'): void => openVersionFlow({
+    activeId, sayInChat, run: (label, work) => run(label, work), flushDraft, service,
+    show: (v) => setViewing(v as Parameters<typeof setViewing>[0]), showHistory: () => setShowHistory(true), bringTextForward: () => { if (!isWide()) setTab('text') },
+  }, index, mode)
   const restoreVersion = async (index: number): Promise<void> => {
     if (!(await dialogs.confirm('Restore this version as your working article? The article as it is now is saved first, so nothing is lost.', { yes: 'Restore' }))) return
     change('Restoring', async (id) => { await service.restore(id, index); setNotice('Restored. The article as it was before is in History.') })
@@ -564,47 +529,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- style sheet and links drawn from the text
   /** A first style sheet and the links between sections, drawn from the article's own text with the model for automatic checks; says in one sentence what it found. */
-  async function prepareFromText(id: string, model: string = services.models.auto(), step?: Step, at = 1): Promise<string> {
-    const before = await service.get(id)
-    step?.('', at)
-    const style = await service.deriveStyleFromText(id, model)
-    step?.('', at + 1)
-    const links = await service.findDependencies(id, model)
-    setBundle(await service.get(id))
-    const hadBrief = Object.values(before.meta.brief ?? {}).some((v) => typeof v === 'string' && v.trim())
-    const hadLinks = before.meta.links.filter((x) => x.kind === 'rests_on' || x.kind === 'repeats').length
-    return prepareSummary({ filled: style.filled, styleReason: style.reason, hadBrief, linksStatus: links.status, linksReason: links.reason, linksAdded: links.added.length, hadLinks })
-  }
-  const prepareFromChat = (): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const id = activeId
-    const used = services.models.chat() // started from the chat, so it runs on the model chosen there
-    trace('you', 'Fill in the style and links from the article')
-    void chatRun('Filling in the style and links', async (step) => {
-      try {
-        await flushDraft()
-        const text = await prepareFromText(id, used, step)
-        addLine({ from: 'aielia', text, model: used })
-      } catch (e) {
-        if (isStopped(e)) throw e
-        trace('aielia', failureText('I could not do that', e, services.backend))
-      }
-    }, 'prepare')
-  }
+  const prepareFromText = (id: string, model: string = services.models.auto(), step?: Step, at = 1): Promise<string> => prepareFromTextShared<ArticleBundle>({ service, setBundle }, id, model, step, at)
+  const prepareFromChat = (): void => prepareFromChatFlow<ArticleBundle>({ ...jobScreen(), service, flushDraft })
 
   /** Reads the style from the text, filling only the empty lines. */
-  const deriveStyle = (): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const id = activeId
-    void run('Reading the style from the text', async (step) => {
-      await flushDraft()
-      step('', 1)
-      const r = await service.deriveStyleFromText(id, services.models.auto())
-      setStyleReading({ id, state: r.reason ? 'failed' : 'idle', error: r.reason })
-      setBundle(await service.get(id))
-      setNotice(r.filled.length > 0 ? `Filled in: ${r.filled.join(', ')}. Edit anything that is off.` : 'I found nothing to add to the style.')
-    }, true, '', 'style')
-  }
+  const deriveStyle = (): void => deriveStyleFlow({
+    activeId, sayInChat, run: (label, work, kind) => run(label, work, true, '', kind as WorkKind), flushDraft, service, autoModel: () => services.models.auto(),
+    setStyleReading, setBundle: (b) => setBundle(b), setNotice: (t) => setNotice(t),
+  })
   // The style fills in by itself once there is about a page of text (typed, pasted or imported), once for each article.
   const styleTried = useRef<Set<string>>(new Set())
   const [styleReading, setStyleReading] = useState<{ id: string; state: 'reading' | 'failed' | 'idle'; error?: string } | null>(null)
@@ -668,27 +600,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }
 
   // ---- comments and sources under the text
-  async function addSourceAndPlace(src: { kind: 'web' | 'upload' | 'code' | 'say_so'; address?: string; passage?: string; note?: string }, attach: boolean): Promise<void> {
-    if (!activeId) return
-    const sid = await service.addSource(activeId, src)
-    if (src.kind === 'web' || (src.kind === 'code' && src.address && /^https?:/.test(src.address))) {
-      const read = await service.readSource(activeId, sid)
-      if (read.status === 'read') setNotice('I read the page and stored its text.')
-      else if (read.reason) setNotice(`Link stored. ${read.reason}${read.status === 'unreachable' ? ' Paste the passage instead.' : ''}`)
-    }
-    await placeSource(sid, attach)
-  }
-
-  async function placeSource(sid: string, attach: boolean): Promise<void> {
-    if (!activeId) return
-    if (attach && selection) {
-      const r = await service.attachSourceToText(activeId, selection, sid)
-      if (!r.ok) setNotice(r.reason)
-    } else {
-      const r = await service.proposeLinksForSource(activeId, sid, chatModel)
-      setNotice(sourcePlacedNotice(r))
-    }
-  }
+  const placePorts = () => ({ activeId, selection, chatModel: () => chatModel, setNotice: (t: string) => setNotice(t), service })
+  const addSourceAndPlace = (src: { kind: 'web' | 'upload' | 'code' | 'say_so'; address?: string; passage?: string; note?: string }, attach: boolean): Promise<void> => addSourceAndPlaceFlow(placePorts(), src, attach)
+  const placeSource = (sid: string, attach: boolean): Promise<void> => placeSourceFlow(placePorts(), sid, attach)
 
   /**
    * The repository action of the chat menu. A typed GitHub address is listed once now (so a wrong or private address is told at once) and
@@ -709,59 +623,23 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const verifyInRepo = (address: string): void => verifyInRepoFlow(repoPorts(), address)
   /** Chooses a repository folder on this computer, attaches it and checks the claims against it. */
   const pickRepoFolderAndVerify = (): void => pickRepoFolderFlow(repoPorts())
-  const removeRepo = (name: string): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    service.detachRepo(activeId, name)
-    setRepoTick((n) => n + 1)
-    sayInChat(`${name} is no longer used for checking claims.`)
-  }
+  const removeRepo = (name: string): void => removeRepoFlow({ activeId, sayInChat, service, repoChanged: () => setRepoTick((n) => n + 1) }, name)
 
-  const pickFolder = (): void => {
-    void run('Choosing a folder', async () => {
-      const reader = await services.pickFolder?.()
-      if (!reader) { sayInChat('No folder was chosen.'); return }
-      const files = await reader.files()
-      setFolder({ reader, files })
-      sayInChat(`Read ${files.length} file${files.length === 1 ? '' : 's'} from ${reader.name}. Pick one in the Sources box to add it as a source.`)
-    })
-  }
-  const useFolderFile = (path: string): void => {
-    const f = folder
-    if (!f) return
-    change('Adding the file', async (id) => {
-      const r = await service.addFolderFile(id, f.reader, path, services.models.auto())
-      const note = folderFileNotice(path, r)
-      if (note) setNotice(note)
-      if (r.status === 'added' && r.sourceId) await placeSource(r.sourceId, true)
-    })
-  }
+  const pickFolder = (): void => pickFolderFlow({ run: (label, work) => run(label, work), pickFolder: services.pickFolder, sayInChat, setFolder })
+  const useFolderFile = (path: string): void => useFolderFileFlow({ folder, change: (label, work) => change(label, work), service, autoModel: () => services.models.auto(), setNotice: (t) => setNotice(t), placeSource }, path)
 
   const readSourceNow = (sourceId: string): void => change('Reading the page', async (id) => {
     const r = await service.readSource(id, sourceId, services.models.auto())
     setNotice(sourceReadNotice(r))
   })
 
-  const addNote = (kind: NoteKind, text: string): void => {
-    if (!selection) { sayInChat('Select some text in the article first, then add it.'); return }
-    change(kind === 'comment' ? 'Adding the comment' : 'Adding the source', async (id) => {
-      if (kind === 'comment') {
-        const r = await service.addComment(id, selection, text)
-        if (!r.ok) setNotice(r.reason)
-      } else await addSourceAndPlace(looksLikeLink(text) ? { kind: 'web', address: text } : { kind: 'upload', passage: text }, true)
-    })
-  }
+  const addNote = (kind: NoteKind, text: string): void => addNoteFlow({ selection, sayInChat, change: (label, work) => change(label, work), service, setNotice: (t) => setNotice(t), looksLikeLink, addSourceAndPlace }, kind, text)
 
   // Files dropped with no article open: the article is made first, named after the first file, and the files are added once it is open.
   const pendingDrop = useRef<{ files: File[]; say: boolean } | null>(null)
   const dropFiles = (files: File[], attach: boolean, say = false): void => dropFilesFlow<File, NonNullable<ReturnType<typeof sourceKindForFile>>>({
     activeId, parkDrop: (f, sayIt) => { pendingDrop.current = { files: f, say: sayIt } },
-    createArticle: (name) => {
-      void run('Creating', async () => {
-        const id = await service.create(name, `# ${name}\n\n`)
-        await refreshList()
-        await select(id)
-      })
-    },
+    createArticle: (name) => { void createArticleNamed(articlePorts, name) },
     change: (label, work, kind) => change(label, (id, step) => work(id, step), kind as WorkKind),
     kindForFile: sourceKindForFile, readText: readFileText,
     offerFileVersion: (id, name, text) => service.offerFileVersion(id, name, text, services.models.auto()),
@@ -787,60 +665,23 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, 'resolve')
 
   // ---- chat
+  /** What the shared article jobs need of this screen. */
+  const jobScreen = () => ({
+    activeId, chatModel: () => services.models.chat(), trace, sayInChat, addLine,
+    chatRun: (label: string, work: (step: Step) => Promise<void>, kind: string) => chatRun(label, work, kind as WorkKind),
+    setBundle: (b: ArticleBundle) => setBundle(b), failureText: (what: string, e: unknown) => failureText(what, e, services.backend), isStopped, modelLabel,
+  })
   const verifyText = (r: VerifyReport, meta?: Parameters<typeof summarizeArticleSources>[0]): string =>
     verifyReportText({ entries: r.entries, summary: summarizeVerify(r), sourcesSummary: meta ? summarizeArticleSources(meta) : '' })
-  const verifyFromChat = (repoOnly = false, said?: string | null): void => {
-    const used = services.models.chat()
-    if (said !== null) trace('you', said ?? (repoOnly ? 'Verify the claims against the repository' : 'Search the web for sources and verify the claims'))
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    void chatRun(`Verifying with ${modelLabel(used)}`, async (step) => {
-      try {
-        await flushDraft()
-        step('', 1)
-        let calls = 0
-        let detail = ''
-        let latest: readonly [number, number] | undefined
-        const r = await service.verifyClaims(activeId, {
-          model: used,
-          repoOnly,
-          onStep: (st) => { detail = `${stepText(st)} (lookup ${++calls})`; step.quiet(detail, 2, latest) },
-          onProgress: (done, total) => { latest = [done, total]; step.quiet(detail, 2, latest) },
-          onEntry: (e) => step.note(claimResultLine(e.outcome, e.quote)),
-          shouldStop: step.stopped,
-        })
-        step.quiet('', 3)
-        const fresh = await service.get(activeId)
-        setBundle(fresh)
-        const early = r.stopped ? stoppedEarlyNote(r.entries.length, r.leftOver) : ''
-        addLine({ from: 'aielia', text: early + verifyText(r.stopped ? { ...r, leftOver: 0 } : r, fresh.meta), model: used })
-      } catch (e) {
-        if (isStopped(e)) throw e
-        trace('aielia', failureText('The check could not finish', e, services.backend))
-      }
-    }, 'verify')
-  }
+  const verifyFromChat = (repoOnly = false, said?: string | null): void => verifyFromChatFlow(
+    { ...jobScreen(), flushDraft, service, stepText, entryLine: (e) => claimResultLine(e.outcome, e.quote), reportText: verifyText },
+    repoOnly, said,
+  )
   /** A check started from the chat, with the model chosen there. The result is said in the chat, with the model's name. */
-  const checkFromChat = (announce = true): void => {
-    const used = services.models.chat()
-    if (announce) trace('you', 'Find the factual claims and check them against their sources')
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    void chatRun(`Checking with ${modelLabel(used)}`, async (step) => {
-      try {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      const o = await service.updateText(activeId, draft, { model: used })
-      const full = o.changedSectionIds.length === 0 ? await service.analyze(activeId, used) : o
-      step('', 1)
-      const b = await service.get(activeId)
-      setBundle(b)
-      const factual = b.meta.claims.filter((c) => c.kind === 'factual')
-      const text = checkResultText({ ran: Boolean(full.extraction && full.extraction.status !== 'not_extracted'), statuses: factual.map((c) => effectiveSourceStatus(c, b.meta.sources)), flagged: full.resolution?.flagged.length ?? 0 })
-      addLine({ from: 'aielia', text, model: used })
-      } catch (e) {
-        if (isStopped(e)) throw e
-        trace('aielia', failureText('The check could not finish', e, services.backend))
-      }
-    }, 'check')
-  }
+  const checkFromChat = (announce = true): void => checkFromChatFlow(
+    { ...jobScreen(), service, takeDraft: () => { if (saveTimer.current) clearTimeout(saveTimer.current); return draft }, factualStatuses: (b) => b.meta.claims.filter((c) => c.kind === 'factual').map((c) => effectiveSourceStatus(c, b.meta.sources)) },
+    announce,
+  )
 
   /** Collects the words of a streaming answer and shows them a few times a second, not once for every word. */
   const streamInto = (): { push: (token: string) => void; end: () => void } => {

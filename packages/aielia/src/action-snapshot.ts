@@ -4,6 +4,8 @@ import {
   looksBinary,
   workspaceSnapshot,
   diffSnapshots as sharedDiffSnapshots,
+  shellUndoOutcome,
+  revertPlanOf,
   SNAPSHOT_MAX_FILE_BYTES,
   SNAPSHOT_MAX_FILES,
   SNAPSHOT_EXCLUDED_DIRS,
@@ -210,15 +212,7 @@ export function buildShellUndoLogEntry(
     command,
     appliedAt: new Date().toISOString(),
   }
-  if (before.truncated || after.truncated) {
-    return {
-      ...base,
-      undoable: false,
-      reason: before.truncationReason ?? after.truncationReason ?? 'workspace too large to snapshot',
-    }
-  }
-  const diff = diffSnapshots(before, after)
-  return { ...base, undoable: true, ...diff }
+  return { ...base, ...shellUndoOutcome(before, after) }
 }
 
 // ── Revert plan (T3) ────────────────────────────────────────────────────────────────────
@@ -236,15 +230,7 @@ export interface RevertPlan {
   remove: string[]
 }
 
-/** `undefined` when `entry.undoable` is false — an undoable:false entry has nothing to revert. */
+/** `undefined` when `entry.undoable` is false — an undoable:false entry has nothing to revert (the shared `revertPlanOf`). */
 export function buildRevertPlan(entry: UndoLogEntry): RevertPlan | undefined {
-  if (!entry.undoable) return undefined
-  if (entry.kind === 'write') {
-    if (entry.previousContent === null) return { restore: [], remove: [entry.path] }
-    return { restore: [{ path: entry.path, content: entry.previousContent }], remove: [] }
-  }
-  return {
-    restore: [...entry.modified, ...entry.deleted].map((e) => ({ path: e.path, content: e.previousContent })),
-    remove: [...entry.added],
-  }
+  return revertPlanOf(entry)
 }

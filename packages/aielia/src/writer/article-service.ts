@@ -15,7 +15,7 @@ import { addIdea, editIdea, removeIdea, setIdeaState, suggestIdeas, type IdeaSug
 import { attachSourceToText, proposeSourceLinks, textUnitAt, type SourceLinkProposal, type TextRange } from './article-source-links.js'
 import { addDrawnLink, proposeDependencies, type DependencyKind, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { runTextUpdate, runRepoSearch, resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
+import { acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
 import { addSnapshot, writeRetention, AUTOSAVE_LABEL, compareVersions, isLargeChange, summarizeChange, type ChangeSummary, type VersionComparison } from './article-history.js'
 import { checkIntegrity, computeReadiness, confirmLink, createSnapshot, removeLink, restoreSnapshot, setSectionReview, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
@@ -336,31 +336,32 @@ export class ArticleService {
    * as a source marked as where it came from. Nothing in the text is treated as checked.
    */
   async importPage(address: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
-    const url = address.trim()
-    if (!isHttpAddress(url)) return { ok: false, reason: 'Type a web address that starts with http:// or https://.' }
-    if (!this.opts.fetchWeb) return { ok: false, reason: 'This browser cannot read web pages. Paste the text into a new article instead.' }
-    let text: string
-    try {
-      text = await this.opts.fetchWeb(parseRepoFileLink(url)?.rawUrl ?? url)
-    } catch (e) {
-      return { ok: false, reason: `The page could not be read: ${e instanceof Error ? e.message : String(e)}` }
-    }
-    const page = pageToArticle(text.slice(0, MAX_PAGE_HTML_CHARS), url)
-    page.markdown = page.markdown.slice(0, MAX_SOURCE_CHARS * 4)
-    if (!page.markdown.trim()) return { ok: false, reason: 'The page had no text.' }
-    const id = await this.create(page.title.slice(0, 120), page.markdown)
-    await this.addSource(id, { kind: 'web', address: url, passage: page.markdown.slice(0, MAX_SOURCE_CHARS), note: 'The page this article was imported from.' })
-    return { ok: true, id }
+    return importPageAsText(address, {
+      isAddress: isHttpAddress,
+      fetchWeb: this.opts.fetchWeb,
+      fetchAddress: (url) => parseRepoFileLink(url)?.rawUrl ?? url,
+      toArticle: pageToArticle,
+      maxHtmlChars: MAX_PAGE_HTML_CHARS,
+      maxTextChars: MAX_SOURCE_CHARS * 4,
+      maxTitleChars: 120,
+      maxPassageChars: MAX_SOURCE_CHARS,
+      create: (title, markdown) => this.create(title, markdown),
+      addSource: (id, source) => this.addSource(id, { kind: 'web', ...source, note: 'The page this article was imported from.' }),
+      words: { badAddress: 'Type a web address that starts with http:// or https://.', noReader: 'This browser cannot read web pages. Paste the text into a new article instead.', couldNotRead: (m) => `The page could not be read: ${m}`, noText: 'The page had no text.' },
+    })
   }
 
   /** A text, markdown, MDX or HTML file the writer opens to edit becomes a new article (HTML is turned into markdown). */
   async importTextFile(name: string, text: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
-    if (!sourceKindForFile({ name })) return { ok: false, reason: 'Only text, markdown, MDX, HTML and code files can be opened to edit.' }
-    const page = pageToArticle(text.slice(0, MAX_PAGE_HTML_CHARS), name)
-    page.markdown = page.markdown.slice(0, MAX_SOURCE_CHARS * 4)
-    if (!page.markdown.trim()) return { ok: false, reason: 'The file had no text.' }
-    const base = name.replace(/\.[^./]+$/, '')
-    return { ok: true, id: await this.create(page.title.length <= 120 && page.title !== name ? page.title : base, page.markdown) }
+    return importFileAsText(name, text, {
+      supported: (n) => !!sourceKindForFile({ name: n }),
+      toArticle: pageToArticle,
+      maxHtmlChars: MAX_PAGE_HTML_CHARS,
+      maxTextChars: MAX_SOURCE_CHARS * 4,
+      maxTitleChars: 120,
+      create: (title, markdown) => this.create(title, markdown),
+      words: { unsupported: 'Only text, markdown, MDX, HTML and code files can be opened to edit.', noText: 'The file had no text.' },
+    })
   }
 
   /**
@@ -382,17 +383,11 @@ export class ArticleService {
   /** Reads again every source stored from this folder, before publishing or when asked. Changed files wait for the writer; files that are gone are reported. */
   async recheckFolder(id: string, folder: FolderReader, modelOverride?: string): Promise<{ unchanged: number; changed: string[]; missing: string[] }> {
     const b = await this.get(id)
-    const report = { unchanged: 0, changed: [] as string[], missing: [] as string[] }
-    for (const s of b.meta.sources) {
-      const path = (s.kind === 'code' || s.kind === 'upload') && s.address ? pathInFolder(folder.name, s.address) : undefined
-      if (path === undefined) continue
-      const text = await folder.read(path)
-      if (text === undefined) { report.missing.push(s.address as string); continue }
-      const r = await this.offerFileVersion(id, s.address as string, text, modelOverride)
-      if (r.status === 'changed') report.changed.push(s.address as string)
-      else report.unchanged++
-    }
-    return report
+    return recheckFolderSources(b.meta.sources, {
+      pathOf: (s) => ((s.kind === 'code' || s.kind === 'upload') && s.address ? pathInFolder(folder.name, s.address) : undefined),
+      read: (path) => folder.read(path),
+      offer: async (address, text) => (await this.offerFileVersion(id, address, text, modelOverride)).status,
+    })
   }
 
   /**
@@ -405,24 +400,16 @@ export class ArticleService {
     const b = await this.get(id)
     const src = b.meta.sources.find((x) => x.id === sourceId)
     if (!src) return { ok: false, reason: `No source ${sourceId}.` }
-    if (src.kind !== 'code' && src.kind !== 'upload' && src.kind !== 'web') return { ok: false, reason: 'Lines can be kept only from a file or a page.' }
-    const next: Source = { ...src, lines: range, fetchedPassage: undefined }
-    if (!range) delete next.lines
-    let full: string | undefined
-    if (isReadableLink(src)) {
-      if (!this.opts.fetchWeb) return { ok: false, reason: 'This browser cannot read web pages, so the lines cannot be taken again.' }
-      try {
-        full = (await this.opts.fetchWeb(parseRepoFileLink(src.address as string)?.rawUrl ?? (src.address as string))).slice(0, MAX_SOURCE_CHARS).trim()
-      } catch (e) {
-        return { ok: false, reason: e instanceof Error ? e.message : String(e) }
-      }
-    } else if (src.passage !== undefined && !src.lines && range) full = src.passage
-    else if (src.passage !== undefined && !range && !src.lines) return { ok: true }
-    else return { ok: false, reason: 'Drop the file again to change which lines are kept.' }
-    const passage = range ? sliceLines(full, range) : full
-    if (!passage.trim()) return { ok: false, reason: 'Those lines are not in the text.' }
-    await this.saveSource(id, b, acceptNewPassage(next, passage, this.now()))
-    return { ok: true }
+    return keepSourceLines<Source, LineRange>(src, range, {
+      kinds: ['code', 'upload', 'web'],
+      isReadable: isReadableLink,
+      fetchWeb: this.opts.fetchWeb,
+      fetchAddress: (s) => parseRepoFileLink(s.address as string)?.rawUrl ?? (s.address as string),
+      maxChars: MAX_SOURCE_CHARS,
+      slice: sliceLines,
+      take: (next, passage) => this.saveSource(id, b, acceptNewPassage(next, passage, this.now())),
+      words: { wrongKind: 'Lines can be kept only from a file or a page.', noReader: 'This browser cannot read web pages, so the lines cannot be taken again.', dropAgain: 'Drop the file again to change which lines are kept.', notInText: 'Those lines are not in the text.' },
+    })
   }
 
   /**
@@ -431,16 +418,13 @@ export class ArticleService {
    */
   async findSourceCandidates(id: string, claimId: string): Promise<{ status: 'found' | 'unavailable' | 'failed'; results: SourceCandidate[]; reason?: string }> {
     const b = await this.get(id)
-    const claim = b.meta.claims.find((c) => c.id === claimId)
-    if (!claim) return { status: 'failed', results: [], reason: `No claim ${claimId}.` }
-    if (!this.opts.searchWeb) return { status: 'unavailable', results: [], reason: 'Web search is not set up here.' }
-    const query = searchQueryFor(claim.quote)
-    try {
-      const have = new Set(b.meta.sources.map((s) => s.address).filter(Boolean))
-      return { status: 'found', results: usableSearchResults(await this.opts.searchWeb(query), have) }
-    } catch (e) {
-      return { status: 'failed', results: [], reason: e instanceof Error ? e.message : String(e) }
-    }
+    return findCandidates<SourceCandidate>(b.meta.claims.find((c) => c.id === claimId), claimId, {
+      search: this.opts.searchWeb,
+      queryFor: searchQueryFor,
+      have: new Set(b.meta.sources.map((s) => s.address).filter(Boolean)),
+      usable: (results, have) => usableSearchResults(results as SourceCandidate[], have as ReadonlySet<string | undefined>),
+      words: { noClaim: (cid) => `No claim ${cid}.`, noSearch: 'Web search is not set up here.' },
+    })
   }
 
   /** The writer picks a found page: it is stored as a web source, read, and tied to the claim by a link the writer drew. A model checks it only when asked. */
@@ -458,18 +442,7 @@ export class ArticleService {
   /** Reads every web source again (at most 30, one after another). Used before publishing; nothing is blocked, the report says what to look at. */
   async recheckSources(id: string, modelOverride?: string): Promise<SourceRecheckReport> {
     const b = await this.get(id)
-    const report: SourceRecheckReport = { read: 0, unchanged: 0, changed: [], unreachable: [], skipped: 0 }
-    const web = b.meta.sources.filter(isReadableLink)
-    if (!this.opts.fetchWeb) return { ...report, skipped: web.length }
-    for (const s of web.slice(0, 30)) {
-      const r = await this.readSource(id, s.id, modelOverride)
-      if (r.status === 'read') report.read++
-      else if (r.status === 'unchanged') report.unchanged++
-      else if (r.status === 'changed') report.changed.push(s.address as string)
-      else if (r.status === 'unreachable') report.unreachable.push(s.address as string)
-    }
-    report.skipped = Math.max(0, web.length - 30)
-    return report
+    return recheckSources(b.meta.sources, { isReadable: isReadableLink, hasReader: !!this.opts.fetchWeb, read: async (sid) => (await this.readSource(id, sid, modelOverride)).status })
   }
 
   /** The writer takes the new text a re-read found: it becomes the stored passage, so checks made on the old text stop counting until run again. */
@@ -656,25 +629,22 @@ export class ArticleService {
    */
   async editFromChat(id: string, instruction: string, modelOverride?: string, signal?: AbortSignal, onStage?: ChatStageListener, history?: readonly ChatTurn[]): Promise<ChatEditResult> {
     const savedAs = `Before a chat edit: ${clipLabel(instruction)}`
-    await this.saveVersion(id, savedAs)
-    onStage?.('asking')
-    const r = await this.suggest(id, instruction, modelOverride, { history }, signal)
-    if (r.status === 'failed') return { status: 'failed', savedAs, applied: [], skipped: 0 }
-    onStage?.('applying', `${r.added.length} change${r.added.length === 1 ? '' : 's'} to apply`)
-    const b = await this.get(id)
-    const mine = b.meta.suggestions.filter((x) => r.added.includes(x.id)).sort((x, y) => y.span.start - x.span.start)
-    let meta = b.meta
-    let md = b.markdown
-    const applied: { quote: string; replacement: string }[] = []
-    let skipped = 0
-    for (const sg of mine) {
-      const a = acceptSuggestion(meta, md, sg.id)
-      if (a.ok) { meta = a.meta; md = a.markdown; applied.unshift({ quote: sg.span.quote, replacement: sg.replacement }) } else skipped++
-    }
-    if (applied.length === 0) return { status: 'nothing', savedAs, applied, skipped }
-    await this.store.save(id, { ...b, markdown: md, meta })
-    await this.updateText(id, md, { analyze: false })
-    return { status: 'applied', savedAs, applied, skipped, change: summarizeSectionChange(b.markdown, md) }
+    return runChatEdit<EditSuggestResult, ChatEditResult>(savedAs, {
+      saveVersion: (label) => this.saveVersion(id, label),
+      onStage,
+      ask: () => this.suggest(id, instruction, modelOverride, { history }, signal),
+      failed: (r) => (r.status === 'failed' ? { status: 'failed', savedAs, applied: [], skipped: 0 } : undefined),
+      applyingNote: (r) => `${r.added.length} change${r.added.length === 1 ? '' : 's'} to apply`,
+      apply: async (r) => {
+        const b = await this.get(id)
+        const done = acceptFromEnd(b.meta, b.markdown, b.meta.suggestions.filter((x) => r.added.includes(x.id)), (m, text, sid) => acceptSuggestion(m, text, sid))
+        const applied = done.accepted.map((sg) => ({ quote: sg.span.quote, replacement: sg.replacement }))
+        if (applied.length === 0) return { status: 'nothing', savedAs, applied, skipped: done.skipped }
+        await this.store.save(id, { ...b, markdown: done.text, meta: done.record })
+        await this.updateText(id, done.text, { analyze: false })
+        return { status: 'applied', savedAs, applied, skipped: done.skipped, change: summarizeSectionChange(b.markdown, done.text) }
+      },
+    })
   }
 
   /**
@@ -684,35 +654,49 @@ export class ArticleService {
    */
   async draftFromChat(id: string, instruction: string, modelOverride?: string, nameIt = false, signal?: AbortSignal, onText?: (markdownSoFar: string) => void, onStage?: ChatStageListener, rewrite = false, history?: readonly ChatTurn[]): Promise<{ status: 'drafted' | 'failed'; savedAs: string; name?: string; reason?: string; change?: SectionChange }> {
     const savedAs = `Before a chat ${rewrite ? 'rewrite' : 'draft'}: ${clipLabel(instruction)}`
-    await this.saveVersion(id, savedAs)
-    onStage?.('asking')
-    const b = await this.get(id)
-    const { onUsage } = this.opts
-    const r = await draftArticle({ meta: b.meta, instruction, ...(rewrite ? { current: b.markdown } : {}), history, wrapText: await this.wrapText() }, stoppableLlmClient(this.opts.llm, signal), modelOverride ?? this.writer(), onUsage, onText)
-    if (signal?.aborted) throw new TurnAbortedError()
-    if (r.status === 'failed') return { status: 'failed', savedAs, reason: r.reason }
-    onStage?.('applying')
-    await this.updateText(id, r.markdown, { analyze: false })
-    if (nameIt && r.name) await this.rename(id, r.name)
-    return { status: 'drafted', savedAs, name: nameIt && r.name ? r.name : undefined, ...(rewrite ? { change: summarizeSectionChange(b.markdown, r.markdown) } : {}) }
+    type Asked = { b: ArticleBundle; r: Awaited<ReturnType<typeof draftArticle>> }
+    return runChatEdit<Asked, Awaited<ReturnType<ArticleService['draftFromChat']>>>(savedAs, {
+      saveVersion: (label) => this.saveVersion(id, label),
+      onStage,
+      ask: async () => {
+        const b = await this.get(id)
+        const { onUsage } = this.opts
+        return { b, r: await draftArticle({ meta: b.meta, instruction, ...(rewrite ? { current: b.markdown } : {}), history, wrapText: await this.wrapText() }, stoppableLlmClient(this.opts.llm, signal), modelOverride ?? this.writer(), onUsage, onText) }
+      },
+      afterAsk: () => { if (signal?.aborted) throw new TurnAbortedError() },
+      failed: ({ r }) => (r.status === 'failed' ? { status: 'failed', savedAs, reason: r.reason } : undefined),
+      apply: async ({ b, r: asked }) => {
+        const r = asked as Extract<Asked['r'], { status: 'drafted' }>
+        await this.updateText(id, r.markdown, { analyze: false })
+        if (nameIt && r.name) await this.rename(id, r.name)
+        return { status: 'drafted', savedAs, name: nameIt && r.name ? r.name : undefined, ...(rewrite ? { change: summarizeSectionChange(b.markdown, r.markdown) } : {}) }
+      },
+    })
   }
 
   /** The same for the outline: saved first, then the headings are reworked (reworded, added, removed, moved) and each section's text follows its heading. */
   async editOutlineFromChat(id: string, instruction: string, modelOverride?: string, signal?: AbortSignal, onStage?: ChatStageListener, history?: readonly ChatTurn[]): Promise<OutlineEditResult> {
     const savedAs = `Before a chat edit of the outline: ${clipLabel(instruction)}`
-    await this.saveVersion(id, savedAs)
-    onStage?.('asking')
-    const b = await this.get(id)
-    const before = outlineToText(b.markdown)
-    const { onUsage } = this.opts
-    const r = await editOutline({ meta: b.meta, outline: before, instruction, history }, stoppableLlmClient(this.opts.llm, signal), modelOverride ?? this.writer(), onUsage)
-    if (signal?.aborted) throw new TurnAbortedError()
-    if (r.status === 'failed') return { status: 'failed', savedAs, reason: r.reason }
-    onStage?.('applying')
-    const next = applyOutlineText(b.markdown, r.outline)
-    if (next === b.markdown) return { status: 'nothing', savedAs, before, after: before }
-    await this.updateText(id, next, { analyze: false })
-    return { status: 'applied', savedAs, before, after: outlineToText(next), change: summarizeSectionChange(b.markdown, next) }
+    type Asked = { b: ArticleBundle; before: string; r: Awaited<ReturnType<typeof editOutline>> }
+    return runChatEdit<Asked, OutlineEditResult>(savedAs, {
+      saveVersion: (label) => this.saveVersion(id, label),
+      onStage,
+      ask: async () => {
+        const b = await this.get(id)
+        const before = outlineToText(b.markdown)
+        const { onUsage } = this.opts
+        return { b, before, r: await editOutline({ meta: b.meta, outline: before, instruction, history }, stoppableLlmClient(this.opts.llm, signal), modelOverride ?? this.writer(), onUsage) }
+      },
+      afterAsk: () => { if (signal?.aborted) throw new TurnAbortedError() },
+      failed: ({ r }) => (r.status === 'failed' ? { status: 'failed', savedAs, reason: r.reason } : undefined),
+      apply: async ({ b, before, r: asked }) => {
+        const r = asked as Extract<Asked['r'], { status: 'edited' }>
+        const next = applyOutlineText(b.markdown, r.outline)
+        if (next === b.markdown) return { status: 'nothing', savedAs, before, after: before }
+        await this.updateText(id, next, { analyze: false })
+        return { status: 'applied', savedAs, before, after: outlineToText(next), change: summarizeSectionChange(b.markdown, next) }
+      },
+    })
   }
 
   /** Accepts a suggestion (optionally with the writer\'s own wording): the Markdown changes, then the usual update runs. */
@@ -1087,17 +1071,12 @@ export class ArticleService {
   /** Accepts every pending suggestion in one go: one checkpoint first, then from the end of the text to the start so earlier ones keep their place. */
   async acceptAllSuggestions(id: string): Promise<{ accepted: number; skipped: number }> {
     const b = await this.get(id)
-    const pending = b.meta.suggestions.filter((x) => x.state === 'pending').sort((x, y) => y.span.start - x.span.start)
+    const pending = b.meta.suggestions.filter((x) => x.state === 'pending')
     if (pending.length === 0) return { accepted: 0, skipped: 0 }
     const snapshots = addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before accepting suggested changes'))
-    let meta = b.meta
-    let md = b.markdown
-    let accepted = 0
-    let skipped = 0
-    for (const sg of pending) {
-      const r = acceptSuggestion(meta, md, sg.id)
-      if (r.ok) { meta = r.meta; md = r.markdown; accepted++ } else skipped++
-    }
+    const r = acceptFromEnd(b.meta, b.markdown, pending, (m, text, sid) => acceptSuggestion(m, text, sid))
+    const { record: meta, text: md, skipped } = r
+    const accepted = r.accepted.length
     await this.store.save(id, { ...b, markdown: md, meta, snapshots })
     await this.updateText(id, md, { analyze: false })
     return { accepted, skipped }
@@ -1235,69 +1214,30 @@ const writeChatRecordsInTurn = (store: ArticleStore, id: string, next: ChatRecor
  * so a step that read the article earlier cannot save over it.
  */
 export function createArticleChatPort(store: ArticleStore, queued?: Pick<ArticleService, 'saveChatRecords'>): WriterChatPort {
-  return {
-    articles: () => store.list(),
-    async openItemsText(articleId) {
-      const m = (await store.load(articleId))?.meta
-      return m ? renderIssuesForChat(m) : ''
+  const recordsOf = (state: WriterChatState, id: string): ChatRecords => ({ comments: state.comments.filter((c) => c.articleId === id), corrections: state.corrections.filter((c) => c.articleId === id) })
+  return createStoreCapturePort<ArticleBundle, ArticleRef, WriterChatState, CaptureOp, ChatRecords>(store, {
+    keys: { active: ACTIVE_KEY, pending: PENDING_KEY },
+    empty: createEmptyWriterChatState,
+    absorb: (state, b) => {
+      state.comments.push(...b.meta.comments)
+      state.corrections.push(...b.meta.corrections)
     },
-    async sourcesText(articleId) {
-      const m = (await store.load(articleId))?.meta
-      return m ? renderSourcesForModel(m) : ''
-    },
-    async styleText(articleId) {
-      const m = (await store.load(articleId))?.meta
-      return m ? renderStyleGuide(m) : ''
-    },
-    async ideasText(articleId) {
-      const meta = (await store.load(articleId))?.meta
-      const open = (meta?.ideas ?? []).filter((i) => i.state === 'open')
-      const notes = (meta?.scratchpad ?? '').split(/\n{2,}/).map((t) => t.trim()).filter(Boolean)
-      return [...notes, ...open.map((i) => i.text)]
+    recordsOf,
+    write: (id, next, was) => (queued ? queued.saveChatRecords(id, next, was) : writeChatRecordsInTurn(store, id, next, was)),
+    texts: {
+      text: (b) => b.markdown,
+      openItems: (b) => renderIssuesForChat(b.meta),
+      sources: (b) => renderSourcesForModel(b.meta),
+      style: (b) => renderStyleGuide(b.meta),
+      ideas: (b) => {
+        const open = (b.meta.ideas ?? []).filter((i) => i.state === 'open')
+        const notes = (b.meta.scratchpad ?? '').split(/\n{2,}/).map((t) => t.trim()).filter(Boolean)
+        return [...notes, ...open.map((i) => i.text)]
+      },
     },
     wrapArticleText: () => createWriteExtraFeatures(store).on('wrapArticleText'),
-    async captureEnabled() {
-      return (await loadPermissions(store)).captureChat
-    },
-    async articleText(articleId) {
-      return (await store.load(articleId))?.markdown
-    },
-    async load(): Promise<WriterChatState> {
-      const state = createEmptyWriterChatState()
-      for (const ref of await store.list()) {
-        const b = await store.load(ref.id)
-        if (!b) continue
-        state.comments.push(...b.meta.comments)
-        state.corrections.push(...b.meta.corrections)
-      }
-      return state
-    },
-    async save(state: WriterChatState, base?: WriterChatState): Promise<void> {
-      for (const ref of await store.list()) {
-        const of = (s: WriterChatState): ChatRecords => ({ comments: s.comments.filter((c) => c.articleId === ref.id), corrections: s.corrections.filter((c) => c.articleId === ref.id) })
-        const next = of(state)
-        const was = base && of(base)
-        // An article the message did not touch is left alone, so a long step on it does not hold up the chat.
-        if (was && JSON.stringify(was) === JSON.stringify(next)) continue
-        if (queued) await queued.saveChatRecords(ref.id, next, was)
-        else await writeChatRecordsInTurn(store, ref.id, next, was)
-      }
-    },
-    async getActive() {
-      const v = await store.getSetting(ACTIVE_KEY)
-      return typeof v === 'string' ? v : undefined
-    },
-    async setActive(articleId) {
-      await store.setSetting(ACTIVE_KEY, articleId)
-    },
-    async getPending() {
-      const v = await store.getSetting(PENDING_KEY)
-      return Array.isArray(v) ? (v as CaptureOp[]) : undefined
-    },
-    async setPending(ops) {
-      await store.setSetting(PENDING_KEY, ops && ops.length > 0 ? ops : undefined)
-    },
-  }
+    captureEnabled: async () => (await loadPermissions(store)).captureChat,
+  })
 }
 
 /** Methods that only read; they do not wait behind a long model step on the same article. */

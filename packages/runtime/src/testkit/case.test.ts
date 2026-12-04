@@ -118,4 +118,35 @@ describe('app cases', () => {
     expect(() => parseCase({ ...base, files: { '../x': '' } })).toThrow('files')
     expect(() => parseCase({ ...base, model: [{ when: { users: 'a' }, reply: '' }] })).toThrow('model.0')
   })
+
+  it('seeds the target, expects a step to fail, and compares the keys of the texts it names', async () => {
+    const seen: string[] = []
+    const target = (env: CaseEnv): CaseTarget => {
+      const state: Record<string, string> = {}
+      for (const t of env.seed?.texts ?? []) state[t.id] = t.markdown
+      return {
+        async run(action) {
+          if (action === 'boom') throw new Error('did not finish')
+          seen.push(action)
+          return { ok: 'yes' }
+        },
+        async texts() {
+          return state
+        },
+      }
+    }
+    const c = parseCase({
+      ...base,
+      seed: { texts: [{ id: 'a-1', title: 'T', markdown: 'hello' }] },
+      steps: [{ run: 'boom', fails: true }, { run: 'fine' }],
+      expect: { outcomes: [{ failed: 'true' }, { ok: 'yes' }], texts: { 'a-1': 'hello' } },
+    })
+    assertCase(c, await runCase(c, target))
+    expect(seen).toEqual(['fine'])
+    // only the named keys are compared; a wrong value, a missing key and a step that did not fail are all reported
+    expect(checkCase({ texts: { 'a-1': 'bye' } }, { ...(await runCase(c, target)) })).toEqual(['texts[a-1]: expected "bye", got "hello"'])
+    expect(checkCase({ texts: { 'a-2': 'x' } }, { ...(await runCase(c, target)) })).toEqual(['texts[a-2]: missing, expected "x"'])
+    await expect(runCase(parseCase({ ...base, steps: [{ run: 'fine', fails: true }], expect: {} }), target)).rejects.toThrow('expected to fail')
+    expect(() => parseCase({ ...base, seed: { texts: [{ id: 'a' }] } })).toThrow('seed')
+  })
 })

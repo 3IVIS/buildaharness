@@ -9,7 +9,8 @@ import type { FactRepository } from './fact-memory-store'
 import type { EventFilter, EventSink, MemoryEvent } from './fact-memory-events'
 import type { FactEventTransaction, FactMemoryWiring, FactSessionDigests } from './fact-memory-wiring'
 import type { FactMemoryService, ServiceFact, ServicePending, FactMemoryStatus, FactInjection, PendingConfirmation, StageReviewerResult, ConsolidationRunResult } from './fact-memory-service'
-import type { AuditEntryOf } from './fact-memory-core'
+import { withholdForgotten, type AuditEntryOf } from './fact-memory-core'
+import { summarizeMemory, type ExperienceListsShape } from './fact-memory-service'
 import type { SessionDigest } from './fact-memory-digest'
 
 export interface FactMemoryFacadeParts<F extends ServiceFact, S, C extends { beliefIds: string[]; description?: string }, K extends { existingId: string }, Tx extends FactEventTransaction, Op extends string, Dg extends { forget(id?: string): Promise<number> }> {
@@ -18,9 +19,21 @@ export interface FactMemoryFacadeParts<F extends ServiceFact, S, C extends { bel
   digests: FactSessionDigests<F, Dg>
   /** Reads outside a transaction (the stored lists of proposals and the archive). */
   repo: FactRepository
-  keys: { durable: string; proposals: string; archive: string }
+  keys: { durable: string; proposals: string; archive: string; retired?: string }
   /** The app's read-back rule for a stored fact. */
   migrate(fact: F): F
+  /** The ports the read-only snapshots (`memorySummary`, `memoryExport`, `listArchive`) need; without them those throw. */
+  snapshots?: FactMemorySnapshotPorts
+}
+
+/** What the snapshots read besides the fact lists: the reminders, the experience store's data, the preview cut, the clock and the governance state. */
+export interface FactMemorySnapshotPorts {
+  reminders(): Promise<unknown[]>
+  experience(): ExperienceListsShape<unknown, unknown, unknown> & object
+  previewLimit: number
+  clock(): string
+  writeMode(): unknown
+  isMemoryOff(): Promise<boolean>
 }
 
 export class FactMemoryFacade<
@@ -148,4 +161,42 @@ export class FactMemoryFacade<
 
   /** Pre-compaction flush: candidates go to the pending queue only, never durable. Fail-open: 0 on any failure. */
   async flushBeforeCompaction(sessionId: string, older: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<number> { return this.p.digests.flushBeforeCompaction(sessionId, older, onUsage) }
+
+  /** Entries a keyed update replaced, newest first, after the set-aside store's entries (`restore` and `forget` index this one list). */
+  async listArchive(): Promise<F[]> {
+    const key = this.p.keys.retired
+    if (!key) throw new Error('fact memory has no retired key')
+    const retired = await this.p.repo.list<F>(key)
+    return [...(await this.getArchivedFacts()), ...[...retired].reverse()]
+  }
+
+  private get snap(): FactMemorySnapshotPorts {
+    if (!this.p.snapshots) throw new Error('fact memory has no snapshot ports')
+    return this.p.snapshots
+  }
+
+  /** Read-only snapshot: facts, reminders, pending guesses and the experience lists cut to the preview limit (newest first). The result type is the app's own: pass it as `T`. */
+  async memorySummary<T = ReturnType<typeof summarizeMemory>>(sessionId: string): Promise<T> {
+    const snap = this.snap
+    const { facts } = await this.loadFacts(sessionId, { record: false })
+    const reminders = await snap.reminders()
+    const pending = await this.core.pendingList<P>()
+    return summarizeMemory(facts, reminders, pending, this.snap.experience(), this.snap.previewLimit) as unknown as T
+  }
+
+  /** Full, unbounded snapshot for an export: everything in the summary uncut, plus digests, the archive, the audit log without forgotten pre-images and the governance state. */
+  async memoryExport<T = Record<string, unknown>>(sessionId: string): Promise<T> {
+    const summary = await this.memorySummary<{ facts: F[]; reminders: unknown[]; pending: P[] }>(sessionId)
+    return {
+      exportedAt: this.snap.clock(),
+      facts: summary.facts,
+      reminders: summary.reminders,
+      pending: summary.pending,
+      experience: this.snap.experience(),
+      digests: await (this.digests as unknown as { exportAll(): Promise<unknown[]> }).exportAll(),
+      retired: await this.listArchive(),
+      audit: withholdForgotten<F, Op>(await this.getAuditLog(Number.MAX_SAFE_INTEGER)),
+      governance: { mode: this.snap.writeMode(), off: await this.snap.isMemoryOff() },
+    } as unknown as T
+  }
 }

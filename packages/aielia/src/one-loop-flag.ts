@@ -23,12 +23,14 @@
  * same typo-tolerance-with-a-warning convention resolveControlPlaneMode/
  * resolveNonInteractiveApprovalMode used, since a silently-misread flag here is safety-relevant.
  */
+import { modeReaders } from '@buildaharness/runtime'
 import { MODE_FEATURES } from './mode-switch-table.js'
-import { modeFromEnv } from './mode-from-env.js'
 
 export type OneLoopMode = 'enabled' | 'disabled'
 
-export const DEFAULT_ONE_LOOP_MODE: OneLoopMode = 'enabled'
+const READERS = modeReaders<OneLoopMode>(MODE_FEATURES.oneLoopMode)
+
+export const DEFAULT_ONE_LOOP_MODE: OneLoopMode = READERS.default
 
 /**
  * Value-level resolver, shared by every surface: `resolveOneLoopMode` (CLI, reads
@@ -39,10 +41,6 @@ export const DEFAULT_ONE_LOOP_MODE: OneLoopMode = 'enabled'
  * typo-tolerance-with-a-warning convention resolveControlPlaneMode/resolveNonInteractiveApprovalMode
  * use, since a silently-misread flag here is safety-relevant.
  */
-export function normalizeOneLoopMode(raw: string | undefined, varName = 'ASSISTANT_ONE_LOOP'): OneLoopMode {
-  return modeFromEnv<OneLoopMode>(MODE_FEATURES.oneLoopMode, raw, varName)
-}
+export const normalizeOneLoopMode = READERS.normalize
 
-export function resolveOneLoopMode(env: NodeJS.ProcessEnv): OneLoopMode {
-  return normalizeOneLoopMode(env.ASSISTANT_ONE_LOOP)
-}
+export const resolveOneLoopMode = READERS.resolve

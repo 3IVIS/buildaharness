@@ -1,5 +1,5 @@
 // View models: pure logic a screen draws (text, state, lists, gestures, layout, text editing). No DOM, no node:*.
-import { anything, bool, code, effects, list, never, note, num, obj, oneOf, optional, part, str, RUNTIME } from './schema'
+import { anything, bool, code, effects, list, never, note, num, obj, oneOf, optional, part, reports, str, RUNTIME } from './schema'
 
 const segment = obj({ text: str, match: bool }, ['text', 'match'])
 const swipeRecord = obj({ messageId: str, action: oneOf('archive', 'later') }, ['messageId', 'action'])
@@ -398,5 +398,63 @@ export const viewParts = [
     failure: never('Total on typed input.'),
     limits: 'The markup, the buttons and the data loading are the panel\'s.',
     docs: note('Panel views'),
+  }),
+  part({
+    id: 'parts.write_article_jobs',
+    description: 'The article jobs the Write chat starts, over ports for the screen\'s setters and the article service: verify the claims (web or only the attached repositories) with the chat\'s model, check the claims against their sources, fill in the style sheet and links from the text, publish a frozen snapshot (reading sources and the folder again when the writer allows it) and export the article (the host\'s save, else a download). Each says what came of it in the chat, tells a stop from a failure, and asks for an open article first.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['verifyFromChatFlow', 'checkFromChatFlow', 'prepareFromText', 'prepareFromChatFlow', 'publishFlow', 'exportArticleFlow'], types: ['ArticleJobStep', 'ArticleJobScreen', 'VerifyChatPorts', 'VerifyReportShape', 'CheckChatPorts', 'CheckOutcomeShape', 'PrepareTextPorts', 'PrepareChatPorts', 'PrepareMetaShape', 'PublishPorts', 'ExportPorts'] },
+    operations: [],
+    effects: effects('reversible', ['whatever the ports write: the article, its versions, the sources and the chat']),
+    failure: never('A failure inside a chat job is said in the chat; a stop passes through as TurnAbortedError.'),
+    limits: 'The React state, the dialogs, the download link and the JSX are the screen\'s; the article service behind the ports, the report wording that names this app\'s claim types and the failure hints are the app\'s.',
+    docs: note('Write article jobs'),
+  }),
+  part({
+    id: 'parts.write_connection',
+    description: 'What a writing page holds about its connection to a model: the model for the chat and the one for automatic checks (saved, with defaults and the way back to them), the GitHub token when the page keeps it itself, the spend meter and cap that every model call goes through (a new cap applies at once), the model\'s last error and the wiping of all of it. Also the sentence a chat turn says when it did not finish: the model\'s own error, else the turn\'s reason, else that none was given, then the hint for the backend.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['createWriteConnection', 'unansweredReply', 'writeChatTurn', 'writeRecordTurn'], types: ['WriteConnection', 'WriteConnectionOptions', 'WriteTurnPorts'] },
+    operations: [
+      { export: 'createWriteConnection', description: 'The connection state over the settings store and the model client.', input: obj({ backend: str, defaults: obj({ chat: str, auto: str }), suggestions: list(str), githubToken: str, keepGithubToken: bool }, ['backend', 'defaults', 'suggestions']), code: [code('store', 'Where settings are kept (getSetting, setSetting).'), code('llm', 'The model client as the host made it.', 'ILLMClient'), code('keys', 'The setting keys of the chat model, the automatic-checks model and the token.'), code('loadPermissions', 'Reads the writer\'s permissions (the spend cap is spendCapUsd).'), code('savePermissions', 'Saves them.')], returns: 'WriteConnection' },
+      { export: 'unansweredReply', description: 'What a turn that did not finish says.', input: obj({ modelError: str, reason: str, hint: str }, ['hint']), code: [], output: str },
+      { export: 'writeChatTurn', description: 'One chat turn about the open article: the reply and the model, Stopped for a cancelled turn, the reason for one that did not finish.', input: obj({ message: str, activeArticleId: str }, ['message']), code: [code('ports', 'setActive, chatModel, clearModelError, modelError, turn, hint.')], output: obj({ reply: str, model: str, stopped: bool }, ['reply', 'model']) },
+      { export: 'writeRecordTurn', description: 'Only the recording half of a chat turn (what the writer says is kept, no reply is written); a stop is honoured at once.', input: obj({ message: str, activeArticleId: str }, ['message']), code: [code('ports', 'setActive, chatModel, record, race.')], output: obj({ model: str, recorded: bool, stopped: bool }, ['model', 'recorded']) },
+    ],
+    ports: [],
+    effects: effects('reversible', ['the saved models and token, and the spend record']),
+    approval: 'none',
+    failure: reports('A model call over the cap fails with the cap message; a store that fails throws.', [], ['Error']),
+    limits: 'The article service, the chat and the assistant built over this state are the app\'s; so is what a permission record holds beyond the cap.',
+    docs: note('Write connection'),
+  }),
+  part({
+    id: 'parts.terminal_turn',
+    description: 'The two small sequences a full-screen terminal runs around a typed chat line, over ports: echo the line into the log as a turn of its own (blank margins on both sides, the turn begun), and read the status line again after the work, with the plan graph too when it is open and has nodes.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['echoChatTurn', 'refreshStatusAndPlan'], types: ['TurnEchoLog', 'StatusRefreshPorts'] },
+    operations: [
+      { export: 'echoChatTurn', description: 'Margin, the echoed line, margin, begin the turn.', input: obj({ line: str }, ['line']), code: [code('log', 'The log: pushTurnMargin, pushEchoLine, beginTurn.')] },
+      { export: 'refreshStatusAndPlan', description: 'Set the status indicators; update the plan graph when open.', input: obj({}), code: [code('ports', 'indicators, setStatus, planOpen, planNodes, updatePlan.')] },
+    ],
+    effects: effects('reversible', ['whatever the ports write: the log, the status line, the plan view']),
+    failure: never('A port that fails passes its failure on.'),
+    limits: 'The Ink components, the key handling and the process wiring are the screen\'s.',
+    docs: note('Terminal turn'),
+  }),
+  part({
+    id: 'parts.write_article_actions',
+    description: 'The small actions of the Write screen that are a sequence over ports: make an article with a heading of its own name and open it, rename it with the current name offered, choose a folder and say how many files it holds, add one of its files as a source and place it, detach a repository, add a comment or a source (a link, or the passage itself) to the selected text, add a source (reading a web page) and place it (tied to the selected text, else the claims it may bear on are proposed), open a saved version to view or compare, read the style from the text and say what was filled, and grow, shrink and double-click the selection by text units (pure steps over the stack of earlier selections).',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['createArticleNamed', 'createArticleFlow', 'renameArticleFlow', 'pickFolderFlow', 'useFolderFileFlow', 'removeRepoFlow', 'addNoteFlow', 'placeSourceFlow', 'addSourceAndPlaceFlow', 'openVersionFlow', 'deriveStyleFlow', 'growSelectionStep', 'shrinkSelectionStep', 'doubleClickSelectionStep'], types: ['PlaceSourcePorts', 'CreateArticlePorts', 'FolderPick', 'ArticleNoteKind', 'GrowthEntry', 'ExpandSelection'] },
+    operations: [],
+    effects: effects('reversible', ['whatever the ports write: the article, its sources and versions, the chat and the banner']),
+    failure: never('A port that fails passes its failure on; each action that needs an open article says so in the chat.'),
+    limits: 'The React state, the dialogs, the text box and the JSX are the screen\'s; the article service behind the ports is the app\'s.',
+    docs: note('Write article actions'),
   }),
 ]

@@ -18,12 +18,14 @@
  * production caller today independent of P3 (see `enterPlanMode`'s own doc comment) — there is
  * nothing for 'legacy' to preserve byte-identically there. 'gated' lets P3's auto-trigger run.
  */
+import { modeReaders } from '@buildaharness/runtime'
 import { MODE_FEATURES } from './mode-switch-table.js'
-import { modeFromEnv } from './mode-from-env.js'
 
 export type PlanRolloutMode = 'gated' | 'legacy'
 
-export const DEFAULT_PLAN_MODE: PlanRolloutMode = 'legacy'
+const READERS = modeReaders<PlanRolloutMode>(MODE_FEATURES.planMode)
+
+export const DEFAULT_PLAN_MODE: PlanRolloutMode = READERS.default
 
 /** What the choice means, in plain words: shown by the CLI's /config and the apps' Settings screen. */
 export const PLAN_MODE_HELP =
@@ -41,10 +43,6 @@ export const PLAN_MODE_HELP =
  * safety-relevant (it decides whether real turns can auto-enter a durable, approval-gated
  * planning loop at all).
  */
-export function normalizePlanMode(raw: string | undefined, varName = 'ASSISTANT_PLAN_MODE'): PlanRolloutMode {
-  return modeFromEnv<PlanRolloutMode>(MODE_FEATURES.planMode, raw, varName)
-}
+export const normalizePlanMode = READERS.normalize
 
-export function resolvePlanMode(env: NodeJS.ProcessEnv): PlanRolloutMode {
-  return normalizePlanMode(env.ASSISTANT_PLAN_MODE)
-}
+export const resolvePlanMode = READERS.resolve

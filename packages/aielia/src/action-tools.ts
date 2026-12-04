@@ -8,6 +8,7 @@
  * Browser-safe (no static Node imports) — reachable from assistant.ts/index.ts.
  */
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
+import { requireNonEmptyStringArg, optionalStringArg as optionalStringArgOf } from '@buildaharness/runtime/tool-args'
 import { stagePendingAction } from './file-tools.js'
 import { checkOutgoingText } from './outgoing-text-check.js'
 import { isLikelyEmailAddress, type SendEmail } from './email.js'
@@ -69,20 +70,8 @@ export class InvalidEmailArgsError extends Error {
   }
 }
 
-function requireStringArg(input: Record<string, unknown>, key: string): string {
-  const value = input[key]
-  if (typeof value !== 'string' || value.trim() === '') {
-    throw new InvalidEmailArgsError(`"${key}" argument must be a non-empty string`)
-  }
-  return value
-}
-
-function optionalStringArg(input: Record<string, unknown>, key: string): string | undefined {
-  const value = input[key]
-  if (value === undefined || value === null || value === '') return undefined
-  if (typeof value !== 'string') throw new InvalidEmailArgsError(`"${key}" argument must be a string`)
-  return value
-}
+const requireStringArg = (input: Record<string, unknown>, key: string): string => requireNonEmptyStringArg(input, key, (m) => new InvalidEmailArgsError(m))
+const optionalStringArg = (input: Record<string, unknown>, key: string): string | undefined => optionalStringArgOf(input, key, (m) => new InvalidEmailArgsError(m))
 
 /**
  * Executes send_email by name. Never delivers anything itself — only stages, exactly like

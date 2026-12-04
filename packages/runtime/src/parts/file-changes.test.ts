@@ -68,3 +68,23 @@ describe('workspaceSnapshot and diffSnapshots', () => {
     expect(fs.files.get(`${ROOT}/add`)).toBe('edited since')
   })
 })
+
+import { shellUndoOutcome, revertPlanOf } from './file-changes'
+
+describe('shell undo outcome and revert plan', () => {
+  const snap = (files: Record<string, string>, extra: Record<string, unknown> = {}): any => ({ files: new Map(Object.entries(files)), skipped: [], truncated: false, excludedDirSignatures: new Map(), ...extra })
+  it('keeps what to put back, without the new content', () => {
+    const o = shellUndoOutcome(snap({ a: '1', b: '2' }), snap({ a: '9', c: '3' }))
+    expect(o).toEqual({ undoable: true, added: ['c'], modified: [{ path: 'a', previousContent: '1' }], deleted: [{ path: 'b', previousContent: '2' }], unsnapshottableChanges: [] })
+  })
+  it('is not undoable after a truncated walk, with the reason', () => {
+    expect(shellUndoOutcome(snap({}), snap({}, { truncated: true, truncationReason: 'too big' }))).toEqual({ undoable: false, reason: 'too big' })
+    expect(shellUndoOutcome(snap({}, { truncated: true }), snap({}))).toEqual({ undoable: false, reason: 'workspace too large to snapshot' })
+  })
+  it('plans a revert for a write and a command', () => {
+    expect(revertPlanOf({ undoable: false })).toBeUndefined()
+    expect(revertPlanOf({ undoable: true, kind: 'write', path: 'p', previousContent: null })).toEqual({ restore: [], remove: ['p'] })
+    expect(revertPlanOf({ undoable: true, kind: 'write', path: 'p', previousContent: 'x' })).toEqual({ restore: [{ path: 'p', content: 'x' }], remove: [] })
+    expect(revertPlanOf({ undoable: true, kind: 'shell', added: ['n'], modified: [{ path: 'm', previousContent: 'a' }], deleted: [{ path: 'd', previousContent: 'b' }] })).toEqual({ restore: [{ path: 'm', content: 'a' }, { path: 'd', content: 'b' }], remove: ['n'] })
+  })
+})

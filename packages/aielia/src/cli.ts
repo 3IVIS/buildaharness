@@ -10,16 +10,16 @@ import {
   OPENAI_DEFAULT_MODEL,
   OPENROUTER_DEFAULT_MODEL,
   DEEPSEEK_DEFAULT_MODEL,
-  FileSystemAdapter,
-  FileSystemExperienceStore,
+  createFileAppStores,
   createCliHandlers,
   createSessionState,
   explainInputOf,
   createTurnDriver,
   createLineDispatcher,
+  startupProblem,
+  createLazyPrompt,
   narrowPlanNodes,
   type SessionState,
-  InMemoryReminderStore,
   type ILLMClient,
   type TokenUsage,
   type FsBackend,
@@ -194,15 +194,13 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   // now wires web_search on both backends.
   const llmClient = buildLlmClient(config, workspaceRoot, remindersFile)
 
+  const stores = await createFileAppStores(backend, dataDir)
   return PersonalAssistant.create(
     buildAssistantOptions(config, {
       llmClient,
       workspaceRoot,
       features: CLI_FEATURES,
-      memory: new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'transcripts' }),
-      experienceStore: await FileSystemExperienceStore.create({ backend, baseDir: dataDir, namespace: 'experience' }),
-      checkpointStore: new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'checkpoints' }),
-      reminderStore: new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'reminders' })),
+      ...stores,
       fileTools: { backend, workspaceRoot },
       webTools: config.enableWeb ? { search } : undefined,
       // executeCommand is the real child_process.spawn-based implementation (shell-executor.ts) —
@@ -319,15 +317,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   // silently starting on the proxy backend against a proxy that isn't running.
   if (!options.skipFirstRunSetup && !options.assistant) {
     const isInteractive = (inputStream as NodeJS.ReadStream).isTTY === true
-    let setupRl: ReturnType<typeof createInterface> | undefined
-    const firstRunAsk =
-      options.firstRunAsk ??
-      ((question: string) => {
-        setupRl ??= createInterface({ input: inputStream, output: outputStream })
-        return new Promise<string>((resolvePrompt) => {
-          setupRl!.question(question, (answer) => resolvePrompt(answer.trim()))
-        })
-      })
+    const prompt = createLazyPrompt(() => createInterface({ input: inputStream, output: outputStream }))
+    const firstRunAsk = options.firstRunAsk ?? prompt.ask
     try {
       await maybeShowTermsNotice({
         isInteractive,
@@ -345,40 +336,26 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
         testKey: options.firstRunTestKey ?? ((backend, key) => testApiKey(backend, key)),
       })
     } finally {
-      setupRl?.close()
+      prompt.close()
     }
     ;({ config, overriddenKeys } = resolveConfig(persisted, envOverrides))
     layerPins = applyLayerSettings(sanitizeLayerChoices(config.layers), process.env).pinned
   }
 
+  let configProblem: string | undefined
   try {
     validateConfig({}, config)
     const numericProblems = findInvalidNumericSettings(config)
     if (numericProblems.length > 0) throw new ConfigValidationError(numericProblems.join(' '))
   } catch (err) {
     if (!(err instanceof ConfigValidationError)) throw err
-    // Thrown, not printed + process.exit()ed here: under the Ink TUI console/stderr are captured into the (never rendered)
-    // event log at this point, so a message printed here was lost and the process vanished without a word. main() prints
-    // it on the real stderr, after the capture is restored, and sets a non-zero exit code.
-    throw new StartupError(
-      `Aielia cannot start with this configuration: ${err.message}\n` +
-        `Fix it by setting the missing value (in the config file under ${dataDir}, or via the matching ASSISTANT_* environment variable), ` +
-        'or by turning that feature off, then start again.',
-    )
+    configProblem = err.message
   }
-
-  // Checked before anything else starts, not lazily at the first approval prompt — a session
-  // that ran tool calls for several turns before hitting a HIGH-risk gate would otherwise fail
-  // deep in, with no chance to recover the work already done, instead of failing immediately
-  // with a clear explanation of what to do about it.
-  if (nonInteractiveApprovalMode === 'require-tty' && !process.stdin.isTTY) {
-    throw new StartupError(
-      'ASSISTANT_NON_INTERACTIVE_APPROVAL=require-tty is set, but stdin is not a real TTY ' +
-        '(piped/scripted input). Refusing to start rather than fail confusingly at the first ' +
-        'approval prompt — see README.md\'s "Non-interactive / scripted use" section for the ' +
-        'alternative (ASSISTANT_NON_INTERACTIVE_APPROVAL=decline).',
-    )
-  }
+  // Thrown, not printed + process.exit()ed here: under the Ink TUI console/stderr are captured into the (never rendered) event log at this
+  // point, so a message printed here was lost and the process vanished without a word. main() prints it on the real stderr, after the
+  // capture is restored, and sets a non-zero exit code. The checks run before anything else starts (the shared startup_checks part).
+  const startupFailure = startupProblem({ dataDir, configProblem, approvalMode: nonInteractiveApprovalMode, stdinIsTty: process.stdin.isTTY === true })
+  if (startupFailure !== undefined) throw new StartupError(startupFailure)
 
   let assistant = options.assistant ?? (await buildAssistant(config, { dataDir, backend, remindersFile }))
 

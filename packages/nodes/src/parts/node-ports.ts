@@ -8,9 +8,13 @@ export const nodePortParts = [
     description: "Reads a string argument of a model's tool call.",
     kind: 'code',
     role: 'helper',
-    implementation: { import: '@buildaharness/runtime/tool-args', exports: ['requireStringArg'] },
-    operations: [{ export: 'requireStringArg', description: 'The argument.', input: obj({ input: obj(), key: str }, ['input', 'key']), code: [], output: str }],
-    failure: closed('Throws when it is missing or not a string.', ['Error']),
+    implementation: { import: '@buildaharness/runtime/tool-args', exports: ['requireStringArg', 'requireNonEmptyStringArg', 'optionalStringArg'] },
+    operations: [
+      { export: 'requireStringArg', description: 'The argument.', input: obj({ input: obj(), key: str }, ['input', 'key']), code: [], output: str },
+      { export: 'requireNonEmptyStringArg', description: 'The argument, which must not be blank; the app may supply the error to throw.', input: obj({ input: obj(), key: str }, ['input', 'key']), code: [optional('fail', 'Makes the error from the message.')], output: str },
+      { export: 'optionalStringArg', description: 'The argument, or nothing when absent, null or empty; the app may supply the error for a non-string.', input: obj({ input: obj(), key: str }, ['input', 'key']), code: [optional('fail', 'Makes the error from the message.')], output: str },
+    ],
+    failure: closed('Throws when a required one is missing, blank or not a string, or an optional one is present and not a string.', ['Error']),
   }),
   part({
     id: 'parts.app_paths',

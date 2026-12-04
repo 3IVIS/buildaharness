@@ -1,0 +1,50 @@
+{
+ "case_version": "0.1",
+ "name": "claim judge cannot answer stays unchecked",
+ "model": [
+  {
+   "when": {
+    "system": "You check a claim against a source passage"
+   },
+   "reply": {
+    "fail": "judge down"
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "new-article",
+   "input": {
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "add-claim",
+   "input": {
+    "article": "a-1",
+    "claim": "Oaks are tall",
+    "passage": "Oaks reach 30 metres."
+   }
+  },
+  {
+   "run": "check",
+   "input": {
+    "article": "a-1"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "a-1"
+   },
+   {
+    "id": "c1"
+   },
+   {
+    "lines": "c1 unchecked"
+   }
+  ]
+ }
+}

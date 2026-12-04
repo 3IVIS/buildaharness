@@ -1,4 +1,4 @@
-import { batchDeclineReply, chainedApprovalReason, chainSummaryReply, createApprovalLedger, declineReply, describeAppliedAction, formatDuration, loggedToolResult, networkContainmentNote, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
+import { addTokenUsage, appliedActionReply, appliedToolCallLabel, proposedAnyOf, shellStatusLine, batchDeclineReply, chainedApprovalReason, chainSummaryReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, networkContainmentNote, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
@@ -139,7 +139,7 @@ export class ActionApprovalService {
       // action in the same chain already ran (see PendingActionRecord.chainedFrom's doc comment)
       // — claiming "nothing was written or run" in that case is simply false, so scope the claim
       // to just this action instead.
-      const earlierActionRan = loopState?.messages.some((m) => m.role === 'assistant' && m.toolCalls?.some((c) => STAGED_TOOL_NAMES.has(c.name))) === true
+      const earlierActionRan = proposedAnyOf(loopState?.messages, STAGED_TOOL_NAMES)
       const reply = declineReply(Boolean(record?.chainedFrom) || earlierActionRan)
       await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply, actionRecord: loopState?.actions ?? [] })
       if (record?.nextPendingActionId) {
@@ -190,32 +190,23 @@ export class ActionApprovalService {
     // write confirmation or a cancelled action, same "absent when unused" convention elsewhere.
     let usage: TokenUsage | undefined
     const accumulateLocalUsage = (u: TokenUsage): void => {
-      usage = {
-        inputTokens: (usage?.inputTokens ?? 0) + u.inputTokens,
-        outputTokens: (usage?.outputTokens ?? 0) + u.outputTokens,
-        costUsd: u.costUsd !== undefined ? (usage?.costUsd ?? 0) + u.costUsd : usage?.costUsd,
-      }
+      usage = addTokenUsage(usage, u)
     }
     if (applied.kind === 'write') {
       // No diff here — it was already shown once, at the pre-approval preview (the decision
       // point that actually matters), a few lines up in the same scrollback. Repeating it here
       // duplicated content the reader had already reviewed and approved seconds earlier.
-      const lineCount = applied.content === '' ? 0 : applied.content.replace(/\n$/, '').split('\n').length
-      const byteCount = new TextEncoder().encode(applied.content).length
-      reply = `Wrote "${applied.path}" (${lineCount} line${lineCount === 1 ? '' : 's'}, ${byteCount} byte${byteCount === 1 ? '' : 's'}).`
+      reply = appliedActionReply(applied)
       transcriptContent = reply
     } else if (applied.kind === 'revert') {
-      const parts: string[] = []
-      if (applied.restore.length > 0) parts.push(`restored ${applied.restore.map((r) => `"${r.path}"`).join(', ')}`)
-      if (applied.remove.length > 0) parts.push(`removed ${applied.remove.map((p) => `"${p}"`).join(', ')}`)
-      reply = `Reverted "${applied.revertedEntryId}" — ${parts.join(' and ')}.`
+      reply = appliedActionReply(applied)
       transcriptContent = reply
       // Same orphan-transcript-message fix as the decline branch above, for the approved path.
       await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: `/undo-action ${applied.revertedEntryId}` })
     } else if (applied.kind === 'email') {
       // One-shot, already delivered by applyPendingAction's injected transport — nothing to cache
       // or synthesize, just confirm what went out.
-      reply = `Sent the email to ${applied.to} — subject "${applied.subject}".`
+      reply = appliedActionReply(applied)
       transcriptContent = reply
     } else {
       // Command output is untrusted external content exactly the same way a fetched web
@@ -238,7 +229,7 @@ export class ActionApprovalService {
       }
       const injection = await detectInjectionLikelyWithLLM(rawOutput, this.llmClient, this.model(), accumulateLocalUsage)
       const body = withInjectionWarning(rawOutput, injection)
-      const statusLine = `Ran \`${applied.command}\` (exit code ${applied.execution.exitCode ?? 'n/a'}${applied.execution.timedOut ? ', timed out' : ''}${shellDurationMs !== undefined ? `, ${formatDuration(shellDurationMs)}` : ''}):`
+      const statusLine = shellStatusLine(applied, shellDurationMs)
 
       // Fallback shape if synthesis below fails or returns nothing — same clean-reply/
       // tagged-transcript split as a write confirmation would otherwise skip needing.
@@ -295,11 +286,7 @@ export class ActionApprovalService {
     // at all, so it never showed up in the same live log stream as every read-only tool call.
     // Confirmed live: under dangerouslySkipPermissions, a real `git add`/commit genuinely ran here
     // with zero trace in the log a human was watching to monitor for issues.
-    const toolCallDescription =
-      applied.kind === 'write' ? `write_file({"path":"${applied.path}"})`
-      : applied.kind === 'revert' ? `undo_action({"id":"${applied.revertedEntryId}"})`
-      : applied.kind === 'email' ? `send_email({"to":"${applied.to}","subject":"${applied.subject}"})`
-      : `run_shell_command({"command":"${applied.command}","cwd":"${applied.cwd}"})`
+    const toolCallDescription = appliedToolCallLabel(applied)
     const loggedResult = rawResult ?? reply
     this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${toolCallDescription} →\n${loggedToolResult(loggedResult)}` })
 

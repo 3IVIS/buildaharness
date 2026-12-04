@@ -8,6 +8,7 @@
 //   src/actions/*.ts   the actions over createChat, so the command line, the app session and the cases all run the same code;
 //   test/chat.test.ts  and test/cases.test.ts (the design's cases, driving the chat).
 // Nothing here is written for a design without `chat_app`.
+import { wiresTexts } from './emit-write-parts.js'
 import type { AppDesign, DesignTurn } from '@buildaharness/flow-spec/design'
 import type { ActionCode } from './flow.js'
 import { chatDecisions } from './emit-tools.js'
@@ -399,35 +400,73 @@ function workspaceHelper(setting: string): string {
 
 // -- src/chat-hooks.ts -------------------------------------------------------------------------------------------------------------
 
+/** What the design's `texts` and `ask_and_apply` write of the hooks: the bodies of the read tools, and the held call of the proposing tool. */
+function writtenHooks(d: AppDesign, f: ReturnType<typeof facts>) {
+  const reads = d.texts?.read_tools ?? {}
+  const body = (tool: string): 'sections' | 'section' | undefined => (reads.sections === tool ? 'sections' : reads.section === tool ? 'section' : undefined)
+  const held = d.ask_and_apply !== undefined && f.appStaged.includes(d.ask_and_apply.tool)
+  const stubs = f.hooked.filter((t) => !body(t))
+  return { body, held, stubs, heldStubs: f.appStaged.filter((t) => !(held && t === d.ask_and_apply!.tool)) }
+}
+
+/** True when nothing of `src/chat-hooks.ts` is left for a person to write: the generator then owns the file. */
+export function chatHooksComplete(d: AppDesign): boolean {
+  if (!d.chat_app) return false
+  const f = facts(d)
+  const w = writtenHooks(d, f)
+  return wiresTexts(d) && w.stubs.length === 0 && w.heldStubs.length === 0 && f.apps.length === 0 && !f.hooks.shell && !f.hooks.email
+}
+
 export function chatHooksFile(m: Model, header: string): string {
   const d = m.d
   const f = facts(d)
+  const w = writtenHooks(d, f)
+  const complete = chatHooksComplete(d)
   const lines: string[] = []
   const push = (...x: string[]): void => void lines.push(...x)
   push(
     '/**',
-    ' * YOURS TO WRITE. The generated chat (src/chat.ts) calls these; the generator wrote this file once and never touches it again.',
-    ' * Replace each body with the real work. Until then a call fails with a message that says so.',
-    ' *',
-    ' * A tool\'s body gets what the model passed and answers the text the model reads. A tool of the design that is held for a yes has no body',
-    ' * here: its approval does the work.',
-    ' */',
+    ...(complete
+      ? [' * Written by the generator from the design (`texts`, `ask_and_apply`): the bodies of the tools that read the texts and the held call of the proposing tool. Nothing here is left to write.', ' */']
+      : [
+          ' * YOURS TO WRITE. The generated chat (src/chat.ts) calls these; the generator wrote this file once and never touches it again.',
+          ' * Replace each body with the real work. Until then a call fails with a message that says so.',
+          ' *',
+          " * A tool's body gets what the model passed and answers the text the model reads. A tool of the design that is held for a yes has no body",
+          ' * here: its approval does the work.',
+          ' */',
+        ]),
     'export interface ChatHooksDeps {',
     '  config: Config',
     '  fs: FsBackend',
     '  settings: SettingsStore',
+    ...(wiresTexts(d) ? ["  /** The texts of the design (`texts`). */", '  texts: Texts'] : []),
     ...(f.apps.length || Object.keys(d.judges ?? {}).length ? ['  /** The model behind the spending cap (made on first use): what a tool or stage of yours asks a judge with (`createJudges({ llm: (await deps.model()).llm })`). */', '  model: () => Promise<Model>'] : []),
     '}',
     '',
-    ...(f.hooked.length || f.appStaged.length || f.hooks.shell || f.hooks.email ? ['const notWritten = (what: string): never => {', '  throw new AppActionError(`${what} is not written yet. Write it in src/chat-hooks.ts.`)', '}', ''] : []),
-    'export function createChatHooks(_deps: ChatHooksDeps): ChatHooks {',
+    ...(w.stubs.length || w.heldStubs.length || f.hooks.shell || f.hooks.email ? ['const notWritten = (what: string): never => {', '  throw new AppActionError(`${what} is not written yet. Write it in src/chat-hooks.ts.`)', '}', ''] : []),
+    `export function createChatHooks(${wiresTexts(d) ? 'deps' : '_deps'}: ChatHooksDeps): ChatHooks {`,
     '  return {',
     '    tools: {',
-    ...f.hooked.map((t) => `      ${prop(t)}: async () => notWritten(${str(`The tool "${t}"`)}),`),
+    ...f.hooked.flatMap((t): string[] => {
+      const kind = w.body(t)
+      if (kind === 'sections') return [`      ${prop(t)}: async (input) => (await deps.texts.get(String(input.article))).meta.sections.map((s) => s.heading).join('\\n') || '(no sections)',`]
+      if (kind === 'section')
+        return [
+          `      ${prop(t)}: async (input) => {`,
+          '        const bundle = await deps.texts.get(String(input.article))',
+          '        const section = bundle.meta.sections.find((s) => s.heading === input.heading)',
+          '        if (!section) throw new AppActionError(`There is no section "${String(input.heading)}".`)',
+          '        return bundle.markdown.slice(section.span.start, section.span.end)',
+          '      },',
+        ]
+      return [`      ${prop(t)}: async () => notWritten(${str(`The tool "${t}"`)}),`]
+    }),
     '    },',
   )
   if (f.apps.length) push('    stages: {', ...f.apps.map((a) => `      ${prop(a)}: async () => proceedTurn(), // yours: ${a} does nothing until you write it`), '    },')
-  if (f.appStaged.length) {
+  if (w.held && w.heldStubs.length === 0) push('    held: createEditHeld({ texts: deps.texts }),')
+  else if (f.appStaged.length) {
     push(
       '    held: {',
       `      stage: async () => notWritten(${str(`The approval that holds ${f.appStaged.join(', ')}`)}),`,
@@ -447,6 +486,8 @@ export function chatHooksFile(m: Model, header: string): string {
     type(RT, 'FsBackend'),
     type(RT, 'SettingsStore'),
     type('./chat.js', 'ChatHooks'),
+    type('./texts.js', 'Texts'),
+    value('./ask-and-apply.js', 'createEditHeld'),
     ...(f.apps.length || Object.keys(d.judges ?? {}).length ? [type('./model.js', 'Model')] : []),
     ...(f.apps.length ? [type('./turn.js', 'AppStage'), value(RT, 'proceedTurn')] : []),
     type('./settings.js', 'Config'),
@@ -568,14 +609,34 @@ export function chatCasesTestFile(m: Model, header: string): string {
     "const dir = join(dirname(fileURLToPath(import.meta.url)), '../cases')",
     "const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort()",
     '',
-    '/** What a result says, as outcomes (a case compares them as written): the status, the reply, the risk the classifier gave and whether it asked for approval. */',
-    'const outcomesOfResult = (r: ChatResult): Record<string, string> => ({',
-    '  status: r.status,',
-    '  ...(r.reply !== undefined ? { reply: r.reply } : {}),',
-    '  ...(r.riskLevel ? { risk: r.riskLevel } : {}),',
-    '  ...(r.requiresApproval !== undefined ? { approvalRequired: String(r.requiresApproval) } : {}),',
-    '})',
-    '',
+    ...(wiresTexts(d)
+      ? [
+          '/**',
+          " * What a result says, as outcomes (a case compares them as written). A turn: the status, the reply, the risk the classifier gave and whether it",
+          " * asked for approval. Any other action (a custom one): each field of its result, written as text (`{ version: 2 }` is `{ version: '2' }`).",
+          ' */',
+          'const outcomesOfResult = (r: Record<string, unknown>): Record<string, string> => {',
+          "  if (typeof r.status !== 'string') return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v)]))",
+          '  const t = r as unknown as ChatResult',
+          '  return {',
+          '    status: t.status,',
+          '    ...(t.reply !== undefined ? { reply: t.reply } : {}),',
+          '    ...(t.riskLevel ? { risk: t.riskLevel } : {}),',
+          '    ...(t.requiresApproval !== undefined ? { approvalRequired: String(t.requiresApproval) } : {}),',
+          '  }',
+          '}',
+          '',
+        ]
+      : [
+          '/** What a result says, as outcomes (a case compares them as written): the status, the reply, the risk the classifier gave and whether it asked for approval. */',
+          'const outcomesOfResult = (r: ChatResult): Record<string, string> => ({',
+          '  status: r.status,',
+          '  ...(r.reply !== undefined ? { reply: r.reply } : {}),',
+          '  ...(r.riskLevel ? { risk: r.riskLevel } : {}),',
+          '  ...(r.requiresApproval !== undefined ? { approvalRequired: String(r.requiresApproval) } : {}),',
+          '})',
+          '',
+        ]),
     ...(f.decisions.length
       ? [
           '/** Held calls and undo entries are the app\'s own bookkeeping, kept inside the workspace: a case observes the notes, so they are kept elsewhere. */',
@@ -603,18 +664,44 @@ export function chatCasesTestFile(m: Model, header: string): string {
     'async function target(env: CaseEnv): Promise<CaseTarget> {',
     '  const { features, env: pins, ...own } = (env.config ?? {}) as { features?: Record<string, string | boolean | number>; env?: Record<string, string> } & Record<string, unknown>',
     `  const { config } = settings.resolve({ ${ws ? `${prop(ws)}: env.root, ` : ''}${d.model ? `${prop(d.model.key_setting)}: 'a-test-key-value', ` : ''}...own } as never)`,
-    `  const app = createApp(config, { fs: ${f.decisions.length ? 'apart(env.fs, env.root)' : 'env.fs'}, dataDir: '/data', settings: createMemorySettingsStore(), client: env.model${m.hasFeatures ? ', env: pins' : ''} })`,
+    ...(wiresTexts(d) ? ['  // ids of new texts: the ids the case seeds first, then a sequence (never random, so a case can name a text)', '  const ids: string[] = []', '  let made = 0', `  const newId = (): string => ids.shift() ?? \`${d.texts!.id_prefix}\${++made}\``] : []),
+    `  const app = createApp(config, { fs: ${f.decisions.length ? 'apart(env.fs, env.root)' : 'env.fs'}, dataDir: '/data', settings: createMemorySettingsStore(), client: env.model${m.hasFeatures ? ', env: pins' : ''}${wiresTexts(d) ? ', newId' : ''} })`,
     ...(m.hasFeatures ? ['  for (const [id, value] of Object.entries(features ?? {})) await app.features.set(id, value)'] : []),
+    ...(wiresTexts(d)
+      ? [
+          '  for (const seeded of env.seed?.texts ?? []) {',
+          '    ids.push(seeded.id)',
+          '    const id = await app.texts.create(seeded.title, seeded.markdown)',
+          ...(d.claims ? ['    for (const claim of seeded.claims ?? []) await app.claims.add(id, claim.text, claim.passage)'] : []),
+          '  }',
+        ]
+      : []),
     "  let pending = ''",
     '  const run = async (action: string, input: unknown): Promise<Record<string, string>> => {',
     '    const outcome = await app.session.start(action, input).done',
     "    if (outcome.status !== 'done') throw new Error(`${action} did not finish: ${JSON.stringify(outcome)}`)",
-    '    const result = outcome.result as ChatResult',
-    '    pending = result.pendingActionId ?? pending',
+    `    const result = outcome.result as ${wiresTexts(d) ? 'Record<string, unknown>' : 'ChatResult'}`,
+    ...(wiresTexts(d) ? ["    pending = typeof result.pendingActionId === 'string' ? result.pendingActionId : pending"] : ['    pending = result.pendingActionId ?? pending']),
     '    return outcomesOfResult(result)',
     '  }',
     '  return {',
     '    run,',
+    ...(wiresTexts(d)
+      ? [
+          '    async texts() {',
+          '      const out: Record<string, string> = {}',
+          '      for (const ref of await app.texts.list()) {',
+          '        const bundle = await app.texts.get(ref.id)',
+          '        out[ref.id] = bundle.markdown',
+          '        out[`${ref.id}#versions`] = String(bundle.snapshots.length)',
+          "        out[`${ref.id}#suggestions`] = bundle.meta.suggestions.map((s) => s.state).join(',')",
+          "        out[`${ref.id}#comments`] = bundle.meta.comments.map((c) => c.state).join(',')",
+          ...(d.claims ? [`        out[\`\${ref.id}#claims\`] = String(((bundle.meta as unknown as Record<string, unknown>)[${str(d.claims.list)}] as unknown[] | undefined)?.length ?? 0)`] : []),
+          '      }',
+          '      return out',
+          '    },',
+        ]
+      : []),
     ...(f.paused || f.memory
       ? [
           '    decide: (choice) => {',
@@ -796,7 +883,7 @@ export function chatFiles(m: Model, header: string, cases: boolean): AppFile[] {
     { path: 'src/chat.ts', content: chatFile(m, header) },
     ...(folderToolNames(m.d).length ? [{ path: 'src/folder-tools.ts', content: folderToolsFile(m.d, header) }] : []),
     { path: 'src/chat-assembly.ts', content: chatAssemblyFile(m, header) },
-    { path: 'src/chat-hooks.ts', content: chatHooksFile(m, header), yours: true },
+    { path: 'src/chat-hooks.ts', content: chatHooksFile(m, header), ...(chatHooksComplete(m.d) ? {} : { yours: true as const }) },
     { path: 'test/chat-assembly.test.ts', content: chatAssemblyTestFile(m, header) },
     { path: 'test/chat.test.ts', content: chatTestFile(m, header) },
     ...(cases ? [{ path: 'test/cases.test.ts', content: chatCasesTestFile(m, header) }] : []),

@@ -1,4 +1,5 @@
 import type { AskQuestion } from '@buildaharness/harness'
+import { presentResult, type PresentationOf, type PresentationWording, type TurnHintsOf } from '@buildaharness/runtime'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { NextStepSuggestion } from './next-step-proposer.js'
 import { FAST_PATH_REASON } from './run-explain.js'
@@ -55,112 +56,29 @@ export const NO_TRACE = {
   failed: 'No harness trace — the last turn failed with an error.',
 } as const
 
-export interface TurnHints {
-  /** Number of sources the turn consulted (shown as "N sources — /sources"). */
-  sourcesCount?: number
-  /** Plan completion, 0–100, when a plan is active. */
-  planCompletionPct?: number
-  contradictionNotice?: string
-  reviewNotice?: string
-  auditNotice?: string
-  /** Set when a turn was paused part-way; appended after the streamed reply. */
-  pausedNote?: string
-  nextSteps?: NextStepSuggestion[]
+export type TurnHints = TurnHintsOf<NextStepSuggestion>
+
+/** The turn's presentation; a surface that needs an escalation for a plan approval without its tasks may treat the absent `planApproval` as one. */
+export type TurnPresentation = PresentationOf<AssistantTurnResult['riskLevel'], PendingActionKind, AskQuestion, AssistantTurnResult['planApproval'], NextStepSuggestion>
+
+const WORDING: PresentationWording<PendingActionKind> = {
+  defaults: { approval: DEFAULT_APPROVAL_REASON, escalation: DEFAULT_ESCALATION_REASON, clarification: DEFAULT_CLARIFICATION_REASON, missingPlanApprovalId: MISSING_PLAN_APPROVAL_ID_REASON },
+  approvalLabels,
+  noTrace: {
+    fastPath: NO_TRACE.fastPath,
+    stopped: NO_TRACE.stopped,
+    stagedAction: (kindLabel) => NO_TRACE.stagedAction(kindLabel),
+    messageApproval: () => NO_TRACE.messageApproval(),
+    planApproval: () => NO_TRACE.planApproval(),
+    clarification: (reason) => NO_TRACE.clarification(reason),
+    escalated: (reason) => NO_TRACE.escalated(reason),
+  },
 }
 
-export type TurnPresentation =
-  | { kind: 'reply'; text: string; riskLevel?: AssistantTurnResult['riskLevel']; hints: TurnHints; noTraceReason?: string }
-  | {
-      kind: 'approval'
-      /** 'action': a staged write/shell/email/batch/revert (resume with pendingActionId). 'message': the message-level risk gate. */
-      scope: 'action' | 'message'
-      reason: string
-      riskLevel?: AssistantTurnResult['riskLevel']
-      pendingActionId?: string
-      pendingActionKind?: PendingActionKind
-      kindLabel?: string
-      promptText?: string
-      noTraceReason: string
-    }
-  | { kind: 'clarification'; questions: AskQuestion[]; pendingClarificationId: string; riskLevel?: AssistantTurnResult['riskLevel']; noTraceReason: string }
-  | {
-      kind: 'plan_approval'
-      planApprovalId: string
-      /** Absent when the harness staged a plan but did not hand over its tasks; a surface that needs them to render may treat that as an escalation. */
-      planApproval?: AssistantTurnResult['planApproval']
-      reason?: string
-      riskLevel?: AssistantTurnResult['riskLevel']
-      noTraceReason: string
-    }
-  | { kind: 'escalation'; reason: string; noTraceReason: string }
-  | { kind: 'cancelled'; noTraceReason: string }
-
 /**
- * Maps a turn result to what every surface shows. `pendingActionId` on the *request* (a resumed staged action)
- * is the surface's business, not this function's: a resumed turn's result is still presented as a reply.
+ * Maps a turn result to what every surface shows (the shared `turn_presentation` part, with this app's wording). `pendingActionId` on the *request*
+ * (a resumed staged action) is the surface's business, not this function's: a resumed turn's result is still presented as a reply.
  */
 export function presentTurnResult(result: AssistantTurnResult): TurnPresentation {
-  switch (result.status) {
-    case 'ok':
-      return {
-        kind: 'reply',
-        text: result.reply ?? '',
-        riskLevel: result.riskLevel,
-        hints: {
-          sourcesCount: result.sources && result.sources.length > 0 ? result.sources.length : undefined,
-          planCompletionPct: result.planStatus ? result.planStatus.completionPct : undefined,
-          contradictionNotice: result.contradictionNotice,
-          reviewNotice: result.reviewNotice,
-          auditNotice: result.auditNotice,
-          pausedNote: result.pausedNote,
-          nextSteps: result.nextSteps && result.nextSteps.length > 0 ? result.nextSteps : undefined,
-        },
-        noTraceReason: result.harnessSkipped ? NO_TRACE.fastPath : undefined,
-      }
-    case 'cancelled':
-      return { kind: 'cancelled', noTraceReason: NO_TRACE.stopped }
-    case 'needs_approval': {
-      const reason = result.reason ?? DEFAULT_APPROVAL_REASON
-      if (result.pendingActionId) {
-        const labels = approvalLabels(result.pendingActionKind)
-        return {
-          kind: 'approval',
-          scope: 'action',
-          reason,
-          riskLevel: result.riskLevel,
-          pendingActionId: result.pendingActionId,
-          pendingActionKind: result.pendingActionKind,
-          ...labels,
-          noTraceReason: NO_TRACE.stagedAction(labels.kindLabel),
-        }
-      }
-      return { kind: 'approval', scope: 'message', reason, riskLevel: result.riskLevel, noTraceReason: NO_TRACE.messageApproval() }
-    }
-    case 'needs_clarification': {
-      const questions = result.questions ?? []
-      if (questions.length === 0 || !result.pendingClarificationId) {
-        // Both are always set together (AskClarificationService), so this fails safe to plain text rather than a card with nothing to ask.
-        return {
-          kind: 'escalation',
-          reason: result.reason ?? DEFAULT_CLARIFICATION_REASON,
-          noTraceReason: NO_TRACE.clarification(result.reason ?? 'no further detail'),
-        }
-      }
-      return { kind: 'clarification', questions, pendingClarificationId: result.pendingClarificationId, riskLevel: result.riskLevel, noTraceReason: NO_TRACE.clarification() }
-    }
-    case 'needs_plan_approval':
-      if (!result.planApprovalId) {
-        return { kind: 'escalation', reason: result.reason ?? MISSING_PLAN_APPROVAL_ID_REASON, noTraceReason: NO_TRACE.planApproval() }
-      }
-      return {
-        kind: 'plan_approval',
-        planApprovalId: result.planApprovalId,
-        planApproval: result.planApproval,
-        reason: result.reason,
-        riskLevel: result.riskLevel,
-        noTraceReason: NO_TRACE.planApproval(),
-      }
-    case 'escalated':
-      return { kind: 'escalation', reason: result.reason ?? DEFAULT_ESCALATION_REASON, noTraceReason: NO_TRACE.escalated(result.reason ?? DEFAULT_ESCALATION_REASON) }
-  }
+  return presentResult<AssistantTurnResult['riskLevel'], PendingActionKind, AskQuestion, AssistantTurnResult['planApproval'], NextStepSuggestion>(result, WORDING)
 }

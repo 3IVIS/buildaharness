@@ -1,0 +1,83 @@
+{
+ "case_version": "0.1",
+ "name": "operator pin overrides the user's choice",
+ "config": {
+  "features": {
+   "ask-and-apply": "off"
+  },
+  "env": {
+   "NOTEEDITOR_FEATURE_ASK_AND_APPLY": "on"
+  }
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "edit",
+     "riskLevel": "LOW",
+     "riskReason": "test",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims an edit was applied"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor",
+    "tool": "propose_edit"
+   },
+   "reply": "propose offered"
+  },
+  {
+   "when": {
+    "system": "You are note-editor"
+   },
+   "reply": "propose not offered"
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "edit it"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "risk": "LOW",
+    "approvalRequired": "false",
+    "reply": "propose offered"
+   }
+  ]
+ }
+}

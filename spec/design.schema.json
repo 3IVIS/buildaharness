@@ -2456,6 +2456,23 @@
               },
               "description": "Where the features are kept: each key holds one object of the features listed for it."
             },
+            "read_tools": {
+              "type": "object",
+              "properties": {
+                "sections": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                  "description": "A tool (input `article`) whose body lists the headings of the text, one a line."
+                },
+                "section": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                  "description": "A tool (inputs `article`, `heading`) whose body gives the text of one section. Needs `texts.sections`."
+                }
+              },
+              "additionalProperties": false,
+              "description": "Tools of the design whose bodies the generator writes over the texts."
+            },
             "schema": {
               "type": "object",
               "properties": {
@@ -2622,6 +2639,119 @@
           "additionalProperties": false,
           "description": "A store of texts with suggestions, comments and saved versions (Write's articles)."
         },
+        "claims": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The list of claims in the metadata (`claims`)."
+            },
+            "text_field": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The field that holds the claim (`text`)."
+            },
+            "passage_field": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The field that holds the source passage (`passage`)."
+            },
+            "id_prefix": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Ids of claims start with this and a number (`c`)."
+            },
+            "judge": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "The judge (`judges`) that checks one claim: its input is `Claim: <claim>\\nPassage: <passage>`."
+            },
+            "verdict_field": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The field of the judge's answer that holds the verdict (`verdict`)."
+            },
+            "supported": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The value of that field that means the passage backs the claim (`supported`)."
+            },
+            "reason_field": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The field of the answer that holds a short reason."
+            },
+            "unchecked": {
+              "type": "object",
+              "properties": {
+                "marker": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "What a claim is reported as when the judge could not answer (`unchecked`)."
+                },
+                "fail_open": {
+                  "type": "boolean",
+                  "description": "An unchecked claim does not count against the text (`ok` stays true). Default: it does."
+                }
+              },
+              "required": [
+                "marker"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "list",
+            "text_field",
+            "passage_field",
+            "id_prefix",
+            "judge",
+            "verdict_field",
+            "supported",
+            "unchecked"
+          ],
+          "additionalProperties": false,
+          "description": "Claims of a text with the passage each cites, checked by a judge (needs `texts` and `judges`)."
+        },
+        "ask_and_apply": {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "type": "string",
+              "pattern": "^[a-z][a-zA-Z0-9_]*$",
+              "description": "The tool of the design (`tools`) with `stage.app`: inputs `article`, `quote`, `replacement` and `reason`, all text."
+            },
+            "by": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Who proposed it, as the suggestion records it (`assistant`)."
+            },
+            "system": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Also writes `suggest(article, instruction)` (over `parts.ask_and_apply`): the model is asked once, with these instructions, for `{ quote, replacement, reason }` for the instruction, and the answer is proposed as a suggestion. A model that fails or answers with something unusable gives a refusal and changes nothing."
+            },
+            "waits": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the held call says while it waits (\"The edit {id} waits for your yes.\"): `{id}` is the suggestion."
+            },
+            "applied": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What a yes answers (\"Applied edit {id} to {article}.\"): `{id}` and `{article}`."
+            }
+          },
+          "required": [
+            "tool",
+            "by",
+            "waits",
+            "applied"
+          ],
+          "additionalProperties": false,
+          "description": "A tool through which the model proposes an edit of a text that a yes applies (needs `texts` and `chat_app`)."
+        },
         "judges": {
           "type": "object",
           "additionalProperties": {
@@ -2770,7 +2900,7 @@
                   "additionalProperties": false
                 },
                 "minItems": 1,
-                "description": "Where a turn calls it: the stage, an `app:<name>` stage of that turn, whose function calls `judges.<name>`."
+                "description": "Where a turn calls it: the stage, an `app:<name>` stage of that turn, whose function calls `judges.<name>`. Left out when the judge is called by `claims`."
               }
             },
             "required": [
@@ -2779,8 +2909,7 @@
               "input",
               "answer",
               "verdict",
-              "fail_safe",
-              "used_by"
+              "fail_safe"
             ],
             "additionalProperties": false
           },
@@ -8338,6 +8467,20 @@
                   "pattern": "^[a-z][a-zA-Z0-9_]*$|^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
                 },
                 "description": "Features that must be on for the action to run; it refuses with a clear message when one is off."
+              },
+              "body": {
+                "type": "string",
+                "enum": [
+                  "text_create",
+                  "text_save",
+                  "text_undo",
+                  "text_versions",
+                  "text_comment",
+                  "text_comments",
+                  "claim_add",
+                  "claim_check"
+                ],
+                "description": "The generator writes the body over the design's `texts` (and `claims`): text_create (title, markdown: gives id), text_save (article, markdown, label?: gives version), text_undo (article: gives version, 0 when there is nothing earlier), text_versions and text_comments (article: give lines), text_comment (article, quote, text: gives id), claim_add (article, claim, passage: gives id), claim_check (article: gives lines). The action is then not yours to write."
               }
             },
             "required": [

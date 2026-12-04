@@ -572,6 +572,24 @@ export const mailParts = [
     limits: 'For tests and offline demonstrations only; it reads no real mail.',
     docs: note('Mail testkit'),
   }),
+  part({
+    id: 'parts.mailbox_assembly',
+    description: 'The live mailbox an Email screen shows, from synced providers and caches: the folders of every account (with a suffix when there are several), the inbox newest first, one folder\'s messages, the app with its capabilities and the chat (the answer with the subjects it cites; a plain not-connected reply when no model is connected). Two routes end in it: mail already on this computer (one provider per chosen account, folder names the name table does not know resolved once with the names only, the owner\'s address inferred from Sent, the account\'s read switch decides whether the model is used at all) and a signed-in account (the review window synced into a cache; the account\'s read switch decides whether the model sees the mailbox).',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: MAIL, exports: ['assembleMailboxWith', 'createLocalMailboxWith', 'createRemoteMailboxWith'], types: ['MailboxPartOf', 'AssembleMailboxOptions', 'AssembledMailbox', 'MailboxAssemblyPorts', 'LocalMailboxOptionsOf', 'RemoteMailboxOptionsOf'] },
+    operations: [
+      { export: 'assembleMailboxWith', description: 'The mailbox of synced parts; the capabilities run on the first part.', input: obj({}), code: [code('parts', 'Per account: provider, cache and the suffix for its folder names.'), code('options', 'Model connection (llm), review window, label, serverSearch, canMove, now, onEvent.'), code('ports', 'modelOf, createWorkbench, createApp, askApp and the not-connected reply: the app\'s own workbench and app types.')] },
+      { export: 'createLocalMailboxWith', description: 'The read-only mailbox over mail already on this computer.', input: obj({}), code: [code('options', 'The local source, the chosen account ids, actions, window, privacy, llm.'), code('ports', 'modelOf and assemble.')] },
+      { export: 'createRemoteMailboxWith', description: 'The mailbox of a signed-in account: sync the window into a cache, then assemble.', input: obj({}), code: [code('options', 'The (guarded) provider, label, window, llm, canMove.'), code('assemble', 'The assembly of the app.')] },
+    ],
+    ports: [],
+    effects: effects('reversible', ['an in-memory cache of the synced window; the provider\'s reads']),
+    approval: 'none',
+    failure: reports('A provider or a sync that fails throws; a model that fails while resolving folder names leaves them as custom.', [], ['Error']),
+    limits: 'The workbench, the app and the wording of the not-connected reply are the app\'s (ports); the host supplies the provider or the local source. Missing in every framework, as the rest of the mail contract.',
+    docs: note('Mailbox assembly'),
+  }),
 ]
 
 function closed_not_permitted() {

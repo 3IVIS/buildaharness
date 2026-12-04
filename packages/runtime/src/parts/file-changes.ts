@@ -326,3 +326,46 @@ export function snapshotEntries(before: WorkspaceSnapshot, after: WorkspaceSnaps
     notUndoable: diff.unsnapshottableChanges.map((id) => ({ id, reason: 'changed, but its prior content was not captured' })),
   }
 }
+
+/** What a shell command's before/after snapshots say about undoing it: nothing to revert (a truncated walk makes the picture unreliable), or what to put back. */
+export type ShellUndoOutcome =
+  | { undoable: false; reason: string }
+  | { undoable: true; added: string[]; modified: { path: string; previousContent: string }[]; deleted: { path: string; previousContent: string }[]; unsnapshottableChanges: string[] }
+
+/**
+ * The undoable part of an undo-log entry for a completed command, from its before/after snapshots. Only a *truncated* walk makes it
+ * not undoable; a complete walk with some paths it could not capture stays undoable for the paths that were captured, with those listed in
+ * `unsnapshottableChanges` so a later revert can say it is incomplete. The diff keeps only what is needed to restore (no new content).
+ */
+export function shellUndoOutcome(before: WorkspaceSnapshot, after: WorkspaceSnapshot): ShellUndoOutcome {
+  if (before.truncated || after.truncated) {
+    return { undoable: false, reason: before.truncationReason ?? after.truncationReason ?? 'workspace too large to snapshot' }
+  }
+  const diff = diffSnapshots(before, after)
+  return { undoable: true, ...diff, modified: diff.modified.map(({ path, previousContent }) => ({ path, previousContent })) }
+}
+
+/** The operations a revert performs, derived from one flat undo-log entry. */
+export interface RevertPlan {
+  restore: { path: string; content: string }[]
+  remove: string[]
+}
+
+/** The flat entry shapes `revertPlanOf` reads. */
+export type RevertibleEntry =
+  | { undoable: false }
+  | { undoable: true; kind: 'write'; path: string; previousContent: string | null }
+  | { undoable: true; kind: 'shell'; added: readonly string[]; modified: readonly { path: string; previousContent: string }[]; deleted: readonly { path: string; previousContent: string }[] }
+
+/** Undefined when the entry is not undoable. A write restores its previous content, or removes the file when there was none; a command restores what it changed or deleted and removes what it added. */
+export function revertPlanOf(entry: RevertibleEntry): RevertPlan | undefined {
+  if (!entry.undoable) return undefined
+  if (entry.kind === 'write') {
+    if (entry.previousContent === null) return { restore: [], remove: [entry.path] }
+    return { restore: [{ path: entry.path, content: entry.previousContent }], remove: [] }
+  }
+  return {
+    restore: [...entry.modified, ...entry.deleted].map((e) => ({ path: e.path, content: e.previousContent })),
+    remove: [...entry.added],
+  }
+}
