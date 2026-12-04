@@ -1,0 +1,37 @@
+{
+ "name": "a classifier failure is UNKNOWN risk and holds the turn for a yes (the gate stage)",
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "fail": "classifier down"
+   }
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets"
+   },
+   "reply": "Hello."
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "hi"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "needs_approval",
+    "risk": "UNKNOWN",
+    "approvalRequired": "true"
+   }
+  ]
+ },
+ "case_version": "0.1"
+}

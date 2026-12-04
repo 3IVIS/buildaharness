@@ -62,6 +62,65 @@ export interface FactInjection {
   facts: { text: string; unconfirmed: boolean }[]
   notShown: number
 }
+/** Store-health snapshot: read-only, never touches usage counters. */
+export interface FactMemoryStatus {
+  mode: MemoryWriteMode
+  off: boolean
+  budgetedRender: boolean
+  budgetChars: number
+  /** Characters the in-scope live facts would need if all were rendered. */
+  storeChars: number
+  liveFacts: number
+  pending: number
+  flaggedPending: number
+  retired: number
+  auditEnabled: boolean
+  auditEntries: number
+  lastConsolidatedSeq?: number
+  lastConsolidationAt?: string
+  lastInjection?: FactInjection
+}
+
+/** The memory view of a session: facts, reminders and pending guesses in full, and the newest entries of the experience lists (newest first). */
+export interface FactMemorySummary<F, R, P, W, D, Q> {
+  facts: F[]
+  reminders: R[]
+  pending: P[]
+  experience: { strategyWeights: W; decompositions: D[]; recoverySequences: Q[] }
+}
+
+/** The shape of the experience store's stored data that the summary reads. */
+export interface ExperienceListsShape<W, D, Q> {
+  strategy_weights: W
+  decompositions: D[]
+  recovery_sequences: Q[]
+}
+
+/** The summary of the memory for a view: the lists of the experience are cut to the last `previewLimit` entries, newest first. */
+export function summarizeMemory<F, R, P, W, D, Q>(
+  facts: F[], reminders: R[], pending: P[], experience: ExperienceListsShape<W, D, Q>, previewLimit: number,
+): FactMemorySummary<F, R, P, W, D, Q> {
+  return {
+    facts,
+    reminders,
+    pending,
+    experience: {
+      strategyWeights: experience.strategy_weights,
+      decompositions: experience.decompositions.slice(-previewLimit).reverse(),
+      recoverySequences: experience.recovery_sequences.slice(-previewLimit).reverse(),
+    },
+  }
+}
+
+/** The reminders still open, and the prompt block naming the last `cap` of them (empty when none): only open ones are something the user expects to be remembered. */
+export function activeRemindersView<R extends { done?: boolean; rawText: string }>(reminders: R[], cap: number): { activeReminders: R[]; remindersBlock: string } {
+  const activeReminders = reminders.filter((r) => !r.done)
+  const remindersBlock = activeReminders.length > 0
+    ? `\nExisting reminders:\n${activeReminders.slice(-cap).map((r) => `- ${r.rawText}`).join('\n')}`
+    : ''
+  return { activeReminders, remindersBlock }
+}
+
 export interface ConsolidationRunResult {
   status: 'disabled' | 'needs_audit_log' | 'busy' | 'skipped' | 'ran' | 'failed'
   proposed: number
@@ -156,6 +215,37 @@ export class FactMemoryService<F extends ServiceFact, S, C extends { beliefIds: 
   /** Live keyed durable facts as `{key, text}`, newest first, one per key, capped; empty when keyed supersession is off. */
   knownKeys(durable: F[], limit = 30): { key: string; text: string }[] {
     return this.p.flags.budgetedRender() ? knownFactKeys(durable, limit) : []
+  }
+
+  /** The pending guesses, as stored (the app's own row type). */
+  async pendingList<P>(): Promise<P[]> {
+    return this.p.repo.list<P>(this.p.keys.pending)
+  }
+
+  /** Read-only health snapshot. Never touches usage counters or the last-injection record. */
+  async status(sessionId: string): Promise<FactMemoryStatus> {
+    const { facts } = await this.loadFacts(sessionId, { record: false })
+    const project = this.p.currentProject()
+    const live = facts.filter((f) => !f.retiredAt && (f.project === undefined || f.project === project))
+    const pending = await this.p.repo.list<{ flagged?: boolean }>(this.p.keys.pending)
+    const audit = await this.p.repo.list<unknown>(this.p.keys.audit)
+    const consolidation = (await this.p.raw.get(this.p.keys.consolidationState)) as { lastSeq?: number; at?: string } | undefined
+    return {
+      mode: this.p.writeMode(),
+      off: await this.p.isMemoryOff(),
+      budgetedRender: this.p.flags.budgetedRender(),
+      budgetChars: this.p.budgetChars(),
+      storeChars: live.reduce((n, f) => n + factLine(f).length + 1, 0),
+      liveFacts: live.length,
+      pending: pending.length,
+      flaggedPending: pending.filter((f) => f.flagged).length,
+      retired: (await this.p.repo.list<unknown>(this.p.keys.retired)).length,
+      auditEnabled: this.p.flags.auditLog(),
+      auditEntries: audit.length,
+      lastConsolidatedSeq: consolidation?.lastSeq,
+      lastConsolidationAt: consolidation?.at,
+      lastInjection: this.lastInjection,
+    }
   }
 
   private async list<T>(repo: Tx | undefined, key: string): Promise<T[]> {

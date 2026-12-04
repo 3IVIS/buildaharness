@@ -375,7 +375,25 @@ const EmailDecision = z
   })
   .strict()
 
-const Decision = z.discriminatedUnion('operation', [MoveDecision, UndoDecision, SendDecision, OrganiseDecision, JunkMoveDecision, RestoreDecision, WriteDecision, ShellDecision, EmailDecision])
+/**
+ * A held move of one file into a folder (a ticket closed into `closed/`): the tool passes the file's name, the call is kept as a pending
+ * action, and only a person's yes moves the file; a no changes nothing. The move records an undo entry (the file comes back, unchanged).
+ * Text files only. A tool names it as its `stage.decision`.
+ */
+const RenameDecision = z
+  .object({
+    part: z.string().min(1),
+    operation: z.literal('rename'),
+    needs: z.literal('approval'),
+    file_property: Ident.optional().describe('The property of the tool\'s input that names the file, relative to the workspace. Default `path`.'),
+    to_folder: z.string().min(1).describe('The folder inside the workspace the file moves into (created if missing). The file keeps its name; a file of that name already there is never overwritten.'),
+    pending_dir: z.string().min(1).optional(),
+    undo_dir: z.string().min(1).optional().describe('Where the undo entries are kept, relative to the workspace. Default `.undo-log`.'),
+    result: z.object({ line: z.string().min(1).describe('The words the model reads after the move: `{from}` and `{to}` are replaced.') }).strict().optional().describe('Without them: a fixed line.'),
+  })
+  .strict()
+
+const Decision = z.discriminatedUnion('operation', [MoveDecision, UndoDecision, SendDecision, OrganiseDecision, JunkMoveDecision, RestoreDecision, WriteDecision, ShellDecision, EmailDecision, RenameDecision])
 
 /** One thing a person can ask for. What the screen may ask is the action's name and the input node's schema. */
 const Action = z
@@ -501,6 +519,7 @@ const Memory = z
         feature: FeatureId,
         ships_on: z.boolean().optional().describe('The owner decided it ships on (Aielia\'s episodic digest): the switch may be on by default.'),
         session_edge: z.boolean().optional().describe('The generated `createMemoryWriters` writes the conversation\'s digest at the end of a conversation (`writeSessionDigest`: one bounded call, skipped without a user message or while memory is off, fails open) and ends its identity (`endConversation`).'),
+        usage_total: z.boolean().optional().describe('The writers keep the total of what their digest and flush calls cost (`digestUsage()`: input and output tokens and cost, added up over every call since the writers were made), as Aielia\'s memory service does; each call\'s usage is still handed to `onUsage`. Needs `session_edge`. Refused by exports.'),
         flush: z.boolean().optional().describe('The writers also have `flushBeforeCompaction`: with the messages a fold is about to drop, one call extracts candidate facts and a digest delta; the facts are judged with the gate forced on and wait in the pending queue (never kept at once). Needs `session_edge`; the turn calls it when `guard.history.flush` is set.'),
       })
       .strict()
@@ -604,14 +623,28 @@ const ClassifierWhen = z
   })
   .strict()
 
+/** One field of an entry of a `records` judgement. */
+const ClassifierRecordField = z
+  .object({
+    id: Ident,
+    type: z.enum(['string', 'boolean', 'choice']),
+    choices: z.array(z.string().min(1)).min(1).optional().describe('`choice`: the allowed values.'),
+    required: z.boolean().optional().describe('Listed as required in the schema of one entry.'),
+    strict: z.boolean().optional().describe('The entry is dropped when this field is missing or unusable. A field that is not strict is checked only when present.'),
+    nonempty: z.boolean().optional().describe('`string`: the text must not be empty.'),
+  })
+  .strict()
+
 /** One more field of the classifier's answer besides the risk. */
 const ClassifierJudgement = z
   .object({
     id: Ident.describe('The key in the answer. It is kept in the classification under the same name.'),
-    kind: z.enum(['flag', 'choice', 'strings', 'indices', 'name', 'tasks']).describe('flag: true or false. choice: one of `choices`. strings: a short list of texts (`limit`). indices: 1-based numbers into the list named by `of`. name: one of `choices`, or none. tasks: an ordered list of sub-tasks with ids, dependencies and a risk each.'),
+    kind: z.enum(['flag', 'choice', 'strings', 'indices', 'name', 'tasks', 'records']).describe('flag: true or false. choice: one of `choices`. strings: a short list of texts (`limit`). indices: 1-based numbers into the list named by `of`. name: one of `choices`, or none. tasks: an ordered list of sub-tasks with ids, dependencies and a risk each. records: a list of entries with the `fields` given; an entry that does not fit is dropped.'),
     help: z.string().min(1).optional().describe('What the model is told the field is (its description in the answer schema).'),
     required: z.boolean().optional().describe('An answer without a usable value makes the whole classification unusable (the careful answer is used).'),
     optional: z.boolean().optional().describe('The field is left out of the classification when it does not apply, instead of being false or empty.'),
+    lenient: z.boolean().optional().describe('With `required`: the answer schema lists the field as required, but a missing or unusable value reads as the fallback (an empty list, the flag fallback) instead of discarding the classification.'),
+    fields: z.array(ClassifierRecordField).min(1).max(20).optional().describe('`records`: the fields of one entry.'),
     when: ClassifierWhen.optional(),
     choices: z.array(z.string().min(1)).min(1).optional().describe('`choice` and `name`: the allowed values.'),
     fallback: z.union([z.boolean(), z.string()]).optional().describe('`flag`: the value when the answer has none (default false). `choice`: the value for an unusable answer (default the first choice).'),
@@ -689,6 +722,7 @@ const TurnGuard = z
         max_summary_chars: z.number().int().min(100).max(1000000).optional().describe('The most characters of the summary; the oldest lines go first. Default 8000.'),
         semantic: FeatureId.optional().describe('A switch that has the app\'s `summarize` port write the summary of the folded part instead of cutting each message to a preview.'),
         summarizer: z.literal('model').optional().describe('With `semantic`: when the app gives no `summarize` port, the summary is written by the shared model summariser (`parts.transcript_index`): one bounded call with the older messages as JSON; any failure cuts each message to a preview. The turn needs a model (`classifier` or `audit`).'),
+        action_record: z.object({ marker: z.string().min(1).describe('The text a record block starts with (Aielia: `[Recorded by the system, not part of the reply`).') }).strict().optional().describe('What is stored for a reply is the system\'s: a block shaped like the record (from the marker to its closing bracket) inside the model\'s own text is removed, and the real record of what the turn carried out (the input\'s `actions`) is appended. Needs the guard\'s `history`. Refused by exports.'),
         flush: z.boolean().optional().describe('Before a fold, the app\'s `flush` port is called with exactly the messages about to be dropped (fail-open), when the memory has a digest with `flush`. A fold already summarised is not flushed again.'),
       })
       .strict()
@@ -843,6 +877,18 @@ const ChatApp = z
   .object({
     turn: Ident.describe('The turn `ask` runs: a key of `turn`.'),
     workspace_setting: Ident.optional().describe('The folder setting a held file write or shell command works in. Needed when the design has a decision of kind write or shell.'),
+    gates: z
+      .array(
+        z
+          .object({
+            switch: Ident.describe('The name of the switch a surface turns on when it builds the chat (a read-only surface turns on `read_only`). A surface that says nothing leaves it off.'),
+            withhold: z.array(Ident).min(1).describe('The tools (with a body, not held for a yes) the model cannot use while the switch is on: a call is refused with the reason that the tool is switched off on this surface.'),
+          })
+          .strict(),
+      )
+      .max(10)
+      .optional()
+      .describe('Options of the chat that a surface can restrict when it assembles it. Each switch withholds tools; without gates nothing is restricted. Refused by exports.'),
   })
   .strict()
 
@@ -854,6 +900,7 @@ const Commands = z
     providers: z.array(KeyProviderDef).min(1).optional(),
     first_run: FirstRun.optional(),
     consent: z.object({ version: z.string().min(1).describe('The version of the terms. A new version asks once more.') }).strict().optional(),
+    cli_help: z.enum(['table', 'invocation']).optional().describe('What `help` prints on the command line: `table` (default) the rows of `table`, with the names and usage text as written there; `invocation` the commands as the command line takes them (`ask --message <text>`, no slash), generated from the actions. Refused by exports.'),
   })
   .strict()
 
@@ -904,6 +951,7 @@ const Texts = z
   .object({
     store: Ident.describe('A `records` store with `persist: true` that holds the texts. The app gives a key-value store for it.'),
     noun: z.string().min(1).describe('What one text is called in a refusal ("article": "No article a-1.").'),
+    unreadable: z.string().includes('{id}').includes('{reason}').optional().describe('The words of the refusal when a stored text cannot be read: `{noun}`, `{id}` and `{reason}` are replaced. Default `The {noun} {id} could not be read: {reason}`; Aielia\'s is `Article {id} could not be read: {reason}`.'),
     id_prefix: z.string().min(1).describe('Ids of new texts start with this (`a-`).'),
     stored_at: z
       .object({
@@ -1086,7 +1134,8 @@ export type DesignRestoreDecision = z.infer<typeof RestoreDecision>
 export type DesignWriteDecision = z.infer<typeof WriteDecision>
 export type DesignShellDecision = z.infer<typeof ShellDecision>
 export type DesignEmailDecision = z.infer<typeof EmailDecision>
-export type DesignChatDecision = DesignWriteDecision | DesignShellDecision | DesignEmailDecision
+export type DesignRenameDecision = z.infer<typeof RenameDecision>
+export type DesignChatDecision = DesignWriteDecision | DesignShellDecision | DesignEmailDecision | DesignRenameDecision
 export type DesignMailDecision = DesignSendDecision | DesignOrganiseDecision | DesignJunkMoveDecision | DesignRestoreDecision
 export type DesignAction = z.infer<typeof Action>
 export type DesignAppStep = z.infer<typeof AppStep>

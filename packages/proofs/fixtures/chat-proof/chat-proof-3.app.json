@@ -315,7 +315,8 @@
       "feature": "episodic_digest",
       "ships_on": true,
       "session_edge": true,
-      "flush": true
+      "flush": true,
+      "usage_total": true
     },
     "reviewer": {
       "feature": "memory_reviewer",
@@ -609,7 +610,10 @@
         "history": {
           "semantic": "semantic_compaction",
           "summarizer": "model",
-          "flush": true
+          "flush": true,
+          "action_record": {
+            "marker": "[Recorded by the system, not part of the reply"
+          }
         },
         "review": true
       }

@@ -112,8 +112,178 @@ describe('the chat entry point', () => {
     gate.memory.feature = 'ghost'
     expect(refusal(gate)).toContain('memory.feature: "ghost" is not a feature of the design')
     const stage = await design()
-    stage.turn.chat.stages.push({ id: 'own', use: 'app:own' })
-    expect(refusal(stage)).toContain('turn.chat.stages[3].use: "app:own" is not carried by chat_app yet')
+    stage.turn.chat.stages.push({ id: 'own', use: 'plans' })
+    expect(refusal(stage)).toContain('turn.chat.stages[3].use: "plans" is not carried by chat_app yet')
+    const guard = await design()
+    guard.turn.chat.guard = { abort: true }
+    expect(refusal(guard)).toContain('turn.chat.guard.abort: a turn guard is carried by chat_app with `retry` and `usage` only')
+  })
+
+  it('a design with a records judgement and chat gates: the shapes are refused when wrong, and the project typechecks and passes its generated tests', async () => {
+    const make = async (): Promise<Design> => {
+      const d = await design()
+      d.chat_app.gates = [
+        { switch: 'read_only', withhold: ['list_notes'] },
+        { switch: 'quiet', withhold: ['read_note'] },
+      ]
+      d.turn.chat.classifier.judgements = [
+        { id: 'tasks_found', kind: 'records', required: true, lenient: true, help: 'The to-dos the message states.', fields: [{ id: 'what', type: 'string', required: true, strict: true, nonempty: true }, { id: 'when', type: 'string' }, { id: 'urgent', type: 'boolean' }] },
+        { id: 'seen', kind: 'flag', required: true, lenient: true, fallback: true },
+        { id: 'done', kind: 'flag', required: true },
+      ]
+      return d
+    }
+    const files = await generateProject(await make(), { cases: await cases() })
+    const chat = text(files, 'src/chat.ts')
+    expect(chat).toContain('withhold?: readonly (')
+    expect(chat).toContain('SWITCHED_OFF')
+    const assembly = text(files, 'src/chat-assembly.ts')
+    expect(assembly).toContain('export type ChatSwitch = "read_only" | "quiet"'.replace(/"/g, "'"))
+    expect(assembly).toContain("defineAssembly<Config, Surface, ChatDeps, ChatSwitch>")
+    expect(assembly).not.toContain('defineAssembly<Config, ChatPlatform, ChatDeps, never>')
+    expect(assembly).toContain("...(features['read_only'] ? ['list_notes'] : []), 'read_node'".replace('read_node', 'read_note'))
+    expect(text(files, 'src/turn.ts')).toContain("kind: 'records'")
+    expect(text(files, 'src/turn.ts')).toContain('lenient: true')
+    expect(text(files, 'src/turn.ts')).toContain('fields: [{"id":"what","type":"string","required":true,"strict":true,"nonempty":true}')
+    // the shapes that cannot work are refused with the path
+    const a = await make()
+    a.chat_app.gates[0].withhold = ['write_note']
+    expect(refusal(a)).toContain('chat_app.gates[0].withhold[0]: "write_note" is not a tool with a body')
+    const b = await make()
+    b.chat_app.gates[1].switch = 'read_only'
+    expect(refusal(b)).toContain('chat_app.gates[1].switch: "read_only" is a switch of this chat already')
+    const c = await make()
+    delete c.turn.chat.classifier.judgements[0].fields
+    expect(refusal(c)).toContain('a `records` judgement needs its `fields`')
+    const e = await make()
+    e.turn.chat.classifier.judgements.push({ id: 'tone', kind: 'choice', choices: ['a'], required: true, lenient: true })
+    expect(refusal(e)).toContain('only a `records` or a `flag` judgement can be lenient')
+  })
+
+  it.skipIf(problem)('the project with a records judgement and gates typechecks and passes its own tests', async () => {
+    const dir = join(await mkdtemp(join(tmpdir(), 'bah-chat-gates-')), 'project')
+    try {
+      const d = await design()
+      d.chat_app.gates = [{ switch: 'read_only', withhold: ['list_notes'] }, { switch: 'quiet', withhold: ['read_note'] }]
+      d.turn.chat.classifier.judgements = [
+        { id: 'tasks_found', kind: 'records', required: true, lenient: true, fields: [{ id: 'what', type: 'string', required: true, strict: true, nonempty: true }, { id: 'urgent', type: 'boolean' }] },
+        { id: 'done', kind: 'flag', required: true },
+      ]
+      delete d.cases
+      await writeProject(await generateProject(d), dir)
+      await writeFile(join(dir, 'src/chat-hooks.ts'), await readFile(join(FIXTURE, 'chat-hooks.filled.txt'), 'utf8'))
+      await linkWorkspaceLibraries(dir)
+      expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
+      const ran = await vitest(dir)
+      expect(ran.code, ran.out).toBe(0)
+      expect(ran.out).toContain('chat-assembly.test.ts  (3 tests)')
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(problem)('commands.cli_help "invocation": help prints the commands as the command line takes them, not the table text', async () => {
+    const dir = join(await mkdtemp(join(tmpdir(), 'bah-chat-help-')), 'project')
+    try {
+      const d = await design()
+      d.commands.cli_help = 'invocation'
+      await writeProject(await generate(d), dir)
+      await writeFile(join(dir, 'src/chat-hooks.ts'), await readFile(join(FIXTURE, 'chat-hooks.filled.txt'), 'utf8'))
+      await linkWorkspaceLibraries(dir)
+      expect(await tsc(dir, ['-p', 'tsconfig.build.json'])).toEqual({ code: 0, out: '' })
+      const home = join(dirname(dir), 'home')
+      const help = await node(dir, join(dir, 'dist/main.js'), ['help'], { HOME: home, XDG_CONFIG_HOME: join(home, 'c'), XDG_DATA_HOME: join(home, 'd') })
+      expect(help.code).toBe(0)
+      expect(help.out).toContain('--message')
+      expect(help.out).not.toContain('/ask <message>')
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(problem)('a turn with a classifier but no classify stage generates no unused classifier code: the project typechecks and passes its tests', async () => {
+    const dir = join(await mkdtemp(join(tmpdir(), 'bah-chat-noclassify-')), 'project')
+    try {
+      const d = await design()
+      delete d.cases
+      d.turn.triage = { classifier: { system: 'Judge how urgent the message is.', intents: ['a', 'b'] }, stages: [{ id: 'tool_loop', use: 'loop:chat' }] }
+      await writeProject(await generateProject(d), dir)
+      await writeFile(join(dir, 'src/chat-hooks.ts'), await readFile(join(FIXTURE, 'chat-hooks.filled.txt'), 'utf8'))
+      await linkWorkspaceLibraries(dir)
+      expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
+      const ran = await vitest(dir)
+      expect(ran.code, ran.out).toBe(0)
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(problem)('a held file move (decision "rename") is staged by a tool, moves the file only after a yes, and its project typechecks and passes its tests', async () => {
+    const dir = join(await mkdtemp(join(tmpdir(), 'bah-chat-rename-')), 'project')
+    const make = async (): Promise<Design> => {
+      const d = await design()
+      delete d.cases
+      d.decisions.archiveNote = { part: 'parts.approval_kinds', operation: 'rename', needs: 'approval', file_property: 'name', to_folder: 'archive', result: { line: 'Moved {from} to {to}.' } }
+      d.tools.archive_note = { description: 'Move a note into archive/. Waits for a yes.', effect: 'outward', harness_class: 'write', stage: { decision: 'archiveNote' }, input: { type: 'object', properties: { name: { type: 'string', description: 'The note file.' } }, required: ['name'], additionalProperties: false } }
+      d.loops.chat.tools.push('archive_note')
+      return d
+    }
+    try {
+      const d = await make()
+      const files = await generateProject(d)
+      expect(text(files, 'src/chat-approvals.ts')).toContain("rename: trustedByConversation({")
+      expect(text(files, 'src/chat-approvals.ts')).toContain("RENAME_RESULT = 'Moved {from} to {to}.'")
+      const bad1 = await make()
+      bad1.tools.archive_note.input.required = []
+      expect(refusal(bad1)).toContain('"name" must be required')
+      const bad2 = await make()
+      bad2.decisions.archiveNote.to_folder = '../out'
+      expect(refusal(bad2)).toContain('decisions.archiveNote.to_folder: must be a folder inside the workspace')
+      const bad3 = await make()
+      bad3.tools.archive_note.harness_class = 'read'
+      expect(refusal(bad3)).toContain('so it is a "write" tool')
+      const exported = validateDesign(d, loadCatalogue(), { exportTo: ['langgraph'] } as never)
+      expect(JSON.stringify(exported)).toContain('exports do not carry a rename decision')
+      await writeProject(files, dir)
+      await writeFile(join(dir, 'src/chat-hooks.ts'), await readFile(join(FIXTURE, 'chat-hooks.filled.txt'), 'utf8'))
+      await linkWorkspaceLibraries(dir)
+      expect(await tsc(dir, ['--noEmit'])).toEqual({ code: 0, out: '' })
+      const ran = await vitest(dir)
+      expect(ran.code, ran.out).toBe(0)
+      expect(ran.out).toContain('chat-approvals.test.ts')
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(problem)('chat_app carries the reply check with one correction, and a stage the app writes that asks a judge', async () => {
+    const dir = join(await mkdtemp(join(tmpdir(), 'bah-chat-guard-')), 'project')
+    try {
+      const d = await design()
+      delete d.cases
+      d.turn.chat.audit = { audit_prompt: 'Decide whether the reply claims work that was not recorded.', responds_prompt: 'Decide whether the reply answers the message.' }
+      d.turn.chat.guard = { retry: { max: 1, again: ['claimsUnrecordedWork'] }, usage: true }
+      d.turn.chat.stages.splice(2, 0, { id: 'urgency', use: 'app:urgency' })
+      d.turn.chat.stages.push({ id: 'audit', use: 'audit' })
+      d.judges = { urgency: { system: 'You judge whether a note is urgent. Answer as JSON.', marker: 'You judge whether a note is urgent', input: 'text', answer: { urgent: { type: 'boolean', help: 'True when it needs action today.' } }, verdict: {}, fail_safe: { mode: 'open', verdict: { urgent: false } }, used_by: [{ turn: 'chat', stage: 'urgency' }] } }
+      const files = await generateProject(d)
+      const chat = text(files, 'src/chat.ts')
+      expect(chat).toContain('const turn = createChatTurn()')
+      expect(chat).toContain('actions: await applied()')
+      expect(chat).toContain('recordApplied(answer.text)')
+      expect(chat).toContain('stages: deps.hooks.stages')
+      expect(text(files, 'src/chat-hooks.ts')).toContain('urgency: async () => proceedTurn()')
+      await writeProject(files, dir)
+      await linkWorkspaceLibraries(dir)
+      const hooks = await readFile(join(FIXTURE, 'chat-hooks.filled.txt'), 'utf8')
+      await writeFile(join(dir, 'src/chat-hooks.ts'), hooks.replace('  return {\n    tools:', '  return {\n    stages: { urgency: async () => proceedTurn() },\n    tools:').replace('  settings: SettingsStore\n}', '  settings: SettingsStore\n  model: () => Promise<unknown>\n}').replace(/^/, "import { proceedTurn } from '@buildaharness/runtime'\n"))
+      const typed = await tsc(dir, ['--noEmit'])
+      expect(typed, typed.out).toEqual({ code: 0, out: '' })
+      const ran = await vitest(dir)
+      expect(ran.code, ran.out).toBe(0)
+    } finally {
+      await rm(dirname(dir), { recursive: true, force: true })
+    }
   })
 
   it('exports refuse chat_app', async () => {

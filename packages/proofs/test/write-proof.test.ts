@@ -37,7 +37,7 @@
 // | source passages in sources/<id>.txt, read back, refused when missing (`passages`)  | byte equal; same reason                                       |
 // | an edit drops claims whose sentence went (not confirmed) with their links, moves the rest, drops proposed section links of a changed section (`follow`) | byte equal |
 // | claims, sources, links, ideas, brief, style (and sections, comments, corrections, suggestions): validated when read, a damaged field refuses the text (`texts.schema`, `parts.record_fields`) | equal: wrong type, missing field, bad enum, number limit, extra field, nested and listed records, a fixed word; same words, same stored bytes |
-// |   not matched: the wrapper of a refusal by the store ("Article a could not be read" / "The article a could not be read"; not changed, designs without schema keep their bytes), a field the schema strips is dropped on both sides, but a record kind with `unknown: reject` has no Aielia twin (Aielia uses strip everywhere); zod messages are English only | none found in the table |
+// |   not matched: the wrapper of a refusal by the store (CLOSED in wave 14: `texts.unreadable` words it as Aielia does; a design without it keeps its bytes), a field the schema strips is dropped on both sides, but a record kind with `unknown: reject` has no Aielia twin (Aielia uses strip everywhere); zod messages are English only | none found in the table |
 // | history rows: the `change` summary (lines, sections, claims, sources); readiness counts of claims | equal (rows) / equal to computeReadiness |
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -1058,10 +1058,9 @@ describe.skipIf(problem)('a damaged record is refused when a text is read, with 
       outcomes.push(await s.setCommentState('a-1a2b3c4d', 'wc1@a-1a2b3c4d', 'open'))
       expect(await memory.get('writer:article:a-1a2b3c4d')).toEqual(folder)
     }
-    // the store's own wrapper words differ ("Article a could not be read" / "The article a could not be read", the generated one is older than this proof
-    // and unchanged here); what follows the colon is the reason of the stored format, and it is equal
-    const after = (o: unknown): string => ((o as { reason: string }).reason.split(': ').slice(1).join(': '))
-    expect(after(outcomes[1])).toBe(after(outcomes[0]))
+    // the words of the refusal are the design's (`texts.unreadable`: "Article {id} could not be read: {reason}"), and the reason of the stored format is equal
+    expect(outcomes[1]).toEqual(outcomes[0])
+    expect((outcomes[0] as { reason: string }).reason).toMatch(/^Article a-1a2b3c4d could not be read: /)
     expect(JSON.stringify(outcomes[0])).toContain("damaged at sources.0.trust: Invalid enum value. Expected 'normal' | 'lower', received 'maybe'.")
   })
 })

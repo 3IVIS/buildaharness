@@ -103,4 +103,24 @@ export const toolParts = [
     limits: 'Reads one variable. Settings that a person can change, with sources and cautions, are the features part.',
     docs: note('Environment flags'),
   }),
+  part({
+    id: 'parts.harness_proposer',
+    description: 'The tool executor a one-loop harness run drives: once per main-loop iteration it runs one step of the tool loop and answers the harness with continue, complete (the answer) or failed (the iteration budget, kind exhausted); a pause for approval is a thrown error the app builds, which the harness rethrows unexamined, so it is never taken for a tool failure. The flat proposer holds the per-attempt iteration budget (reset per plan step), the one answer decomposed subtasks share, step instructions sent once per task, supervisor findings and mid-turn notes put in front of the model, the fold of the harness\'s control state into the turn\'s (the more restrictive wins), and one re-answer after a source-weighing note. The batch proposer runs probe, calibrate, confirm, resolve and synthesize, one phase per iteration. Also the traced tool policy: the policy and one trace event per decision.',
+    kind: 'code',
+    role: 'step',
+    implementation: { import: RUNTIME, exports: ['createFlatProposer', 'createBatchProposer', 'tracedToolPolicy'], types: ['FlatProposerPorts', 'BatchProposerPorts', 'ProposerStep', 'ProposerControlPlane', 'ProposerNotes', 'NoteKind', 'ToolPolicyDecision'] },
+    operations: [
+      { export: 'createFlatProposer', description: 'The proposer of one turn from its ports: the tool step, the fallback reply, the wording of each note, source weighing, and how a pause is stored and thrown.', input: obj({}), code: [code('ports', 'Everything as one object.', 'FlatProposerPorts')] },
+      { export: 'createBatchProposer', description: 'The batch proposer: the proposer, the sources found and the budget trace.', input: obj({}), code: [code('ports', 'The sub-loops, the reply, and how a confirmation is stored and thrown.', 'BatchProposerPorts')] },
+      { export: 'tracedToolPolicy', description: 'The app\'s policy with one trace event per decision.', input: obj({}), code: [code('evaluate', 'The policy.'), optional('trace', 'The app\'s event channel.'), code('event', 'The event for a decision.')] },
+    ],
+    ports: [
+      port('ports', 'FlatProposerPorts', 'The tool step, wording of the notes, source weighing and the pause error: all the app\'s.'),
+    ],
+    modelCalls: '0',
+    effects: effects('none'),
+    failure: reports('A pause is thrown as the error the app builds; an exhausted iteration budget is a failed result of kind exhausted.', ['continue', 'complete', 'failed'], ['Error']),
+    limits: 'It adds no model call: the step, the notes and the weighing are the app\'s. What a tool is and how a call is gated or staged stays in the tool loop\'s ports. Exports to a framework do not carry it (support is missing).',
+    docs: note('Harness proposer'),
+  }),
 ]

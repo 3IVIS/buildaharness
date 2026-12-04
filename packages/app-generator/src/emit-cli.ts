@@ -184,7 +184,7 @@ export function cliFile(m: Model, actions: ActionCode[], header: string): string
     code.push('const say = (text: string): void => void out.write(`${stripTerminalControls(text)}\\n`)')
     code.push('const parsed = parseCommandLine(o.argv, ARGS)')
     code.push("if (parsed.kind === 'help') return say(commandLineHelp(ARGS)), 0", "if (parsed.kind === 'version') return say(ARGS.version), 0", "if (parsed.kind === 'error') return say(`${parsed.message}\\nTry --help.`), 2", 'if (!parsed.command) return say(commandLineHelp(ARGS)), 2', '')
-    if (d.chat_app && d.commands) code.push("if (parsed.command === 'help') return helpLines('cli').forEach(say), 0", '')
+    if (d.chat_app && d.commands) code.push(d.commands.cli_help === 'invocation' ? "if (parsed.command === 'help') return say(commandLineHelp(ARGS)), 0" : "if (parsed.command === 'help') return helpLines('cli').forEach(say), 0", '')
     code.push('const env = o.env ?? process.env', 'const store = jsonConfigStore<Config>(o.platform.configFile, { warn: say })')
     code.push("const fromEnv = settings.fromEnv(env, 'cli')", 'fromEnv.warnings.forEach(say)', 'const { config, overridden } = settings.resolve(await store.load(), fromEnv.values)', '')
     code.push("if (parsed.command === 'config') return configCommand(say, parsed.words, config, overridden, store)")

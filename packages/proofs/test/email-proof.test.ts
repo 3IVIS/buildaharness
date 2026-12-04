@@ -38,6 +38,7 @@
 // | send with the switch on                                        | SAME (the message in Sent has the same recipients, subject and text)                                 |
 // | feature organise-without-asking                                | SAME default (off); on: one message at once, logged, restorable; bulk asks (D8 closed in wave 9: R3)  |
 // | spend cap optional                                             | SAME since wave 8 (D9 closed: `model.cap: optional`, no default, no cap until the owner sets one)     |
+// | junk judgement (model layer of `classifyJunk`)                 | SAME since wave 14 (D13): same instructions byte for byte, same verdict and reason per thread, same record fields, hand correction kept |
 //
 // Differences, by kind (design gap = the design language cannot say it; generator = a fault or choice in the generator; intended = both are right):
 // D1 generator: CLOSED (wave 8): the design says `own_untrusted_notice: true` on the judgement when its `system` text already carries the
@@ -69,6 +70,10 @@
 //    cannot be told from the change alone).
 // D10 design: CLOSED (wave 8): `restore.of` may be a list; one restore covers organise and junk_move, as Aielia's one undo does.
 //
+// D13 design: CLOSED for the model layer (wave 14): `judgements.junk` (list key `junk`, entry `{threadId, verdict, reason}`, record fields basis / userOverridden / judgedAt,
+//    `pin`). NOT generated, and listed as Aielia's own: the learned exact signals and sender profiles (no model), the guards that lower a spam call (a thread that needs a
+//    reply, a correspondent), the owner's examples in the request, one question per sender (the newest thread asks for all of that sender's threads), and the request layout
+//    (`Thread "id":` with every shown message and a rule between them, 3 messages of 1200 characters; generated: the shared thread layout).
 // Runtime options R1 to R4 (all built in wave 9; the generator passes them, runtime/src/mail/mail-decisions.test.ts covers them alone):
 // R1 `mailThreadSource(source, { exceptKinds })`  R2 `createMailDecisions(..., { immediateRestore })`  R3 `{ applyWithoutAsking }`  R4 `MailDecisions.changes()`.
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -451,6 +456,87 @@ describe('triage and catch-up on the same mailbox and answers', () => {
     expect(x.hwCalls.flatMap((c) => c.ids)).toContain(x.s.archived)
     expect(x.genCalls().flatMap((c) => c.ids)).toContain(x.s.archived)
     expect(x.genCalls().map((c) => c.ids)).toEqual(x.hwCalls.map((c) => c.ids))
+  })
+})
+
+// ---------- the junk judgement: the model layer of Aielia's junk classification (wave 14) ----------
+// Aielia's `classifyJunk` has three layers: learned exact signals, the model, and guards that only lower a spam call (the reply guard, the
+// correspondents). The design says the middle one: `judgements.junk` (the same instructions, the same answer shape `{"junk":[{threadId,
+// verdict, reason}]}`, the same record fields, a pinned hand correction). The layers around it, the examples, the per-sender grouping and the
+// request layout (Aielia: `Thread "id":` then every shown message with `---`; generated: the shared thread layout) are Aielia's own and are
+// listed below as differences.
+
+const junkReply = (user: string, ids: string[]): string =>
+  JSON.stringify({ junk: ids.map((id) => { const n = [...id].reduce((a, c) => a + c.charCodeAt(0), 0); return { threadId: id, verdict: (['likely_spam', 'not_spam', 'unsure'] as const)[n % 3], reason: `reason ${n}` } }) })
+
+describe('the junk judgement', () => {
+  const asked = (user: string): string[] => idsOf(user)
+
+  it.skipIf(problem)('asks with Aielia\'s instructions and keeps the same verdicts, reasons and fields, and a verdict set by hand survives a second run', async () => {
+    const { classifyJunk, InMemoryJunkStore, JUNK_SYSTEM_PROMPT } = await import('@buildaharness/runtime/mail')
+    const x = sides()
+    // the threads of Aielia's side: one thread per sender, so its per-sender grouping asks about every thread
+    const seen = new Set<string>()
+    const inboxThreads = x.s.mailbox.threads.filter((t) => t.folderIds.length === 1 && t.folderIds[0] === 'fld-inbox')
+    const items = inboxThreads
+      .map((thread) => ({ thread, messages: x.s.mailbox.messages.filter((m) => m.threadId === thread.id) }))
+      .filter((i) => {
+        const from = i.messages[0]!.from.address.toLowerCase()
+        if (seen.has(from)) return false
+        seen.add(from)
+        return true
+      })
+    const ids = items.map((i) => i.thread.id)
+    const hwCalls: { system: string; user: string }[] = []
+    const store = new InMemoryJunkStore()
+    const NOW_ISO = '2026-11-20T10:00:00.000Z'
+    await classifyJunk(items as never, {
+      account: x.hw.provider.account,
+      folders: (await x.hw.provider.listFolders()) as never,
+      signals: { junkSenders: [], junkDomains: [], correspondents: [] },
+      model: async (system, user) => {
+        hwCalls.push({ system, user })
+        return junkReply(user, asked(user))
+      },
+      store,
+      now: () => NOW_ISO,
+    })
+    // the generated side
+    const junkClient = scriptedModel((call) => ({ json: JSON.parse(junkReply(call.user, asked(call.user))) }))
+    const provider = new FakeEmailProvider(structuredClone(x.s.mailbox))
+    const { config } = gen.settings.resolve({ mayReadMail: true, sendMail: false })
+    const app = gen.createApp(config, { fs: fakeFs(), dataDir: '/data', settings: createMemorySettingsStore(), client: junkClient, mailbox: { provider: () => provider } })
+    const done = await app.session.start('judge-junk', {}).done
+    expect(done.status).toBe('done')
+    // the same instructions, byte for byte, in every request
+    expect(hwCalls.length).toBeGreaterThan(0)
+    expect(junkClient.calls.length).toBeGreaterThan(0)
+    for (const c of [...hwCalls, ...junkClient.calls]) expect(c.system).toBe(JUNK_SYSTEM_PROMPT)
+    // the same verdict and reason for every thread both sides were asked about
+    const hwRecords = Object.fromEntries(store.all().map((v) => [v.threadId, v]))
+    const askedByGen = new Set(junkClient.calls.flatMap((c) => idsOf(c.user)))
+    const compared = ids.filter((id) => askedByGen.has(id))
+    expect(compared.length).toBeGreaterThan(0)
+    const genRecords: Record<string, any> = {}
+    for (const id of compared) genRecords[id] = (await app.junkStore.get(id))?.record
+    for (const id of compared) {
+      expect(genRecords[id], id).toBeDefined()
+      expect({ verdict: genRecords[id].verdict, reason: genRecords[id].reason }).toEqual({ verdict: hwRecords[id]!.verdict, reason: hwRecords[id]!.reason })
+      expect(genRecords[id]).toMatchObject({ threadId: id, basis: 'model', userOverridden: false })
+      expect(typeof genRecords[id].judgedAt).toBe('string')
+    }
+    // a verdict set by hand is not touched by a second run on either side
+    const one = compared[0]!
+    const { overrideJunk } = await import('@buildaharness/runtime/mail')
+    await overrideJunk(store, one, 'not_spam', () => NOW_ISO)
+    const heldBefore = await app.junkStore.get(one)
+    await app.junkStore.put(one, { ...genRecords[one], verdict: 'not_spam', userOverridden: true, reason: 'Set by the user.' }, heldBefore.basis)
+    await classifyJunk(items as never, { account: x.hw.provider.account, folders: (await x.hw.provider.listFolders()) as never, signals: { junkSenders: [], junkDomains: [], correspondents: [] }, model: async (_s, u) => junkReply(u, asked(u)), store, now: () => NOW_ISO })
+    await app.session.start('judge-junk', { again: true }).done
+    expect(await store.get(one)).toMatchObject({ verdict: 'not_spam', userOverridden: true })
+    expect((await app.junkStore.get(one))?.record).toMatchObject({ verdict: 'not_spam', userOverridden: true, reason: 'Set by the user.' })
+    // pinned difference: the request layout is not Aielia's (it shows each thread as `Thread "id":` and every shown message with a rule between them)
+    expect(hwCalls[0]!.user).toMatch(/^Thread "/)
   })
 })
 

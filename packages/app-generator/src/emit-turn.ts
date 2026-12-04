@@ -101,7 +101,8 @@ function turnCode(code: Lines, name: string, turn: DesignTurn, memory?: AppDesig
     }, '],')
   }, '}')
   code.blank()
-  if (turn.classifier) {
+  // A classifier no stage runs has no use for its schema, judgements or state: they would only be unused code.
+  if (turn.classifier && has('classify')) {
     const keyProp = (turn.classifier.fact_keys ? ' key: { type: \'string\' },' : '') + (turn.classifier.fact_evidence ? ' evidence: { type: \'string\' }, redactedText: { type: \'string\' },' : '')
     const factsSchema = turn.classifier.facts ? ", statesDurableFacts: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, durable: { type: 'boolean' }, confidence: { type: 'string', enum: ['high', 'medium', 'low'] }, category: { type: 'string' }," + keyProp + " containsSecret: { type: 'boolean' }, looksLikeInstruction: { type: 'boolean' } }, required: ['text', 'durable', 'confidence'] } }" : ''
     classifierDeclarations(code, C, N, turn, has)
@@ -249,7 +250,7 @@ export function turnFile(d: Pick<AppDesign, 'turn' | 'features' | 'loops'> & Par
     type(RT, 'ChatMessage'), type(RT, 'GoalGraphView'), type(RT, 'ILLMClient'), type(RT, 'IntentRiskLevel'), type(RT, 'ReplyAudit'), type(RT, 'TokenUsage'), type(RT, 'TurnDesign'), type(RT, 'TurnRun'), type(RT, 'TurnStageHandlers'), type(RT, 'TurnStageOutcome'),
     value(RT, 'evaluateMessageGate'), value(RT, 'canRememberApproval'), value(RT, 'scopeOfMessage'), value(RT, 'checkAmbiguity'), value(RT, 'buildIntentPromptFromNotes'), value(RT, 'readJudgements'), value(RT, 'judgementSchema'), value(RT, 'failSafeJudgements'), value(RT, 'intentContextCounts'),
     value(RT, 'applyConstraintJudgements'), value(RT, 'listBlock'), value(RT, 'flagBlock'), value(RT, 'composeSystemText'), value(RT, 'describeSourcesRead'), value(RT, 'RECALL_POINTER_LINE'), value(RT, 'admitTurn'), value(RT, 'createTurnGuard'), value(RT, 'createRetryBudget'), value(RT, 'mayRetry'),
-    value(RT, 'attemptCorrection'), value(RT, 'auditRetryNudge'), value(RT, 'createUsageAccumulator'), value(RT, 'addUsage'), value(RT, 'proposeTurnNextSteps'), value(RT, 'compactTranscript'), value(RT, 'compactTranscriptSemantic'), value(RT, 'messagesAboutToBeCompacted'), value(RT, 'createSemanticSummarizer'), type(RT, 'CompactionLimits'),
+    value(RT, 'attemptCorrection'), value(RT, 'auditRetryNudge'), value(RT, 'createUsageAccumulator'), value(RT, 'createActionRecordFormat'), value(RT, 'addUsage'), value(RT, 'proposeTurnNextSteps'), value(RT, 'compactTranscript'), value(RT, 'compactTranscriptSemantic'), value(RT, 'messagesAboutToBeCompacted'), value(RT, 'createSemanticSummarizer'), type(RT, 'CompactionLimits'),
     type(RT, 'IntentContextNote'), type(RT, 'IntentContextState'), type(RT, 'JudgementSpec'), type(RT, 'TurnAdmission'), type(RT, 'TurnGuard'), type(RT, 'ApprovalMemory'), type(RT, 'NextStepContext'), type(RT, 'NextStepSuggestion'),
     type('./harness.js', 'Harness'), type('./memory.js', 'Memory'), type('./plans.js', 'Plans'), type('./goals.js', 'Goals'), type('./goals.js', 'Steering'), type('./goals.js', 'SteeringRun'), type('./features.js', 'SwitchId'),
     value(RT, 'checkReplyGrounding'), value(RT, 'sourceTarget'), type(RT, 'GroundingResult'),
@@ -267,7 +268,9 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
   const ids = turn.stages.map((s) => s.id)
   const first = loops[0]
   const rules: string[] = []
-  if (turn.classifier) rules.push(`{ when: { system: ${str(turn.classifier.system)} }, reply: { json: { intent: ${str(turn.classifier.intents[0]!)}, riskLevel: 'LOW', riskReason: 'fine', requiresApproval: false${judgedAnswer(turn)} } } }`)
+  // The classifier counts only where a `classify` stage runs it.
+  const classified = has('classify') ? turn.classifier : undefined
+  if (classified) rules.push(`{ when: { system: ${str(classified.system)} }, reply: { json: { intent: ${str(classified.intents[0]!)}, riskLevel: 'LOW', riskReason: 'fine', requiresApproval: false${judgedAnswer(turn)} } } }`)
   if (turn.audit) rules.push(`{ when: { system: ${str(turn.audit.audit_prompt)} }, reply: { json: audited } }`, `{ when: { system: ${str(turn.audit.responds_prompt)} }, reply: { json: { respondsToMessage: true } } }`)
   const ports = (over = ''): string =>
     `{ ${[
@@ -321,11 +324,11 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
       }, '})')
       code.blank()
     }
-    if (turn.classifier && first) {
+    if (classified && first) {
       code.block("it('a message the classifier could not read is UNKNOWN risk, which the loop is told', async () => {", () => {
         code.push(
           'risks.length = 0',
-          "const broken = scriptedModel([{ when: { system: " + str(turn.classifier!.system) + ' }, reply: { fail: \'down\' } }' + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
+          "const broken = scriptedModel([{ when: { system: " + str(classified!.system) + ' }, reply: { fail: \'down\' } }' + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
           `const run = await run${N}Turn({ sessionId: 's', message: 'hello'${has('gate') ? ', approved: true' : ''} }, ${ports().replace('llm: model', 'llm: broken')})`,
           "expect(run.result).toMatchObject({ status: 'ok', classification: { riskLevel: 'UNKNOWN', requiresApproval: true } })",
           "expect(risks).toEqual(['UNKNOWN'])",
@@ -337,7 +340,7 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
       code.block("it('a message of unknown or high risk waits for a person at the gate, and goes on once they said yes', async () => {", () => {
         code.push(
           'risks.length = 0',
-          "const broken = scriptedModel([{ when: { system: " + str(turn.classifier!.system) + ' }, reply: { fail: \'down\' } }' + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
+          "const broken = scriptedModel([{ when: { system: " + str(classified!.system) + ' }, reply: { fail: \'down\' } }' + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
           `const held = await run${N}Turn({ sessionId: 's', message: 'hello' }, ${ports().replace('llm: model', 'llm: broken')})`,
           "expect(held.result).toMatchObject({ status: 'needs_approval', classification: { riskLevel: 'UNKNOWN' } })",
           "expect(risks).toEqual([])",
@@ -348,11 +351,11 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
       }, '})')
       code.blank()
     }
-    if (turn.classifier?.facts && has('memory') && first) {
+    if (classified?.facts && has('memory') && first) {
       code.block("it('the facts the classifier found are kept after the block was read, so the model of this turn does not see them yet', async () => {", () => {
         code.push(
           'submitted.length = 0',
-          "const stated = scriptedModel([{ when: { system: " + str(turn.classifier!.system) + " }, reply: { json: { intent: " + str(turn.classifier!.intents[0]!) + ", riskLevel: 'LOW', riskReason: 'fine', requiresApproval: false, statesDurableFacts: [{ text: 'lives in Lisbon', durable: true, confidence: 'high' }, { text: 'bad', durable: true, confidence: 'certain' }]" + judgedAnswer(turn) + " } } }" + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
+          "const stated = scriptedModel([{ when: { system: " + str(classified!.system) + " }, reply: { json: { intent: " + str(classified!.intents[0]!) + ", riskLevel: 'LOW', riskReason: 'fine', requiresApproval: false, statesDurableFacts: [{ text: 'lives in Lisbon', durable: true, confidence: 'high' }, { text: 'bad', durable: true, confidence: 'certain' }]" + judgedAnswer(turn) + " } } }" + (turn.audit ? ', ' + rules.slice(1).join(', ') : '') + '])',
           `const run = await run${N}Turn({ sessionId: 's', message: 'I live in Lisbon' }, ${ports().replace('llm: model', 'llm: stated')})`,
           "expect(run.result.status).toBe('ok')",
           "expect(submitted).toEqual([{ text: 'lives in Lisbon', source: 'model_inferred', durable: true, confidence: 'high' }])",
@@ -393,7 +396,7 @@ function turnTests(code: Lines, name: string, turn: DesignTurn): void {
       }, '})')
     }
     if (hasGuard(turn) || turn.gate || turn.system_blocks || hasJudgements(turn) || turn.audit?.rich_inputs) code.blank()
-    optionTests(code, turn, { N, ports, auditRules: rules.slice(turn.classifier ? 1 : 0), loop: first, hasGate: has('gate'), hasMemoryStage: has('memory') })
+    optionTests(code, classified ? turn : { ...turn, classifier: undefined }, { N, ports, auditRules: rules.slice(classified ? 1 : 0), loop: first, hasGate: has('gate'), hasMemoryStage: has('memory') })
   }, '})')
   code.blank()
   void N

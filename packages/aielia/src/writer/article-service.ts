@@ -15,7 +15,7 @@ import { addIdea, editIdea, removeIdea, setIdeaState, suggestIdeas, type IdeaSug
 import { attachSourceToText, proposeSourceLinks, textUnitAt, type SourceLinkProposal, type TextRange } from './article-source-links.js'
 import { addDrawnLink, proposeDependencies, type DependencyKind, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
+import { resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
 import { addSnapshot, writeRetention, AUTOSAVE_LABEL, compareVersions, isLargeChange, summarizeChange, type ChangeSummary, type VersionComparison } from './article-history.js'
 import { checkIntegrity, computeReadiness, confirmLink, createSnapshot, removeLink, restoreSnapshot, setSectionReview, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
@@ -228,13 +228,9 @@ export class ArticleService {
 
     const { llm, onUsage } = this.opts
     const model = options.model ?? this.checker()
-    const summary = changedSectionIds
-      .map((sid) => {
-        const old = oldById.get(sid)
-        const now = meta.sections.find((s) => s.id === sid)!
-        return `Section "${now.heading}". Before: ${old ? clip(sectionText(before.markdown, old)) : '(new section)'} After: ${clip(sectionText(markdown, now))}`
-      })
-      .join('\n')
+    const summary = editSummary(changedSectionIds, oldById, meta.sections,
+      (old) => clip(sectionText(before.markdown, old)),
+      (now) => clip(sectionText(markdown, now)))
     const resolution = await resolveChange({ meta, markdown, change: { kind: 'text_edited', sectionIds: changedSectionIds, summary }, now: this.now() }, llm, model, onUsage)
     outcome.resolution = resolution
     if (resolution.status === 'resolved') meta = resolution.meta
@@ -258,23 +254,18 @@ export class ArticleService {
   private async extractAndCheck(start: ArticleMeta, markdown: string, outcome: UpdateOutcome, override?: string): Promise<ArticleMeta> {
     const { llm, onUsage } = this.opts
     const model = override ?? this.checker()
-    let meta = start
-    const extraction = await extractClaims({ markdown, sections: meta.sections, claims: meta.claims, now: this.now() }, llm, model, onUsage)
-    outcome.extraction = extraction
-    if (extraction.status === 'extracted') meta = dropLinksToMissingClaims({ ...meta, claims: extraction.claims })
-    for (const claimId of [...extraction.added, ...extraction.matched]) {
-      const claim = meta.claims.find((c) => c.id === claimId)
-      if (!claim || !needsAutoCheck(claim) || (claim.sourceStatus === 'supported' && claim.check)) continue
-      const check = await checkClaimSupport({ meta, markdown, claimId, modelName: this.opts.modelName ?? model ?? 'model', now: this.now() }, llm, model, onUsage)
-      outcome.autoChecks.push({ claimId, status: check.status })
-      meta = check.meta
-    }
-    if (extraction.status === 'extracted') {
-      const consistency = await checkConsistency({ meta, markdown, now: this.now() }, llm, model, onUsage)
-      outcome.consistency = consistency
-      meta = consistency.meta
-    }
-    return meta
+    const done = await extractAndCheckFlow(start, {
+      extract: (meta) => extractClaims({ markdown, sections: meta.sections, claims: meta.claims, now: this.now() }, llm, model, onUsage),
+      applyExtraction: (meta, extraction) => dropLinksToMissingClaims({ ...meta, claims: extraction.claims }),
+      claimOf: (meta, claimId) => meta.claims.find((c) => c.id === claimId),
+      needsCheck: (claim) => needsAutoCheck(claim) && !(claim.sourceStatus === 'supported' && claim.check),
+      check: (meta, claimId) => checkClaimSupport({ meta, markdown, claimId, modelName: this.opts.modelName ?? model ?? 'model', now: this.now() }, llm, model, onUsage),
+      consistency: (meta) => checkConsistency({ meta, markdown, now: this.now() }, llm, model, onUsage),
+    })
+    outcome.extraction = done.extraction
+    outcome.autoChecks.push(...(done.autoChecks as UpdateOutcome['autoChecks']))
+    if (done.consistency) outcome.consistency = done.consistency
+    return done.meta
   }
 
   async addSource(id: string, input: { kind: Source['kind']; address?: string; passage?: string; note?: string; lines?: LineRange }): Promise<string> {
@@ -580,30 +571,23 @@ export class ArticleService {
     return entries
   }
 
-  private async recordSearchResult(id: string, reader: RepoReader, idx: RepoIndex, r: LoopResult, quote: string, model?: string): Promise<VerifyEntry> {
-    const entry = (outcome: VerifyEntry['outcome'], found: string[] = [], reason?: string): VerifyEntry => ({ claimId: r.id, quote, outcome, found, reason })
-    if (r.problem) { await this.setLookup(id, r.id, 'no_results', r.searched); return entry('could_not_check', [], r.problem) }
-    if (r.verdict === 'not_supported' || r.verdict === 'not_about_code') {
-      await this.setLookup(id, r.id, 'no_results', r.searched)
-      return entry('no_source_found', [], r.verdict === 'not_about_code' ? `Not about this repository. ${r.reason}` : r.reason)
-    }
-    const found: string[] = []
-    const added: string[] = []
-    for (const e of r.evidence) {
-      const lines = (idx.text(e.file) ?? '').split('\n')
-      const passage = lines.slice(Math.max(0, e.from - 3), Math.min(lines.length, e.to + 2)).join('\n').slice(0, MAX_SOURCE_CHARS)
-      const address = reader.addressOf?.(e.file) ?? `${reader.name}/${e.file}`
-      const sid = await this.addSource(id, { kind: 'code', address, passage, note: `Found in ${reader.name} for this claim (lines ${e.from}-${e.to}).` })
-      await this.attachProposed(id, r.id, sid, e.file)
-      added.push(sid)
-      found.push(address)
-    }
-    const b = await this.get(id)
-    const fingerprints: Record<string, string> = {}
-    for (const s of b.meta.sources) if (added.includes(s.id) && s.fingerprint) fingerprints[s.id] = s.fingerprint
-    const claims = b.meta.claims.map((c): Claim => (c.id === r.id ? { ...c, sourceStatus: r.verdict as Claim['sourceStatus'], needsRecheck: undefined, check: { ranAt: this.now(), model: this.opts.modelName ?? model ?? 'model', reason: r.reason || 'No reason given.', claimText: c.quote, sourceFingerprints: fingerprints } } : c))
-    await this.store.save(id, { ...b, meta: { ...b.meta, claims } })
-    return entry(r.verdict as VerifyEntry['outcome'], found, r.reason)
+  private recordSearchResult(id: string, reader: RepoReader, idx: RepoIndex, r: LoopResult, quote: string, model?: string): Promise<VerifyEntry> {
+    return recordRepoSearchResult(r, quote, {
+      fileText: (file) => idx.text(file),
+      addressOf: (file) => reader.addressOf?.(file) ?? `${reader.name}/${file}`,
+      repoName: reader.name,
+      maxPassageChars: MAX_SOURCE_CHARS,
+      setLookup: (claimId, outcome, tried) => this.setLookup(id, claimId, outcome, tried),
+      addCodeSource: (input) => this.addSource(id, { kind: 'code', ...input }),
+      attachProposed: (claimId, sid, file) => this.attachProposed(id, claimId, sid, file),
+      settle: async (claimId, verdict, reason, added) => {
+        const b = await this.get(id)
+        const fingerprints: Record<string, string> = {}
+        for (const s of b.meta.sources) if (added.includes(s.id) && s.fingerprint) fingerprints[s.id] = s.fingerprint
+        const claims = b.meta.claims.map((c): Claim => (c.id === claimId ? { ...c, sourceStatus: verdict as Claim['sourceStatus'], needsRecheck: undefined, check: { ranAt: this.now(), model: this.opts.modelName ?? model ?? 'model', reason: reason || 'No reason given.', claimText: c.quote, sourceFingerprints: fingerprints } } : c))
+        await this.store.save(id, { ...b, meta: { ...b.meta, claims } })
+      },
+    }) as Promise<VerifyEntry>
   }
 
   private verifyOne(id: string, claimId: string, pages: number, model?: string, repoOnly = false): Promise<VerifyEntry> {
@@ -1138,22 +1122,22 @@ export class ArticleService {
     const fix = async (instruction: string, refs: { commentIds?: string[]; sectionIds?: string[] }, none: string): Promise<ResolveReport> => {
       const r = await this.suggest(id, instruction, model, refs)
       if (r.status === 'failed') return { category, done: 0, note: 'The suggestions could not be made. Nothing was changed.' }
-      return { category, done: r.added.length, note: r.added.length === 0 ? none : `${r.added.length} suggested change${r.added.length === 1 ? '' : 's'} added${model ? ` (${model})` : ''}. Accept them under Suggested changes.` }
+      return suggestionReport(category, r.added.length, none, model)
     }
     switch (category) {
       case 'suggestions': {
         const r = await this.acceptAllSuggestions(id)
-        return { category, done: r.accepted, note: `${r.accepted} accepted${r.skipped > 0 ? `, ${r.skipped} no longer fit` : ''}. The text as it was is saved in History.` }
+        return acceptedReport(category, r.accepted, r.skipped)
       }
       case 'stale': {
         const n = meta.suggestions.filter((x) => x.state === 'stale').length
         await this.store.save(id, { ...b, meta: { ...meta, suggestions: meta.suggestions.map((x) => (x.state === 'stale' ? { ...x, state: 'rejected' as const } : x)) } })
-        return { category, done: n, note: `${n} dismissed.` }
+        return countReport(category, n, 'dismissed')
       }
       case 'links': {
         const n = meta.links.filter((l) => l.origin === 'proposed').length
         await this.store.save(id, { ...b, meta: { ...meta, links: meta.links.map((l) => (l.origin === 'proposed' ? { ...l, origin: 'confirmed' as const } : l)) } })
-        return { category, done: n, note: `${n} confirmed.` }
+        return countReport(category, n, 'confirmed')
       }
       case 'checkable': {
         const todo = checkableClaims(meta).slice(0, 25)
@@ -1166,7 +1150,7 @@ export class ArticleService {
           if (r.status === 'checked') { next = r.meta; checked++ }
         }
         if (next !== meta) await this.store.save(id, { ...b, meta: next })
-        return { category, done: checked, note: `${checked} of ${todo.length} checked${used ? ` (${used})` : ''}.` }
+        return checkedReport(category, checked, todo.length, used)
       }
       case 'comments': {
         const open = meta.comments.filter((c) => c.state === 'open' && c.conflictsWith.length === 0)
@@ -1191,17 +1175,7 @@ export class ArticleService {
 
   /** Every category in a sensible order, one action each. It prepares suggestions but does not apply them; `accept` also applies them at the end. */
   async resolveAll(id: string, options: { model?: string; categories?: IssueCategory[]; accept?: boolean; onProgress?: (done: number, total: number, category: IssueCategory) => void; shouldStop?: () => boolean } = {}): Promise<ResolveReport[]> {
-    const order: IssueCategory[] = ['links', 'checkable', 'comments', 'unsupported', 'sections', 'stale']
-    const wanted = order.filter((c) => (options.categories ?? order).includes(c))
-    const reports: ResolveReport[] = []
-    // A stop is honoured between categories: the ones already worked on keep what they did.
-    for (const category of wanted) {
-      if (options.shouldStop?.()) return reports
-      options.onProgress?.(reports.length, wanted.length, category)
-      reports.push(await this.resolveCategory(id, category, { model: options.model }))
-    }
-    if (options.accept) reports.push(await this.resolveCategory(id, 'suggestions', { model: options.model }))
-    return reports
+    return resolveAllFlow<IssueCategory, ResolveReport>(['links', 'checkable', 'comments', 'unsupported', 'sections', 'stale'], 'suggestions', options, (category) => this.resolveCategory(id, category, { model: options.model }))
   }
 
   /** The writer changes the replacement text of a waiting suggestion before accepting it. */

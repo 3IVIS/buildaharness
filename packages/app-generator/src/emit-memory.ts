@@ -260,6 +260,8 @@ function writersCode(code: Lines, m: NonNullable<AppDesign['memory']>): void {
   code.push('/** The writers of the design: each is off until its switch is on, and each fails open. */')
   code.block('export function createMemoryWriters(memory: Memory, ports: MemoryWriterPorts) {', () => {
     code.push('const layers = (): { digest: boolean; reviewer: boolean } => memoryLayers(ports.features)')
+    const total = m.digest?.usage_total === true
+    if (total) code.push('/** What the digest and flush calls cost so far. */', 'let spent = { inputTokens: 0, outputTokens: 0, costUsd: 0 }', 'const tally = (onUsage?: (usage: TokenUsage) => void) => (usage: TokenUsage): void => {', '  spent = { inputTokens: spent.inputTokens + usage.inputTokens, outputTokens: spent.outputTokens + usage.outputTokens, costUsd: spent.costUsd + (usage.costUsd ?? 0) }', '  onUsage?.(usage)', '}')
     if (digest) code.push('const digestDeps = { shorten: shortenMiddle, store: { ...(ports.retentionDays ? { retentionDays: ports.retentionDays } : {}) } }')
     if (staging) {
       code.push(
@@ -281,7 +283,7 @@ function writersCode(code: Lines, m: NonNullable<AppDesign['memory']>): void {
             "if (!transcript.some((x) => x.role === 'user')) return null",
             'if ((await ports.isOff?.()) === true) return null',
             'try {',
-            '  const written = await writeDigest(ports.adapter, ports.llm, { sessionId, messages: transcript, extractFacts: false }, ports.model?.(), onUsage, digestDeps)',
+            '  const written = await writeDigest(ports.adapter, ports.llm, { sessionId, messages: transcript, extractFacts: false }, ports.model?.(), ' + (m.digest?.usage_total ? 'tally(onUsage)' : 'onUsage') + ', digestDeps)',
             '  return written?.digest ?? null',
             '} catch {',
             '  return null',
@@ -290,6 +292,7 @@ function writersCode(code: Lines, m: NonNullable<AppDesign['memory']>): void {
         }, '},')
         code.push('/** Ends the conversation\'s digest identity, so the next conversation under the same session id gets a digest of its own. Call after `writeSessionDigest`. */', 'endConversation: (sessionId: string): Promise<void> => endConversation(ports.adapter, sessionId),')
       }
+      if (total) code.push('/** What the digest and flush calls cost since these writers were made. */', 'digestUsage: (): { inputTokens: number; outputTokens: number; costUsd: number } => ({ ...spent }),')
       if (flush) {
         code.push('/** With the messages a fold is about to drop: one call extracts candidate facts and a digest delta. The facts are judged with the gate forced on and wait for a person (never kept at once); returns how many were queued. Fails open. */')
         code.block('async flushBeforeCompaction(sessionId: string, older: ChatMessage[], onUsage?: (usage: TokenUsage) => void): Promise<number> {', () => {
@@ -300,7 +303,7 @@ function writersCode(code: Lines, m: NonNullable<AppDesign['memory']>): void {
             "if (!messages.some((x) => x.role === 'user')) return 0",
             'if ((await ports.isOff?.()) === true) return 0',
             'try {',
-            '  const written = await writeDigest(ports.adapter, ports.llm, { sessionId, messages, extractFacts: true }, ports.model?.(), onUsage, digestDeps)',
+            '  const written = await writeDigest(ports.adapter, ports.llm, { sessionId, messages, extractFacts: true }, ports.model?.(), ' + (m.digest?.usage_total ? 'tally(onUsage)' : 'onUsage') + ', digestDeps)',
             '  if (!written || written.facts.length === 0) return 0',
             '  const seen = new Set([...(await memory.pending()), ...(await memory.allDurable()), ...(await memory.rejected())].map((f) => f.text.trim().toLowerCase()))',
             '  let queued = 0',

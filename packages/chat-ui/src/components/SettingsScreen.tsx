@@ -16,7 +16,7 @@ import {
   type MemorySummary,
   type DoctorCheck,
 } from '@buildaharness/aielia'
-import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, settingsPatch, withLayerChoice, layerIsOn, layerGroupState, usageTableView, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
+import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, prepareSettingsSave, withLayerChoice, layerIsOn, layerGroupState, usageTableView, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 
 const LAYER_GROUPS: readonly [LayerGroup, string][] = [
@@ -181,21 +181,25 @@ export function SettingsScreen({
 
     // Only the keys that actually changed — pinned fields render disabled inputs above, so
     // form[key] never diverges from config[key] for those; this patch can never touch them.
-    const patch: Partial<AssistantConfig> = settingsPatch(form, config, CONFIG_KEYS)
-
-    // Validate what the user changed, not what the build shipped with. The hosted /chat build turns web
-    // search on by default but has no Brave key, so validating the untouched web fields blocked every
-    // unrelated save (e.g. picking a model) with an error that sat far below the Save button. The web
-    // rule still applies the moment the edit touches web search or the Brave key.
-    const touchesWeb = 'enableWeb' in patch || 'braveApiKey' in patch
-    try {
-      validateConfig(patch, touchesWeb ? config : { ...config, enableWeb: false })
-    } catch (err) {
-      setError(err instanceof ConfigValidationError ? err.message : 'Invalid settings.')
+    const prepared = prepareSettingsSave<AssistantConfig>(form, config, CONFIG_KEYS, ['enableWeb', 'braveApiKey'], (patch, touchesWeb) => {
+      // Validate what the user changed, not what the build shipped with. The hosted /chat build turns web
+      // search on by default but has no Brave key, so validating the untouched web fields blocked every
+      // unrelated save (e.g. picking a model) with an error that sat far below the Save button. The web
+      // rule still applies the moment the edit touches web search or the Brave key.
+      try {
+        validateConfig(patch, touchesWeb ? config : { ...config, enableWeb: false })
+        return null
+      } catch (err) {
+        return err instanceof ConfigValidationError ? err.message : 'Invalid settings.'
+      }
+    }, 'Invalid settings.')
+    if (!prepared.ok) {
+      setError(prepared.error)
       // The form is long and Save sits in the footer: bring the message into view so a failed save is never silent.
       setTimeout(() => errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }), 0)
       return
     }
+    const patch = prepared.patch
 
     setSaving(true)
     try {

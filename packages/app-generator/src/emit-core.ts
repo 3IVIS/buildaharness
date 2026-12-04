@@ -402,7 +402,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       code.blank()
     }
     if (d.chat_app) {
-      code.push(`const chat = createChat(buildOptions(config, chatPlatform(platform, { model: () => getModel(platform.client), hooks: createChatHooks({ config, fs, settings: platform.settings })${m.hasFeatures ? ', features' : ''} })))`)
+      code.push(`const chat = createChat(buildOptions(config, chatPlatform(platform, { model: () => getModel(platform.client), hooks: createChatHooks({ config, fs, settings: platform.settings${d.turn![d.chat_app.turn]!.stages.some((s) => s.use.startsWith('app:')) || Object.keys(d.judges ?? {}).length > 0 ? ', model: () => getModel(platform.client)' : ''} })${m.hasFeatures ? ', features' : ''} })))`)
     }
     code.blank()
     code.block('const session = createAppSession({', () => {

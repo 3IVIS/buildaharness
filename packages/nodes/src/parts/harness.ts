@@ -47,4 +47,32 @@ export const harnessParts = [
     limits: 'Which hooks exist, the flags that switch them, what each hook does and the events are the app\'s: they are passed in. It adds no model call. Exports to a framework do not carry it (support is missing).',
     docs: note('Harness options'),
   }),
+  part({
+    id: 'parts.harness_checks',
+    description: 'The semantic checks of one harness run, by name: a contradiction check, a change reviewer, a failure matcher, a criterion-coverage check, a constraint judge, a task-completion check, competing hypotheses with their judge, a reviewer revision, standing constraints and a token budget. Each check is one port, typed from the harness\'s own options, with one gate; a check whose gate is off is never read and leaves its key present with undefined, a group of keys exists only while its gate holds. Returns the entries by name for the options builder, so the app keeps the order of the keys.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['semanticCheckEntries'], types: ['SemanticChecks', 'SemanticCheckGates', 'SemanticCheckExtras', 'SemanticCheckEntries'] },
+    operations: [
+      { export: 'semanticCheckEntries', description: 'The entries for each semantic check by name, from the checks, the gates and the extras (the hooks and values that ride with a group).', input: obj({}), code: [code('o', 'The options builder of parts.harness_options.'), code('checks', 'One function per named check.', 'SemanticChecks'), code('gates', 'One switch per check; truthy wires it.', 'SemanticCheckGates'), optional('extras', 'The hooks and values that ride with a group.')], returns: 'SemanticCheckEntries' },
+    ],
+    effects: effects('none'),
+    failure: reports('Never throws on its own; a check is called only while its gate holds.', [], []),
+    limits: 'What each check asks the model, the flags and the plan behind the gates and the wording of notes are the app\'s. It adds no model call. Exports to a framework do not carry it (support is missing).',
+    docs: note('Harness checks'),
+  }),
+  part({
+    id: 'parts.plan_pacing',
+    description: 'Paces a durable plan across turns as the harness\'s pause hook: the run stops right after a MEDIUM or HIGH risk step resolves, before the next is picked; once the plan is approved as a whole that pause is off and a task-count ceiling bounds how many resolved tasks one turn chains. A pause with nothing left to run is dropped, so no finished run\'s checkpoint is left for the next turn to resume.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['createPlanPacing'], types: ['PacedTask', 'PlanPacingOptions'] },
+    operations: [
+      { export: 'createPlanPacing', description: 'The pause hook for a plan\'s tasks, with a function that says whether the plan is executing and the ceiling.', input: obj({}), code: [code('opts', '`tasks` ({ id, risk_level, status }), `executing` (read at each check), `ceiling`, optional `node`.', 'PlanPacingOptions')] },
+    ],
+    effects: effects('none'),
+    failure: reports('Never throws.', [], []),
+    limits: 'Which plan is active and how a risk is assigned are the app\'s. No model call. Exports to a framework do not carry it (support is missing).',
+    docs: note('Plan pacing'),
+  }),
 ]

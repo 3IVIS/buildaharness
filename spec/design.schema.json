@@ -627,6 +627,10 @@
                   "type": "boolean",
                   "description": "The generated `createMemoryWriters` writes the conversation's digest at the end of a conversation (`writeSessionDigest`: one bounded call, skipped without a user message or while memory is off, fails open) and ends its identity (`endConversation`)."
                 },
+                "usage_total": {
+                  "type": "boolean",
+                  "description": "The writers keep the total of what their digest and flush calls cost (`digestUsage()`: input and output tokens and cost, added up over every call since the writers were made), as Aielia's memory service does; each call's usage is still handed to `onUsage`. Needs `session_edge`. Refused by exports."
+                },
                 "flush": {
                   "type": "boolean",
                   "description": "The writers also have `flushBeforeCompaction`: with the messages a fold is about to drop, one call extracts candidate facts and a digest delta; the facts are judged with the gate forced on and wait in the pending queue (never kept at once). Needs `session_edge`; the turn calls it when `guard.history.flush` is set."
@@ -875,9 +879,10 @@
                             "strings",
                             "indices",
                             "name",
-                            "tasks"
+                            "tasks",
+                            "records"
                           ],
-                          "description": "flag: true or false. choice: one of `choices`. strings: a short list of texts (`limit`). indices: 1-based numbers into the list named by `of`. name: one of `choices`, or none. tasks: an ordered list of sub-tasks with ids, dependencies and a risk each."
+                          "description": "flag: true or false. choice: one of `choices`. strings: a short list of texts (`limit`). indices: 1-based numbers into the list named by `of`. name: one of `choices`, or none. tasks: an ordered list of sub-tasks with ids, dependencies and a risk each. records: a list of entries with the `fields` given; an entry that does not fit is dropped."
                         },
                         "help": {
                           "type": "string",
@@ -891,6 +896,59 @@
                         "optional": {
                           "type": "boolean",
                           "description": "The field is left out of the classification when it does not apply, instead of being false or empty."
+                        },
+                        "lenient": {
+                          "type": "boolean",
+                          "description": "With `required`: the answer schema lists the field as required, but a missing or unusable value reads as the fallback (an empty list, the flag fallback) instead of discarding the classification."
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "string",
+                                  "boolean",
+                                  "choice"
+                                ]
+                              },
+                              "choices": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "minItems": 1,
+                                "description": "`choice`: the allowed values."
+                              },
+                              "required": {
+                                "type": "boolean",
+                                "description": "Listed as required in the schema of one entry."
+                              },
+                              "strict": {
+                                "type": "boolean",
+                                "description": "The entry is dropped when this field is missing or unusable. A field that is not strict is checked only when present."
+                              },
+                              "nonempty": {
+                                "type": "boolean",
+                                "description": "`string`: the text must not be empty."
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 1,
+                          "maxItems": 20,
+                          "description": "`records`: the fields of one entry."
                         },
                         "when": {
                           "type": "object",
@@ -1275,6 +1333,21 @@
                         "const": "model",
                         "description": "With `semantic`: when the app gives no `summarize` port, the summary is written by the shared model summariser (`parts.transcript_index`): one bounded call with the older messages as JSON; any failure cuts each message to a preview. The turn needs a model (`classifier` or `audit`)."
                       },
+                      "action_record": {
+                        "type": "object",
+                        "properties": {
+                          "marker": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The text a record block starts with (Aielia: `[Recorded by the system, not part of the reply`)."
+                          }
+                        },
+                        "required": [
+                          "marker"
+                        ],
+                        "additionalProperties": false,
+                        "description": "What is stored for a reply is the system's: a block shaped like the record (from the marker to its closing bracket) inside the model's own text is removed, and the real record of what the turn carried out (the input's `actions`) is appended. Needs the guard's `history`. Refused by exports."
+                      },
                       "flush": {
                         "type": "boolean",
                         "description": "Before a fold, the app's `flush` port is called with exactly the messages about to be dropped (fail-open), when the memory has a digest with `flush`. A fold already summarised is not flushed again."
@@ -1594,6 +1667,14 @@
                 "version"
               ],
               "additionalProperties": false
+            },
+            "cli_help": {
+              "type": "string",
+              "enum": [
+                "table",
+                "invocation"
+              ],
+              "description": "What `help` prints on the command line: `table` (default) the rows of `table`, with the names and usage text as written there; `invocation` the commands as the command line takes them (`ask --message <text>`, no slash), generated from the actions. Refused by exports."
             }
           },
           "required": [
@@ -1615,6 +1696,35 @@
               "type": "string",
               "pattern": "^[a-z][a-zA-Z0-9_]*$",
               "description": "The folder setting a held file write or shell command works in. Needed when the design has a decision of kind write or shell."
+            },
+            "gates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "switch": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The name of the switch a surface turns on when it builds the chat (a read-only surface turns on `read_only`). A surface that says nothing leaves it off."
+                  },
+                  "withhold": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "minItems": 1,
+                    "description": "The tools (with a body, not held for a yes) the model cannot use while the switch is on: a call is refused with the reason that the tool is switched off on this surface."
+                  }
+                },
+                "required": [
+                  "switch",
+                  "withhold"
+                ],
+                "additionalProperties": false
+              },
+              "maxItems": 10,
+              "description": "Options of the chat that a surface can restrict when it assembles it. Each switch withholds tools; without gates nothing is restricted. Refused by exports."
             }
           },
           "required": [
@@ -1635,6 +1745,18 @@
               "type": "string",
               "minLength": 1,
               "description": "What one text is called in a refusal (\"article\": \"No article a-1.\")."
+            },
+            "unreadable": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "\\{id\\}"
+                },
+                {
+                  "pattern": "\\{reason\\}"
+                }
+              ],
+              "description": "The words of the refusal when a stored text cannot be read: `{noun}`, `{id}` and `{reason}` are replaced. Default `The {noun} {id} could not be read: {reason}`; Aielia's is `Article {id} could not be read: {reason}`."
             },
             "id_prefix": {
               "type": "string",
@@ -3645,6 +3767,64 @@
                   "operation",
                   "needs",
                   "hook"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "part": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "operation": {
+                    "type": "string",
+                    "const": "rename"
+                  },
+                  "needs": {
+                    "type": "string",
+                    "const": "approval"
+                  },
+                  "file_property": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                    "description": "The property of the tool's input that names the file, relative to the workspace. Default `path`."
+                  },
+                  "to_folder": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The folder inside the workspace the file moves into (created if missing). The file keeps its name; a file of that name already there is never overwritten."
+                  },
+                  "pending_dir": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "undo_dir": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Where the undo entries are kept, relative to the workspace. Default `.undo-log`."
+                  },
+                  "result": {
+                    "type": "object",
+                    "properties": {
+                      "line": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The words the model reads after the move: `{from}` and `{to}` are replaced."
+                      }
+                    },
+                    "required": [
+                      "line"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Without them: a fixed line."
+                  }
+                },
+                "required": [
+                  "part",
+                  "operation",
+                  "needs",
+                  "to_folder"
                 ],
                 "additionalProperties": false
               }

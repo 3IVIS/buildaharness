@@ -9986,7 +9986,9 @@
           "trimEvents",
           "filterEvents",
           "InMemoryEventSink",
-          "FactMemoryService"
+          "FactMemoryService",
+          "summarizeMemory",
+          "activeRemindersView"
         ],
         "types": [
           "MemoryFactShape",
@@ -11090,6 +11092,68 @@
             "type": "array",
             "items": {}
           }
+        },
+        {
+          "export": "summarizeMemory",
+          "description": "The memory view of a session: facts, reminders and pending guesses in full, and the last entries of the experience lists (decompositions, recovery sequences) cut to a preview limit, newest first.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "previewLimit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "previewLimit"
+            ]
+          },
+          "code": [
+            {
+              "name": "facts",
+              "description": "The facts.",
+              "required": true
+            },
+            {
+              "name": "reminders",
+              "description": "The reminders.",
+              "required": true
+            },
+            {
+              "name": "pending",
+              "description": "The pending guesses.",
+              "required": true
+            },
+            {
+              "name": "experience",
+              "description": "The experience data: strategy_weights, decompositions, recovery_sequences.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "FactMemorySummary"
+        },
+        {
+          "export": "activeRemindersView",
+          "description": "The reminders not yet done, and the prompt block naming the last few of them (empty when none).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "cap": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "cap"
+            ]
+          },
+          "code": [
+            {
+              "name": "reminders",
+              "description": "The reminders (rawText, done).",
+              "required": true
+            }
+          ],
+          "output": {}
         },
         {
           "export": "commitDurable",
@@ -18232,6 +18296,85 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.harness_checks",
+      "description": "The semantic checks of one harness run, by name: a contradiction check, a change reviewer, a failure matcher, a criterion-coverage check, a constraint judge, a task-completion check, competing hypotheses with their judge, a reviewer revision, standing constraints and a token budget. Each check is one port, typed from the harness's own options, with one gate; a check whose gate is off is never read and leaves its key present with undefined, a group of keys exists only while its gate holds. Returns the entries by name for the options builder, so the app keeps the order of the keys.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "semanticCheckEntries"
+        ],
+        "types": [
+          "SemanticChecks",
+          "SemanticCheckGates",
+          "SemanticCheckExtras",
+          "SemanticCheckEntries"
+        ]
+      },
+      "operations": [
+        {
+          "export": "semanticCheckEntries",
+          "description": "The entries for each semantic check by name, from the checks, the gates and the extras (the hooks and values that ride with a group).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "o",
+              "description": "The options builder of parts.harness_options.",
+              "required": true
+            },
+            {
+              "name": "checks",
+              "description": "One function per named check.",
+              "required": true,
+              "type": "SemanticChecks"
+            },
+            {
+              "name": "gates",
+              "description": "One switch per check; truthy wires it.",
+              "required": true,
+              "type": "SemanticCheckGates"
+            },
+            {
+              "name": "extras",
+              "description": "The hooks and values that ride with a group.",
+              "required": false
+            }
+          ],
+          "returns": "SemanticCheckEntries"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws on its own; a check is called only while its gate holds.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "What each check asks the model, the flags and the plan behind the gates and the wording of notes are the app's. It adds no model call. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Harness checks"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.harness_options",
       "description": "Puts the options of one harness run together. The harness takes one object with dozens of hooks and switches that an app wires from its own flags; the part holds how the object is built: a switch that is off leaves its key present with undefined (the harness reads that as not wired), a hook is built only when its condition holds, a group of keys exists only while its condition holds, entries apply in order, and the harness's layer reports and the supervisor's lines are forwarded as layer-activity events to the app's one event channel (a line cut to 200 characters). Typed over the options type the caller gives, so each key must be given what the harness expects.",
       "kind": "code",
@@ -18314,6 +18457,127 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Harness options"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "FlatProposerPorts",
+          "description": "The tool step, wording of the notes, source weighing and the pause error: all the app's.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.harness_proposer",
+      "description": "The tool executor a one-loop harness run drives: once per main-loop iteration it runs one step of the tool loop and answers the harness with continue, complete (the answer) or failed (the iteration budget, kind exhausted); a pause for approval is a thrown error the app builds, which the harness rethrows unexamined, so it is never taken for a tool failure. The flat proposer holds the per-attempt iteration budget (reset per plan step), the one answer decomposed subtasks share, step instructions sent once per task, supervisor findings and mid-turn notes put in front of the model, the fold of the harness's control state into the turn's (the more restrictive wins), and one re-answer after a source-weighing note. The batch proposer runs probe, calibrate, confirm, resolve and synthesize, one phase per iteration. Also the traced tool policy: the policy and one trace event per decision.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createFlatProposer",
+          "createBatchProposer",
+          "tracedToolPolicy"
+        ],
+        "types": [
+          "FlatProposerPorts",
+          "BatchProposerPorts",
+          "ProposerStep",
+          "ProposerControlPlane",
+          "ProposerNotes",
+          "NoteKind",
+          "ToolPolicyDecision"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createFlatProposer",
+          "description": "The proposer of one turn from its ports: the tool step, the fallback reply, the wording of each note, source weighing, and how a pause is stored and thrown.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "Everything as one object.",
+              "required": true,
+              "type": "FlatProposerPorts"
+            }
+          ]
+        },
+        {
+          "export": "createBatchProposer",
+          "description": "The batch proposer: the proposer, the sources found and the budget trace.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The sub-loops, the reply, and how a confirmation is stored and thrown.",
+              "required": true,
+              "type": "BatchProposerPorts"
+            }
+          ]
+        },
+        {
+          "export": "tracedToolPolicy",
+          "description": "The app's policy with one trace event per decision.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "evaluate",
+              "description": "The policy.",
+              "required": true
+            },
+            {
+              "name": "trace",
+              "description": "The app's event channel.",
+              "required": false
+            },
+            {
+              "name": "event",
+              "description": "The event for a decision.",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A pause is thrown as the error the app builds; an exhausted iteration budget is a failed result of kind exhausted.",
+        "statuses": [
+          "continue",
+          "complete",
+          "failed"
+        ],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "It adds no model call: the step, the notes and the weighing are the app's. What a tool is and how a call is gated or staged stays in the tool loop's ports. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Harness proposer"
       }
     },
     {
@@ -26054,6 +26318,66 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.plan_pacing",
+      "description": "Paces a durable plan across turns as the harness's pause hook: the run stops right after a MEDIUM or HIGH risk step resolves, before the next is picked; once the plan is approved as a whole that pause is off and a task-count ceiling bounds how many resolved tasks one turn chains. A pause with nothing left to run is dropped, so no finished run's checkpoint is left for the next turn to resume.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createPlanPacing"
+        ],
+        "types": [
+          "PacedTask",
+          "PlanPacingOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createPlanPacing",
+          "description": "The pause hook for a plan's tasks, with a function that says whether the plan is executing and the ceiling.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "opts",
+              "description": "`tasks` ({ id, risk_level, status }), `executing` (read at each check), `ceiling`, optional `node`.",
+              "required": true,
+              "type": "PlanPacingOptions"
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which plan is active and how a risk is assigned are the app's. No model call. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Plan pacing"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.plan_question",
       "description": "Questions about a plan answered from what it recorded: whether a message that only asks about the plan is routed to the recorded state (off, only while a step has failed, or always), whether a stuck plan (a failed step that was not skipped) is set aside for a message that does not continue it, the prompt text for each case (the recorded state with progress and failed reasons, a nudge to ask about the failed step, a note that the plan stopped), and the tasks a run should see (a failed step back to pending, its description carrying why it was rejected). Pure; reading the setting is the app's.",
       "kind": "code",
@@ -29649,6 +29973,119 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the sources and claims the ports write"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.repo_search_record",
+      "description": "Recording what a repository search found for one claim: no result or a problem (noted on the claim, entry could not check or no source found, with \"Not about this repository\" for a claim that is not about code), or a verdict with the lines it rests on (three lines before and two after, cut to a limit) kept as code sources attached to the claim as proposed, and the claim settled with the verdict. Over ports: the app stores the sources and the claim.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "recordSearchResult",
+          "evidencePassage"
+        ],
+        "types": [
+          "SearchEvidence",
+          "SearchResultLike",
+          "SearchEntry",
+          "RecordSearchPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "evidencePassage",
+          "description": "The lines kept for a piece of evidence: three before, two after, cut to the limit.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "number"
+              },
+              "to": {
+                "type": "number"
+              },
+              "maxChars": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "maxChars"
+            ]
+          },
+          "code": [
+            {
+              "name": "text",
+              "description": "The file text.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "recordSearchResult",
+          "description": "Records one claim's search result through the ports and returns its entry for the report.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "quote"
+            ]
+          },
+          "code": [
+            {
+              "name": "r",
+              "description": "The search result for the claim.",
+              "required": true,
+              "type": "SearchResultLike"
+            },
+            {
+              "name": "ports",
+              "description": "File text, addresses, the source and claim stores.",
+              "required": true,
+              "type": "RecordSearchPorts"
+            }
+          ],
+          "output": {},
+          "returns": "SearchEntry"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A port that throws throws through; nothing is retried.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The search itself, the stores and the claim types are the app's ports.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Repository search record"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "none",
         "network": [],
         "storage": []
@@ -30357,6 +30794,203 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.resolve_flow",
+      "description": "Resolving the issues of a text one category at a time: the wanted categories in a fixed order, a stop honoured between categories (the ones already worked on keep what they did), the acceptance of prepared suggestions last when asked, and the wording each action reports (suggested changes added and where to accept them, accepted and no longer fitting, checked of total, dismissed or confirmed).",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "resolveAllFlow",
+          "suggestionReport",
+          "acceptedReport",
+          "checkedReport",
+          "countReport"
+        ],
+        "types": [
+          "ResolveReportOf",
+          "ResolveAllOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "suggestionReport",
+          "description": "What a run that prepared suggested changes reports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "added": {
+                "type": "number"
+              },
+              "none": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "category",
+              "added",
+              "none"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "ResolveReportOf"
+        },
+        {
+          "export": "acceptedReport",
+          "description": "What accepting all suggestions reports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "accepted": {
+                "type": "number"
+              },
+              "skipped": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "category",
+              "accepted",
+              "skipped"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "ResolveReportOf"
+        },
+        {
+          "export": "checkedReport",
+          "description": "What a batch of checks reports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "checked": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "category",
+              "checked",
+              "total"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "ResolveReportOf"
+        },
+        {
+          "export": "countReport",
+          "description": "What dismissing or confirming a count of items reports.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "n": {
+                "type": "number"
+              },
+              "verb": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "category",
+              "n",
+              "verb"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "ResolveReportOf"
+        },
+        {
+          "export": "resolveAllFlow",
+          "description": "Every wanted category in order, one action each, honouring a stop between categories; the acceptance action last when asked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "acceptCategory": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "order",
+              "acceptCategory"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "categories, accept, onProgress, shouldStop.",
+              "required": true,
+              "type": "ResolveAllOptions"
+            },
+            {
+              "name": "resolveOne",
+              "description": "The action for one category.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A failing action throws through; the categories already done keep what they did.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The actions themselves (model calls, edits to the text), the category names and the instructions given to the model are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Resolve flow"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.responsive_layout",
       "description": "Which layout a width gets (phone, tablet, desktop) from breakpoints the app can set, the same from a media-query test, the width of a resizable side column kept within its limits and the room there is, and whether a reader sits beside the list, below it or replaces it.",
       "kind": "code",
@@ -30675,6 +31309,125 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Sample mode"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.search_panel_state",
+      "description": "The state of a search panel as a reducer: the typed query, the hits of the last search (none until one ran), whether a search is running and which hit is expanded. A blank query clears the results instead of searching; a failed search keeps the old results. Generic over the hit type.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "initialSearchState",
+          "searchPanelReducer",
+          "searchQueryToRun",
+          "canSubmitSearch"
+        ],
+        "types": [
+          "SearchPanelState",
+          "SearchPanelAction"
+        ]
+      },
+      "operations": [
+        {
+          "export": "searchQueryToRun",
+          "description": "The trimmed query to search for, or null when it is blank.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "canSubmitSearch",
+          "description": "Whether the submit button is usable: not searching and the query is not blank.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "searching": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "query",
+                  "searching"
+                ]
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "searchPanelReducer",
+          "description": "The next state for one action (query, clear, start, done, failed, toggle).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "state",
+              "description": "The current state.",
+              "required": true,
+              "type": "SearchPanelState"
+            },
+            {
+              "name": "action",
+              "description": "The action.",
+              "required": true,
+              "type": "SearchPanelAction"
+            }
+          ],
+          "output": {},
+          "returns": "SearchPanelState"
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The search call, the match highlighting and the markup are the surface's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Search panel state"
       }
     },
     {
@@ -31502,7 +32255,16 @@
           "runMemoryShow",
           "runSearchCommand",
           "runGoalsCommand",
-          "runDoctorCommand"
+          "runDoctorCommand",
+          "initialClarification",
+          "stepClarification",
+          "withFreeText",
+          "withNote",
+          "approvalChoices",
+          "approvalOutcome",
+          "turnFooter",
+          "streamedTurnTail",
+          "plainTurnText"
         ],
         "types": [
           "SessionToolStepLike",
@@ -31525,7 +32287,12 @@
           "UndoActionPorts",
           "UndoActionOutcome",
           "CostPorts",
-          "MemoryShowPorts"
+          "MemoryShowPorts",
+          "ClarificationQuestionLike",
+          "ClarificationState",
+          "ClarificationStep",
+          "TurnHintsLike",
+          "TurnFooter"
         ]
       },
       "operations": [
@@ -32009,6 +32776,243 @@
               "name": "ports",
               "description": "checks and format.",
               "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "initialClarification",
+          "description": "The start of the typed clarification loop: an empty draft per question, the first question shown.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "questions",
+              "description": "The questions.",
+              "required": true,
+              "type": "ClarificationQuestionLike"
+            }
+          ],
+          "output": {},
+          "returns": "ClarificationState"
+        },
+        {
+          "export": "stepClarification",
+          "description": "Reads one typed token (s submit, b back, n next, o other, e<n> note on a picked option, t<n> or <n> pick) and says what to do: print a line, send the answers, or ask for free text or a note.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "token"
+            ]
+          },
+          "code": [
+            {
+              "name": "questions",
+              "description": "The questions.",
+              "required": true,
+              "type": "ClarificationQuestionLike"
+            },
+            {
+              "name": "state",
+              "description": "Where the loop stands.",
+              "required": true,
+              "type": "ClarificationState"
+            }
+          ],
+          "output": {},
+          "returns": "ClarificationStep"
+        },
+        {
+          "export": "withFreeText",
+          "description": "The typed free-text answer folded into the current question (replacing any pick), or a line to print when it is blank.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "questions",
+              "description": "The questions.",
+              "required": true,
+              "type": "ClarificationQuestionLike"
+            },
+            {
+              "name": "state",
+              "description": "Where the loop stands.",
+              "required": true,
+              "type": "ClarificationState"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "withNote",
+          "description": "The typed note folded into the current question's draft.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "note"
+            ]
+          },
+          "code": [
+            {
+              "name": "questions",
+              "description": "The questions.",
+              "required": true,
+              "type": "ClarificationQuestionLike"
+            },
+            {
+              "name": "state",
+              "description": "Where the loop stands.",
+              "required": true,
+              "type": "ClarificationState"
+            }
+          ],
+          "output": {},
+          "returns": "ClarificationState"
+        },
+        {
+          "export": "approvalChoices",
+          "description": "The approval options offered: the \"don't ask again\" choice only when the request has a scope to remember.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "hasScope": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "hasScope"
+            ]
+          },
+          "code": [
+            {
+              "name": "all",
+              "description": "The options (key, label).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "approvalOutcome",
+          "description": "What a chosen approval key means: whether to go ahead and whether to remember the scope (remembering needs a scope).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "hasScope": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key",
+              "hasScope"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {
+              "confirmed": {
+                "type": "boolean"
+              },
+              "remember": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "confirmed",
+              "remember"
+            ]
+          }
+        },
+        {
+          "export": "turnFooter",
+          "description": "The pieces that follow a reply: risk suffix, sources and plan hints, the notices as their own paragraphs and the next steps.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "riskLevel": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "hints",
+              "description": "The turn hints.",
+              "required": true,
+              "type": "TurnHintsLike"
+            },
+            {
+              "name": "formatNextSteps",
+              "description": "Formats the next steps.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "TurnFooter"
+        },
+        {
+          "export": "streamedTurnTail",
+          "description": "The text after a reply that was already printed as it streamed.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "footer",
+              "description": "The footer.",
+              "required": true,
+              "type": "TurnFooter"
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "plainTurnText",
+          "description": "The whole turn text when nothing streamed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "reply": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "footer",
+              "description": "The footer.",
+              "required": true,
+              "type": "TurnFooter"
             }
           ],
           "output": {
@@ -32598,6 +33602,7 @@
       "implementation": {
         "import": "@buildaharness/runtime",
         "exports": [
+          "prepareSettingsSave",
           "LLM_BACKEND_LABEL",
           "LLM_MODEL_PLACEHOLDER",
           "DIRECT_API_BACKENDS",
@@ -32639,6 +33644,49 @@
             {
               "name": "keys",
               "description": "The keys to compare.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "prepareSettingsSave",
+          "description": "What a Save click does: the patch of changed keys, then the app's own validation; the patch to send or the message to show.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "fallbackMessage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fallbackMessage"
+            ]
+          },
+          "code": [
+            {
+              "name": "form",
+              "description": "The form values.",
+              "required": true
+            },
+            {
+              "name": "config",
+              "description": "The saved configuration.",
+              "required": true
+            },
+            {
+              "name": "keys",
+              "description": "The keys to compare.",
+              "required": true
+            },
+            {
+              "name": "touchesFields",
+              "description": "Fields whose rule needs the whole saved configuration checked.",
+              "required": true
+            },
+            {
+              "name": "validate",
+              "description": "Returns the message for an invalid patch, else null.",
               "required": true
             }
           ],
@@ -35479,6 +36527,118 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Text tool calls"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.text_update_flow",
+      "description": "What happens after a writer's text changed, as a flow over ports: one line per changed section (heading, how it read before or that it is new, how it reads now) for the model that judges the effect of the edit, and the pass that extracts claims, checks each added or matched claim that needs it and then checks the whole text for consistency. A failed extraction leaves the metadata as it was and skips the consistency check.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "editSummary",
+          "extractAndCheckFlow"
+        ],
+        "types": [
+          "ExtractionLike",
+          "ExtractCheckPorts",
+          "ExtractCheckResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "editSummary",
+          "description": "One line per changed section: heading, before, after.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "changedIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "changedIds"
+            ]
+          },
+          "code": [
+            {
+              "name": "oldById",
+              "description": "The earlier sections by id.",
+              "required": true
+            },
+            {
+              "name": "newSections",
+              "description": "The sections now.",
+              "required": true
+            },
+            {
+              "name": "beforeText",
+              "description": "The text of an earlier section.",
+              "required": true
+            },
+            {
+              "name": "afterText",
+              "description": "The text of a section now.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "extractAndCheckFlow",
+          "description": "Extract claims, check each added or matched claim that needs it, then check consistency.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "start",
+              "description": "The metadata to start from.",
+              "required": true
+            },
+            {
+              "name": "ports",
+              "description": "The extraction, the claim lookup, the check and the consistency calls.",
+              "required": true,
+              "type": "ExtractCheckPorts"
+            }
+          ],
+          "output": {},
+          "returns": "ExtractCheckResult"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A step that fails is its port's to report; the flow keeps the metadata it had.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The model calls, the metadata and claim types and what counts as needing a check are the app's ports.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Text update flow"
       }
     },
     {

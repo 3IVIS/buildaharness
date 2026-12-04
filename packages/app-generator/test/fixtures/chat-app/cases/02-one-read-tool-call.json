@@ -66,6 +66,9 @@
     ],
     "files": {
       "shopping.md": "buy milk"
-    }
+    },
+    "toolResults": [
+      "buy milk"
+    ]
   }
 }

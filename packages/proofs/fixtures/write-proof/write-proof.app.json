@@ -13,6 +13,7 @@
   "texts": {
     "store": "articles",
     "noun": "article",
+    "unreadable": "Article {id} could not be read: {reason}",
     "id_prefix": "a-",
     "stored_at": { "record": "writer:article:{id}", "index": "writer:index", "setting": "writer:setting:{key}" },
     "format": {

@@ -53,6 +53,8 @@ function facts(d: AppDesign) {
     gate: turn.stages.some((s) => s.use === 'gate'),
     untrusted: used.some((t) => tools[t]?.output === 'untrusted'),
     featured: featureRefs(turn).length > 0,
+    apps: [...new Set(turn.stages.map((s) => s.use).filter((u) => u.startsWith('app:')).map((u) => u.slice(4)))],
+    guard: turn.guard,
   }
 }
 
@@ -180,6 +182,7 @@ export function chatFile(m: Model, header: string): string {
     'export interface ChatHooks {',
     `  tools: Record<${toolUnion}, ToolBody>`,
   )
+  if (f.apps.length) push('  /** The stages of the turn the app writes (`app:<name>`): each goes on with `proceedTurn()` or ends the turn. */', `  stages: { ${f.apps.map((a) => `${prop(a)}: AppStage`).join('; ')} }`)
   if (f.appStaged.length) {
     push(
       `  /** Holds a call of ${f.appStaged.map(str).join(', ')} for a person (the design says the app writes this approval), and carries it out on a yes. */`,
@@ -198,17 +201,21 @@ export function chatFile(m: Model, header: string): string {
     '  /** The model behind the spending cap; made on first use. */',
     '  model: () => Promise<Model>',
     '  hooks: ChatHooks',
+    ...(c.gates?.length ? ['  /** Tools this surface switched off (see `chat_app.gates`): a call is refused. */', `  withhold?: readonly (${toolUnion})[]`] : []),
     '}',
     '',
     `const SESSION = ${str('cli')}`,
+    ...(f.guard ? [`/** What was carried out after a yes, kept for the session: the reply check reads it, so a real action is not taken for a claim that has no record. */`, `const APPLIED_KEY = ${str(`${d.identity.id}:applied-actions`)}`] : []),
     '',
   )
   if (f.staged.length) {
     push('/** A tool that is held for a yes is never run by the loop. */')
     push(`const NOT_RUN = (tool: string): ToolBody => async () => { throw new Error(\`\${tool} is held for approval and is never run by the loop\`) }`, '')
   }
+  if (c.gates?.length) push('/** A tool the surface switched off is never run: the loop is told so. */', "const SWITCHED_OFF = (tool: string): ToolBody => async () => { throw new Error(`${tool} is switched off on this surface`) }", '')
   push('export function createChat(deps: ChatDeps) {')
   if (hasFeatures) push('  const featureSet = (): Promise<FeatureSet> => loadFeatureSet(deps.features)')
+  if (f.guard) push(`  const turn = create${N}Turn()`, `  const applied = async (): Promise<string[]> => ((await deps.settings.getSetting(APPLIED_KEY)) as string[] | undefined) ?? []`, `  const recordApplied = async (text: string): Promise<void> => deps.settings.setSetting(APPLIED_KEY, [...(await applied()), text])`)
   if (f.decisions.length) {
     push(
       '  let held: ChatApprovals | undefined',
@@ -225,7 +232,7 @@ export function chatFile(m: Model, header: string): string {
     else if (f.decisions.length) push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => approvals().answer(id, yes)')
     else push('  const answerHeld = (id: string, yes: boolean): Promise<ChatAnswer> => deps.hooks.held.answer(id, yes)')
   }
-  push(`  const bodies = { ...deps.hooks.tools${f.staged.map((t) => `, ${prop(t)}: NOT_RUN(${str(t)})`).join('')} } as Record<ToolName, ToolBody>`)
+  push(`  const bodies = { ...deps.hooks.tools${f.staged.map((t) => `, ${prop(t)}: NOT_RUN(${str(t)})`).join('')}${c.gates?.length ? ', ...Object.fromEntries((deps.withhold ?? []).map((t) => [t, SWITCHED_OFF(t)]))' : ''} } as Record<ToolName, ToolBody>`)
   push('', `  /** The ports of a loop: the model behind the cap, the tool bodies, where a held call is kept and what holds it. */`)
   const portsOf = (loop: string): string => {
     const L = pascal(loop)
@@ -280,13 +287,15 @@ export function chatFile(m: Model, header: string): string {
   push(`    ${asked}`, '      return guarded(async () => {')
   if (hasFeatures) push('        const features = await featureSet()')
   push('        const model = await deps.model()')
-  const input = `{ sessionId: SESSION, message${f.gate ? ', ...(options.approved ? { approved: true } : {})' : ''} }`
+  const input = `{ sessionId: SESSION, message${f.gate ? ', ...(options.approved ? { approved: true } : {})' : ''}${f.guard ? ', actions: await applied()' : ''} }`
   const ports: string[] = []
   if (turn.classifier || turn.audit) ports.push('llm: model.llm')
   ports.push(`loops: { ${f.loops.map((l) => `${prop(l)}: (messages, ctx) => run${pascal(l)}Loop(messages, ${camel(l)}Ports(${hasFeatures ? 'features, ' : ''}model, ctx.risk))`).join(', ')} }`)
   if (f.memory) ports.push('memory: await memoryOf()')
   if (f.featured) ports.push('features')
-  push(`        const run = await run${N}Turn(${input}, { ${ports.join(', ')} })`)
+  if (f.apps.length) ports.push('stages: deps.hooks.stages')
+  if (f.guard) push(`        const run = { result: await turn.run(${input}, { ${ports.join(', ')} }) }`)
+  else push(`        const run = await run${N}Turn(${input}, { ${ports.join(', ')} })`)
   if (f.memory) push('        const result = await describe(run.result)', '        const facts = await waiting()', '        return facts.length ? { ...result, waitingFacts: facts } : result')
   else push('        return describe(run.result)')
   push('      })', '    },')
@@ -299,6 +308,7 @@ export function chatFile(m: Model, header: string): string {
       '      return guarded(async () => {',
       '        const answer = await answerHeld(id, true)',
       "        if (answer.status === 'gone') return { status: 'gone', pendingActionId: id, reason: 'Nothing is waiting under that id.' }",
+      ...(f.guard ? ["        if (answer.status === 'applied') await recordApplied(answer.text)"] : []),
       "        const outcome = answer.status === 'applied' ? answer.text : answer.status === 'failed' ? `The action failed: ${answer.error}` : 'The person declined. Nothing was done.'",
       `        return ${carry('outcome')}`,
       '      })',
@@ -370,7 +380,8 @@ export function chatFile(m: Model, header: string): string {
     type('./features.js', 'FeatureSet'),
     type('./model.js', 'Model'),
     type('./settings.js', 'Config'),
-    value(`./turn.js`, `run${N}Turn`),
+    ...(f.guard ? [value('./turn.js', `create${N}Turn`)] : [value('./turn.js', `run${N}Turn`)]),
+    ...(f.apps.length ? [type('./turn.js', 'AppStage')] : []),
   ]).replace(/^(?=export interface ChatResult)/m, workspace && f.decisions.length ? workspaceHelper(workspace) : '')
 }
 
@@ -398,6 +409,7 @@ export function chatHooksFile(m: Model, header: string): string {
     '  config: Config',
     '  fs: FsBackend',
     '  settings: SettingsStore',
+    ...(f.apps.length || Object.keys(d.judges ?? {}).length ? ['  /** The model behind the spending cap (made on first use): what a tool or stage of yours asks a judge with (`createJudges({ llm: (await deps.model()).llm })`). */', '  model: () => Promise<Model>'] : []),
     '}',
     '',
     'const notWritten = (what: string): never => {',
@@ -410,6 +422,7 @@ export function chatHooksFile(m: Model, header: string): string {
     ...f.plain.map((t) => `      ${prop(t)}: async () => notWritten(${str(`The tool "${t}"`)}),`),
     '    },',
   )
+  if (f.apps.length) push('    stages: {', ...f.apps.map((a) => `      ${prop(a)}: async () => proceedTurn(), // yours: ${a} does nothing until you write it`), '    },')
   if (f.appStaged.length) {
     push(
       '    held: {',
@@ -430,6 +443,8 @@ export function chatHooksFile(m: Model, header: string): string {
     type(RT, 'FsBackend'),
     type(RT, 'SettingsStore'),
     type('./chat.js', 'ChatHooks'),
+    ...(f.apps.length || Object.keys(d.judges ?? {}).length ? [type('./model.js', 'Model')] : []),
+    ...(f.apps.length ? [type('./turn.js', 'AppStage'), value(RT, 'proceedTurn')] : []),
     type('./settings.js', 'Config'),
   ])
 }
@@ -473,6 +488,24 @@ export function chatTestFile(m: Model, header: string): string {
     '    expect((await app.model()).meter).toBeDefined()',
     '  })',
   )
+  if (f.guard?.retry && turn.audit) {
+    const flagged = (flag: boolean): string => `{ claimsUnrecordedWork: ${flag}, promisesWorkNotDone: false, unverifiedOutsideFacts: false, contradictsCommandOutput: false, contradictsRecordedWork: false, leaksSelfCorrection: false }`
+    push(
+      '',
+      "  it('a reply the audit flags is corrected once, and the correction is what the person gets', async () => {",
+      `    const model = scriptedModel([${[
+        ...(turn.classifier ? [rules[0]!] : []),
+        `{ when: { system: ${str(turn.audit.audit_prompt)} }, replies: [{ json: ${flagged(true)} }, { json: ${flagged(true)} }, { json: ${flagged(false)} }, { json: ${flagged(false)} }] }`,
+        `{ when: { system: ${str(turn.audit.responds_prompt)} }, reply: { json: { respondsToMessage: true } } }`,
+        "{ replies: ['I closed it.', 'I could not close it: nothing was recorded.'] }",
+      ].join(', ')}])`,
+      '    const app = createApp(config(), platform(model))',
+      "    const done = await app.session.start('ask', { message: 'close it' }).done",
+      "    expect(done).toMatchObject({ status: 'done', result: { status: 'ok', reply: 'I could not close it: nothing was recorded.' } })",
+      '    expect(model.unmatched).toEqual([])',
+      '  })',
+    )
+  }
   if (f.paused) {
     push(
       '',
@@ -491,7 +524,7 @@ export function chatTestFile(m: Model, header: string): string {
       "    let out = ''",
       "    output.on('data', (chunk: Buffer) => (out += chunk.toString()))",
       "    expect(await runCli({ argv: ['help'], env: {}, output, platform: platform(scriptedModel([])) })).toBe(0)",
-      '    for (const line of helpLines(\'cli\')) expect(out).toContain(line)',
+      ...(d.commands.cli_help === 'invocation' ? ["    for (const key of dispatchKeys('cli')) expect(out).toContain(key.replace(/^\\//, ''))"] : ['    for (const line of helpLines(\'cli\')) expect(out).toContain(line)']),
       "    const keys = dispatchKeys('cli').map((k) => k.replace(/^\\//, ''))",
       "    const commands = createApp(config(), platform(scriptedModel([]))).session.describe().actions.map((a) => a.name)",
       "    for (const key of keys) expect([...commands, 'help', 'config'" + (m.hasFeatures ? ", 'features'" : '') + `, ...${lit(commandHandlerKeys(d))}]).toContain(key)`,
@@ -638,7 +671,10 @@ export function chatCasesTestFile(m: Model, header: string): string {
 /** The chat's deps built from the configuration and what only the surface supplies, over the shared `defineAssembly`. */
 export function chatAssemblyFile(m: Model, header: string): string {
   const hasFeatures = m.hasFeatures
+  const gates = m.d.chat_app?.gates ?? []
+  const switches = gates.map((g) => str(g.switch)).join(' | ')
   const out: string[] = [
+    ...(gates.length ? ['/** The switches a surface can turn on when it builds the chat (the design\'s `chat_app.gates`). */', `export type ChatSwitch = ${switches}`, ''] : []),
     '/**',
     " * What only the surface supplies to the chat: where it keeps files and small values, the model (made on first use), the bodies of the tools",
     hasFeatures ? " * and the design's features." : ' * and, for a design with no features, nothing to switch.',
@@ -649,19 +685,44 @@ export function chatAssemblyFile(m: Model, header: string): string {
     '  model: () => Promise<Model>',
     '  hooks: ChatHooks',
     hasFeatures ? '  features: Features' : '  /** Nothing a surface can switch in this design. */\n  features: Record<never, boolean>',
+    ...(gates.length ? ['  /** What this surface restricts: a switch left out is off. */', '  switches: Record<ChatSwitch, boolean>'] : []),
     '}',
     '',
     '/**',
     " * The chat's deps from the configuration and the platform: the base every surface passes, with a key left out rather than passed as undefined.",
     ' * The assembly itself is the shared `defineAssembly`; this is the design\'s table.',
     ' */',
-    'export const buildOptions: (config: Config, platform: ChatPlatform) => ChatDeps = defineAssembly<Config, ChatPlatform, ChatDeps, never>({',
-    `  base: (config, platform) => ({ config, fs: platform.fs, settings: platform.settings, ${hasFeatures ? 'features: platform.features, ' : ''}model: platform.model, hooks: platform.hooks }),`,
-    '})',
-    '',
+    ...(gates.length
+      ? [
+          '/** The platform with its switches as the flags the gates read. */',
+          'interface Surface {',
+          '  platform: ChatPlatform',
+          '  features: Record<ChatSwitch, boolean>',
+          '}',
+          '',
+          'const assemble = defineAssembly<Config, Surface, ChatDeps, ChatSwitch>({',
+          `  base: (config, { platform }) => ({ config, fs: platform.fs, settings: platform.settings, ${hasFeatures ? 'features: platform.features, ' : ''}model: platform.model, hooks: platform.hooks }),`,
+          '  gates: [',
+          ...gates.flatMap((g, i) => {
+            const earlier = gates.slice(0, i)
+            const list = [...earlier.map((e) => `...(features[${str(e.switch)}] ? [${e.withhold.map(str).join(', ')}] : [])`), ...g.withhold.map(str)]
+            return [`    { feature: ${str(g.switch)}, apply: (_config, ${earlier.length ? '{ features }' : '_surface'}) => ({ withhold: [${list.join(', ')}] as NonNullable<ChatDeps['withhold']> }) },`]
+          }),
+          '  ],',
+          '})',
+          '',
+          'export const buildOptions: (config: Config, platform: ChatPlatform) => ChatDeps = (config, platform) => assemble(config, { platform, features: platform.switches })',
+          '',
+        ]
+      : [
+          'export const buildOptions: (config: Config, platform: ChatPlatform) => ChatDeps = defineAssembly<Config, ChatPlatform, ChatDeps, never>({',
+          `  base: (config, platform) => ({ config, fs: platform.fs, settings: platform.settings, ${hasFeatures ? 'features: platform.features, ' : ''}model: platform.model, hooks: platform.hooks }),`,
+          '})',
+          '',
+        ]),
     '/** The platform of the chat from what the app already has (its files and settings) and the parts only the app builds. */',
-    `export function chatPlatform(app: Pick<Platform, 'fs' | 'settings'>, parts: { model: ChatPlatform['model']; hooks: ChatHooks${hasFeatures ? '; features: Features' : ''} }): ChatPlatform {`,
-    `  return { fs: app.fs, settings: app.settings, model: parts.model, hooks: parts.hooks, features: ${hasFeatures ? 'parts.features' : '{}'} }`,
+    `export function chatPlatform(app: Pick<Platform, 'fs' | 'settings'>, parts: { model: ChatPlatform['model']; hooks: ChatHooks${hasFeatures ? '; features: Features' : ''}${gates.length ? '; switches?: Partial<Record<ChatSwitch, boolean>>' : ''} }): ChatPlatform {`,
+    `  return { fs: app.fs, settings: app.settings, model: parts.model, hooks: parts.hooks, features: ${hasFeatures ? 'parts.features' : '{}'}${gates.length ? `, switches: { ${gates.map((g) => `${prop(g.switch)}: parts.switches?.[${str(g.switch)}] === true`).join(', ')} }` : ''} }`,
     '}',
   ]
   return assemble(header, out.join('\n'), [
@@ -679,6 +740,7 @@ export function chatAssemblyFile(m: Model, header: string): string {
 
 export function chatAssemblyTestFile(m: Model, header: string): string {
   const hasFeatures = m.hasFeatures
+  const gates = m.d.chat_app?.gates ?? []
   const code = [
     "describe('the chat assembly', () => {",
     "  it('the deps are the configuration and what the surface supplies, with no key left undefined', () => {",
@@ -697,6 +759,15 @@ export function chatAssemblyTestFile(m: Model, header: string): string {
     ...(hasFeatures ? ['    expect(deps.features).toBe(features)'] : []),
     `    expect(Object.keys(deps).sort()).toEqual(${JSON.stringify(['config', ...(hasFeatures ? ['features'] : []), 'fs', 'hooks', 'model', 'settings']).replace(/"/g, "'").replace(/,/g, ', ')})`,
     '  })',
+    ...(gates.flatMap((g) => [
+      '',
+      `  it('the switch ${g.switch} withholds ${g.withhold.join(', ')} when a surface turns it on, and adds nothing when it is left off', () => {`,
+      '    const make = (switches?: Parameters<typeof chatPlatform>[1][\'switches\']) =>',
+      `      buildOptions({} as Config, chatPlatform({ fs: {} as FsBackend, settings: createMemorySettingsStore() }, { model: async (): Promise<Model> => ({}) as Model, hooks: {} as ChatHooks${hasFeatures ? ', features: {} as Features' : ''}, ...(switches ? { switches } : {}) }))`,
+      "    expect('withhold' in make()).toBe(false)",
+      `    expect(make({ ${prop(g.switch)}: true }).withhold).toEqual([${g.withhold.map(str).join(', ')}])`,
+      '  })',
+    ])),
     '})',
   ]
   return assemble(header, code.join('\n'), [

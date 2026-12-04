@@ -32,7 +32,7 @@ import {
   planSketchRequest,
   planSketchReply,
   resolvePlanCommand,
-  beginPlanDecision,
+  beginPlanDecision, initialClarification, stepClarification, withFreeText, withNote, approvalChoices, approvalOutcome, turnFooter, streamedTurnTail, plainTurnText, planDecisionForKey,
   stagePlanApproval,
   planGraphMissingText,
   planGraphUnavailableText,
@@ -59,7 +59,7 @@ import {
   type FsBackend,
 } from '@buildaharness/runtime'
 import type { AskAnswer, AskQuestion, AskResponse } from '@buildaharness/harness'
-import { orderedOptions, draftToAnswer, emptyDraft, type QuestionDraft } from './ask-draft.js'
+import { orderedOptions, type QuestionDraft } from './ask-draft.js'
 import { parseProjectCommand } from './project-command.js'
 import { parseEmailCommand, formatEmailCommand } from './email/email-command.js'
 import { OfflineEmailSession } from './email/offline-session.js'
@@ -984,15 +984,12 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     }
 
     printSafe(`\n[needs clarification] ${questions.length} question${questions.length === 1 ? '' : 's'} to answer.`)
-    const drafts = new Map<string, QuestionDraft>(questions.map((q) => [q.id, emptyDraft()]))
-    let index = 0
+    let state = initialClarification(questions)
 
     while (true) {
-      const question = questions[index]
-      const draft = drafts.get(question.id)!
-      printClarificationQuestion(question, draft, index, questions.length)
+      const question = questions[state.index]
+      printClarificationQuestion(question, state.drafts.get(question.id)!, state.index, questions.length)
       const token = (await askLine('clarify> ')).trim()
-      const lower = token.toLowerCase()
       // The input stream is gone (EOF / Ctrl+D): every further read would come back blank forever, so stop asking.
       if (inputUnavailable) {
         printSafe('\n[no input available — leaving the clarification unanswered]\n')
@@ -1000,77 +997,24 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
         session.lastNoTraceReason = 'No harness trace — the last turn needed clarification and input closed before it was answered.'
         return
       }
-
-      if (lower === 's' || lower === 'submit') {
-        const answers = questions.map((q) => draftToAnswer(q.id, drafts.get(q.id)!))
-        const missing = questions.filter((q, i) => answers[i] === null)
-        if (missing.length > 0) {
-          printSafe(`\nStill need an answer for: ${missing.map((q) => q.question).join('; ')}\n`)
-          continue
-        }
-        const response: AskResponse = { answers: answers as AskAnswer[] }
+      const step = stepClarification(questions, state, token)
+      if (step.kind === 'submit') {
+        const response: AskResponse = { answers: step.answers as AskAnswer[] }
         await handleTurn('', false, undefined, pendingClarificationId, response)
         return
       }
-      if (lower === 'b' && questions.length > 1) {
-        index = Math.max(0, index - 1)
+      if (step.kind === 'ask_other') {
+        const folded = withFreeText(questions, step.state, await askLine('Other — type your own answer: '))
+        if (folded.text) printSafe(folded.text)
+        state = folded.state
         continue
       }
-      if (lower === 'n' && questions.length > 1) {
-        index = Math.min(questions.length - 1, index + 1)
+      if (step.kind === 'ask_note') {
+        state = withNote(questions, step.state, await askLine('Note: '))
         continue
       }
-      if (lower === 'o') {
-        if (question.allowFreeText === false) {
-          printSafe('\nThis question does not accept a free-text answer.\n')
-          continue
-        }
-        const text = await askLine('Other — type your own answer: ')
-        if (!text.trim()) {
-          printSafe('\nEmpty answer ignored.\n')
-          continue
-        }
-        drafts.set(question.id, { selectedLabels: [], editText: '', freeText: text.trim() })
-        continue
-      }
-      const editMatch = /^e(\d+)$/i.exec(token)
-      if (editMatch) {
-        const options = orderedOptions(question)
-        const option = options[Number(editMatch[1]) - 1]
-        if (!option) {
-          printSafe(`\nNo option ${editMatch[1]}.\n`)
-          continue
-        }
-        if (!draft.selectedLabels.includes(option.label)) {
-          printSafe(`\nSelect option ${editMatch[1]} first, then add a note with e${editMatch[1]}.\n`)
-          continue
-        }
-        const note = await askLine('Note: ')
-        drafts.set(question.id, { ...draft, editText: note.trim() })
-        continue
-      }
-      const toggleMatch = /^t(\d+)$/i.exec(token) ?? /^(\d+)$/.exec(token)
-      if (toggleMatch) {
-        const options = orderedOptions(question)
-        const option = options[Number(toggleMatch[1]) - 1]
-        if (!option) {
-          printSafe(`\nNo option ${toggleMatch[1]}.\n`)
-          continue
-        }
-        if (question.allowMultiple) {
-          const already = draft.selectedLabels.includes(option.label)
-          drafts.set(question.id, {
-            ...draft,
-            selectedLabels: already ? draft.selectedLabels.filter((l) => l !== option.label) : [...draft.selectedLabels, option.label],
-            freeText: '',
-          })
-        } else {
-          drafts.set(question.id, { ...draft, selectedLabels: [option.label], freeText: '' })
-        }
-        continue
-      }
-
-      printSafe(`\nUnrecognized input "${token}".\n`)
+      if (step.text) printSafe(step.text)
+      state = step.state
     }
   }
 
@@ -1155,9 +1099,10 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
           printSafe(`["don't ask again" active this session for this ${kindLabel} — auto-approved]`)
           confirmed = true
         } else {
-          const decision = await askSelect(promptText, scope ? APPROVAL_OPTIONS : APPROVAL_OPTIONS.filter((o) => o.key !== 'a'))
-          confirmed = decision === 'y' || (scope !== undefined && decision === 'a')
-          if (decision === 'a') approvalMemory.remember(scope)
+          const decision = await askSelect(promptText, approvalChoices(APPROVAL_OPTIONS, scope !== undefined))
+          const outcome = approvalOutcome(decision, scope !== undefined)
+          confirmed = outcome.confirmed
+          if (outcome.remember) approvalMemory.remember(scope)
         }
         noteNoTrace(session, NO_TRACE.stagedAction(kindLabel, confirmed ? 'approved' : 'declined'))
         await handleTurn(message, confirmed, result.pendingActionId)
@@ -1174,9 +1119,10 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
           printSafe(`["don't ask again" active this session for this request — auto-approved]`)
           confirmed = true
         } else {
-          const decision = await askSelect('Proceed?', scope ? APPROVAL_OPTIONS : APPROVAL_OPTIONS.filter((o) => o.key !== 'a'))
-          confirmed = decision === 'y' || (scope !== undefined && decision === 'a')
-          if (decision === 'a') approvalMemory.remember(scope)
+          const decision = await askSelect('Proceed?', approvalChoices(APPROVAL_OPTIONS, scope !== undefined))
+          const outcome = approvalOutcome(decision, scope !== undefined)
+          confirmed = outcome.confirmed
+          if (outcome.remember) approvalMemory.remember(scope)
         }
         if (confirmed) {
           await handleTurn(message, true)
@@ -1228,18 +1174,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
           return
         }
         session.pendingPlanApproval = undefined
-        let decision: PlanDecision
-        let edits: PlanApprovalEdits | undefined
-        if (choice === 't') {
-          decision = 'approve_trusted'
-        } else if (choice === 'e') {
-          edits = await promptPlanEdits(snapshot)
-          decision = 'approve_with_edits'
-        } else if (choice === 'y') {
-          decision = 'approve'
-        } else {
-          decision = 'decline'
-        }
+        const decision: PlanDecision = planDecisionForKey(choice)
+        const edits: PlanApprovalEdits | undefined = decision === 'approve_with_edits' ? await promptPlanEdits(snapshot) : undefined
         session.lastNoTraceReason = NO_TRACE.planApproval(decision === 'decline' ? 'declined' : 'approved')
         // Same originating message, so an approve falls through to the ordinary pipeline with the
         // now-active plan (see PlanApprovalService.resolvePendingPlanApproval's doc comment) exactly
@@ -1262,27 +1198,17 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       const shown = presentTurnResult(result)
       // status is 'ok' on this path (every other status returned above), so this is always a reply.
       const hints = shown.kind === 'reply' ? shown.hints : {}
-      const riskSuffix = result.riskLevel && result.riskLevel !== 'LOW' ? ` [risk: ${result.riskLevel}]` : ''
-      const sourcesHint = hints.sourcesCount ? ` (${hints.sourcesCount} source${hints.sourcesCount > 1 ? 's' : ''} — /sources)` : ''
-      const planHint = hints.planCompletionPct !== undefined ? ` (plan: ${hints.planCompletionPct.toFixed(0)}% — /plan)` : ''
-      // Printed as their own lines, not folded into riskSuffix/sourcesHint/planHint's inline "${...}" style: these are
-      // full sentences. They are only known once HarnessRuntime.run() finishes, well after writeToken streamed the reply
-      // (see assistant.ts's findContradictionNotice doc comment), so both branches below print them.
-      const contradictionNotice = hints.contradictionNotice ? `\n\n${hints.contradictionNotice}` : ''
-      // The change reviewer's advisory notice and the reply audit's notice (see AssistantTurnResult.reviewNotice/auditNotice).
-      const reviewNotice = (hints.reviewNotice ? `\n\n${hints.reviewNotice}` : '') + (hints.auditNotice ? `\n\n${hints.auditNotice}` : '')
       // R7: the turn-end next-step options, under the reply. Remembered so a bare 1/2/3 typed as
       // the very next input runs that option (see dispatchOne); any other input clears them.
       lastNextSteps = hints.nextSteps
-      const nextStepsBlock = lastNextSteps ? `\n\n${formatNextSteps(lastNextSteps)}` : ''
+      const footer = turnFooter(hints, result.riskLevel, formatNextSteps)
       if (streamedAnyTokens) {
         // The reply text is already on screen, printed token-by-token as it streamed in — but
         // onToken only ever saw draftReply, not a Phase 4.1 pausedNote appended afterward (see
         // AssistantTurnResult.pausedNote's doc comment), so that part still needs printing here.
-        const pausedNoteText = hints.pausedNote ? `\n\n${hints.pausedNote}` : ''
-        process.stdout.write(stripTerminalControls(`${pausedNoteText}${riskSuffix}${sourcesHint}${planHint}${contradictionNotice}${reviewNotice}${nextStepsBlock}\n\n`))
+        process.stdout.write(stripTerminalControls(streamedTurnTail(footer)))
       } else {
-        console.log(stripTerminalControls(`\nAielia>${riskSuffix} ${result.reply}${sourcesHint}${planHint}${contradictionNotice}${reviewNotice}${nextStepsBlock}\n`))
+        console.log(stripTerminalControls(plainTurnText(footer, result.reply)))
       }
     } catch (err) {
       // Mirrors chat-ui's error bubble: a failed turn (e.g. proxy down) shouldn't

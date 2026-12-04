@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useReducer } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { formatTimestamp } from '../format-timestamp'
-import { clipAtWord, highlightSegments, stripMarkdown } from '@buildaharness/runtime'
+import { clipAtWord, highlightSegments, stripMarkdown, initialSearchState, searchPanelReducer, searchQueryToRun, canSubmitSearch } from '@buildaharness/runtime'
 
 interface Props {
   /** Bound to assistant.searchTranscript — cross-session by design, same as the CLI's /search (see assistant.ts's doc comment on searchTranscript). */
@@ -37,24 +37,22 @@ function highlightMatches(content: string, query: string): React.ReactNode {
  * closest read-only-navigation equivalent that fits today's single-session architecture.
  */
 export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
-  const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<TranscriptSearchHit[] | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
+  const [state, dispatch] = useReducer(searchPanelReducer<TranscriptSearchHit>, undefined, initialSearchState<TranscriptSearchHit>)
+  const { query, hits, searching, expandedIndex } = state
 
   async function handleSearch(e: React.FormEvent): Promise<void> {
     e.preventDefault()
-    const trimmed = query.trim()
+    const trimmed = searchQueryToRun(query)
     if (!trimmed) {
-      setHits(null)
+      dispatch({ type: 'clear' })
       return
     }
-    setSearching(true)
-    setExpandedIndex(null)
+    dispatch({ type: 'start' })
     try {
-      setHits(await search(trimmed))
-    } finally {
-      setSearching(false)
+      dispatch({ type: 'done', hits: await search(trimmed) })
+    } catch (err) {
+      dispatch({ type: 'failed' })
+      throw err
     }
   }
 
@@ -72,10 +70,10 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
             aria-label="Search past messages"
             placeholder="Search past messages…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => dispatch({ type: 'query', query: e.target.value })}
             autoFocus
           />
-          <button type="submit" disabled={searching || !query.trim()}>
+          <button type="submit" disabled={!canSubmitSearch(state)}>
             {searching ? 'Searching…' : 'Search'}
           </button>
         </form>
@@ -95,7 +93,7 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
                   type="button"
                   className="search-panel__result-row"
                   title={`Session ${hit.sessionId}`}
-                  onClick={() => setExpandedIndex((prev) => (prev === i ? null : i))}
+                  onClick={() => dispatch({ type: 'toggle', index: i })}
                   aria-expanded={expandedIndex === i}
                   // Explicit, plain-text accessible name — the <mark> highlighting inside is
                   // decorative-only. Letting the browser compute the name from that markup

@@ -1,5 +1,5 @@
 // Parts taken from Aielia Write: finding a quoted passage again in changing text, and proposed replacements of it that change nothing until accepted.
-import { anything, bool, code, list, num, obj, oneOf, optional, part, port, reports, never, RUNTIME, str, note } from './schema'
+import { anything, bool, code, effects, list, num, obj, oneOf, optional, part, port, reports, never, RUNTIME, str, note } from './schema'
 
 const range = obj({ start: num, end: num }, ['start', 'end'])
 const anchor = obj({ quote: str, start: num, before: str, after: str }, ['quote', 'start'])
@@ -648,5 +648,53 @@ export const writeParts = [
     failure: reports('A claim that cannot be checked is an entry with an outcome and a reason; the run itself does not throw for it.', ['reason']),
     limits: 'How a claim is checked (a model call), where sources are kept and the repository search are the app\'s ports.',
     docs: note('Claim verification flow'),
+  }),  part({
+    id: 'parts.text_update_flow',
+    description: 'What happens after a writer\'s text changed, as a flow over ports: one line per changed section (heading, how it read before or that it is new, how it reads now) for the model that judges the effect of the edit, and the pass that extracts claims, checks each added or matched claim that needs it and then checks the whole text for consistency. A failed extraction leaves the metadata as it was and skips the consistency check.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['editSummary', 'extractAndCheckFlow'], types: ['ExtractionLike', 'ExtractCheckPorts', 'ExtractCheckResult'] },
+    operations: [
+      { export: 'editSummary', description: 'One line per changed section: heading, before, after.', input: obj({ changedIds: list(str) }, ['changedIds']), code: [code('oldById', 'The earlier sections by id.'), code('newSections', 'The sections now.'), code('beforeText', 'The text of an earlier section.'), code('afterText', 'The text of a section now.')], output: str },
+      { export: 'extractAndCheckFlow', description: 'Extract claims, check each added or matched claim that needs it, then check consistency.', input: obj(), code: [code('start', 'The metadata to start from.'), code('ports', 'The extraction, the claim lookup, the check and the consistency calls.', 'ExtractCheckPorts')], output: anything, returns: 'ExtractCheckResult' },
+    ],
+    effects: effects('none'),
+    approval: 'none',
+    failure: reports('A step that fails is its port\'s to report; the flow keeps the metadata it had.', []),
+    limits: 'The model calls, the metadata and claim types and what counts as needing a check are the app\'s ports.',
+    docs: note('Text update flow'),
+  }),  part({
+    id: 'parts.repo_search_record',
+    description: 'Recording what a repository search found for one claim: no result or a problem (noted on the claim, entry could not check or no source found, with "Not about this repository" for a claim that is not about code), or a verdict with the lines it rests on (three lines before and two after, cut to a limit) kept as code sources attached to the claim as proposed, and the claim settled with the verdict. Over ports: the app stores the sources and the claim.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['recordSearchResult', 'evidencePassage'], types: ['SearchEvidence', 'SearchResultLike', 'SearchEntry', 'RecordSearchPorts'] },
+    operations: [
+      { export: 'evidencePassage', description: 'The lines kept for a piece of evidence: three before, two after, cut to the limit.', input: obj({ from: num, to: num, maxChars: num }, ['from', 'to', 'maxChars']), code: [optional('text', 'The file text.')], output: str },
+      { export: 'recordSearchResult', description: 'Records one claim\'s search result through the ports and returns its entry for the report.', input: obj({ quote: str }, ['quote']), code: [code('r', 'The search result for the claim.', 'SearchResultLike'), code('ports', 'File text, addresses, the source and claim stores.', 'RecordSearchPorts')], output: anything, returns: 'SearchEntry' },
+    ],
+    effects: effects('reversible', ['the sources and claims the ports write']),
+    approval: 'none',
+    failure: reports('A port that throws throws through; nothing is retried.', []),
+    limits: 'The search itself, the stores and the claim types are the app\'s ports.',
+    docs: note('Repository search record'),
+  }),  part({
+    id: 'parts.resolve_flow',
+    description: 'Resolving the issues of a text one category at a time: the wanted categories in a fixed order, a stop honoured between categories (the ones already worked on keep what they did), the acceptance of prepared suggestions last when asked, and the wording each action reports (suggested changes added and where to accept them, accepted and no longer fitting, checked of total, dismissed or confirmed).',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['resolveAllFlow', 'suggestionReport', 'acceptedReport', 'checkedReport', 'countReport'], types: ['ResolveReportOf', 'ResolveAllOptions'] },
+    operations: [
+      { export: 'suggestionReport', description: 'What a run that prepared suggested changes reports.', input: obj({ category: str, added: num, none: str, model: str }, ['category', 'added', 'none']), code: [], output: anything, returns: 'ResolveReportOf' },
+      { export: 'acceptedReport', description: 'What accepting all suggestions reports.', input: obj({ category: str, accepted: num, skipped: num }, ['category', 'accepted', 'skipped']), code: [], output: anything, returns: 'ResolveReportOf' },
+      { export: 'checkedReport', description: 'What a batch of checks reports.', input: obj({ category: str, checked: num, total: num, model: str }, ['category', 'checked', 'total']), code: [], output: anything, returns: 'ResolveReportOf' },
+      { export: 'countReport', description: 'What dismissing or confirming a count of items reports.', input: obj({ category: str, n: num, verb: str }, ['category', 'n', 'verb']), code: [], output: anything, returns: 'ResolveReportOf' },
+      { export: 'resolveAllFlow', description: 'Every wanted category in order, one action each, honouring a stop between categories; the acceptance action last when asked.', input: obj({ order: list(str), acceptCategory: str }, ['order', 'acceptCategory']), code: [code('options', 'categories, accept, onProgress, shouldStop.', 'ResolveAllOptions'), code('resolveOne', 'The action for one category.')], output: list(anything) },
+    ],
+    effects: effects('none'),
+    approval: 'none',
+    failure: reports('A failing action throws through; the categories already done keep what they did.', []),
+    limits: 'The actions themselves (model calls, edits to the text), the category names and the instructions given to the model are the app\'s.',
+    docs: note('Resolve flow'),
   }),
 ]

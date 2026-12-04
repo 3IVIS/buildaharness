@@ -10,6 +10,7 @@ function config(d: AppDesign): string {
   const t = d.texts!
   const out = {
     noun: t.noun,
+    ...(t.unreadable !== undefined ? { unreadable: t.unreadable } : {}),
     idPrefix: t.id_prefix,
     storedAt: t.stored_at,
     format: { name: t.format.name, version: t.format.version, field: t.format.field, strings: t.format.strings, lists: t.format.lists, defaults: t.format.defaults ?? {}, initial: t.format.initial },
@@ -711,10 +712,17 @@ const SCHEMA_CHECK = String.raw`      // the fields of the records are checked b
       const read = fieldsFormatSchema<Record<string, unknown>>(TEXTS.schema as FieldSchema).safeParse(work)
       return read.success ? { success: true as const, data: ordered(read.data, 'meta') as TextMeta } : read`
 
+const UNREADABLE_LOAD = "      if (!loaded.ok) throw new Error('The ' + TEXTS.noun + ' ' + id + ' could not be read: ' + loaded.reason)"
+
 export function textsFile(d: AppDesign, header: string): string {
   const schema = d.texts!.schema !== undefined
-  const types = schema ? TYPES.replace(FEATURE_KEYS_TYPE, FEATURE_KEYS_TYPE + SCHEMA_TYPE) : TYPES
-  const core = schema ? CORE.replace(PLAIN_CHECK, SCHEMA_CHECK) : CORE
+  let core = schema ? CORE.replace(PLAIN_CHECK, SCHEMA_CHECK) : CORE
+  let types = schema ? TYPES.replace(FEATURE_KEYS_TYPE, FEATURE_KEYS_TYPE + SCHEMA_TYPE) : TYPES
+  if (d.texts!.unreadable !== undefined) {
+    // the words of the refusal come from the design (`texts.unreadable`)
+    types = types.replace('  noun: string\n', '  noun: string\n  /** The words when a stored text cannot be read (`{noun}`, `{id}`, `{reason}`). */\n  unreadable?: string\n')
+    core = core.replace(UNREADABLE_LOAD, "      if (!loaded.ok) throw new Error(fill(TEXTS.unreadable ?? '', { noun: TEXTS.noun, id, reason: loaded.reason }))")
+  }
   const code = `/** What the design says about the store of texts. */\n${config(d)}\n\n${types}\n\n${core}`
   // the generated code writes a backtick-free, ${}-free body; the two doc comments above escape nothing
   const body = code.replace(/\\`/g, '`')

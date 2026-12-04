@@ -29,12 +29,12 @@ export function createChatHooks(deps: ChatHooksDeps): ChatHooks {
     tools: {
       async list_notes() {
         const { documents } = await listDocuments(folder())
-        return documents.length ? documents.map((d) => d.path).join('\n') : '(no notes)'
+        return documents.length ? documents.map((d) => d.name).join('\n') : '(no notes)'
       },
       async read_note(input) {
         const name = requireStringArg(input, 'name')
         const { documents } = await listDocuments(folder())
-        const ref = documents.find((d) => d.path === name)
+        const ref = documents.find((d) => d.name === name)
         if (!ref) return `No note called "${name}".`
         const read = await readDocument(folder(), ref)
         return read.ok && read.document ? read.document.text : `The note "${name}" could not be read.`

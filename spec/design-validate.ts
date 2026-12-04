@@ -68,7 +68,7 @@ const stepTemplates = (part: CataloguePart): Record<string, CodegenEntry> =>
 
 /** The decision template of a part, if it has one. */
 const MAIL_OPERATIONS = ['send', 'organise', 'junk_move', 'restore'] as const
-const CHAT_OPERATIONS = ['write', 'shell', 'email'] as const
+const CHAT_OPERATIONS = ['write', 'shell', 'email', 'rename'] as const
 const isChatOperation = (operation: string): boolean => (CHAT_OPERATIONS as readonly string[]).includes(operation)
 const isMailOperation = (operation: string): boolean => (MAIL_OPERATIONS as readonly string[]).includes(operation)
 /** The template for a decision's operation: a mail operation has its own (`decision.mail_<operation>`), every other uses the part's first. */
@@ -420,6 +420,7 @@ class Checker {
       if (f && f.default === true && !layer.ships_on) this.bad(`memory.${key}.feature`, `"${layer.feature}" is on by default, but the ${key} writes memory without being asked: it must be off by default`)
       if (f && f.locked) this.bad(`memory.${key}.feature`, `"${layer.feature}" is locked: a person could never turn the ${key} on`)
     }
+    if (m.digest?.usage_total && !m.digest.session_edge) this.bad('memory.digest.usage_total', 'needs `session_edge`: it adds up what the digest calls cost')
     if (m.digest?.flush && !m.digest.session_edge) this.bad('memory.digest.flush', 'needs `session_edge`: the flush folds its facts into the conversation\'s digest')
   }
 
@@ -662,6 +663,18 @@ class Checker {
         if (j.of === undefined) this.bad(`${here}.of`, 'an `indices` judgement needs `of`: the list its numbers point into')
         else if (!(target?.kind === 'strings' || sources.has(j.of))) this.bad(`${here}.of`, `"${j.of}" is not a \`strings\` judgement declared before this one, or a note of the classifier's \`context\``)
         else if (sources.has(j.of) && j.of === 'plan') this.bad(`${here}.of`, 'the plan note has no list')
+      }
+      if (j.kind === 'records' && !j.fields?.length) this.bad(`${here}.fields`, 'a `records` judgement needs its `fields`')
+      if (j.kind !== 'records' && j.fields) this.bad(`${here}.fields`, 'only a `records` judgement has fields')
+      if (j.lenient && !j.required) this.bad(`${here}.lenient`, '`lenient` softens a `required` field: the judgement is not required')
+      if (j.lenient && j.kind !== 'records' && j.kind !== 'flag') this.bad(`${here}.lenient`, 'only a `records` or a `flag` judgement can be lenient')
+      const fieldIds = new Set<string>()
+      for (const [k, f] of (j.fields ?? []).entries()) {
+        if (fieldIds.has(f.id)) this.bad(`${here}.fields[${k}].id`, `"${f.id}" is a field of this entry already`)
+        fieldIds.add(f.id)
+        if (f.type === 'choice' && !f.choices?.length) this.bad(`${here}.fields[${k}].choices`, 'a choice needs its `choices`')
+        if (f.type !== 'choice' && f.choices) this.bad(`${here}.fields[${k}].choices`, 'only a choice has choices')
+        if (f.nonempty && f.type !== 'string') this.bad(`${here}.fields[${k}].nonempty`, 'only a string can be non-empty')
       }
       if (j.kind !== 'strings' && j.limit !== undefined) this.bad(`${here}.limit`, 'only a `strings` judgement has a limit')
       for (const key of ['flag', 'unless'] as const) {
@@ -1157,10 +1170,17 @@ class Checker {
     const holds = Object.entries(this.d.tools ?? {}).filter(([, t]) => t.stage?.decision === name)
     if (holds.length === 0) this.bad(at, `no tool names this decision as its \`stage.decision\`: nothing would put a ${dec.operation} up for approval`)
     for (const [tool, t] of holds) {
-      const want = dec.operation === 'write' ? 'write' : dec.operation === 'shell' ? 'execute' : 'network'
+      const want = dec.operation === 'write' || dec.operation === 'rename' ? 'write' : dec.operation === 'shell' ? 'execute' : 'network'
       if (dec.operation !== 'email' && t.harness_class !== want) this.bad(`tools.${tool}.harness_class`, `the tool is held by the ${dec.operation} decision "${name}", so it is a "${want}" tool, not "${t.harness_class}"`)
       if (t.effect !== 'outward') this.bad(`tools.${tool}.effect`, `the tool is held by the ${dec.operation} decision "${name}": it must be an outward tool`)
+      if (dec.operation === 'rename') {
+        const prop = dec.file_property ?? 'path'
+        const p = t.input?.properties?.[prop]
+        if (!p || p.type !== 'string') this.bad(`tools.${tool}.input.properties.${prop}`, `the tool is held by the rename decision "${name}": its input needs a string property "${prop}" (the file's name)`)
+        else if (!t.input?.required?.includes(prop)) this.bad(`tools.${tool}.input.required`, `"${prop}" must be required: the file to move is always named`)
+      }
     }
+    if (dec.operation === 'rename' && (dec.to_folder.startsWith('/') || dec.to_folder.split('/').includes('..') || dec.to_folder.startsWith('.'))) this.bad(`${at}.to_folder`, 'must be a folder inside the workspace (no leading slash or dot, no "..")')
   }
 
   /** What an action that puts up a mail decision takes: the properties by operation (all text), and whether each is required. */
@@ -1277,13 +1297,28 @@ class Checker {
     if (!this.d.model) this.bad('chat_app', 'a chat app calls a model: add `model` (with its spending cap setting)')
     const loops = [...new Set(turn.stages.map((s) => s.use).filter((u) => u.startsWith('loop:')).map((u) => u.slice(5)))].filter((n) => this.d.loops?.[n]?.pause)
     for (const [i, stage] of turn.stages.entries()) {
-      if (['plans', 'goals', 'harness'].includes(stage.use) || stage.use.startsWith('app:')) this.bad(`turn.${c.turn}.stages[${i}].use`, `"${stage.use}" is not carried by chat_app yet: the generated chat gives a turn its model, loops and memory only. Write the app's own entry by hand, or remove chat_app`)
+      if (['plans', 'goals', 'harness'].includes(stage.use)) this.bad(`turn.${c.turn}.stages[${i}].use`, `"${stage.use}" is not carried by chat_app yet: the generated chat gives a turn its model, loops and memory only. Write the app's own entry by hand, or remove chat_app`)
     }
-    if (turn.guard) this.bad(`turn.${c.turn}.guard`, 'a turn guard is not carried by chat_app yet: remove it, or remove chat_app')
+    for (const key of ['before', 'abort', 'next_steps', 'review', 'history'] as const) {
+      if (turn.guard?.[key]) this.bad(`turn.${c.turn}.guard.${key}`, `a turn guard is carried by chat_app with \`retry\` and \`usage\` only: "${key}" needs ports the generated chat does not have. Remove it, or write the app's own entry`)
+    }
+    if (turn.guard?.retry && !turn.audit) this.bad(`turn.${c.turn}.guard.retry`, 'a reply is corrected after the audit flags it: the turn needs an `audit`')
     if (loops.length > 1) this.bad('chat_app.turn', `the turn has more than one loop that pauses for approval (${loops.join(', ')}): a held call is carried on in one loop`)
-    const held = Object.entries(this.d.decisions ?? {}).filter(([, dec]) => dec.operation === 'write' || dec.operation === 'shell')
+    const held = Object.entries(this.d.decisions ?? {}).filter(([, dec]) => dec.operation === 'write' || dec.operation === 'shell' || dec.operation === 'rename')
     if (held.length && !c.workspace_setting) this.bad('chat_app.workspace_setting', 'a held write or shell command needs the folder it works in: name a folder setting')
     if (c.workspace_setting && this.d.settings[c.workspace_setting]?.type !== 'string') this.bad('chat_app.workspace_setting', `"${c.workspace_setting}" must be a string setting`)
+    if (c.gates) {
+      const loopsUsed = [...new Set(turn.stages.map((s) => s.use).filter((u) => u.startsWith('loop:')).map((u) => u.slice(5)))]
+      const plain = new Set(loopsUsed.flatMap((n) => this.d.loops?.[n]?.tools ?? []).filter((t) => !this.d.tools?.[t]?.stage))
+      const names = new Set<string>()
+      for (const [i, g] of c.gates.entries()) {
+        if (names.has(g.switch)) this.bad(`chat_app.gates[${i}].switch`, `"${g.switch}" is a switch of this chat already`)
+        names.add(g.switch)
+        for (const [k, t] of g.withhold.entries()) {
+          if (!plain.has(t)) this.bad(`chat_app.gates[${i}].withhold[${k}]`, `"${t}" is not a tool with a body in the turn's loops (a tool held for a yes is never run by the loop, so there is nothing to withhold)`)
+        }
+      }
+    }
     const built = ['ask', ...(loops.length ? ['approve', 'decline'] : []), ...(this.d.memory ? ['confirm-fact', 'reject-fact'] : [])]
     for (const name of built) {
       if (this.d.actions[name] || this.d.custom_actions?.[name]) this.bad(`${this.d.actions[name] ? 'actions' : 'custom_actions'}.${name}`, `"${name}" is made by chat_app: remove it, or remove chat_app`)

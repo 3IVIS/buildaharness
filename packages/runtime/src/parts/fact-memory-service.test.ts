@@ -130,3 +130,16 @@ describe('fact memory service', () => {
     expect(direct).toEqual([])
   })
 })
+
+import { summarizeMemory, activeRemindersView } from './fact-memory-service'
+describe('memory views', () => {
+  it('cuts the experience lists to the last entries, newest first', () => {
+    const s = summarizeMemory(['f'], ['r'], ['p'], { strategy_weights: { a: 1 }, decompositions: [1, 2, 3], recovery_sequences: [4, 5, 6] }, 2)
+    expect(s).toEqual({ facts: ['f'], reminders: ['r'], pending: ['p'], experience: { strategyWeights: { a: 1 }, decompositions: [3, 2], recoverySequences: [6, 5] } })
+  })
+  it('names the open reminders, the last few, and nothing when none', () => {
+    const rs = [{ rawText: 'a', done: true }, { rawText: 'b' }, { rawText: 'c' }, { rawText: 'd' }]
+    expect(activeRemindersView(rs, 2)).toEqual({ activeReminders: rs.slice(1), remindersBlock: '\nExisting reminders:\n- c\n- d' })
+    expect(activeRemindersView([{ rawText: 'x', done: true }], 2)).toEqual({ activeReminders: [], remindersBlock: '' })
+  })
+})

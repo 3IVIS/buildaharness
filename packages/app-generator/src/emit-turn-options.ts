@@ -89,7 +89,9 @@ export function classifierDeclarations(code: Lines, C: string, N: string, turn: 
         const parts = [`id: ${str(j.id)}`, `kind: ${str(j.kind)}`]
         if (j.help !== undefined) parts.push(`help: ${str(j.help)}`)
         if (j.required) parts.push('required: true')
+        if (j.lenient) parts.push('lenient: true')
         if (j.optional) parts.push('optional: true')
+        if (j.fields) parts.push(`fields: ${lit(j.fields)}`)
         if (j.when) parts.push(`when: ${lit(j.when)}`)
         if (j.choices) parts.push(`choices: ${lit(j.choices)}`)
         if (j.fallback !== undefined) parts.push(`fallback: ${lit(j.fallback)}`)
@@ -118,7 +120,7 @@ export function classifierDeclarations(code: Lines, C: string, N: string, turn: 
     const standing = c.constraints !== undefined || c.context?.some((n) => n.source === 'standing_constraints') === true
     const keys = c.context?.some((n) => n.source === 'known_fact_keys') === true
     code.push('/** What the session already holds, as the classifier is shown it. */')
-    code.block(`async function ${C}_STATE(ports: ${N}TurnPorts, sessionId: string): Promise<IntentContextState> {`, () => {
+    code.block(`async function ${C}_STATE(${standing || keys || has('plans') ? '' : '_'}ports: ${N}TurnPorts, ${standing || has('plans') ? '' : '_'}sessionId: string): Promise<IntentContextState> {`, () => {
       if (has('plans')) code.push('const plan = await ports.plans.status(sessionId)')
       if (standing) code.push('const standingConstraints = ports.constraints ? await ports.constraints.get(sessionId) : undefined')
       if (keys) code.push('const knownFactKeys = (await ports.memory.facts()).flatMap((f) => (f.key ? [{ key: f.key, text: f.text }] : []))')
@@ -244,6 +246,7 @@ export function guardCode(code: Lines, name: string, turn: DesignTurn): void {
     const h = k.history
     code.push('/** When the conversation is folded and how much stays (the design\'s `guard.history`). */')
     code.push(`const ${C}_COMPACTION: CompactionLimits = { maxMessages: ${h.max_messages ?? 40}, maxChars: ${h.max_chars ?? 20000}, keepRecent: ${h.keep_recent ?? 10}, previewChars: ${h.preview_chars ?? 200}, maxSummaryChars: ${h.max_summary_chars ?? 8000} }`, '')
+    if (h.action_record) code.push('/** The record of what the system carried out, kept in the stored reply: the system writes it, never the model. */', `const ${C}_RECORD = createActionRecordFormat(${str(h.action_record.marker)})`, '')
   }
   code.push(`/** A turn input with what the guard reads: the stop signal and whether this turn corrects the reply of the one before it. */`)
   code.block('export interface GuardedInput extends TurnInput {', () => {
@@ -279,7 +282,7 @@ export function guardCode(code: Lines, name: string, turn: DesignTurn): void {
         }
         const started = k.abort ? 'await start(() => run' + N + 'Turn(turnInput, wired))' : `await run${N}Turn(turnInput, wired)`
         code.push(`const turnInput: TurnInput = { ...input, ${k.history ? 'history: conversation, ' : ''}...(isRetry ? { approved: true } : {}) }`, `const ran = ${started}`, 'let result: TurnResult = ran.result')
-        if (k.history) code.push("if (result.status === 'ok' && result.reply !== undefined) await guardPorts.history?.save(input.sessionId, [...conversation, ...(isRetry ? [] : [{ role: 'user' as const, content: input.message }]), { role: 'assistant' as const, content: result.reply }])")
+        if (k.history) code.push(`if (result.status === 'ok' && result.reply !== undefined) await guardPorts.history?.save(input.sessionId, [...conversation, ...(isRetry ? [] : [{ role: 'user' as const, content: input.message }]), { role: 'assistant' as const, content: ${k.history.action_record ? `${C}_RECORD.strip(result.reply) + ${C}_RECORD.suffix(input.actions ?? [])` : 'result.reply'} }])`)
         if (k.usage) code.push('const total = spent.total()', 'if (total) result = { ...result, usage: total }')
         if (k.retry) {
           code.block("if (result.status === 'ok' && result.audit && result.reply !== undefined) {", () => {
@@ -337,7 +340,7 @@ export function guardCode(code: Lines, name: string, turn: DesignTurn): void {
 function neutralValue(j: NonNullable<DesignTurn['classifier']>['judgements'] extends (infer J)[] | undefined ? J : never): unknown {
   if (j.kind === 'flag') return false
   if (j.kind === 'choice') return j.choices![0]
-  if (j.kind === 'strings' || j.kind === 'indices' || j.kind === 'tasks') return []
+  if (j.kind === 'strings' || j.kind === 'indices' || j.kind === 'tasks' || j.kind === 'records') return []
   return null
 }
 
@@ -415,7 +418,7 @@ export function optionTests(code: Lines, turn: DesignTurn, x: OptionTestContext)
       )
     }, '})')
     code.blank()
-    if (j.some((s) => s.required)) {
+    if (j.some((s) => s.required && !s.lenient)) {
       code.block("it('an answer that lacks a judgement the design requires is not usable: the careful answer is used', async () => {", () => {
         const answer = `{ intent: ${str(c.intents[0]!)}, riskLevel: 'LOW', riskReason: 'fine', requiresApproval: false }`
         code.push(

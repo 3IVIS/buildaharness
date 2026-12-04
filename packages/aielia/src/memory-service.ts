@@ -1,11 +1,11 @@
 import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySequenceEntry, ExperienceStoreData, ExternalContradictionInput } from '@buildaharness/harness'
 import {
-  admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, factLine, mergeTurnFacts,
+  admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, mergeTurnFacts,
   appendAuditEntries as coreAppendAuditEntries, withholdForgotten as coreWithholdForgotten,
   knownFactKeys, candidateFromStatedFact, stampEvents, appendToEventLog,
   FactMemoryService,
   type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
-} from '@buildaharness/runtime'
+  summarizeMemory, activeRemindersView } from '@buildaharness/runtime'
 import type { MemoryAdapter, ReminderStore, ReminderRecord, ILLMClient, TokenUsage, ChatMessage } from '@buildaharness/runtime'
 import { explicitEnvOverride } from './layer-policy-wiring.js'
 import { extractFactsFromTurn, migrateFact, tierForFact, isKnowledgeTier, type UserFact } from './fact-extraction.js'
@@ -578,11 +578,7 @@ export class MemoryService {
    * "remember" as pending.
    */
   async loadActiveReminders(): Promise<{ activeReminders: ReminderRecord[]; remindersBlock: string }> {
-    const activeReminders = (await this.reminderStore.list()).filter(r => !r.done)
-    const remindersBlock = activeReminders.length > 0
-      ? `\nExisting reminders:\n${activeReminders.slice(-FACT_CAP).map(r => `- ${r.rawText}`).join('\n')}`
-      : ''
-    return { activeReminders, remindersBlock }
+    return activeRemindersView(await this.reminderStore.list(), FACT_CAP)
   }
 
   /** Captures this turn's facts (see the shared part's `recordFacts`: entry-time consistency check, retraction, corroboration, keyed supersession). Callers must fold the returned contradictions into the turn's notice before it is finalized. */
@@ -659,18 +655,8 @@ export class MemoryService {
   async getMemorySummary(sessionId: string): Promise<MemorySummary> {
     const { facts } = await this.loadFacts(sessionId, { record: false })
     const reminders = await this.reminderStore.list()
-    const pending = (await this.repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-    const experienceData = this.experienceStore.toJSON()
-    return {
-      facts,
-      reminders,
-      pending,
-      experience: {
-        strategyWeights: experienceData.strategy_weights,
-        decompositions: experienceData.decompositions.slice(-MEMORY_SUMMARY_PREVIEW_LIMIT).reverse(),
-        recoverySequences: experienceData.recovery_sequences.slice(-MEMORY_SUMMARY_PREVIEW_LIMIT).reverse(),
-      },
-    }
+    const pending = await this.core.pendingList<PendingFact>()
+    return summarizeMemory(facts, reminders, pending, this.experienceStore.toJSON(), MEMORY_SUMMARY_PREVIEW_LIMIT)
   }
 
   /**
@@ -720,28 +706,7 @@ export class MemoryService {
 
   /** Read-only health snapshot (`/doctor`, memory panel). Never touches usage counters or the last-injection record. */
   async getMemoryStatus(sessionId: string): Promise<MemoryStatus> {
-    const { facts } = await this.loadFacts(sessionId, { record: false })
-    const project = this.currentProject()
-    const live = facts.filter((f) => !f.retiredAt && (f.project === undefined || f.project === project))
-    const pending = (await this.repo.list<PendingFact>(PENDING_CONFIRMATION_KEY))
-    const audit = (await this.repo.list<AuditEntry>(AUDIT_LOG_KEY))
-    const consolidation = (await this.memory.get(CONSOLIDATION_STATE_KEY)) as { lastSeq?: number; at?: string } | undefined
-    return {
-      mode: this.writeMode(),
-      off: await this.isMemoryOff(),
-      budgetedRender: memoryBudgetedRenderEnabled(),
-      budgetChars: this.memoryBudgetChars(),
-      storeChars: live.reduce((n, f) => n + factLine(f).length + 1, 0),
-      liveFacts: live.length,
-      pending: pending.length,
-      flaggedPending: pending.filter((f) => f.flagged).length,
-      retired: (await this.repo.list<UserFact>(RETIRED_FACTS_KEY)).length,
-      auditEnabled: memoryAuditLogEnabled(),
-      auditEntries: audit.length,
-      lastConsolidatedSeq: consolidation?.lastSeq,
-      lastConsolidationAt: consolidation?.at,
-      lastInjection: this.lastInjection,
-    }
+    return this.core.status(sessionId)
   }
 
   /** M3 (D4): `/memory forget digest <id>` or, with no id, every digest. Returns how many were removed. */

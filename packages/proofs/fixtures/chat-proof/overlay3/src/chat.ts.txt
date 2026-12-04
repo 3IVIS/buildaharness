@@ -77,6 +77,8 @@ export interface ChatOptions {
   signal?: AbortSignal
   /** A yes that asks not to be asked again for this message at this risk. */
   rememberApproval?: boolean
+  /** What the system carried out in this turn: the record kept with the stored reply. */
+  actions?: string[]
 }
 
 export type ChatResult = TurnResult
@@ -238,7 +240,7 @@ export function createChat(deps: ChatDeps) {
     const input: GuardedInput = {
       sessionId,
       message,
-      actions: [],
+      actions: opts.actions ?? [],
       earlierSourcesRead,
       ...(opts.approved ? { approved: true } : {}),
       ...(opts.rememberApproval ? { rememberApproval: true } : {}),

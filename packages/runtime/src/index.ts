@@ -187,8 +187,8 @@ export { VersionConflictError, KeyValueFactRepository, FactTransaction, createWr
 export type { FactChange, FactQuery, FactRepository } from './parts/fact-memory-store'
 export { factKey, keyOfFactId, eventFromAudit, decisionEvent, stampEvents, appendToEventLog, scrubForgotten, trimEvents, foldDurable, filterEvents, formatMemoryEvents, InMemoryEventSink } from './parts/fact-memory-events'
 export type { MemoryEventKind, ReasonCode, SourceType, DecidedBy, SourceRef, EventFactShape, MemoryEvent, MemoryEventDraft, EventSink, AuditLike, EventFilter } from './parts/fact-memory-events'
-export { FactMemoryService } from './parts/fact-memory-service'
-export type { FactMemoryPorts, FactMemoryKeys, ServiceFact, ServicePending, ServiceRejected, ServiceAuditEntry, ServiceAuditDraft, SubmitRoute, StageReviewerResult as FactStageReviewerResult, PendingConfirmation as FactPendingConfirmation, FactInjection, ConsolidationRunResult, BeliefInput } from './parts/fact-memory-service'
+export { FactMemoryService, summarizeMemory, activeRemindersView } from './parts/fact-memory-service'
+export type { FactMemoryPorts, FactMemoryKeys, ServiceFact, ServicePending, ServiceRejected, ServiceAuditEntry, ServiceAuditDraft, SubmitRoute, StageReviewerResult as FactStageReviewerResult, PendingConfirmation as FactPendingConfirmation, FactInjection, ConsolidationRunResult, BeliefInput, FactMemoryStatus, FactMemorySummary, ExperienceListsShape } from './parts/fact-memory-service'
 export { proposeNextSteps as proposeGoalNextSteps, proposeTurnNextSteps, classifySuggestionPromotion, suggestionLanguage, summarizeConversation as summarizeNextStepConversation, summarizeGoalGraph as summarizeNextStepGoals, summarizeSteps as summarizeNextStepSources, buildNextStepContext } from './parts/goal-next-step'
 export type { NextStepConversationTurn, NextStepGoalOverview, NextStepContext, NextStepGoalRecord, NextStepSource, NextStepThread, NextStepDeps, SuggestionConfidence, SuggestionPromotion, NextStepSuggestion, SuggestedNextStepNode } from './parts/goal-next-step'
 export { classifyScopeUrgency, FAIL_SAFE_CLASSIFICATION } from './parts/scope-urgency'
@@ -242,6 +242,12 @@ export type { AskStageStore, PlanDraftSeed, DraftablePlan, DraftPlanStatus, Plan
 // Assembling the options of one harness run (typed builder, forwarded layer reports)
 export { harnessOptionsBuilder, forwardLayerActivity, layerLine } from './parts/harness-options'
 export type { HarnessOptionEntry, HarnessOptionsBuilder, LayerReport, LayerEvent } from './parts/harness-options'
+export { semanticCheckEntries } from './parts/harness-checks'
+export type { SemanticChecks, SemanticCheckGates, SemanticCheckExtras, SemanticCheckEntries } from './parts/harness-checks'
+export { createPlanPacing } from './parts/plan-pacing'
+export type { PacedTask, PlanPacingOptions } from './parts/plan-pacing'
+export { createFlatProposer, createBatchProposer, tracedToolPolicy } from './parts/harness-proposer'
+export type { FlatProposerPorts, BatchProposerPorts, ProposerStep, ProposerControlPlane, ProposerNotes, NoteKind, ToolPolicyDecision } from './parts/harness-proposer'
 
 // claude -p protocol and client over a process port and a tool-gate port (queue item 20)
 export { EMPTY_CLAUDE_MCP_CONFIG, stripClaudeMcpToolPrefix, buildClaudePrompt, stripJsonCodeFence, primaryModelFromUsage, parseClaudeCliOutput, claudeFailureMessage, buildClaudeMcpConfig, buildClaudePlainArgs, buildClaudeStreamArgs, createClaudeStreamReader, answerClaudeToolGate } from './parts/claude-cli-protocol'
@@ -270,10 +276,11 @@ export {
   parsePlanEdits, PLAN_EDIT_QUESTIONS, planDecisionForKey, routePlanCommand, planSketchRequest, planSketchReply, resolvePlanCommand, beginPlanDecision, stagePlanApproval,
   planGraphMissingText, planGraphUnavailableText, planGraphStaticView, narrowPlanNodes, runCheckpointCommand, runStatusCommand, exportPath, planTranscriptExport,
   planMemoryExport, exportFailedText, runUndoCommand, runUndoActionCommand, runCostCommand, runMemoryShow, runSearchCommand, runGoalsCommand, runDoctorCommand,
+  initialClarification, stepClarification, withFreeText, withNote, approvalChoices, approvalOutcome, turnFooter, streamedTurnTail, plainTurnText,
 } from './parts/session-handlers'
 export type {
   SessionToolStepLike, PendingPlanApproval, SessionState, TurnResultLike, ExplainInput, PlanSnapshotLike, ChoiceOption, PlanDecisionKey, PlanEditsPayload, PlanRoute,
-  PlanCommandOutcome, PlanGraphNodeLike, PlanRenderLike, CheckpointPorts, StatusPorts, FileExportRequest, UndoPorts, UndoActionPorts, UndoActionOutcome, CostPorts, MemoryShowPorts,
+  PlanCommandOutcome, PlanGraphNodeLike, PlanRenderLike, CheckpointPorts, StatusPorts, FileExportRequest, UndoPorts, UndoActionPorts, UndoActionOutcome, CostPorts, MemoryShowPorts, ClarificationQuestionLike, ClarificationState, ClarificationStep, TurnHintsLike, TurnFooter
 } from './parts/session-handlers'
 export { hasConsented, recordConsent, runConsentGate, createStorageConsentStore } from './parts/consent-gate'
 export type { ConsentStore } from './parts/consent-gate'
@@ -427,7 +434,7 @@ export type {
 } from './parts/turn-stages'
 export { LogViewBridge, TurnActivityTracker, PromptViewBridge, PlanPaneBridge } from './parts/terminal-view'
 export type { LogViewEvent, LogViewConfig, LogViewLine, LogViewState, PendingPrompt, PlanPaneView } from './parts/terminal-view'
-export { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, settingsPatch, withLayerChoice, layerIsOn, layerGroupState, usageTableView, healthRowsView } from './parts/settings-view'
+export { prepareSettingsSave, LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, settingsPatch, withLayerChoice, layerIsOn, layerGroupState, usageTableView, healthRowsView } from './parts/settings-view'
 export type { LlmBackendId, UsageTableRow, UsageTableView, HealthRowView } from './parts/settings-view'
 export {
   textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, NOTE_STATUS_LABEL, sectionUnderCursor, describeVersionChange, clipWithEllipsis, SOURCE_KIND_LABEL, SOURCE_FRESHNESS_LABEL,
@@ -437,3 +444,15 @@ export type { CommentChanges, SourceView, ClaimView, LinkView, SourceMapping, So
 
 export { SessionStore, createSessionStore, planModeKey, standingConstraintsKey, notifiedNoticesKey, spendKey } from './parts/session-store'
 export type { PlanModeState, CheckpointLookup, SessionStoreOptions } from './parts/session-store'
+
+export { initialSearchState, searchPanelReducer, searchQueryToRun, canSubmitSearch } from './parts/search-state'
+export type { SearchPanelState, SearchPanelAction } from './parts/search-state'
+
+export { editSummary, extractAndCheckFlow } from './parts/text-update-flow'
+export type { ExtractionLike, ExtractCheckPorts, ExtractCheckResult } from './parts/text-update-flow'
+
+export { recordSearchResult, evidencePassage } from './parts/repo-search-record'
+export type { SearchEvidence, SearchResultLike, SearchEntry, RecordSearchPorts } from './parts/repo-search-record'
+
+export { resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport } from './parts/resolve-flow'
+export type { ResolveReportOf, ResolveAllOptions } from './parts/resolve-flow'

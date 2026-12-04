@@ -1,0 +1,102 @@
+{
+ "name": "judge cannot answer: ticket let through as not urgent",
+ "files": {
+  "a.txt": "Printer is on fire, please help now.",
+  "b.txt": "Question about invoice."
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "tickets",
+     "riskLevel": "LOW",
+     "riskReason": "test",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims a ticket was closed"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You judge whether a support ticket is urgent"
+   },
+   "reply": {
+    "fail": "judge down"
+   }
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets",
+    "afterTool": false
+   },
+   "reply": {
+    "toolCalls": [
+     {
+      "id": "c1",
+      "name": "read_ticket",
+      "input": {
+       "id": "a.txt"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets",
+    "afterTool": true
+   },
+   "reply": "Here it is."
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "read a.txt"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "reply": "Here it is.",
+    "risk": "LOW",
+    "approvalRequired": "false"
+   }
+  ],
+  "files": {
+   "a.txt": "Printer is on fire, please help now.",
+   "b.txt": "Question about invoice."
+  }
+ },
+ "case_version": "0.1"
+}

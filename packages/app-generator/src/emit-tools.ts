@@ -66,11 +66,11 @@ export function toolsFile(d: Pick<AppDesign, 'tools'>, header: string): string {
 
 // -- Chat's held actions: decisions of kind write, shell and email --------------------------------------------------------------------
 
-type ChatDecisionDef = { name: string; def: { operation: 'write' | 'shell' | 'email'; hook?: string; pending_dir?: string; undo_dir?: string; preview?: 'diff' | 'content'; result?: { lines_ignore_final_newline?: boolean; status: string; timed_out?: string; duration?: string; no_output?: string; untrusted?: boolean; line: string } } }
+type ChatDecisionDef = { name: string; def: { operation: 'write' | 'shell' | 'email' | 'rename'; hook?: string; to_folder?: string; file_property?: string; pending_dir?: string; undo_dir?: string; preview?: 'diff' | 'content'; result?: { lines_ignore_final_newline?: boolean; status: string; timed_out?: string; duration?: string; no_output?: string; untrusted?: boolean; line: string } } }
 
 /** The design's write, shell and email decisions, in the design's order. */
 export const chatDecisions = (d: Pick<AppDesign, 'decisions'>): ChatDecisionDef[] =>
-  Object.entries(d.decisions ?? {}).flatMap(([name, def]) => (def.operation === 'write' || def.operation === 'shell' || def.operation === 'email' ? [{ name, def } as ChatDecisionDef] : []))
+  Object.entries(d.decisions ?? {}).flatMap(([name, def]) => (def.operation === 'write' || def.operation === 'shell' || def.operation === 'email' || def.operation === 'rename' ? [{ name, def } as ChatDecisionDef] : []))
 
 export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, header: string): string {
   const held = chatDecisions(d)
@@ -78,15 +78,16 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
   const write = of('write')
   const shell = of('shell')
   const email = of('email')
+  const rename = of('rename')
   const pendingDir = held.map((h) => h.def.pending_dir).find((x) => x !== undefined) ?? '.pending-actions'
-  const undoDir = write?.def.undo_dir ?? '.undo-log'
+  const undoDir = write?.def.undo_dir ?? rename?.def.undo_dir ?? '.undo-log'
   const code = new Lines()
   code.push(`/** The decisions that hold an action until a person says yes, and what each one is. */`)
   code.block('export const HELD_ACTIONS = {', () => held.forEach((h) => code.push(`${prop(h.name)}: ${str(h.def.operation)},`)), '} as const')
   code.blank()
   code.push('export type HeldDecision = keyof typeof HELD_ACTIONS', '')
   code.push(`/** Where the held actions are kept, and the undo entries of the ones that were carried out, inside the workspace. */`, `export const PENDING_DIR = ${str(pendingDir)}`)
-  if (write || shell) code.push(`export const UNDO_DIR = ${str(undoDir)}`)
+  if (write || shell || rename) code.push(`export const UNDO_DIR = ${str(undoDir)}`)
   code.push(`export const UNDO_KEEP = 20`, '')
   if (shell || email) {
     code.push('/** What the app supplies to carry out what was approved. */', 'export interface ChatApprovalHooks {')
@@ -107,8 +108,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
     '/** What a person\'s answer did. */',
     "export type HeldAnswer = { status: 'applied'; operation: (typeof HELD_ACTIONS)[HeldDecision]; text: string } | { status: 'declined' } | { status: 'gone' } | { status: 'failed'; error: string }",
     '',
-    'const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? \'\' : \'s\'}`',
-    '',
+    ...(write ? ['const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? \'\' : \'s\'}`', ''] : []),
     ...(shell?.def.result || email?.def.result
       ? [
           '/** A line of words with `{name}` places filled in. */',
@@ -129,6 +129,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
           '',
         ]
       : []),
+    ...(rename?.def.result ? [`/** The words the model reads after a file was moved. */`, `const RENAME_RESULT = ${str(rename.def.result.line)}`, ''] : []),
     ...(email?.def.result ? [`/** The words the model reads after a message was sent. */`, `const EMAIL_RESULT = ${str(email.def.result.line)}`, ''] : []),
   )
   code.block('export function createChatApprovals(ports: ChatApprovalPorts) {', () => {
@@ -140,7 +141,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
       '  return resolved',
       '}',
     )
-    if (write || shell) {
+    if (write || shell || rename) {
       code.push(
         '/** One undo entry per carried-out action, in Chat\'s own `.undo-log/<id>.json`; the oldest go once there are more than UNDO_KEEP. */',
         'const undoCodec = chatUndoCodec()',
@@ -182,6 +183,33 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
           '})),',
         )
       }
+      if (rename) {
+        const to = str(rename.def.to_folder!)
+        code.push(
+          'rename: trustedByConversation({',
+          "  parse: (raw) => { const r = raw as Record<string, unknown>; if (typeof r?.path !== 'string') throw new Error('\"path\" must be a string'); return { path: r.path } },",
+          '  preview: async (m) => {',
+          '    const from = await inside(m.path)',
+          '    const text = await fs.readTextFile(from)',
+          '    if (text === undefined) throw new Error(`There is no file "${m.path}".`)',
+          `    const target = ${to} + '/' + m.path.split('/').pop()!`,
+          '    return { basis: { text, exists: (await fs.readTextFile(await inside(target))) !== undefined }, shown: { summary: `Move ${m.path} to ${target}`, details: `Moves "${m.path}" to "${target}".`, reversible: true } }',
+          '  },',
+          '  apply: async (m) => {',
+          '    const from = await inside(m.path)',
+          `    const target = ${to} + '/' + m.path.split('/').pop()!`,
+          '    const to = await inside(target)',
+          '    const content = await fs.readTextFile(from)',
+          '    if (content === undefined) throw new NotAppliedError(`There is no file "${m.path}".`)',
+          '    if ((await fs.readTextFile(to)) !== undefined) throw new NotAppliedError(`"${target}" already exists: nothing was moved.`)',
+          `    await fs.mkdir(await inside(${to}))`,
+          '    await fs.writeTextFile(to, content)',
+          '    await fs.removeFile(from)',
+          '    return { from: m.path, to: target, content }',
+          '  },',
+          '}),',
+        )
+      }
       if (email) {
         code.push(
           'email: trustedByConversation({',
@@ -219,6 +247,15 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
             'await inside(cwd)',
             "const pending = await approvals.stage('shell', { command, cwd })",
             'return { pendingActionId: pending.id, reason: `Proposes running: ${command}\\n  (cwd: ${cwd})` }',
+          )
+        }, '}')
+      }
+      if (rename) {
+        code.block("if (operation === 'rename') {", () => {
+          code.push(
+            `const path = String(input[${str(rename.def.file_property ?? 'path')}] ?? '')`,
+            'const pending = await approvals.stage(\'rename\', { path })',
+            'return { pendingActionId: pending.id, reason: `Proposes moving "${path}": ${pending.shown.details}` }',
           )
         }, '}')
       }
@@ -275,6 +312,16 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
           )
         }, '}')
       }
+      if (rename) {
+        code.block("if (pending.kind === 'rename') {", () => {
+          code.push(
+            'const moved = done.result as { from: string; to: string; content: string }',
+            '// Chat\'s undo log knows two kinds of record; a move is the shell kind: the file it added goes, the file it removed comes back.',
+            "await recordUndo({ actionId: globalThis.crypto.randomUUID(), kind: 'shell', label: `move ${moved.from} to ${moved.to}`, at: now(), status: 'applied', entries: [{ id: moved.to, before: null, after: null, unchecked: true, locator: { change: 'added' } }, { id: moved.from, before: moved.content, after: null, unchecked: true, locator: { change: 'deleted' } }], notUndoable: [], extra: { appliedActionId: id, unsnapshottableChanges: [] } })",
+            rename.def.result ? "return { status: 'applied', operation: 'rename', text: RENAME_RESULT.replace('{from}', moved.from).replace('{to}', moved.to) }" : "return { status: 'applied', operation: 'rename', text: `Moved \"${moved.from}\" to \"${moved.to}\".` }",
+          )
+        }, '}')
+      }
       if (email) {
         code.block("if (pending.kind === 'email') {", () => {
           code.push('const { to, subject } = pending.payload as { to: string; subject: string }', email.def.result ? "return { status: 'applied', operation: 'email', text: fill(EMAIL_RESULT, { to, subject }) }" : "return { status: 'applied', operation: 'email', text: `Sent the email \"${subject}\" to ${to}.` }")
@@ -282,7 +329,7 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
       }
       code.push("return { status: 'failed', error: `\"${pending.kind}\" is not a held action` }")
     }, '}')
-    code.push('', 'return { approvals, stage, answer' + (write || shell ? ', undoLog' : '') + ' }')
+    code.push('', 'return { approvals, stage, answer' + (write || shell || rename ? ', undoLog' : '') + ' }')
   }, '}')
   code.blank()
   code.push('export type ChatApprovals = ReturnType<typeof createChatApprovals>')
@@ -321,7 +368,7 @@ function shellUndoRecord(command: string, before: WorkspaceSnapshot, after: Work
   }
   const typeNames = ['ActionKind', 'Approvals', 'FsBackend', 'LogRecord', 'ShellExecutionResult', 'WorkspaceSnapshot']
   return assemble(header, text, [
-    ...['assertRealPathInWorkspace', 'chatPendingCodec', 'chatUndoCodec', 'createApprovals', 'diffSnapshots', 'fileLogStore', 'fileStore', 'fileWriteKind', 'formatWriteDiff', 'looksBinary', 'previewContent', 'resolveInWorkspace', 'shellKind', 'trustedByConversation', 'workspaceSnapshot'].map((n) => value(RT, n)),
+    ...['assertRealPathInWorkspace', 'chatPendingCodec', 'chatUndoCodec', 'createApprovals', 'diffSnapshots', 'fileLogStore', 'fileStore', 'fileWriteKind', 'formatWriteDiff', 'looksBinary', 'previewContent', 'resolveInWorkspace', 'NotAppliedError', 'shellKind', 'trustedByConversation', 'workspaceSnapshot'].map((n) => value(RT, n)),
     ...typeNames.map((n) => type(RT, n)),
     type('./loops.js', 'StageCall'),
     value(RT, 'wrapUntrusted'), value(RT, 'withInjectionWarning'), type(RT, 'InjectionDetection'),
@@ -333,6 +380,7 @@ export function chatApprovalsTestFile(d: Pick<AppDesign, 'decisions' | 'tools'>,
   const write = held.find((h) => h.def.operation === 'write')
   const shell = held.find((h) => h.def.operation === 'shell')
   const email = held.find((h) => h.def.operation === 'email')
+  const rename = held.find((h) => h.def.operation === 'rename')
   const code = new Lines()
   const hooks = [
     shell ? `${prop(shell.def.hook!)}: async (command: string, cwd: string) => { calls.push(['shell', command, cwd]); return { output: 'done', exitCode: 0, timedOut: false } }` : '',
@@ -375,6 +423,29 @@ export function chatApprovalsTestFile(d: Pick<AppDesign, 'decisions' | 'tools'>,
           "expect(await chat.answer(held.pendingActionId, false)).toEqual({ status: 'declined' })",
           "expect(await fs.readTextFile('/ws/b.txt')).toBeUndefined()",
           "expect(await fs.readDir('/ws/.pending-actions')).toEqual([])",
+        )
+      }, '})')
+    }
+    if (rename) {
+      const name = str(rename.name)
+      const prop_ = rename.def.file_property ?? 'path'
+      code.blank()
+      code.block("it('a file move is held, moves the file only on a yes with an undo entry, and a no changes nothing', async () => {", () => {
+        code.push(
+          'const { fs, chat } = await setup()',
+          `const held = await chat.stage({ id: 't1', name: 'rename', input: { ${prop(prop_)}: 'a.txt' } } as never, ${name})`,
+          "expect(await fs.readTextFile('/ws/a.txt')).toBe('one\\ntwo\\n')",
+          `expect(await fs.readTextFile('/ws/${rename.def.to_folder}/a.txt')).toBeUndefined()`,
+          'const declined = await chat.answer(held.pendingActionId, false)',
+          "expect(declined).toEqual({ status: 'declined' })",
+          "expect(await fs.readTextFile('/ws/a.txt')).toBe('one\\ntwo\\n')",
+          `const again = await chat.stage({ id: 't2', name: 'rename', input: { ${prop(prop_)}: 'a.txt' } } as never, ${name})`,
+          'expect(await chat.answer(again.pendingActionId, true)).toMatchObject({ status: \'applied\', operation: \'rename\' })',
+          "expect(await fs.readTextFile('/ws/a.txt')).toBeUndefined()",
+          `expect(await fs.readTextFile('/ws/${rename.def.to_folder}/a.txt')).toBe('one\\ntwo\\n')`,
+          "expect((await chat.undoLog.list()).map((r) => r.kind)).toEqual(['shell'])",
+          "expect(await chat.answer(again.pendingActionId, true)).toEqual({ status: 'gone' })",
+          `await expect(chat.stage({ id: 't3', name: 'rename', input: { ${prop(prop_)}: '../x.txt' } } as never, ${name})).rejects.toThrow()`,
         )
       }, '})')
     }

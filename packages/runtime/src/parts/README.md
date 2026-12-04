@@ -970,6 +970,40 @@ const options = o.assemble([
 - `forwardLayerActivity(emit)` passes each layer report on as a `layer_activity` event; `layerLine(layer, fired, reason, max = 200)` builds the event for one line of a layer's own report (the supervisor's).
 - **Not here:** which hooks exist, the flags that switch them, what a hook does. Support in the four frameworks: missing.
 
+## Harness checks
+
+```ts
+const sem = semanticCheckEntries(o, { contradiction, changeReview, failureMatch, criterionCoverage, constraintJudge, taskCompletion, hypotheses, hypothesisJudge, reviewerRevision },
+  { contradiction: wired('semantic_contradiction'), /* one gate per check */ callerConstraints: constraints.length > 0, tokenBudget: total !== undefined && used },
+  { onSemanticHypothesis, onReviewerRevision, callerConstraints: constraints, onConstraintRevision, tokenBudget: { total, used } })
+o.assemble([/* ... */, sem.contradictionChecker, sem.semanticChangeReviewer, sem.hypotheses, /* ... */])
+```
+
+- The semantic checks of one harness run by name: one port per check (typed from the harness's own option types) and one gate per check. A check whose gate is off is never read and leaves its key present with `undefined`; the groups (`hypotheses`, `reviewerRevision`, `callerConstraints`, `tokenBudget`) add their keys only while on.
+- The part returns the entries by name, so the app keeps the order of the keys it needs.
+- **Not here:** what a check asks the model, the flags and the plan that decide the gates, the notes. No model call of its own.
+
+## Plan pacing
+
+`createPlanPacing({ tasks, executing: () => plan.executingOnPlan, ceiling: 10 })` is the harness's `shouldPause` for a durable plan.
+
+- After a MEDIUM/HIGH-risk step resolves (COMPLETE or FAILED) the run pauses before the next is picked. Once the plan is approved as a whole (`executing()`), that pause is off and a task-count ceiling stops a turn after that many resolved tasks.
+- A pause is dropped when nothing is left to run (a kept checkpoint of a finished run would be resumed by the next turn).
+
+## Harness proposer
+
+```ts
+const proposer = createFlatProposer<MyResult>({ messages, maxIterations, controlPlane, step, fallback, notes, persistPause, pauseError, weighAnswer })
+const { proposer: batch, sources, getBatchBudget } = createBatchProposer({ items, userMessage, resolveItem, resolveRemaining, synthesize, storeConfirmation, confirmationError })
+const policy = tracedToolPolicy(evaluate, trace, (tool, d) => ({ kind: 'tool_policy_decision', tool, decision: d.decision, reason: d.reason }))
+```
+
+- The `toolExecutors.default` of a one-loop harness run: one tool-loop step per main-loop iteration, answered to the harness as `continue`, `complete` (the answer) or `failed` (the iteration budget, kind `exhausted`); a pause is a thrown error the app builds (`pauseError`), which the harness rethrows unexamined.
+- The flat proposer holds the iteration budget (reset to 1 per plan step), one answer shared by decomposed subtasks (a task asked again gets a fresh call), step instructions (once per task), supervisor findings and mid-turn notes put in front of the model (wording is the app's, `notes`), the fold of the harness's own control state into the turn's (the more restrictive wins; skipped when the state is pinned), and one re-answer after `weighAnswer` returns a note.
+- The batch proposer runs probe, calibrate, confirm (a pause when the projection is large), resolve, synthesize, one phase per iteration.
+- `tracedToolPolicy` is the policy plus one trace event per decision, the same for the manual loop and a backend's gate hook (which fails open in the app, not here).
+- **Not here:** the tool step, the wording, source weighing, how a pause is stored. No model call of its own.
+
 ## Record fields
 
 `validateFields({ root, records }, value)` checks a stored record against a field schema written as data and returns `{ ok: true, value }` or `{ ok: false, issues: [{ path, message }] }`, all problems in the order of the schema. A record kind is `{ fields, unknown? }`; a field is `{ type, optional?, default?, ... }` with `type` one of `string`, `number`, `integer` (with `min`/`max`, inclusive), `boolean`, `enum` and `literal` (`values`), `list` and `map` (`of`: the type of an element or a value), `object` (`ref`: a record kind by name) and `any`. `unknown` says what a field the kind does not name becomes: `strip` (left out, the default), `keep` or `reject`. The words are those of zod's English messages (`Required`, `Expected string, received number`, `Invalid enum value. Expected 'a' | 'b', received 'z'`, `Number must be greater than or equal to 0`, `Expected integer, received float`, `Unrecognized key(s) in object: 'x'`), so a record that was checked by a zod schema is refused with the same reason. `fieldsFormatSchema(schema)` fits the `schema` of `defineFormat`, whose refusal then reads `The <name> is damaged at claims.0.kind: Invalid enum value ....`. Not matched: a custom message, a refinement, a union, and the fields of a zod object that holds an unknown-key rule other than strip, strict or passthrough. Pure.
@@ -1172,10 +1206,22 @@ const pane = new PlanPaneBridge<VizNode>(rawWrite); await pane.open(nodes); pane
 settingsPatch(form, config, CONFIG_KEYS)               // only what changed
 withLayerChoice(layers, 'reviewer', true, defaultOn)    // stored only when it differs from the default
 usageTableView(lastTurn, session, backend); healthRowsView(checks); layerGroupState(layers, choices, pins, unmetCount)
+prepareSettingsSave(form, config, CONFIG_KEYS, ['enableWeb'], (patch, touched) => messageOrNull, 'Invalid settings.')  // { ok, patch } | { ok: false, error }
 ```
 
 - **Rule:** a field the environment pins cannot be changed by a save; a layer left at its default is not stored, so a later change of the default still applies; the usage wording matches `/cost`.
 - **Not here:** the form, the inputs and the validation rules of the app's configuration.
+
+## Search panel state
+
+```ts
+let s = initialSearchState<Hit>()
+s = searchPanelReducer(s, { type: 'query', query })     // 'start' | 'done' (hits) | 'failed' | 'clear' | 'toggle' (index)
+searchQueryToRun(query); canSubmitSearch(s)             // trimmed query or null; the button's enabled state
+```
+
+- **Rule:** a blank query clears the results instead of searching; starting a search collapses the expanded hit; a failed search keeps the old results and stops the spinner; toggling the open hit closes it.
+- **Not here:** the search call, the highlighting and the markup. Generic over the hit type.
 
 ## Write view
 
@@ -1237,3 +1283,46 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 ## Session handlers
 
 The session state of a command-line chat (last trace, sources, answer claim, plan status, pending plan approval, usage, tool steps) and the handlers that change or read it: plan routing, the `/why` family, checkpoint, status, export, undo, undo-action, cost, memory, search, goals and doctor. The handlers return text or a typed request; the surface keeps readline, process and rendering. Trace, source, plan and usage types and the explainers are passed in as type parameters and ports.
+
+### Clarification prompts, approval answers and the end of a turn
+
+```ts
+let st = initialClarification(questions)
+const step = stepClarification(questions, st, token)   // 'say' (print text, take step.state) | 'submit' (answers) | 'ask_other' | 'ask_note'
+withFreeText(questions, step.state, typed); withNote(questions, step.state, typed)
+approvalChoices(options, hasScope); approvalOutcome(key, hasScope)   // { confirmed, remember }
+turnFooter(hints, riskLevel, formatNextSteps); streamedTurnTail(footer); plainTurnText(footer, reply)
+```
+
+- **Rule:** the answers can be sent only when every question has one; `o` is refused on a question that takes no free text; a note goes only on a picked option; "don't ask again" needs a scope, and without one it does not confirm.
+- **Not here:** reading the line, printing, the prompt wording of the approval selector.
+
+## Text update flow
+
+```ts
+editSummary(changedIds, oldById, newSections, (old) => beforeText, (now) => afterText)
+extractAndCheckFlow(meta, { extract, applyExtraction, claimOf, needsCheck, check, consistency })   // { meta, extraction, autoChecks, consistency? }
+```
+
+- **Rule:** claims found by the extraction are applied only when it succeeded; each added or matched claim is checked only if `needsCheck` says so; the consistency check runs only after a successful extraction, over the metadata the checks produced.
+- **Not here:** the model calls, the metadata and claim types, what needs a check.
+
+## Repository search record
+
+```ts
+recordSearchResult(result, quote, { fileText, addressOf, repoName, maxPassageChars, setLookup, addCodeSource, attachProposed, settle })   // the report entry
+evidencePassage(text, from, to, maxChars)
+```
+
+- **Rule:** a problem or a verdict of not supported is noted on the claim and the entry says so; evidence becomes code sources (three lines before, two after, cut) attached as proposed, then the claim is settled with the verdict.
+- **Not here:** the search, the stores, the claim types.
+
+## Resolve flow
+
+```ts
+resolveAllFlow(order, 'suggestions', { categories, accept, onProgress, shouldStop }, (category) => resolveOne(category))
+suggestionReport(category, added, none, model); acceptedReport(category, accepted, skipped); checkedReport(category, checked, total, model); countReport(category, n, 'dismissed')
+```
+
+- **Rule:** categories run in the given order whatever order they were asked in; a stop is checked before each category; with `accept` the acceptance runs last, after the others.
+- **Not here:** the actions, the category names, the model instructions.

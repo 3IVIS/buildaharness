@@ -93,6 +93,14 @@ describe('app cases', () => {
     assertCase(c, await runCase(c, () => ({ run: async () => {} })))
   })
 
+  it('checks the tool results the model was given', () => {
+    const observed = { calls: [], records: {}, outcomes: [], files: {}, toolResults: ['<untrusted>buy milk</untrusted>', 'listing'] }
+    expect(checkCase({ toolResults: ['buy milk', 'listing'] }, observed)).toEqual([])
+    expect(checkCase({ toolResults: ['eggs'] }, observed)).toEqual(['toolResults: no tool result the model was given holds "eggs"'])
+    expect(checkCase({ toolResults: ['x'] }, { ...observed, toolResults: undefined })).toHaveLength(1)
+    expect(parseCase({ ...base, expect: { toolResults: ['x'] } }).expect.toolResults).toEqual(['x'])
+  })
+
   it('refuses unknown keys and paths that leave the folder', () => {
     expect(() => parseCase({ ...base, expects: {} })).toThrow('case:')
     expect(() => parseCase({ ...base, files: { '../x': '' } })).toThrow('files')

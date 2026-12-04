@@ -10,6 +10,7 @@
  * Pure over its ports: no node:* and no DOM imports. The trace, source, plan and usage types belong to the app and are
  * type parameters; nothing here knows them.
  */
+import { draftToAnswer, emptyDraft, orderedOptions, type AnswerLike, type QuestionDraft } from './ask-answers'
 
 /** A tool call a turn made; only what /undo needs to warn about a reminder it cannot take back. */
 export interface SessionToolStepLike {
@@ -474,4 +475,142 @@ export async function runGoalsCommand<State>(ports: { state(): Promise<State>; f
 /** `/doctor`: the checks are the surface's; the report is the shared one. */
 export async function runDoctorCommand<Check>(ports: { checks(): Promise<Check[]>; format(checks: Check[]): string }): Promise<string> {
   return `\n${ports.format(await ports.checks())}\n`
+}
+
+// ── clarification prompts, approval answers and the line a finished turn ends with (decision logic of a terminal turn loop; the reading and printing stay the surface's) ──
+
+/** The question fields the typed clarification loop reads. */
+export interface ClarificationQuestionLike {
+  id: string
+  question: string
+  allowMultiple?: boolean
+  allowFreeText?: boolean
+  options?: { label: string; description?: string; recommended?: boolean }[]
+}
+
+/** Where the typed clarification loop stands: each question's draft and the question shown. */
+export interface ClarificationState {
+  drafts: ReadonlyMap<string, QuestionDraft>
+  index: number
+}
+
+/** What one typed token asks the loop to do next. */
+export type ClarificationStep =
+  | { kind: 'say'; text: string; state: ClarificationState }
+  | { kind: 'submit'; answers: AnswerLike[] }
+  | { kind: 'ask_other'; state: ClarificationState }
+  | { kind: 'ask_note'; optionNumber: number; state: ClarificationState }
+
+export function initialClarification(questions: readonly ClarificationQuestionLike[]): ClarificationState {
+  return { drafts: new Map(questions.map((q) => [q.id, emptyDraft()])), index: 0 }
+}
+
+/**
+ * Reads one typed token (`s` submit, `b` back, `n` next, `o` other, `e<n>` note on a picked option, `t<n>` or `<n>` toggle or pick) and says what to do:
+ * print a line, send the answers, or ask for free text or a note (then `withFreeText` / `withNote` fold the reply in).
+ */
+export function stepClarification(questions: readonly ClarificationQuestionLike[], state: ClarificationState, token: string): ClarificationStep {
+  const question = questions[state.index]
+  const draft = state.drafts.get(question.id)!
+  const lower = token.toLowerCase()
+  const withDraft = (next: QuestionDraft): ClarificationState => ({ ...state, drafts: new Map(state.drafts).set(question.id, next) })
+  if (lower === 's' || lower === 'submit') {
+    const answers = questions.map((q) => draftToAnswer(q.id, state.drafts.get(q.id)!))
+    const missing = questions.filter((_q, i) => answers[i] === null)
+    if (missing.length > 0) return { kind: 'say', text: `\nStill need an answer for: ${missing.map((q) => q.question).join('; ')}\n`, state }
+    return { kind: 'submit', answers: answers as AnswerLike[] }
+  }
+  if (lower === 'b' && questions.length > 1) return { kind: 'say', text: '', state: { ...state, index: Math.max(0, state.index - 1) } }
+  if (lower === 'n' && questions.length > 1) return { kind: 'say', text: '', state: { ...state, index: Math.min(questions.length - 1, state.index + 1) } }
+  if (lower === 'o') {
+    if (question.allowFreeText === false) return { kind: 'say', text: '\nThis question does not accept a free-text answer.\n', state }
+    return { kind: 'ask_other', state }
+  }
+  const editMatch = /^e(\d+)$/i.exec(token)
+  if (editMatch) {
+    const option = orderedOptions(question)[Number(editMatch[1]) - 1]
+    if (!option) return { kind: 'say', text: `\nNo option ${editMatch[1]}.\n`, state }
+    if (!draft.selectedLabels.includes(option.label)) return { kind: 'say', text: `\nSelect option ${editMatch[1]} first, then add a note with e${editMatch[1]}.\n`, state }
+    return { kind: 'ask_note', optionNumber: Number(editMatch[1]), state }
+  }
+  const toggleMatch = /^t(\d+)$/i.exec(token) ?? /^(\d+)$/.exec(token)
+  if (toggleMatch) {
+    const option = orderedOptions(question)[Number(toggleMatch[1]) - 1]
+    if (!option) return { kind: 'say', text: `\nNo option ${toggleMatch[1]}.\n`, state }
+    if (question.allowMultiple) {
+      const already = draft.selectedLabels.includes(option.label)
+      return { kind: 'say', text: '', state: withDraft({ ...draft, selectedLabels: already ? draft.selectedLabels.filter((l) => l !== option.label) : [...draft.selectedLabels, option.label], freeText: '' }) }
+    }
+    return { kind: 'say', text: '', state: withDraft({ ...draft, selectedLabels: [option.label], freeText: '' }) }
+  }
+  return { kind: 'say', text: `\nUnrecognized input "${token}".\n`, state }
+}
+
+/** The typed free-text answer folded in (replacing any pick), or a line to print when it is blank. */
+export function withFreeText(questions: readonly ClarificationQuestionLike[], state: ClarificationState, text: string): { text?: string; state: ClarificationState } {
+  if (!text.trim()) return { text: '\nEmpty answer ignored.\n', state }
+  const id = questions[state.index].id
+  return { state: { ...state, drafts: new Map(state.drafts).set(id, { selectedLabels: [], editText: '', freeText: text.trim() }) } }
+}
+
+/** The typed note folded into the current question's draft. */
+export function withNote(questions: readonly ClarificationQuestionLike[], state: ClarificationState, note: string): ClarificationState {
+  const id = questions[state.index].id
+  return { ...state, drafts: new Map(state.drafts).set(id, { ...state.drafts.get(id)!, editText: note.trim() }) }
+}
+
+/** The approval options offered: "don't ask again" (key `a`) only when the request has a scope to remember. */
+export function approvalChoices<O extends { key: string }>(all: readonly O[], hasScope: boolean): O[] {
+  return hasScope ? [...all] : all.filter((o) => o.key !== 'a')
+}
+
+/** What a chosen approval key means: whether to go ahead, and whether to remember the scope. A remembered choice needs a scope. */
+export function approvalOutcome(key: string, hasScope: boolean): { confirmed: boolean; remember: boolean } {
+  return { confirmed: key === 'y' || (hasScope && key === 'a'), remember: key === 'a' }
+}
+
+/** What the end of a finished turn shows besides the reply. */
+export interface TurnHintsLike {
+  sourcesCount?: number
+  planCompletionPct?: number
+  contradictionNotice?: string
+  reviewNotice?: string
+  auditNotice?: string
+  pausedNote?: string
+  nextSteps?: unknown
+}
+
+export interface TurnFooter {
+  pausedNoteText: string
+  riskSuffix: string
+  sourcesHint: string
+  planHint: string
+  contradictionNotice: string
+  reviewNotice: string
+  nextStepsBlock: string
+}
+
+/** The pieces that follow a reply: risk, sources and plan hints, the notices as their own paragraphs, the next steps under the reply. */
+export function turnFooter(hints: TurnHintsLike, riskLevel: string | undefined, formatNextSteps: (steps: never) => string): TurnFooter {
+  return {
+    pausedNoteText: hints.pausedNote ? `\n\n${hints.pausedNote}` : '',
+    riskSuffix: riskLevel && riskLevel !== 'LOW' ? ` [risk: ${riskLevel}]` : '',
+    sourcesHint: hints.sourcesCount ? ` (${hints.sourcesCount} source${hints.sourcesCount > 1 ? 's' : ''} — /sources)` : '',
+    planHint: hints.planCompletionPct !== undefined ? ` (plan: ${hints.planCompletionPct.toFixed(0)}% — /plan)` : '',
+    contradictionNotice: hints.contradictionNotice ? `\n\n${hints.contradictionNotice}` : '',
+    reviewNotice: (hints.reviewNotice ? `\n\n${hints.reviewNotice}` : '') + (hints.auditNotice ? `\n\n${hints.auditNotice}` : ''),
+    nextStepsBlock: hints.nextSteps ? `\n\n${formatNextSteps(hints.nextSteps as never)}` : '',
+  }
+}
+
+/** The text after a reply that was already printed as it streamed. */
+export function streamedTurnTail(footer: TurnFooter): string {
+  const f = footer
+  return `${f.pausedNoteText}${f.riskSuffix}${f.sourcesHint}${f.planHint}${f.contradictionNotice}${f.reviewNotice}${f.nextStepsBlock}\n\n`
+}
+
+/** The whole turn text when nothing streamed. */
+export function plainTurnText(footer: TurnFooter, reply: string | null): string {
+  const f = footer
+  return `\nAielia>${f.riskSuffix} ${reply}${f.sourcesHint}${f.planHint}${f.contradictionNotice}${f.reviewNotice}${f.nextStepsBlock}\n`
 }

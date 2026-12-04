@@ -107,3 +107,26 @@ export interface HealthRowView {
 export function healthRowsView(checks: readonly { label: string; ok: boolean; detail?: string }[]): HealthRowView[] {
   return checks.map((c) => ({ label: c.label, ok: c.ok, icon: c.ok ? '✓' : '✗', text: `${c.label}${!c.ok && c.detail ? ` — ${c.detail}` : ''}` }))
 }
+
+/**
+ * What a Save click does with the form: the patch of changed keys, then the app's own validation of it. `validate` gets the patch and whether it
+ * touches one of `touchesFields` (fields whose rule needs the rest of the saved configuration checked too); it returns the message to show, or null
+ * when the patch is valid. A validator that throws counts as the fallback message. Returns the patch to send, or the message.
+ */
+export function prepareSettingsSave<C extends object>(
+  form: C,
+  config: C,
+  keys: readonly (keyof C)[],
+  touchesFields: readonly (keyof C)[],
+  validate: (patch: Partial<C>, touched: boolean) => string | null,
+  fallbackMessage: string,
+): { ok: true; patch: Partial<C> } | { ok: false; error: string } {
+  const patch = settingsPatch(form, config, keys)
+  const touched = touchesFields.some((k) => k in patch)
+  try {
+    const error = validate(patch, touched)
+    return error === null ? { ok: true, patch } : { ok: false, error }
+  } catch {
+    return { ok: false, error: fallbackMessage }
+  }
+}

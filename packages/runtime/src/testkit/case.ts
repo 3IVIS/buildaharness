@@ -78,6 +78,8 @@ const expected = z
     files: files.optional(),
     /** Texts that no model request may contain (the privacy gate: excluded mail never reaches a model). */
     notInCalls: z.array(z.string().min(1)).optional(),
+    /** Texts the model was given as tool results: each must be inside one tool result of some request (what a tool returned, wrapped and flagged as the loop passed it on). */
+    toolResults: z.array(z.string().min(1)).optional(),
   })
   .strict()
 
@@ -97,6 +99,8 @@ export interface Observed {
   outcomes: Record<string, string>[]
   /** Every file in the folder afterwards, by path relative to it. */
   files: Record<string, string>
+  /** The tool results the model was given (the `tool` messages of its requests), each once, in the order first seen. */
+  toolResults?: string[]
 }
 
 /** What a case asserts. A part left out is not compared; in `calls` a field left out is not compared. */
@@ -106,6 +110,8 @@ export interface Expected {
   outcomes?: Record<string, string>[]
   files?: Record<string, string>
   notInCalls?: string[]
+  /** Texts each of which must be inside a tool result the model was given. */
+  toolResults?: string[]
 }
 
 export interface AppCase {
@@ -236,6 +242,7 @@ export async function runCase(c: AppCase, setup: (env: CaseEnv) => CaseTarget | 
     records: (await target.records?.()) ?? {},
     outcomes,
     files: await readFolder(fs, root),
+    toolResults: [...new Set(model.calls.flatMap((c) => c.messages.filter((m) => m.role === 'tool').map((m) => m.content)))],
   }
 }
 
@@ -277,6 +284,9 @@ export function checkCase(expect: Expected, observed: Observed & { unmatched?: O
     })
   }
   if (expect.files) compareMap('files', expect.files, observed.files, out)
+  for (const text of expect.toolResults ?? []) {
+    if (!(observed.toolResults ?? []).some((r) => r.includes(text))) out.push(`toolResults: no tool result the model was given holds ${show(text)}`)
+  }
   for (const text of expect.notInCalls ?? []) {
     observed.calls.forEach((call, i) => {
       if (`${call.system}\n${call.user}`.includes(text)) out.push(`calls[${i}]: a model request holds ${show(text)}, which no model may read`)
