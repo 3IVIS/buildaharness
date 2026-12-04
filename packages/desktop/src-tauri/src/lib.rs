@@ -1386,6 +1386,52 @@ mod staged_action_tests {
     fs::remove_dir_all(&dir).ok();
   }
 
+  // A record written with the shared v2 approval format (`formatVersion: 2`, the `basis`, `shown` and `fingerprint` fields): the scan
+  // is format-agnostic, so it must find it by the same rules as a v1 record and hand back the raw text with every field intact.
+  const V2_WRITE: &str = r#"{"id":"w2","stagedAt":"2026-01-01T00:00:01.000Z","formatVersion":2,"kind":"write","path":"a.txt","content":"hi","basis":{"trust":"trusted_by_conversation"},"shown":"write a.txt","fingerprint":"abc123"}"#;
+  const V1_SHELL: &str = r#"{"id":"s1","stagedAt":"2026-01-01T00:00:00.500Z","kind":"shell","command":"ls","nextPendingActionId":"w2"}"#;
+
+  #[test]
+  fn finds_a_v2_record_and_returns_its_raw_text_unchanged() {
+    let dir = scratch("v2");
+    fs::write(dir.join(".pending-actions/w2.json"), V2_WRITE).unwrap();
+    let found = find_staged_action(&dir, long_ago()).unwrap();
+    assert_eq!(found, V2_WRITE);
+    let value: serde_json::Value = serde_json::from_str(&found).unwrap();
+    assert_eq!(value["formatVersion"], 2);
+    assert_eq!(value["basis"]["trust"], "trusted_by_conversation");
+    assert_eq!(value["shown"], "write a.txt");
+    assert_eq!(value["fingerprint"], "abc123");
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn picks_the_chain_head_in_a_mixed_v1_and_v2_folder_whichever_is_first() {
+    // v1 head, v2 second link.
+    let dir = scratch("mixed-a");
+    fs::write(dir.join(".pending-actions/a.json"), V2_WRITE).unwrap();
+    fs::write(dir.join(".pending-actions/b.json"), V1_SHELL).unwrap();
+    assert_eq!(id_of(&find_staged_action(&dir, long_ago()).unwrap()), "s1");
+    fs::remove_dir_all(&dir).ok();
+    // v2 head, v1 second link.
+    let dir = scratch("mixed-b");
+    let v2_first = V2_WRITE.replace("2026-01-01T00:00:01.000Z", "2026-01-01T00:00:00.100Z");
+    fs::write(dir.join(".pending-actions/a.json"), V1_SHELL).unwrap();
+    fs::write(dir.join(".pending-actions/b.json"), &v2_first).unwrap();
+    assert_eq!(find_staged_action(&dir, long_ago()).unwrap(), v2_first);
+    fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn a_v2_record_beside_a_corrupt_file_and_a_non_json_file_is_still_found() {
+    let dir = scratch("v2-noise");
+    fs::write(dir.join(".pending-actions/a.json"), "{ half written").unwrap();
+    fs::write(dir.join(".pending-actions/notes.txt"), V1_SHELL).unwrap();
+    fs::write(dir.join(".pending-actions/w2.json"), V2_WRITE).unwrap();
+    assert_eq!(find_staged_action(&dir, long_ago()).unwrap(), V2_WRITE);
+    fs::remove_dir_all(&dir).ok();
+  }
+
   #[test]
   fn none_when_there_is_no_pending_actions_directory() {
     let dir = std::env::temp_dir().join(format!("staged-none-{}", std::process::id()));
