@@ -55,3 +55,76 @@ export function checkedReport<C extends string>(category: C, checked: number, to
 export function countReport<C extends string>(category: C, n: number, verb: string): ResolveReportOf<C> {
   return { category, done: n, note: `${n} ${verb}.` }
 }
+
+// ---- the actions of each category as data
+
+/** What one category does. The wording is data; the order of the steps is `resolveCategoryFlow`'s. */
+export type IssueRule<M, I> =
+  /** Accepts every waiting suggestion. */
+  | { kind: 'accept_all' }
+  /** Changes the record without a model: counts what it will touch, applies the change, reports `n verb`. */
+  | { kind: 'update'; count: (meta: M) => number; apply: (meta: M) => M; verb: string }
+  /** One support check per claim (at most `limit`), each kept when it was made. */
+  | { kind: 'check'; pick: (meta: M) => { id: string }[]; limit: number }
+  /** Asks for suggestions about the items found: `instruction` has `{lines}` where the items' lines go. */
+  | { kind: 'suggest'; pick: (meta: M) => I[]; empty: string; line: (item: I) => string; instruction: string; refs: (items: I[]) => Record<string, string[]>; none: string }
+
+export type IssueRules<C extends string, M, I> = { [K in C]: IssueRule<M, I> }
+
+export interface CategoryPorts<B, M, C extends string> {
+  metaOf(bundle: B): M
+  markdownOf(bundle: B): string
+  save(bundle: B, meta: M): Promise<void>
+  /** Prepares suggestions for an instruction (the model's call). */
+  suggest(instruction: string, refs: Record<string, string[]>, model: string | undefined): Promise<{ status: string; added: readonly unknown[] }>
+  acceptAll(): Promise<{ accepted: number; skipped: number }>
+  /** One support check; the checked meta when it ran, otherwise undefined. */
+  checkClaim(meta: M, markdown: string, claimId: string, model: string | undefined): Promise<M | undefined>
+  /** The model a batch of checks reports (the writer's override or the checker model). */
+  checkModel(model: string | undefined): string | undefined
+  failed: string
+  category: C
+}
+
+/** Resolves one category by its rule over ports: the one action each category has, as the rules table says. */
+export async function resolveCategoryFlow<B, M, I, C extends string>(
+  rules: IssueRules<C, M, I>,
+  ports: CategoryPorts<B, M, C>,
+  bundle: B,
+  model: string | undefined,
+): Promise<ResolveReportOf<C>> {
+  const category = ports.category
+  const rule = rules[category]
+  const meta = ports.metaOf(bundle)
+  switch (rule.kind) {
+    case 'accept_all': {
+      const r = await ports.acceptAll()
+      return acceptedReport(category, r.accepted, r.skipped)
+    }
+    case 'update': {
+      const n = rule.count(meta)
+      await ports.save(bundle, rule.apply(meta))
+      return countReport(category, n, rule.verb)
+    }
+    case 'check': {
+      const todo = rule.pick(meta).slice(0, rule.limit)
+      let next = meta
+      let checked = 0
+      const used = ports.checkModel(model)
+      for (const c of todo) {
+        const r = await ports.checkClaim(next, ports.markdownOf(bundle), c.id, model)
+        if (r !== undefined) { next = r; checked++ }
+      }
+      if (next !== meta) await ports.save(bundle, next)
+      return checkedReport(category, checked, todo.length, used)
+    }
+    case 'suggest': {
+      const items = rule.pick(meta)
+      if (items.length === 0) return { category, done: 0, note: rule.empty }
+      const instruction = rule.instruction.replace('{lines}', () => items.map(rule.line).join('\n'))
+      const r = await ports.suggest(instruction, rule.refs(items), model)
+      if (r.status === 'failed') return { category, done: 0, note: ports.failed }
+      return suggestionReport(category, r.added.length, rule.none, model)
+    }
+  }
+}

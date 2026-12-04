@@ -393,7 +393,21 @@
     "parts.turn_results": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.write_article_actions": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
     "parts.write_article_jobs": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
-    "parts.write_connection": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" }
+    "parts.write_connection": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.answer_claim": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.approval_gate": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.article_flow_ports": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.article_ops": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.grounded_sketch": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.injected_failure": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.keyword_pick": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.name_list": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.pending_resolution": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.resend_transport": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.scripted_client": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.steering_notes": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.task_list": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" },
+    "parts.tool_yield": { "langgraph": "missing", "crewai": "missing", "mastra": "missing", "microsoft_agent_framework": "missing" }
   },
   "part_cases": {
     "parts.documents": { "langgraph": "adapter/tests/test_export_app_design.py", "crewai": "adapter/tests/test_export_app_design.py", "mastra": "adapter/tests/test_export_app_design_mastra.py", "microsoft_agent_framework": "adapter/tests/test_export_app_design.py" },

@@ -190,4 +190,22 @@ export const changeParts = [
     limits: 'Loading, applying and discarding a staged record, the model call that explains a command\'s output and the tool loop that continues are the app\'s. The guard lives in one process. No model call. Exports to a framework do not carry it (support is missing).',
     docs: note('Approval resolution'),
   }),
+  part({
+    id: 'parts.pending_resolution',
+    description: 'The order and the decisions of resolving a staged action by id after the person\'s yes or no: a stored batch confirmation first; a decline discards the record, says what was not run and offers the next action of a chain; an approval applies it, replies with the receipt or the reading of a command\'s output, records it, continues the paused tool loop (a failed resume falls back to the plain reply), says what a finished chain changed and offers the next action. Also the batch confirmation: a decline lists only what was probed, an approval resolves the rest without probing again.',
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['resolvePendingActionOnce', 'resolveBatchConfirmation', 'loadChainedApproval'], types: ['PendingResolutionPorts', 'BatchResolutionPorts', 'ChainedApprovalPorts', 'LoopContinuation', 'StagedShape', 'AppliedShape'] },
+    operations: [
+      { export: 'resolvePendingActionOnce', description: 'Resolve one staged action by id, approved or declined; gives the app\'s turn result.', input: obj({ sessionId: str, transcriptKey: str, pendingActionId: str, approved: bool, userMessage: str }, ['sessionId', 'transcriptKey', 'pendingActionId', 'approved', 'userMessage']), code: [code('ports', 'The stores, the apply, the receipt, the reading of a command\'s output, the loop continuation and the result shapes.', 'PendingResolutionPorts')], output: anything },
+      { export: 'loadChainedApproval', description: 'The prompt for the action chained to a resolved one, led by the previous outcome; undefined when the link is broken or of a kind never chained.', input: obj({ sessionId: str, nextPendingActionId: str, previousOutcome: str }, ['sessionId', 'nextPendingActionId', 'previousOutcome']), code: [code('ports', 'Loading the linked record, showing a diff or an email body, the log and the result shape.', 'ChainedApprovalPorts')], output: anything },
+      { export: 'resolveBatchConfirmation', description: 'Resolve a batch confirmation: declined lists only what was probed, approved resolves the rest and writes one reply.', input: obj({ approved: bool }, ['approved']), code: [code('ports', 'Discarding, tracing, the transcript, the resolutions, the synthesis and the result shapes.', 'BatchResolutionPorts'), code('state', 'The stored batch state.')], output: anything },
+    ],
+    ports: [port('ports', undefined, 'What the app supplies: where staged records and paused loops are kept, the apply, the receipt wording, the model call that reads a command\'s output, the loop continuation, the ledger and the turn result shapes.')],
+    modelCalls: '0-n',
+    effects: effects('irreversible', ['the staged action, applied or discarded, through the ports', 'the transcript']),
+    failure: closed('Throws when no workspace is configured, or when the apply throws (the paused loop is put back first); a failed loop resume, a failed chained load and a failed model reading fall back to the plain reply.', ['Error']),
+    limits: 'What a staged record is, how it is applied, the model call and the wording are the app\'s. No state of its own.',
+    docs: note('Pending resolution'),
+  }),
 ]

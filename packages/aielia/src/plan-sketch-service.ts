@@ -1,4 +1,4 @@
-import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
+import { runGroundedSketch, type ILLMClient, type TokenUsage } from '@buildaharness/runtime'
 import { sketchPlan } from './plan-sketch.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { TraceEvent } from './trace-events.js'
@@ -31,20 +31,16 @@ export class PlanSketchService {
   ) {}
 
   async sketch(request: string, onUsage: (usage: TokenUsage) => void): Promise<AssistantTurnResult> {
-    let groundingContext: string | undefined
-    if (this.agentLoop) {
-      const findings = await this.agentLoop.runSupervisorInvestigation(
-        { question: request, suggested_tools: ['read_file', 'list_directory'], budget: SKETCH_GROUNDING_BUDGET },
-        { riskHint: 'LOW' },
-      )
-      if (findings.length > 0) groundingContext = findings.map((f) => `[${f.tool}] ${f.content}`).join('\n\n')
-    }
-
-    const result = await sketchPlan(this.llmClient, request, groundingContext, this.model(), onUsage)
-    this.onTrace?.({ kind: 'plan_sketch', requestPreview: request.slice(0, 120) })
-    if (!result) {
-      return { status: 'ok', reply: "I couldn't sketch a plan for that — could you rephrase the request?", riskLevel: 'LOW', harnessSkipped: true }
-    }
-    return { status: 'ok', reply: result.reply, riskLevel: 'LOW', harnessSkipped: true }
+    // The flow (look around, one call, trace, reply) is the shared grounded_sketch part; the investigation, the call and the replies are this app's.
+    return runGroundedSketch(request, {
+      investigate: this.agentLoop
+        ? (question) => this.agentLoop!.runSupervisorInvestigation({ question, suggested_tools: ['read_file', 'list_directory'], budget: SKETCH_GROUNDING_BUDGET }, { riskHint: 'LOW' })
+        : undefined,
+      describeFinding: (f) => `[${f.tool}] ${f.content}`,
+      sketch: (text, grounding) => sketchPlan(this.llmClient, text, grounding, this.model(), onUsage),
+      onSketched: (text) => this.onTrace?.({ kind: 'plan_sketch', requestPreview: text.slice(0, 120) }),
+      replyFor: (result): AssistantTurnResult => ({ status: 'ok', reply: result.reply, riskLevel: 'LOW', harnessSkipped: true }),
+      replyWhenNone: { status: 'ok', reply: "I couldn't sketch a plan for that — could you rephrase the request?", riskLevel: 'LOW', harnessSkipped: true },
+    })
   }
 }

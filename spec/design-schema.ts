@@ -122,13 +122,57 @@ const Model = z
 
 const Setting = z
   .object({
-    type: z.enum(['string', 'number', 'positive', 'boolean', 'enum', 'list']),
+    type: z.enum(['string', 'number', 'positive', 'boolean', 'enum', 'list', 'json']),
     default: z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]).optional(),
     choices: z.array(z.string()).min(1).optional(),
     integer: z.boolean().optional(),
     secret: z.boolean().optional().describe('Never shown, never given a default, never written to the design.'),
-    env: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional().describe('The environment variable that can pin it; starts with the identity\'s envPrefix.'),
+    env: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional().describe('The environment variable that can pin it; starts with the identity\'s envPrefix unless `env_exact` is true.'),
     help: z.string().optional(),
+    env_exact: z.boolean().optional().describe('`env` is a variable the app already reads and does not carry the identity\'s envPrefix. Needs `config`. Refused by exports.'),
+    build_env: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional().describe('The build-time variable (a bundler fixes it) that can pin it in a built app. Needs `config`. Refused by exports.'),
+    build_env_display_only: z.boolean().optional().describe('`build_env` only names the variable next to a read-only field and is never read from the build. Needs `config`.'),
+    read_only: z.string().min(1).optional().describe('`/config set` always refuses this setting, saying this. Needs `config`. Refused by exports.'),
+    choices_error: z.string().min(1).optional().describe('An enum only: what is said for a word outside `choices`, instead of listing them. The setting is then left out of the strict choice table. Needs `config`.'),
+    hooks: z.array(z.enum(['from_env', 'format'])).min(1).optional().describe('Code the app writes for this setting in `src/setting-hooks.ts` (`SETTING_HOOKS`): `from_env` reads the environment value, `format` shows a set value. Needs `config`. Refused by exports.'),
+  })
+  .strict()
+
+/**
+ * The typed table of settings and the layer switches as data. With `config`, `src/settings.ts` also exports the table and the views derived
+ * from it (`ENV_KEYS`, `envVarFor`, `ENUM_CHOICES`, `CONFIG_KEY_HELP`, `SECRET_CONFIG_KEYS`, `envOverridesFrom`, `findInvalidNumericSettings`),
+ * and `layers` becomes `src/layers.ts`. A design without `config` is written exactly as before. Refused by exports.
+ */
+const Config = z
+  .object({
+    positive_keys: z.array(Ident).min(1).optional().describe('The positive settings the bad-number check reports, in the order problems are reported. Default: every positive setting, in table order.'),
+    layers: z
+      .object({
+        sections: z.array(z.object({ group: Ident, heading: z.string().min(1) }).strict()).min(1).describe('The groups in listing order, each with its heading.'),
+        footer: z.array(z.string()).describe('Lines after the groups (a legend, how to change a layer).'),
+        list_hint: z.string().min(1).describe('What an unknown id\'s message points to.'),
+        rows: z
+          .array(
+            z
+              .object({
+                id: Ident,
+                group: Ident,
+                flag: z.string().regex(/^[A-Z][A-Z0-9_]*$/).optional().describe('The environment flag that carries the choice; absent for a locked layer.'),
+                default_on: z.boolean().describe('What the layer does when the person has not chosen.'),
+                summary: z.string().min(1),
+                cost: z.string().min(1).describe('Rough extra cost when it fires, in plain words.'),
+                evidence: z.string().min(1).describe('What the audit found, in plain words.'),
+                caution: z.string().min(1).optional().describe('What switching it off gives up.'),
+                follows: Ident.optional().describe('A layer with no gate of its own: it is on exactly when this layer is.'),
+                requires: z.array(Ident).min(1).optional().describe('Layers this one does nothing without; switching it on while one is off is allowed but reported.'),
+              })
+              .strict(),
+          )
+          .min(1),
+      })
+      .strict()
+      .optional()
+      .describe('The reasoning layers, one row each, over the `layer_switches` part.'),
   })
   .strict()
 
@@ -1182,6 +1226,7 @@ export const AppDesign = z
     identity: Identity,
     model: Model.optional(),
     settings: z.record(Ident, Setting),
+    config: Config.optional().describe('The typed settings table with its views, and the layer switches, as data.'),
     features: z.array(Feature).min(1).optional().describe('Features a person or an operator can switch, with defaults, limits and what each needs.'),
     tools: ToolsSection.optional().describe('The tools the model may call: each one\'s effect, harness class and approval.'),
     loops: z.record(Ident, Loop).optional().describe('Tool-calling loops over the declared tools.'),
@@ -1212,6 +1257,7 @@ export const AppDesign = z
 
 export type AppDesign = z.infer<typeof AppDesign>
 export type DesignSetting = z.infer<typeof Setting>
+export type DesignConfig = z.infer<typeof Config>
 export type DesignFeature = z.infer<typeof Feature>
 export type DesignFolderPort = z.infer<typeof FolderPort>
 export type DesignExtractorPort = z.infer<typeof ExtractorPort>

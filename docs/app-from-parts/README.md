@@ -136,7 +136,8 @@ One JSON file, `<id>.app.json`. Every object is **strict**: an unknown key is an
 |---|---|
 | `identity` | `id` (folder name, lower-case words with hyphens), `name`, `version`, `envPrefix` (upper-case, prefix of environment variables); optional `homepage` (web address) and `legacy` (`dataDirName`, `storageNamespace`: the names an app used before, so existing data is still found), written into the generated `src/identity.ts`. an export does not use them |
 | `model` | which backends, and the names of three settings: which backend, the API key (secret), the spending cap in dollars. **Every app that calls a model needs a cap.** Backends needing more than a key (`proxy`, `claude-cli`) are refused by this generator version. `export_model` is only used by framework exports, but the design is refused without it (even a chat design, which exports refuse): write any model name, such as `"gpt-5-mini"`. |
-| `settings` | name → `{type: string / number / positive / boolean / enum / list, default?, choices?, integer?, secret?, env?, help?}`. A secret has no default and is never shown or written. `env` must start with the `envPrefix`. |
+| `settings` | name → `{type: string / number / positive / boolean / enum / list / json, default?, choices?, integer?, secret?, env?, help?}`. A secret has no default (an empty one is allowed: it means "not set") and is never shown or written. `env` must start with the `envPrefix`. The keys `env_exact`, `build_env`, `build_env_display_only`, `read_only`, `choices_error` and `hooks` need the `config` section (see "The typed settings table"). |
+| `config` | the typed settings table with its views (`ENV_KEYS`, `envVarFor`, `ENUM_CHOICES`, `CONFIG_KEY_HELP`, `SECRET_CONFIG_KEYS`, `findInvalidNumericSettings`), and the reasoning-layer rows (`config.layers`). Optional; refused by exports. |
 | `ports` | what the app touches outside itself. `kind: "folder"`: `root_setting` (a string setting holding the folder), `extensions`, **`maxFileBytes` (required)**, optional `maxFiles`, `maxDepth`, `maxChars`, `skipFolders`, `exclude` (names no model may read). `kind: "extractor"` (Word, PDF) is declared but refused by this version. |
 | `records` | name → `{persist: true}`. Kept answers; a judgement needs a persistent one: running again skips what is already judged. |
 | `judgements` | one question put to a model about each item of a folder, in batches (see below) |
@@ -238,6 +239,37 @@ A feature is something the app can do that a person or an operator may switch: a
 - **Generated:** `src/features.ts` (the list, `featureOn`, `featureMode`, `featureBudget`, `loadFeatureSet(app.features)`), the commands `features list`, `features on <id>`, `features off <id>`, `features set <id> <value>` and `features reset [id]`, `app.features.settings()` (a row per feature with its source, caution and why it cannot be changed, for a settings screen), and a README section. What a feature does is code you write: ask `featureOn` where the behaviour differs.
 - **An action that needs a feature** says so: `"needs_features": ["ask-questions"]` on an action or a custom action. It refuses with a message that names the feature and what to do while it is off.
 - Exports refuse a design with `features`: an exported flow has no settings of its own to switch them with.
+
+### The typed settings table and the layer rows
+
+A design with a `config` section writes its settings as a typed table with the views a settings screen and a command line need, and its reasoning layers as rows over the shared `layer_switches` part (`parts.settings_env_view`, `parts.layer_switches`). Aielia's own table is the example: `packages/aielia/src/config-table.design.json` holds its `settings` and `config` sections, `config-keys.ts` and `layer-switch-table.ts` read that file at run time, and `packages/proofs/test/config-proof.test.ts` generates a project from the same data and holds its exports equal to Aielia's.
+
+```json
+"settings": {
+  "llmBackend": { "type": "enum", "choices": ["proxy", "anthropic"], "default": "proxy", "env": "ASSISTANT_LLM_BACKEND",
+                  "build_env": "ASSISTANT_LLM_BACKEND", "build_env_display_only": true, "choices_error": "llmBackend must be \"proxy\" or \"anthropic\"", "hooks": ["from_env"] },
+  "braveApiKey": { "type": "string", "secret": true, "env": "BRAVE_SEARCH_API_KEY", "env_exact": true },
+  "layers": { "type": "json", "read_only": "layers is edited with /layers, not /config set", "hooks": ["format"] }
+},
+"config": {
+  "positive_keys": ["sessionCostLimitUsd", "smtpPort"],
+  "layers": {
+    "sections": [{ "group": "escalation", "heading": "Checks, on by default" }, { "group": "floor", "heading": "Safety floor" }],
+    "footer": ["Change with: /layers on <id> | /layers off <id>"], "list_hint": "Run /layers to see the list.",
+    "rows": [
+      { "id": "failure_match", "group": "escalation", "flag": "AUDIT_SEMANTIC_FAILURE_MATCH", "default_on": true, "summary": "Recognises a known class of tool failure", "cost": "one call per failure", "evidence": "demonstrated on a synthetic 503" },
+      { "id": "approval_staging", "group": "floor", "default_on": true, "summary": "Stages every consequential action", "cost": "none", "evidence": "safety floor", "caution": "Locked." }
+    ]
+  }
+}
+```
+
+- **Setting keys:** `build_env` is the build-time variable (a bundler fixes it; `build_env_display_only` says it only names a runtime variable next to a read-only field), `env_exact` says `env` is a variable the app already reads and has no `envPrefix`, `read_only` makes `config set` refuse the key with that message, `choices_error` is what is said for a word outside `choices` (the key is then left out of the strict choice table), `json` is a type with no default. `hooks` says the app writes code for the key: `from_env` turns a raw environment word into the value, `format` shows a set value.
+- **Generated:** `src/settings.ts` has `SETTINGS_TABLE`, `settings`, the views above, `envOverridesFrom(env, surface)` and `POSITIVE_NUMERIC_KEYS`; `src/layers.ts` has `LAYER_SETTINGS` and the layer functions (`applyLayerSettings`, `effectiveState`, `withLayerChoice`, `sanitizeLayerChoices`, `formatLayerListing`, `layerWarnings`); `src/setting-hooks.ts` is written once and is yours (empty entries until you fill them), only when a key says `hooks`; `test/config.test.ts` checks them.
+- **Layer rows:** a row with no `flag` is locked; a row with `follows` has no switch of its own and is on exactly when its leader is; `requires` is reported, never enforced. `config.layers` rows are not `features`: they are the reasoning layers of a chat, listed with their cost and what the audit found.
+- A design without `config` is written exactly as before; exports refuse `config` and every new key of a setting.
+
+**Tool descriptions are data too.** A tool's `description`, `input` and `strict_input` are the words the model reads (`TOOL_DEFINITIONS` of `src/loops.ts`). Aielia's `chat-tools.design.json` carries them for the file, shell and email tools next to each tool's gate class, and `tool-declarations.ts` builds the `ToolDefinition` from them by the same rule (no `input` means no arguments; `strict_input: false` leaves `additionalProperties: false` out).
 
 ### A chat assistant: tools, loops, memory, plans, goals, the turn and commands
 
@@ -756,7 +788,7 @@ Cases worth having for every app: a good answer; a second run that judges nothin
 
 ## 8. What the generator refuses
 
-An error with the path in the design, never a stub or a partial project. The checks include: an unknown part or operation, an input that nothing feeds, types that disagree, a node type other than the ones above, a flow with more than one output, a secret in the design, a secret setting with a default, a file change with no approval or no undo, a judgement fed from outside a folder port, a folder port with no `maxFileBytes`, two things with one name, a model call without a cap setting, `app_steps`, a report that would be written into the folder it is judged from without being left out, an extractor port, a backend that needs more than a key, a non-empty output folder, a feature whose default does not fit its kind, a locked feature that is pinned, an operator feature with no environment variable, features that require each other in a circle, an action that needs a feature that is not a switch.
+An error with the path in the design, never a stub or a partial project. The checks include: an unknown part or operation, an input that nothing feeds, types that disagree, a node type other than the ones above, a flow with more than one output, a secret in the design, a secret setting with a default, a file change with no approval or no undo, a judgement fed from outside a folder port, a folder port with no `maxFileBytes`, two things with one name, a model call without a cap setting, `app_steps`, a report that would be written into the folder it is judged from without being left out, an extractor port, a backend that needs more than a key, a non-empty output folder, a feature whose default does not fit its kind, a locked feature that is pinned, an operator feature with no environment variable, features that require each other in a circle, an action that needs a feature that is not a switch, a layer row whose group is not one of the sections or that follows itself, a new setting key without `config`.
 
 ## 9. Frameworks (LangGraph, CrewAI, Mastra, Microsoft Agent Framework)
 

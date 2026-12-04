@@ -8,6 +8,7 @@ import { cliParts } from './cli'
 import { featureParts } from './features'
 import { filesParts } from './files'
 import { harnessParts } from './harness'
+import { gateParts } from './gates'
 import { goalParts } from './goals'
 import { judgeParts } from './judges'
 import { keyedParts } from './keyed'
@@ -30,6 +31,6 @@ import { writeParts } from './write'
 export type * from './types'
 
 /** Ordered by id. */
-export const parts: PartDescription[] = [...assemblyParts, ...modelParts, ...changeParts, ...chatParts, ...cliParts, ...commandParts, ...featureParts, ...filesParts, ...harnessParts, ...goalParts, ...judgeParts, ...keyedParts, ...formatParts, ...runningParts, ...webParts, ...nodePortParts, ...plansParts, ...mailParts, ...memoryParts, ...screenParts, ...toolParts, ...turnParts, ...updateParts, ...viewParts, ...writeParts].sort((a, b) => (a.id < b.id ? -1 : 1))
+export const parts: PartDescription[] = [...assemblyParts, ...modelParts, ...changeParts, ...chatParts, ...cliParts, ...commandParts, ...featureParts, ...filesParts, ...gateParts, ...harnessParts, ...goalParts, ...judgeParts, ...keyedParts, ...formatParts, ...runningParts, ...webParts, ...nodePortParts, ...plansParts, ...mailParts, ...memoryParts, ...screenParts, ...toolParts, ...turnParts, ...updateParts, ...viewParts, ...writeParts].sort((a, b) => (a.id < b.id ? -1 : 1))
 
 export const buildPartsManifest = (): PartsManifest => ({ manifestVersion: 1, parts })

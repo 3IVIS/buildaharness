@@ -67,8 +67,10 @@ export const CLAIMS = [
     expected: true,
     resolve: () =>
       fileHas('packages/aielia/src/turn-intent-classifier.ts', /function failSafeClassification\b/) &&
-      fileHas('packages/aielia/src/turn-intent-classifier.ts', /'UNKNOWN'/) &&
-      fileHas('packages/aielia/src/task-mapping.ts', /'UNKNOWN'\s*\?\s*'HIGH'/),
+      fileHas('packages/aielia/src/turn-intent-classifier.ts', /failSafeRisk\(/) &&
+      fileHas('packages/runtime/src/parts/intent-classifier.ts', /riskLevel: 'UNKNOWN'[^}]*requiresApproval: true/) &&
+      fileHas('packages/runtime/src/parts/intent-classifier.ts', /'UNKNOWN'\s*\?\s*'HIGH'/) &&
+      fileHas('packages/aielia/src/task-mapping.ts', /toTaskRiskLevel/),
   },
   {
     id: 'per_tool_call_control_state_gate',

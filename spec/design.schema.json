@@ -129,7 +129,8 @@
                   "positive",
                   "boolean",
                   "enum",
-                  "list"
+                  "list",
+                  "json"
                 ]
               },
               "default": {
@@ -168,10 +169,45 @@
               "env": {
                 "type": "string",
                 "pattern": "^[A-Z][A-Z0-9_]*$",
-                "description": "The environment variable that can pin it; starts with the identity's envPrefix."
+                "description": "The environment variable that can pin it; starts with the identity's envPrefix unless `env_exact` is true."
               },
               "help": {
                 "type": "string"
+              },
+              "env_exact": {
+                "type": "boolean",
+                "description": "`env` is a variable the app already reads and does not carry the identity's envPrefix. Needs `config`. Refused by exports."
+              },
+              "build_env": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]*$",
+                "description": "The build-time variable (a bundler fixes it) that can pin it in a built app. Needs `config`. Refused by exports."
+              },
+              "build_env_display_only": {
+                "type": "boolean",
+                "description": "`build_env` only names the variable next to a read-only field and is never read from the build. Needs `config`."
+              },
+              "read_only": {
+                "type": "string",
+                "minLength": 1,
+                "description": "`/config set` always refuses this setting, saying this. Needs `config`. Refused by exports."
+              },
+              "choices_error": {
+                "type": "string",
+                "minLength": 1,
+                "description": "An enum only: what is said for a word outside `choices`, instead of listing them. The setting is then left out of the strict choice table. Needs `config`."
+              },
+              "hooks": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "from_env",
+                    "format"
+                  ]
+                },
+                "minItems": 1,
+                "description": "Code the app writes for this setting in `src/setting-hooks.ts` (`SETTING_HOOKS`): `from_env` reads the environment value, `format` shows a set value. Needs `config`. Refused by exports."
               }
             },
             "required": [
@@ -182,6 +218,138 @@
           "propertyNames": {
             "pattern": "^[a-z][a-zA-Z0-9_]*$"
           }
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "positive_keys": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-zA-Z0-9_]*$"
+              },
+              "minItems": 1,
+              "description": "The positive settings the bad-number check reports, in the order problems are reported. Default: every positive setting, in table order."
+            },
+            "layers": {
+              "type": "object",
+              "properties": {
+                "sections": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "group": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                      },
+                      "heading": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "heading"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "description": "The groups in listing order, each with its heading."
+                },
+                "footer": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Lines after the groups (a legend, how to change a layer)."
+                },
+                "list_hint": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "What an unknown id's message points to."
+                },
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                      },
+                      "group": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                      },
+                      "flag": {
+                        "type": "string",
+                        "pattern": "^[A-Z][A-Z0-9_]*$",
+                        "description": "The environment flag that carries the choice; absent for a locked layer."
+                      },
+                      "default_on": {
+                        "type": "boolean",
+                        "description": "What the layer does when the person has not chosen."
+                      },
+                      "summary": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "cost": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Rough extra cost when it fires, in plain words."
+                      },
+                      "evidence": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "What the audit found, in plain words."
+                      },
+                      "caution": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "What switching it off gives up."
+                      },
+                      "follows": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-zA-Z0-9_]*$",
+                        "description": "A layer with no gate of its own: it is on exactly when this layer is."
+                      },
+                      "requires": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                        },
+                        "minItems": 1,
+                        "description": "Layers this one does nothing without; switching it on while one is off is allowed but reported."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "group",
+                      "default_on",
+                      "summary",
+                      "cost",
+                      "evidence"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "sections",
+                "footer",
+                "list_hint",
+                "rows"
+              ],
+              "additionalProperties": false,
+              "description": "The reasoning layers, one row each, over the `layer_switches` part."
+            }
+          },
+          "additionalProperties": false,
+          "description": "The typed settings table with its views, and the layer switches, as data."
         },
         "features": {
           "type": "array",

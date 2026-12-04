@@ -1311,6 +1311,106 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.answer_claim",
+      "description": "The honesty signal attached to a reply that went through the harness: evidence, confidence, freshness, source, and a verification status (verified, unverified_attempted, contradicted, no_evidence) built only from signals the layers computed, never from the reply's words. `verified` needs a passed layer with no critical failure and, when the reply-vs-results check is on, a grounded verdict.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "assembleAnswerClaim"
+        ],
+        "types": [
+          "ClaimResult",
+          "ClaimSourceType",
+          "ClaimVerificationStatus",
+          "ClaimGrounding",
+          "ClaimInput"
+        ]
+      },
+      "operations": [
+        {
+          "export": "assembleAnswerClaim",
+          "description": "The claim for one turn.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "evidence": {
+                "type": "array",
+                "items": {}
+              },
+              "verification": {},
+              "contradicted": {
+                "type": "boolean"
+              },
+              "verificationHealth": {
+                "type": "object",
+                "properties": {
+                  "strength": {
+                    "type": "number"
+                  },
+                  "feasibility": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "strength",
+                  "feasibility"
+                ]
+              },
+              "grounding": {
+                "type": "object",
+                "properties": {
+                  "verdict": {
+                    "type": "string"
+                  },
+                  "discrepancy": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "verdict"
+                ]
+              }
+            },
+            "required": [
+              "evidence",
+              "contradicted",
+              "verificationHealth"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It reads the verification and contradiction results it is given; computing them is the harness's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Answer claim"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.answer_reading",
       "description": "Reading a model's JSON answer into the list a step works on: the array at one key, or the whole object when that array is there; anything else is not usable. Also a model's string, trimmed, or a fallback when blank.",
       "kind": "code",
@@ -2801,6 +2901,135 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.approval_gate",
+      "description": "The deterministic gate that decides whether a turn's message-level risk needs a person's approval: a risk that could not be assessed asks, high asks, a bulk reminder asks, the rest is allowed. The decision is recomputed from the signals, never read from a boolean the model supplied. Abandoning a plan takes effect only when a plan really is active. The words of each reason are the app's.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "evaluateRiskGate",
+          "evaluateAbandonGate",
+          "canRememberUnlessUnknown"
+        ],
+        "types": [
+          "RiskGateDecision",
+          "RiskGateInput",
+          "RiskGateWords",
+          "RiskGateResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "evaluateRiskGate",
+          "description": "ALLOW or REQUIRE_APPROVAL with a reason.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "riskHint": {
+                "type": "string"
+              },
+              "isBulkReminderRequest": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "riskHint",
+              "isBulkReminderRequest"
+            ]
+          },
+          "code": [
+            {
+              "name": "words",
+              "description": "The four reasons.",
+              "required": true,
+              "type": "RiskGateWords"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "ALLOW",
+                  "REQUIRE_APPROVAL"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "export": "evaluateAbandonGate",
+          "description": "Whether abandoning takes effect.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "hasActivePlan": {
+                "type": "boolean"
+              },
+              "abandonHint": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "hasActivePlan",
+              "abandonHint"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "canRememberUnlessUnknown",
+          "description": "Whether \"do not ask again\" may cover the gate.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "riskLevel": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The reasons' wording is the app's; the gate asks for UNKNOWN and HIGH by those names.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Approval gate"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "fs",
@@ -3223,6 +3452,296 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Approval resolution"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "accessors",
+          "description": "The service's own functions that read or change one article by id, and the repository reader and index builders.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.article_flow_ports",
+      "description": "The ports objects of the verification flows of an article service, built over its accessors: the repositories attached per article and the index kept per reader (one reader gives itself, several are searched as one), and the ports of the repository search, of recording one search result and of verifying one claim on the web, with the article id bound once.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createRepoSessions",
+          "repoSearchPorts",
+          "repoRecordPorts",
+          "webVerifyPorts",
+          "bindId"
+        ],
+        "types": [
+          "WithoutId",
+          "RepoSessions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createRepoSessions",
+          "description": "Repositories attached per article and the index kept per reader: attach, detach, names, count, reader, cachedIndex, startIndex, dropIndex.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "config",
+              "description": "combine(readers) and buildIndex(reader).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "repoSearchPorts",
+          "description": "The ports of the repository search for one article.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "sessions",
+              "description": "The repo sessions.",
+              "required": true,
+              "type": "RepoSessions"
+            },
+            {
+              "name": "accessors",
+              "description": "claimQuotes, search and record.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "repoRecordPorts",
+          "description": "The ports of recording one search result against the article.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "maxPassageChars": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "maxPassageChars"
+            ]
+          },
+          "code": [
+            {
+              "name": "reader",
+              "description": "The repository reader.",
+              "required": true
+            },
+            {
+              "name": "index",
+              "description": "Its index.",
+              "required": true
+            },
+            {
+              "name": "accessors",
+              "description": "setLookup, addCodeSource, attachProposed, settle (id first).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "webVerifyPorts",
+          "description": "The ports of verifying one claim on the web, with the article id bound.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "accessors",
+              "description": "The accessors (id first).",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "bindId",
+          "description": "A table of functions with the id given as the first argument already.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "methods",
+              "description": "The table.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Throws nothing of its own; a reader or an accessor that throws throws through.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "What a claim, a source and a repository reader are, and the order of the flows (their own parts), are not here. The repositories live in process and are never stored.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Article flow ports"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "port",
+          "description": "Where the records are kept: a load that throws on a missing record, and a save.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.article_ops",
+      "description": "Operations that load a record by id, compute a change from it and (usually) save it, declared as a table and turned into methods: the loading, the saving and the order (load, compute, save only when the operation says so, give the result) are written once, and each entry says only what it computes.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createRecordOps",
+          "saves",
+          "gives"
+        ],
+        "types": [
+          "OpOutcome",
+          "RecordOpsPort",
+          "RecordOp",
+          "RecordOps"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createRecordOps",
+          "description": "The methods of a table of operations over a record store; each takes the id first, then the entry's own arguments, and gives its result.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "port",
+              "description": "get(id) (throws when there is none) and save(id, record).",
+              "required": true,
+              "type": "RecordOpsPort"
+            },
+            {
+              "name": "table",
+              "description": "Each entry: (record, ...args) gives saves(newRecord, result) or gives(result); may be async.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "saves",
+          "description": "An outcome that saves a record and gives a result.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "record": {},
+              "result": {}
+            },
+            "required": [
+              "record",
+              "result"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "gives",
+          "description": "An outcome that saves nothing and gives a result.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "result": {}
+            },
+            "required": [
+              "result"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A missing record or an entry that throws rejects the method; nothing is saved then.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "What each entry computes (and which result shape it gives) is the app's. Entries run one at a time per call; ordering between calls on one record is the keyed queue's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Article ops"
       }
     },
     {
@@ -20088,6 +20607,80 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "GroundedSketchPorts",
+          "description": "The investigation, the sketch call, the trace and the two replies.",
+          "required": true
+        }
+      ],
+      "modelCalls": "1 (the sketch, a port), plus whatever the investigation port does",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.grounded_sketch",
+      "description": "One lightweight plan sketch for a request, as advice and never a commitment: an optional bounded read-only investigation becomes a grounding text, one model call makes the sketch, the listener hears that one was made, and the result (or the lack of one) becomes the app's reply. It stores no plan and stages nothing for approval.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runGroundedSketch"
+        ],
+        "types": [
+          "GroundedSketchPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runGroundedSketch",
+          "description": "The reply for the request.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "request": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "request"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The investigation, the call, the listener and the replies.",
+              "required": true,
+              "type": "GroundedSketchPorts"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "caller",
+        "description": "An error of a port goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The investigation, the call, the trace and the wording are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Grounded sketch"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -21350,6 +21943,96 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Impact resolution"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the run's live failure history and world model, in memory"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.injected_failure",
+      "description": "A proposer wrapper for benchmarks that makes a stall on purpose: it seeds recurring same-class failure records and an observation on the first call, reports failed executions for the first iterations, lets the real proposer run a bounded number of times, then replays its last answer as completed. Eval support only.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "injectFailureIntoProposer"
+        ],
+        "types": [
+          "InjectedFailureSettings",
+          "InjectedFailureWords"
+        ]
+      },
+      "operations": [
+        {
+          "export": "injectFailureIntoProposer",
+          "description": "The wrapped proposer.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "failIterations": {
+                "type": "number"
+              },
+              "seedFailures": {
+                "type": "number"
+              },
+              "maxRealCalls": {
+                "type": "number"
+              },
+              "symptom": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "failIterations",
+              "seedFailures"
+            ]
+          },
+          "code": [
+            {
+              "name": "realProposer",
+              "description": "The proposer to wrap.",
+              "required": true
+            },
+            {
+              "name": "words",
+              "description": "The class name and the texts.",
+              "required": true,
+              "type": "InjectedFailureWords"
+            },
+            {
+              "name": "onInjected",
+              "description": "Called once when the failure is first injected.",
+              "required": false
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Throws only what the real proposer throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "For measuring recovery; the class name and texts are the benchmark's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Injected failure"
       }
     },
     {
@@ -23680,6 +24363,188 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Keyed record store"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.keyword_pick",
+      "description": "Picks one named item from a table by counting keyword hits in a text: a point per keyword inside the lower-cased text, the first name wins a tie, a switched-off check scores zero. One variant falls back to a default name on zero hits, the other says null so no real match can be told from a weak one. Also the safe lookup of a name that may come from model output (own names only).",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "scoreByKeywords",
+          "bestScoring",
+          "pickByKeywords",
+          "pickIfConfident",
+          "lookupOwn"
+        ],
+        "types": [
+          "KeywordTable"
+        ]
+      },
+      "operations": [
+        {
+          "export": "scoreByKeywords",
+          "description": "Hits per name.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "table": {
+                "type": "object",
+                "properties": {}
+              },
+              "active": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "table"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "export": "bestScoring",
+          "description": "The first name with the top score.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "scores": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "scores"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "pickByKeywords",
+          "description": "The best name, or the fallback on zero hits.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "table": {
+                "type": "object",
+                "properties": {}
+              },
+              "fallback": {
+                "type": "string"
+              },
+              "active": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "table",
+              "fallback"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "pickIfConfident",
+          "description": "The best name, or null on zero hits.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "table": {
+                "type": "object",
+                "properties": {}
+              },
+              "active": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "table"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "lookupOwn",
+          "description": "The item called name; throws with the described message when there is none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "object",
+                "properties": {}
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "all",
+              "name"
+            ]
+          },
+          "code": [
+            {
+              "name": "describe",
+              "description": "The message for an unknown name.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "lookupOwn throws for an unknown name; the picks never throw.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "The keyword lists, the default and the table are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Keyword pick"
       }
     },
     {
@@ -29476,6 +30341,98 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.name_list",
+      "description": "Finds an explicit list of lookup targets in a message with no model call, failing closed: lines that read as names (short, mostly capitalised once connector words are left out) after a numbered or bullet marker, the longest run of them, and only at the minimum length. The marker patterns, connector words and limits are the app's.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "findNameList",
+          "nameShapedLine"
+        ],
+        "types": [
+          "NameListRules"
+        ]
+      },
+      "operations": [
+        {
+          "export": "findNameList",
+          "description": "The items of the longest name run, or null.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "The patterns, connectors and limits.",
+              "required": true,
+              "type": "NameListRules"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "nameShapedLine",
+          "description": "The line's content when it reads as a name, else null.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "trimmedLine": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "trimmedLine"
+            ]
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "The patterns, connectors and limits.",
+              "required": true,
+              "type": "NameListRules"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Scripts without letter case never match: a missed optimisation, not a safety gap.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Name list"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "reversible",
         "network": [
           "listens on 127.0.0.1; relays to allowlisted hosts"
@@ -30259,6 +31216,168 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Structured model question"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "description": "What the app supplies: where staged records and paused loops are kept, the apply, the receipt wording, the model call that reads a command's output, the loop continuation, the ledger and the turn result shapes.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0-n",
+      "effects": {
+        "level": "irreversible",
+        "network": [],
+        "storage": [
+          "the staged action, applied or discarded, through the ports",
+          "the transcript"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.pending_resolution",
+      "description": "The order and the decisions of resolving a staged action by id after the person's yes or no: a stored batch confirmation first; a decline discards the record, says what was not run and offers the next action of a chain; an approval applies it, replies with the receipt or the reading of a command's output, records it, continues the paused tool loop (a failed resume falls back to the plain reply), says what a finished chain changed and offers the next action. Also the batch confirmation: a decline lists only what was probed, an approval resolves the rest without probing again.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "resolvePendingActionOnce",
+          "resolveBatchConfirmation",
+          "loadChainedApproval"
+        ],
+        "types": [
+          "PendingResolutionPorts",
+          "BatchResolutionPorts",
+          "ChainedApprovalPorts",
+          "LoopContinuation",
+          "StagedShape",
+          "AppliedShape"
+        ]
+      },
+      "operations": [
+        {
+          "export": "resolvePendingActionOnce",
+          "description": "Resolve one staged action by id, approved or declined; gives the app's turn result.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "transcriptKey": {
+                "type": "string"
+              },
+              "pendingActionId": {
+                "type": "string"
+              },
+              "approved": {
+                "type": "boolean"
+              },
+              "userMessage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId",
+              "transcriptKey",
+              "pendingActionId",
+              "approved",
+              "userMessage"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The stores, the apply, the receipt, the reading of a command's output, the loop continuation and the result shapes.",
+              "required": true,
+              "type": "PendingResolutionPorts"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "loadChainedApproval",
+          "description": "The prompt for the action chained to a resolved one, led by the previous outcome; undefined when the link is broken or of a kind never chained.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "nextPendingActionId": {
+                "type": "string"
+              },
+              "previousOutcome": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId",
+              "nextPendingActionId",
+              "previousOutcome"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "Loading the linked record, showing a diff or an email body, the log and the result shape.",
+              "required": true,
+              "type": "ChainedApprovalPorts"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "resolveBatchConfirmation",
+          "description": "Resolve a batch confirmation: declined lists only what was probed, approved resolves the rest and writes one reply.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "approved": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "approved"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "Discarding, tracing, the transcript, the resolutions, the synthesis and the result shapes.",
+              "required": true,
+              "type": "BatchResolutionPorts"
+            },
+            {
+              "name": "state",
+              "description": "The stored batch state.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Throws when no workspace is configured, or when the apply throws (the paused loop is put back first); a failed loop resume, a failed chained load and a failed model reading fall back to the plain reply.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "What a staged record is, how it is applied, the model call and the wording are the app's. No state of its own.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Pending resolution"
       }
     },
     {
@@ -35541,6 +36660,90 @@
       "ports": [],
       "modelCalls": "0",
       "effects": {
+        "level": "irreversible",
+        "network": [
+          "api.resend.com"
+        ],
+        "storage": []
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.resend_transport",
+      "description": "Delivers one message through the Resend HTTP API: a single authenticated POST in Node or the browser. A network failure or a non-success answer becomes the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and sender come from the app's settings, never from the model.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createResendTransport"
+        ],
+        "types": [
+          "TransportMessage",
+          "ResendTransportOptions",
+          "ResendTransportResult"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createResendTransport",
+          "description": "The sender.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "apiKey": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "endpoint": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "apiKey",
+              "from"
+            ]
+          },
+          "code": [
+            {
+              "name": "deliveryError",
+              "description": "Makes the app's error from a detail text.",
+              "required": true
+            },
+            {
+              "name": "fetchImpl",
+              "description": "The fetch to use.",
+              "required": false
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A delivery failure throws the app's error; no fetch at build time throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "The message shape, the error type and the address check are the app's; approval before a send is the app's staging.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Resend transport"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
         "level": "none",
         "network": [],
         "storage": []
@@ -35560,6 +36763,7 @@
         "import": "@buildaharness/runtime",
         "exports": [
           "resolveAllFlow",
+          "resolveCategoryFlow",
           "suggestionReport",
           "acceptedReport",
           "checkedReport",
@@ -35567,7 +36771,10 @@
         ],
         "types": [
           "ResolveReportOf",
-          "ResolveAllOptions"
+          "ResolveAllOptions",
+          "IssueRule",
+          "IssueRules",
+          "CategoryPorts"
         ]
       },
       "operations": [
@@ -35682,6 +36889,39 @@
           "returns": "ResolveReportOf"
         },
         {
+          "export": "resolveCategoryFlow",
+          "description": "One category resolved by its rule in a table of data: accept all suggestions, change the record and count it, run a capped batch of support checks, or ask for suggestions about the items found (the instruction wording has {lines} where the items go).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "rules",
+              "description": "The table: per category, kind accept_all, update, check or suggest, with its wording.",
+              "required": true,
+              "type": "IssueRules"
+            },
+            {
+              "name": "ports",
+              "description": "Reading and saving the record, the suggestion call, the acceptance, one check.",
+              "required": true,
+              "type": "CategoryPorts"
+            },
+            {
+              "name": "bundle",
+              "description": "The loaded record.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "ResolveReportOf"
+        },
+        {
           "export": "resolveAllFlow",
           "description": "Every wanted category in order, one action each, honouring a stop between categories; the acceptance action last when asked.",
           "input": {
@@ -35727,7 +36967,7 @@
         "statuses": [],
         "throws": []
       },
-      "limits": "The actions themselves (model calls, edits to the text), the category names and the instructions given to the model are the app's.",
+      "limits": "The model calls, the category names and the rules table (the wording given to the model) are the app's, as data.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Resolve flow"
@@ -36067,6 +37307,96 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Sample mode"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "ScriptedClientPorts",
+          "description": "The default side calls, an intercept and the name used in the error.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.scripted_client",
+      "description": "A deterministic model client for tests and demos, with no network, key or model: structured calls are answered by an intercept the app gives, then by the first side call whose marker the system prompt contains (an inert default), else by the next scripted response in order; running out throws; plain chat streams fixed chunks.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createScriptedClient"
+        ],
+        "types": [
+          "ScriptedClientScript",
+          "ScriptedClientPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createScriptedClient",
+          "description": "The client.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "responses": {
+                "type": "array",
+                "items": {}
+              },
+              "streamChunks": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sideResponses": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The side calls, the intercept and the name.",
+              "required": true,
+              "type": "ScriptedClientPorts"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A call with no scripted response left throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "For tests and demos only; the markers and the classification answer are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Scripted client"
       }
     },
     {
@@ -40002,6 +41332,123 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.steering_notes",
+      "description": "The notes a run leaves for its proposer: a hint looked up by a strategy's name (with a fallback), and a revision note for a reviewer's verdict only when it is worth a second answer (the top severity always, the middle one only from one lens). The table, the prefix and the sentences are the app's.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "strategyHintFor",
+          "revisionNoteFor"
+        ],
+        "types": [
+          "VerdictLike",
+          "RevisionRule"
+        ]
+      },
+      "operations": [
+        {
+          "export": "strategyHintFor",
+          "description": "The hint for a strategy, else the fallback.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "hints": {
+                "type": "object",
+                "properties": {}
+              },
+              "fallback": {
+                "type": "string"
+              },
+              "strategy": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "hints",
+              "fallback",
+              "strategy"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "revisionNoteFor",
+          "description": "The prefixed summary, or null.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "verdict": {
+                "type": "object",
+                "properties": {
+                  "severity": {
+                    "type": "string"
+                  },
+                  "lens": {
+                    "type": "string"
+                  },
+                  "summary": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "severity",
+                  "lens",
+                  "summary"
+                ]
+              },
+              "prefix": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "verdict",
+              "prefix"
+            ]
+          },
+          "code": [
+            {
+              "name": "rule",
+              "description": "The severities and the lens.",
+              "required": true,
+              "type": "RevisionRule"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The wording and the rule's names are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Steering notes"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.store_capture_port",
       "description": "The capture port backed by a record store: each text's comments and corrections live in its own record, the active text and held changes in the settings; loading gathers every record; saving writes only the texts the message changed, each in its own turn.",
       "kind": "code",
@@ -40231,6 +41678,103 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.task_list",
+      "description": "A flat task-spec list as the harness's tasks: a task's own risk level, else the fallback (one level, or a function of the description); status defaults to PENDING, and a resumed plan's completed tasks stay in so their dependents are not blocked.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "toTaskList"
+        ],
+        "types": [
+          "TaskSpec"
+        ]
+      },
+      "operations": [
+        {
+          "export": "toTaskList",
+          "description": "The harness tasks.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "depends_on": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "riskLevel": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "description",
+                    "depends_on"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "tasks"
+            ]
+          },
+          "code": [
+            {
+              "name": "fallbackRiskLevel",
+              "description": "A level, or a function of the description.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "A risk level the description says is the app's classifier, passed as the fallback function.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Task list"
       }
     },
     {
@@ -44879,6 +46423,91 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Tool step wiring"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "ToolYieldPorts",
+          "description": "The empty-search literal and the dead-end check.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_yield",
+      "description": "Whether one web tool result was productive or a dead end, with no model call: the empty-search literal is always a dead end, a marker check (a port) decides the rest, and anything not clearly a dead end is productive.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "yieldOfToolResult"
+        ],
+        "types": [
+          "ToolYield",
+          "ToolYieldPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "yieldOfToolResult",
+          "description": "productive or dead_end.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "toolName": {
+                "type": "string"
+              },
+              "resultText": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "toolName",
+              "resultText"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The literal and the marker check.",
+              "required": true,
+              "type": "ToolYieldPorts"
+            }
+          ],
+          "output": {
+            "type": "string",
+            "enum": [
+              "productive",
+              "dead_end"
+            ]
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a refusal is a result.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The literal and the markers are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool yield"
       }
     },
     {

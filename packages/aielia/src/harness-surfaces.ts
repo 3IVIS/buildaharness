@@ -5,6 +5,7 @@
  * and `opt_in` only. The private part of the kernel (graders, judge, corpus, partition code) lives in
  * the private overlay's advisor tooling; no private-tree paths appear in this file.
  */
+import { findSurfaceIn, isKernelPathIn, kernelOverlapsIn } from '@buildaharness/runtime'
 import { LAYER_SETTINGS } from './layer-settings.js'
 
 /** Layers a suggestion may name. The floor layers (control_state, tool_policy, mandatory_verification, approval_staging, diagnostics, hypothesis) are deliberately absent. */
@@ -80,7 +81,7 @@ export function layerSurfaces(): SurfaceSpec[] {
 export const SURFACE_REGISTRY: readonly SurfaceSpec[] = layerSurfaces()
 
 export function findSurface(id: string, registry: readonly SurfaceSpec[] = SURFACE_REGISTRY): SurfaceSpec | undefined {
-  return registry.find((s) => s.id === id)
+  return findSurfaceIn(registry, id)
 }
 
 /** Layers a suggestion may never propose to reduce. Empty by default (decision D13); fire counts are shown instead. */
@@ -115,19 +116,12 @@ export const KERNEL_PATHS: readonly string[] = [
   '*.test.ts', '.github/workflows/', 'scripts/check-test-ledger.mjs', 'packages/proxy/',
 ]
 
-function matchesPattern(path: string, pattern: string): boolean {
-  if (pattern.endsWith('/')) return path.startsWith(pattern)
-  if (pattern.startsWith('*')) return path.endsWith(pattern.slice(1))
-  return path === pattern
-}
-
 /** True when `path` (repo-relative, forward slashes) is on the kernel list, optionally extended by the private list. */
 export function isKernelPath(path: string, extra: readonly string[] = []): boolean {
-  const p = path.replace(/^\.\//, '')
-  return KERNEL_PATHS.some((k) => matchesPattern(p, k)) || extra.some((k) => matchesPattern(p, k))
+  return isKernelPathIn(KERNEL_PATHS, path, extra)
 }
 
 /** The registered surfaces whose path is a kernel path; the registry test expects none. */
 export function kernelOverlaps(registry: readonly SurfaceSpec[] = SURFACE_REGISTRY, extra: readonly string[] = []): SurfaceSpec[] {
-  return registry.filter((s) => s.path !== undefined && isKernelPath(s.path, extra))
+  return kernelOverlapsIn(registry, KERNEL_PATHS, extra)
 }

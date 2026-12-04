@@ -7,6 +7,7 @@ import { validateDesign, type PartCatalogue } from '@buildaharness/flow-spec/des
 import { parseCase } from '@buildaharness/runtime/testkit'
 import { approvalsFile, appFile, identityFile, judgementFile, modelFile, moveFile, portsFile, settingsFile } from './emit-core.js'
 import { compileCustom } from './emit-custom.js'
+import { configFiles } from './emit-config.js'
 import { featuresFile } from './emit-features.js'
 import { mailboxesFile, mailboxPorts } from './emit-mailbox.js'
 import { mailDecisionsFile } from './emit-mail-decisions.js'
@@ -150,7 +151,13 @@ export function generateProject(design: unknown, options: GenerateOptions = {}):
   for (const c of cases) add(`cases/${c.name}`, c.text.endsWith('\n') ? c.text : `${c.text}\n`)
 
   add('src/identity.ts', identityFile(m, header))
-  add('src/settings.ts', settingsFile(m, header))
+  at = 'config'
+  for (const f of configFiles(m, header)) {
+    add(f.path, f.content)
+    if (f.yours) files[files.length - 1]!.yours = true
+  }
+  if (!d.config) add('src/settings.ts', settingsFile(m, header))
+  at = 'the app'
   add('src/ports.ts', portsFile(m, header))
   if (m.hasModel) add('src/model.ts', modelFile(m, header))
   if (m.hasFeatures) add('src/features.ts', featuresFile(m, header))

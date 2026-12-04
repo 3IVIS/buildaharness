@@ -1,0 +1,687 @@
+{
+  "settings": {
+    "llmBackend": {
+      "type": "enum",
+      "choices": [
+        "proxy",
+        "claude-cli",
+        "anthropic",
+        "openai",
+        "openrouter",
+        "deepseek"
+      ],
+      "choices_error": "llmBackend must be one of \"proxy\", \"claude-cli\", \"anthropic\", \"openai\", \"openrouter\", \"deepseek\"",
+      "default": "proxy",
+      "env": "ASSISTANT_LLM_BACKEND",
+      "build_env": "ASSISTANT_LLM_BACKEND",
+      "build_env_display_only": true,
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "proxyUrl": {
+      "type": "string",
+      "default": "http://localhost:8787",
+      "env": "ASSISTANT_PROXY_URL",
+      "build_env": "VITE_ASSISTANT_PROXY_URL",
+      "hooks": [
+        "format"
+      ]
+    },
+    "authToken": {
+      "type": "string",
+      "secret": true,
+      "env": "ASSISTANT_PROXY_TOKEN",
+      "build_env": "VITE_ASSISTANT_PROXY_TOKEN",
+      "default": ""
+    },
+    "apiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "ASSISTANT_API_KEY"
+    },
+    "model": {
+      "type": "string",
+      "env": "ASSISTANT_MODEL",
+      "build_env": "VITE_ASSISTANT_MODEL"
+    },
+    "enableWeb": {
+      "type": "boolean",
+      "default": false,
+      "env": "ASSISTANT_ENABLE_WEB",
+      "build_env": "VITE_ASSISTANT_ENABLE_WEB"
+    },
+    "braveApiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "BRAVE_SEARCH_API_KEY",
+      "env_exact": true
+    },
+    "webBackend": {
+      "type": "string",
+      "default": "direct",
+      "build_env": "VITE_ASSISTANT_WEB_BACKEND",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "enableShell": {
+      "type": "boolean",
+      "default": false,
+      "env": "ASSISTANT_ENABLE_SHELL"
+    },
+    "shellTimeoutMs": {
+      "type": "positive",
+      "env": "ASSISTANT_SHELL_TIMEOUT_MS"
+    },
+    "shellNetworkAllowlist": {
+      "type": "list",
+      "env": "ASSISTANT_SHELL_NETWORK_ALLOWLIST"
+    },
+    "workspaceRoot": {
+      "type": "string",
+      "env": "ASSISTANT_WORKSPACE_DIR"
+    },
+    "enableEmail": {
+      "type": "boolean",
+      "default": false,
+      "env": "ASSISTANT_ENABLE_EMAIL"
+    },
+    "emailProvider": {
+      "type": "enum",
+      "choices": [
+        "resend",
+        "smtp"
+      ],
+      "choices_error": "emailProvider must be \"resend\" or \"smtp\"",
+      "env": "ASSISTANT_EMAIL_PROVIDER",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "emailFrom": {
+      "type": "string",
+      "env": "ASSISTANT_EMAIL_FROM"
+    },
+    "resendApiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "ASSISTANT_RESEND_API_KEY"
+    },
+    "smtpHost": {
+      "type": "string",
+      "env": "ASSISTANT_SMTP_HOST"
+    },
+    "smtpPort": {
+      "type": "positive",
+      "integer": true,
+      "env": "ASSISTANT_SMTP_PORT"
+    },
+    "smtpUser": {
+      "type": "string",
+      "env": "ASSISTANT_SMTP_USER"
+    },
+    "smtpPass": {
+      "type": "string",
+      "secret": true,
+      "env": "ASSISTANT_SMTP_PASS"
+    },
+    "dangerouslySkipPermissions": {
+      "type": "boolean",
+      "default": false,
+      "env": "ASSISTANT_DANGEROUSLY_SKIP_PERMISSIONS"
+    },
+    "sessionCostLimitUsd": {
+      "type": "positive",
+      "env": "ASSISTANT_SESSION_COST_LIMIT_USD"
+    },
+    "sessionCallLimit": {
+      "type": "positive",
+      "integer": true,
+      "env": "ASSISTANT_SESSION_CALL_LIMIT"
+    },
+    "memoryBudgetChars": {
+      "type": "positive",
+      "integer": true,
+      "env": "ASSISTANT_MEMORY_BUDGET_CHARS"
+    },
+    "memoryWriteMode": {
+      "type": "enum",
+      "choices": [
+        "auto",
+        "staged",
+        "user_only"
+      ],
+      "env": "ASSISTANT_MEMORY_WRITE_MODE",
+      "build_env": "VITE_ASSISTANT_MEMORY_WRITE_MODE",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "oneLoopMode": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_ONE_LOOP",
+      "build_env": "VITE_ASSISTANT_ONE_LOOP",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "askMode": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_ASK_MODE",
+      "build_env": "VITE_ASSISTANT_ASK_MODE",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "planMode": {
+      "type": "enum",
+      "choices": [
+        "gated",
+        "legacy"
+      ],
+      "env": "ASSISTANT_PLAN_MODE",
+      "build_env": "VITE_ASSISTANT_PLAN_MODE",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "ambiguityGuardMode": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_AMBIGUITY_GUARD",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "tuiMode": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_TUI",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "updateCheck": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_UPDATE_CHECK",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "theme": {
+      "type": "enum",
+      "choices": [
+        "system",
+        "dark",
+        "light"
+      ]
+    },
+    "activeProject": {
+      "type": "string",
+      "env": "ASSISTANT_ACTIVE_PROJECT"
+    },
+    "goalGraphMode": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_GOAL_GRAPH",
+      "build_env": "VITE_ASSISTANT_GOAL_GRAPH",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "planGraphMode": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_PLAN_GRAPH",
+      "build_env": "VITE_ASSISTANT_PLAN_GRAPH",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "instructionFragmentsPath": {
+      "type": "string",
+      "env": "ASSISTANT_INSTRUCTION_FRAGMENTS"
+    },
+    "layerPolicyMode": {
+      "type": "enum",
+      "choices": [
+        "static",
+        "shadow",
+        "adaptive"
+      ],
+      "env": "ASSISTANT_LAYER_POLICY",
+      "build_env": "VITE_ASSISTANT_LAYER_POLICY",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "goalGraphSuggestMode": {
+      "type": "enum",
+      "choices": [
+        "enabled",
+        "disabled"
+      ],
+      "env": "ASSISTANT_GOAL_GRAPH_SUGGEST",
+      "build_env": "VITE_ASSISTANT_GOAL_GRAPH_SUGGEST",
+      "hooks": [
+        "from_env"
+      ]
+    },
+    "layers": {
+      "type": "json",
+      "read_only": "layers is edited with /layers (e.g. /layers off decomposition_reframe), not /config set",
+      "hooks": [
+        "format"
+      ]
+    }
+  },
+  "config": {
+    "positive_keys": [
+      "sessionCostLimitUsd",
+      "sessionCallLimit",
+      "shellTimeoutMs",
+      "memoryBudgetChars",
+      "smtpPort"
+    ],
+    "layers": {
+      "sections": [
+        {
+          "group": "escalation",
+          "heading": "Checks, on by default (switch off to save cost)"
+        },
+        {
+          "group": "behaviour",
+          "heading": "Other behaviours, on by default"
+        },
+        {
+          "group": "opt_in",
+          "heading": "Off by default (switch on to try)"
+        },
+        {
+          "group": "floor",
+          "heading": "Safety floor (on by default; read the caution before switching off)"
+        }
+      ],
+      "footer": [
+        "* follows control_state (no switch of its own)",
+        "Change with: /layers on <id> | /layers off <id> | /layers reset [id]  (bare /layers shows what fired last turn)"
+      ],
+      "list_hint": "Run /layers to see the list.",
+      "rows": [
+        {
+          "id": "semantic_contradiction",
+          "group": "escalation",
+          "flag": "AUDIT_SEMANTIC_CONTRADICTION",
+          "default_on": true,
+          "summary": "Notices when two things you said conflict by meaning, not wording",
+          "cost": "one call when beliefs are compared",
+          "evidence": "verified: base model misses these unaided"
+        },
+        {
+          "id": "failure_match",
+          "group": "escalation",
+          "flag": "AUDIT_SEMANTIC_FAILURE_MATCH",
+          "default_on": true,
+          "summary": "Recognises a known class of tool failure and routes recovery by it",
+          "cost": "one call per tool failure",
+          "evidence": "demonstrated on a synthetic 503"
+        },
+        {
+          "id": "criterion_coverage",
+          "group": "escalation",
+          "flag": "AUDIT_SEMANTIC_CRITERION_COVERAGE",
+          "default_on": true,
+          "summary": "Checks a reply against your stated \"done when\" criteria",
+          "cost": "one call when criteria are stated",
+          "evidence": "not shown beyond one conversation"
+        },
+        {
+          "id": "change_review",
+          "group": "escalation",
+          "flag": "AUDIT_SEMANTIC_CHANGE_REVIEW",
+          "default_on": true,
+          "summary": "Flags a later change that breaks an earlier constraint",
+          "cost": "one call per proposed change",
+          "evidence": "blocked: constraints rarely reach it"
+        },
+        {
+          "id": "injection_detection",
+          "group": "escalation",
+          "flag": "AUDIT_LLM_INJECTION_DETECT",
+          "default_on": true,
+          "summary": "Asks a model whether tool output hides instructions (the regex floor stays on)",
+          "cost": "one call per tool result",
+          "evidence": "not demonstrated end to end"
+        },
+        {
+          "id": "decomposition_reframe",
+          "group": "escalation",
+          "flag": "AUDIT_DECOMPOSITION",
+          "default_on": false,
+          "summary": "Splits a multi-part request into tracked deliverables",
+          "cost": "3-7x on multi-part requests",
+          "evidence": "no positive regime found; default turned off by the H1 decision (2026-11-20)"
+        },
+        {
+          "id": "model_inferred_facts",
+          "group": "escalation",
+          "flag": "AUDIT_MODEL_INFERRED_FACTS",
+          "default_on": true,
+          "summary": "Remembers facts you implied but never stated outright",
+          "cost": "none extra (reuses the classifier call)",
+          "evidence": "verified 3/3"
+        },
+        {
+          "id": "reviewer_adversarial",
+          "group": "escalation",
+          "flag": "AUDIT_REVIEWER_PASS",
+          "default_on": true,
+          "summary": "A three-lens reviewer pass over the draft reply",
+          "cost": "extra calls per turn",
+          "evidence": "no outcome delta in the audit"
+        },
+        {
+          "id": "supervisor",
+          "group": "behaviour",
+          "flag": "HARNESS_TRAJECTORY_SUPERVISOR",
+          "default_on": true,
+          "summary": "When a turn stalls, one call decides whether to gather evidence, change strategy or ask you",
+          "cost": "one call per stall, none on a healthy turn",
+          "evidence": "best evidence of the set (94% vs 78% on injected stalls); the stalls are synthetic"
+        },
+        {
+          "id": "constraint_check",
+          "group": "behaviour",
+          "flag": "AUDIT_SEMANTIC_CONSTRAINT_CHECK",
+          "default_on": true,
+          "summary": "Checks the finished answer against rules you stated, and re-asks once on a violation",
+          "cost": "one call per turn with a stated rule",
+          "evidence": "fires and persists; no outcome delta (the base model obeys unaided)"
+        },
+        {
+          "id": "semantic_grounding",
+          "group": "behaviour",
+          "flag": "AUDIT_SEMANTIC_GROUNDING",
+          "default_on": true,
+          "summary": "Compares a reply with the raw tool text before it is labelled verified",
+          "cost": "one call on tool or research turns",
+          "evidence": "mechanism real, outcome not shown",
+          "requires": [
+            "mandatory_verification"
+          ]
+        },
+        {
+          "id": "retry_system_errors",
+          "group": "behaviour",
+          "flag": "AUDIT_RETRY_SYSTEM_ERRORS",
+          "default_on": true,
+          "summary": "Retries a task once after a transient model or tool error",
+          "cost": "one extra attempt after an error",
+          "evidence": "demonstrated on a synthetic 503"
+        },
+        {
+          "id": "plan_step_prompt",
+          "group": "behaviour",
+          "flag": "AUDIT_PLAN_STEP_PROMPT",
+          "default_on": true,
+          "summary": "Tells each plan step which step it is and carries earlier answers forward",
+          "cost": "none (prompt text)",
+          "evidence": "cost removed; completion not measured beyond one conversation"
+        },
+        {
+          "id": "decomposed_answer_once",
+          "group": "behaviour",
+          "flag": "AUDIT_DECOMPOSED_ANSWER_ONCE",
+          "default_on": true,
+          "summary": "A decomposed turn answers once and later subtasks reuse that answer",
+          "cost": "none (saves calls)",
+          "evidence": "cost removed"
+        },
+        {
+          "id": "stuck_plan_resume",
+          "group": "behaviour",
+          "flag": "AUDIT_STUCK_PLAN_RESUME",
+          "default_on": true,
+          "summary": "A stuck plan is retried only by a message that continues it",
+          "cost": "none",
+          "evidence": "demonstrated once (control FAIL)"
+        },
+        {
+          "id": "memory_budgeted_render",
+          "group": "behaviour",
+          "flag": "AUDIT_MEMORY_BUDGETED_RENDER",
+          "default_on": true,
+          "summary": "Fits remembered facts into a size budget and replaces older values of the same fact",
+          "cost": "none",
+          "evidence": "control FAIL, candidate PASS on 3/3 seeds"
+        },
+        {
+          "id": "semantic_hypotheses",
+          "group": "opt_in",
+          "flag": "AUDIT_SEMANTIC_HYPOTHESES",
+          "default_on": false,
+          "summary": "For an underdetermined question, weighs 2-4 competing explanations before answering",
+          "cost": "about 4x per turn when it fires",
+          "evidence": "suggestive: 13/15 vs 11/18, not significant"
+        },
+        {
+          "id": "source_reliability",
+          "group": "opt_in",
+          "flag": "AUDIT_SEMANTIC_SOURCE_RELIABILITY",
+          "default_on": false,
+          "summary": "Weighs how trustworthy each file or page is",
+          "cost": "two calls per turn",
+          "evidence": "mechanism verified"
+        },
+        {
+          "id": "reviewer_revision",
+          "group": "opt_in",
+          "flag": "AUDIT_REVIEWER_REVISION",
+          "default_on": false,
+          "summary": "Lets reviewer findings revise the reply",
+          "cost": "a second answer when it fires",
+          "evidence": "fires and acts; no outcome delta",
+          "requires": [
+            "reviewer_adversarial"
+          ]
+        },
+        {
+          "id": "experience_learning",
+          "group": "opt_in",
+          "flag": "AUDIT_EXPERIENCE_LEARNING",
+          "default_on": false,
+          "summary": "Learns which recovery strategies worked before",
+          "cost": "none (bookkeeping)",
+          "evidence": "not demonstrable as an outcome"
+        },
+        {
+          "id": "semantic_compaction",
+          "group": "opt_in",
+          "flag": "AUDIT_SEMANTIC_COMPACTION",
+          "default_on": true,
+          "summary": "Summarises long transcripts by meaning instead of truncating",
+          "cost": "one call when the thresholds trip",
+          "evidence": "matched pairs 0/3 to 3/3 and 0/4 to 4/4, hook attributed, siblings unharmed; default turned on by the H1 decision (2026-11-20)"
+        },
+        {
+          "id": "semantic_task_completion",
+          "group": "opt_in",
+          "flag": "AUDIT_SEMANTIC_TASK_COMPLETION",
+          "default_on": false,
+          "summary": "A plan step counts complete only if its output did the task",
+          "cost": "one call per plan step",
+          "evidence": "shown on one conversation, 3/3 seeds; not measured on a broader set"
+        },
+        {
+          "id": "contradiction_severity",
+          "group": "opt_in",
+          "flag": "AUDIT_SEMANTIC_CONTRADICTION_SEVERITY",
+          "default_on": false,
+          "summary": "Grades how serious a detected contradiction is",
+          "cost": "none extra (rides the contradiction call)",
+          "evidence": "10/10 direct HIGH, 0 false HIGH on synthetic pairs"
+        },
+        {
+          "id": "code_plan_templates",
+          "group": "opt_in",
+          "flag": "AUDIT_CODE_PLAN_TEMPLATES",
+          "default_on": false,
+          "summary": "Offers plan templates for code work (debug, implement, review, refactor)",
+          "cost": "none",
+          "evidence": "wired; the base model passed unaided"
+        },
+        {
+          "id": "retry_failed_task",
+          "group": "opt_in",
+          "flag": "AUDIT_RETRY_FAILED_TASK",
+          "default_on": false,
+          "summary": "Retries every failed task after a strategy switch, not only system errors",
+          "cost": "extra attempts",
+          "evidence": "demonstrated, but changes how runaway loops end"
+        },
+        {
+          "id": "memory_write_gate",
+          "group": "opt_in",
+          "flag": "AUDIT_MEMORY_WRITE_GATE",
+          "default_on": false,
+          "summary": "Screens memory writes for secrets and instructions",
+          "cost": "none extra (rides the classifier)",
+          "evidence": "mechanism works; no outcome delta"
+        },
+        {
+          "id": "memory_audit_log",
+          "group": "opt_in",
+          "flag": "AUDIT_MEMORY_AUDIT_LOG",
+          "default_on": false,
+          "summary": "Logs every memory change with its pre-image (/memory history, /memory undo)",
+          "cost": "none",
+          "evidence": "undo exactness unit-tested only"
+        },
+        {
+          "id": "episodic_digest",
+          "group": "opt_in",
+          "flag": "AUDIT_EPISODIC_DIGEST",
+          "default_on": true,
+          "summary": "Summarises a session when it ends so the next one can pick up",
+          "cost": "one call per session end",
+          "evidence": "hard set 2/35 to 10/35 and 1/46 to 12/46 on two seeds, hook attributed, siblings 6/6 in both arms; default turned on by the H1 decision (2026-11-20)"
+        },
+        {
+          "id": "recall_tool",
+          "group": "opt_in",
+          "flag": "AUDIT_RECALL_TOOL",
+          "default_on": false,
+          "summary": "Gives the model a read-only tool to look up past session digests",
+          "cost": "tool calls when used",
+          "evidence": "measured together with the digest",
+          "requires": [
+            "episodic_digest"
+          ]
+        },
+        {
+          "id": "memory_consolidation",
+          "group": "opt_in",
+          "flag": "AUDIT_MEMORY_CONSOLIDATION",
+          "default_on": false,
+          "summary": "Merges duplicate memories and proposes archiving old ones",
+          "cost": "extra calls; needs the audit log",
+          "evidence": "not measured as an outcome",
+          "requires": [
+            "memory_audit_log"
+          ]
+        },
+        {
+          "id": "memory_reviewer",
+          "group": "opt_in",
+          "flag": "AUDIT_MEMORY_REVIEWER",
+          "default_on": false,
+          "summary": "Reviews recent turns for facts worth remembering",
+          "cost": "two calls every few turns",
+          "evidence": "small samples"
+        },
+        {
+          "id": "control_state",
+          "group": "floor",
+          "flag": "AUDIT_CONTROL_STATE_GATE",
+          "default_on": true,
+          "summary": "Tightens or blocks the harness as failures accumulate",
+          "cost": "none",
+          "evidence": "harness-level only (<=4 executions vs 43); redundant in the assistant",
+          "caution": "Off: the harness never blocks or escalates on repeated failures, and diagnostics and hypothesis go with it; the supervisor and stall rule still bound a loop."
+        },
+        {
+          "id": "tool_policy",
+          "group": "floor",
+          "flag": "AUDIT_CONTROL_STATE_TOOL_POLICY",
+          "default_on": true,
+          "summary": "Denies read-only tool calls once failures pile up",
+          "cost": "none",
+          "evidence": "demonstrated: stops a retry loop at 8 attempts instead of 15",
+          "caution": "Off: a failing read-only tool can be retried without limit. Writes and shell commands still need approval."
+        },
+        {
+          "id": "mandatory_verification",
+          "group": "floor",
+          "flag": "AUDIT_VERIFICATION",
+          "default_on": true,
+          "summary": "Verifies figures and tool results before they are reported",
+          "cost": "none",
+          "evidence": "mechanism real; outcome not shown",
+          "caution": "Off: replies are not checked by the nine verification layers, so a wrong figure goes out unflagged."
+        },
+        {
+          "id": "approval_staging",
+          "group": "floor",
+          "default_on": true,
+          "summary": "Stages every consequential action until you approve it",
+          "cost": "none",
+          "evidence": "safety floor, always on",
+          "caution": "Locked: it guards file writes, shell and email."
+        },
+        {
+          "id": "diagnostics",
+          "group": "floor",
+          "default_on": true,
+          "summary": "Tracks sub-dimensions that feed the control state",
+          "cost": "none",
+          "evidence": "not separately demonstrable; no effect once control_state is off",
+          "follows": "control_state"
+        },
+        {
+          "id": "hypothesis",
+          "group": "floor",
+          "default_on": true,
+          "summary": "Template hypothesis bookkeeping (entropy feeds the control state); not the same as semantic_hypotheses",
+          "cost": "none",
+          "evidence": "no outcome effect on its own; follows control_state",
+          "follows": "control_state"
+        }
+      ]
+    }
+  }
+}

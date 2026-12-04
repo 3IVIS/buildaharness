@@ -265,6 +265,7 @@ class Checker {
     this.secrets()
     this.names()
     this.settings()
+    this.config()
     this.features()
     this.tools()
     this.loops()
@@ -950,14 +951,74 @@ class Checker {
         else if (s.default !== undefined && !s.choices.includes(String(s.default))) this.bad(`${at}.default`, `"${String(s.default)}" is not one of the choices (${s.choices.join(', ')})`)
       } else if (s.choices) this.bad(`${at}.choices`, 'only an enum setting has choices')
       if (s.default !== undefined) {
-        const want = { string: 'string', enum: 'string', number: 'number', positive: 'number', boolean: 'boolean', list: 'array' }[s.type]
+        const want = { string: 'string', enum: 'string', number: 'number', positive: 'number', boolean: 'boolean', list: 'array', json: 'nothing (a json setting has no default)' }[s.type]
         const got = Array.isArray(s.default) ? 'array' : typeof s.default
         if (got !== want) this.bad(`${at}.default`, `a ${s.type} setting needs a default that is a ${want}, not a ${got}`)
         else if (s.type === 'positive' && !((s.default as number) > 0)) this.bad(`${at}.default`, 'a positive setting needs a default above zero')
       }
-      if (s.secret && s.default !== undefined) this.bad(`${at}.default`, 'a secret setting has no default: a value in the design would be published with it')
+      if (s.secret && s.default !== undefined && s.default !== '') this.bad(`${at}.default`, 'a secret setting has no default (an empty one is allowed: it says "not set"): a value in the design would be published with it')
       if (s.secret && s.type !== 'string') this.bad(`${at}.type`, 'a secret setting is a string')
-      if (s.env && !s.env.startsWith(prefix)) this.bad(`${at}.env`, `must start with ${prefix}, the identity's envPrefix`)
+      if (s.env && !s.env_exact && !s.env.startsWith(prefix)) this.bad(`${at}.env`, `must start with ${prefix}, the identity's envPrefix (or set \`env_exact\` when it is a variable the app already reads)`)
+      for (const field of ['env_exact', 'build_env', 'build_env_display_only', 'read_only', 'choices_error', 'hooks'] as const) {
+        if (s[field] !== undefined && !this.d.config) this.bad(`${at}.${field}`, 'needs the design\'s `config` section: it is part of the typed settings table')
+      }
+      if (s.env_exact && !s.env) this.bad(`${at}.env_exact`, 'says the variable is an existing one, but the setting has no `env`')
+      if (s.build_env_display_only && !s.build_env) this.bad(`${at}.build_env_display_only`, 'says what `build_env` is, but the setting has no `build_env`')
+      if (s.choices_error && s.type !== 'enum') this.bad(`${at}.choices_error`, 'only an enum setting has choices')
+      if (s.type === 'json' && (s.choices || s.integer)) this.bad(`${at}.type`, 'a json setting has no choices and is not an integer')
+    }
+    const buildEnvs = new Map<string, string>()
+    for (const [name, s] of Object.entries(this.d.settings)) {
+      if (!s.build_env) continue
+      const other = buildEnvs.get(s.build_env)
+      if (other) this.bad(`settings.${name}.build_env`, `${s.build_env} is already the build variable of ${other}`)
+      else buildEnvs.set(s.build_env, `settings.${name}`)
+    }
+  }
+
+  // -- config: the typed table's views and the layer rows ----------------------
+
+  private config(): void {
+    const c = this.d.config
+    if (!c) return
+    c.positive_keys?.forEach((key, i) => {
+      const s = this.d.settings[key]
+      if (!s) this.bad(`config.positive_keys[${i}]`, `"${key}" is not a setting`)
+      else if (s.type !== 'positive') this.bad(`config.positive_keys[${i}]`, `"${key}" is a ${s.type} setting, not a positive number`)
+    })
+    const layers = c.layers
+    if (!layers) return
+    const groups = new Set<string>()
+    layers.sections.forEach((sec, i) => {
+      if (groups.has(sec.group)) this.bad(`config.layers.sections[${i}].group`, `"${sec.group}" is listed twice`)
+      groups.add(sec.group)
+    })
+    const ids = new Map<string, number>()
+    const flags = new Map<string, string>()
+    for (const [i, row] of layers.rows.entries()) {
+      const at = `config.layers.rows[${i}]`
+      if (ids.has(row.id)) this.bad(`${at}.id`, `"${row.id}" is already the id of rows[${ids.get(row.id)}]`)
+      else ids.set(row.id, i)
+      if (!groups.has(row.group)) this.bad(`${at}.group`, `"${row.group}" is not one of the sections`)
+      if (row.flag) {
+        const other = flags.get(row.flag)
+        if (other) this.bad(`${at}.flag`, `${row.flag} is already the flag of ${other}`)
+        else flags.set(row.flag, at)
+      }
+      if (row.follows !== undefined && (row.flag || row.requires || row.caution)) this.bad(`${at}.follows`, 'a layer that follows another has no flag, requires or caution of its own')
+    }
+    for (const [i, row] of layers.rows.entries()) {
+      const at = `config.layers.rows[${i}]`
+      if (row.follows !== undefined) {
+        const lead = layers.rows.find((r) => r.id === row.follows)
+        if (row.follows === row.id) this.bad(`${at}.follows`, `"${row.id}" cannot follow itself`)
+        else if (!lead) this.bad(`${at}.follows`, `"${row.follows}" is not one of the rows`)
+        else if (lead.follows !== undefined) this.bad(`${at}.follows`, `"${row.follows}" follows another row itself: follow that one`)
+      }
+      row.requires?.forEach((id, j) => {
+        if (!ids.has(id)) this.bad(`${at}.requires[${j}]`, `"${id}" is not one of the rows`)
+        else if (id === row.id) this.bad(`${at}.requires[${j}]`, `"${id}" cannot require itself`)
+      })
     }
   }
 
@@ -1849,6 +1910,8 @@ class Checker {
       if (dec.operation === 'organise' && dec.apply_without_asking) this.bad(`decisions.${name}.apply_without_asking`, 'exports do not carry features or decisions that skip approval')
       if (dec.operation === 'restore' && (dec.undo || dec.change_log)) this.bad(`decisions.${name}`, 'exports do not carry an immediate restore or an exposed change log')
     }
+    if (this.d.config) this.bad('config', 'exports do not carry the typed settings table or the layer rows: they are for the generated project')
+    for (const [name, s] of Object.entries(this.d.settings)) for (const field of ['env_exact', 'build_env', 'build_env_display_only', 'read_only', 'choices_error', 'hooks', 'json'] as const) if (field === 'json' ? s.type === 'json' : s[field] !== undefined) this.bad(field === 'json' ? `settings.${name}.type` : `settings.${name}.${field}`, 'exports do not carry this: it is for the generated project')
     if (this.d.features) this.bad('features', 'exports do not carry features: an exported flow has no settings of its own to switch them with. Remove `features` (and `needs_features`) to export, or use the generated project')
     if (Object.keys(this.d.app_steps ?? {}).length) this.bad('app_steps', 'exports refuse a hand-written step: an export is made from the design alone, and would lack it')
     for (const name of Object.keys(this.d.custom_actions ?? {})) this.bad(`custom_actions.${name}`, 'exports refuse a hand-written action: an export is made from the design alone, and would lack its body')

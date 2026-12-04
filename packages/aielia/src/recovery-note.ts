@@ -1,3 +1,5 @@
+import { strategyHintFor } from '@buildaharness/runtime'
+
 /**
  * The failure-mode recovery bias (packages/harness's rollback-replan.ts's failureModeHint) only
  * changes bookkeeping — the chosen strategy is never read by any execution node, so nothing about
@@ -17,6 +19,8 @@ const STRATEGY_HINTS: Record<string, string> = {
   ESCALATE: 'this needs a different approach — explain the problem plainly rather than retrying again',
 }
 
+const FALLBACK_HINT = 'try a different approach rather than repeating the same action'
+
 /**
  * The proposer-facing steering note for a failure-mode-biased strategy switch — what the
  * harness's own onFailureModeSwitch event turns into. Kept separate from reviewNoticeText's
@@ -24,7 +28,7 @@ const STRATEGY_HINTS: Record<string, string> = {
  * to the user directly.
  */
 export function recoveryNoteText(failureClass: string, strategy: string): string {
-  const hint = STRATEGY_HINTS[strategy] ?? 'try a different approach rather than repeating the same action'
+  const hint = strategyHintFor(STRATEGY_HINTS, FALLBACK_HINT, strategy)
   return `That failed with a recognized pattern (${failureClass}) — ${hint}.`
 }
 
@@ -34,7 +38,7 @@ export function recoveryNoteText(failureClass: string, strategy: string): string
  * `failureClass` is empty for a failure no curated pattern matched.
  */
 export function learnedRecoveryNoteText(failureClass: string, strategy: string): string {
-  const hint = STRATEGY_HINTS[strategy] ?? 'try a different approach rather than repeating the same action'
+  const hint = strategyHintFor(STRATEGY_HINTS, FALLBACK_HINT, strategy)
   const what = failureClass ? `That failed (${failureClass})` : 'That failed'
   return `${what} — in earlier runs, after a failure like this, the approach that worked was to ${hint}.`
 }

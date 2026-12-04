@@ -28,7 +28,7 @@ export function identityFile(m: Model, header: string): string {
 
 // -- settings ------------------------------------------------------------------------------------------------------------------
 
-function settingType(m: Model, key: string, s: DesignSetting): string {
+export function settingType(m: Model, key: string, s: DesignSetting): string {
   switch (s.type) {
     case 'string':
       return 'string'
@@ -39,6 +39,8 @@ function settingType(m: Model, key: string, s: DesignSetting): string {
       return 'boolean'
     case 'list':
       return 'string[]'
+    case 'json':
+      return 'Record<string, unknown>'
     case 'enum':
       return key === m.d.model?.backend_setting ? 'Backend' : (s.choices ?? []).map(str).join(' | ')
   }

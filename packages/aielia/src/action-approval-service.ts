@@ -1,4 +1,4 @@
-import { addTokenUsage, appliedActionReply, appliedToolCallLabel, proposedAnyOf, shellStatusLine, batchDeclineReply, chainedApprovalReason, chainSummaryReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, networkContainmentNote, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
+import { resolvePendingActionOnce, resolveBatchConfirmation, loadChainedApproval as loadChainedApprovalOf, type PendingResolutionPorts, appliedActionReply, appliedToolCallLabel, proposedAnyOf, shellStatusLine, batchDeclineReply, createApprovalLedger, declineReply, describeAppliedAction, loggedToolResult, networkContainmentNote, type ILLMClient, type MemoryAdapter, type TokenUsage, type FsBackend } from '@buildaharness/runtime'
 import {
   applyPendingAction,
   discardPendingAction,
@@ -92,247 +92,125 @@ export class ActionApprovalService {
     return this.ledger.exclusive(pendingActionId, () => this.resolvePendingActionOnce(sessionId, transcriptKey, pendingActionId, approved, userMessage, resume))
   }
 
-  private async resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
-    // A batch-confirmation pause (see AgentLoop.runBatchToolLoop) is staged in `this.memory`, not
-    // under a file/shell workspace backend — check for it first so a webTools-only assistant (no
-    // fileTools/shellTools configured at all) can still resume/decline one without hitting the
-    // "neither configured" guard below, which is specific to write/shell staged actions.
-    const batchState = (await this.memory.get(`batch-pending:${pendingActionId}`)) as BatchPendingState | undefined
-    if (batchState) {
-      this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: `${approved ? 'approved' : 'declined'} ${pendingActionId}` })
-      return this.resolvePendingBatchConfirmation(transcriptKey, pendingActionId, approved, batchState)
-    }
+  private resolvePendingActionOnce(sessionId: string, transcriptKey: string, pendingActionId: string, approved: boolean, userMessage: string, resume: ResumeOptions): Promise<AssistantTurnResult> {
+    return resolvePendingActionOnce(this.resolutionPorts(resume, transcriptKey), { sessionId, transcriptKey, pendingActionId, approved, userMessage })
+  }
 
-    const fileTools = this.fileTools
-    const shellTools = this.shellTools
-    const actionTools = this.actionTools
-    // A pending action is staged under whichever workspace it belongs to — fileTools,
-    // shellTools, and actionTools are configured independently but, in practice, share the same
-    // backend/workspaceRoot pair (see PersonalAssistantOptions.shellTools's doc comment).
-    const backend = fileTools?.backend ?? shellTools?.backend ?? actionTools?.backend
-    const workspaceRoot = fileTools?.workspaceRoot ?? shellTools?.workspaceRoot ?? actionTools?.workspaceRoot
-    if (!backend || !workspaceRoot) {
-      throw new Error('turn() received pendingActionId but none of fileTools/shellTools/actionTools are configured')
-    }
-
-    this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: `${approved ? 'approved' : 'declined'} ${pendingActionId}` })
-
-    // Present only when a flat tool loop paused on this action (AgentLoop.persistPausedLoop). Taken
-    // out of memory up front: it is single-use whichever way the action resolves.
-    const loopState = (await this.memory.get(toolLoopPendingKey(pendingActionId))) as ToolLoopPendingState | undefined
-    if (loopState) await this.memory.delete(toolLoopPendingKey(pendingActionId))
-
-    if (!approved) {
-      // write_file/run_shell_command proposals already have the user's originating request
-      // logged (the tool loop's needs_approval branch appends it before ever returning here) —
-      // but /undo-action <id> is staged directly by the CLI/UI, never by the model (see
-      // pendingActionKind's doc comment), so there is no earlier turn where that request was
-      // recorded. Without this, a declined revert would leave an orphaned "Cancelled ..."
-      // assistant message in the transcript/export with no paired user turn.
-      const record = await loadPendingAction(backend, workspaceRoot, pendingActionId)
-      if (record?.kind === 'revert') {
-        await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: `/undo-action ${record.revertedEntryId}` })
-      }
-      await discardPendingAction(backend, workspaceRoot, pendingActionId)
-      this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${record?.kind ?? 'staged action'}(${pendingActionId}) → declined, nothing written or run` })
-      // A chained (non-first) action from a multi-action turn may be declined after an earlier
-      // action in the same chain already ran (see PendingActionRecord.chainedFrom's doc comment)
-      // — claiming "nothing was written or run" in that case is simply false, so scope the claim
-      // to just this action instead.
-      const earlierActionRan = proposedAnyOf(loopState?.messages, STAGED_TOOL_NAMES)
-      const reply = declineReply(Boolean(record?.chainedFrom) || earlierActionRan)
-      await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: reply, actionRecord: loopState?.actions ?? [] })
-      if (record?.nextPendingActionId) {
-        const chained = await this.loadChainedApproval(sessionId, backend, workspaceRoot, record.nextPendingActionId, reply)
-        if (chained) return chained
-      }
-      return { status: 'ok', reply }
-    }
-
-    // A request that stages several actions (claude-cli: "write A, write B, tell me what you changed") ends on the last receipt, because the
-    // model that staged them is gone by the time the last one is approved. The head of a chain marks where the request's actions begin.
-    const stagedRecord = await loadPendingAction(backend, workspaceRoot, pendingActionId).catch(() => undefined)
-    this.ledger.beginRequest(sessionId, Boolean(stagedRecord?.chainedFrom))
-    let shellDurationMs: number | undefined
-    let applied: Awaited<ReturnType<typeof applyPendingAction>>
-    try {
-      applied = await applyPendingAction(backend, workspaceRoot, pendingActionId, {
-        executeShell: shellTools
-          ? async (command, cwd) => {
-              const startedAt = Date.now()
-              try {
-                return await shellTools.executeCommand(command, cwd, {
-                  timeoutMs: shellTools.timeoutMs,
-                  networkAllowlist: shellTools.networkAllowlist,
-                })
-              } finally {
-                shellDurationMs = Date.now() - startedAt
+  /** The ports of the shared resolution sequencer (parts.pending_resolution): where staged records live, how they are applied and worded, and the shapes of the results. */
+  private resolutionPorts(resume: ResumeOptions, transcriptKey: string): PendingResolutionPorts<{ backend: FsBackend; root: string }, NonNullable<Awaited<ReturnType<typeof loadPendingAction>>>, Awaited<ReturnType<typeof applyPendingAction>>, ToolLoopPendingState, BatchPendingState, AssistantTurnResult> {
+    type Applied = Awaited<ReturnType<typeof applyPendingAction>>
+    return {
+      batchState: async (id) => (await this.memory.get(`batch-pending:${id}`)) as BatchPendingState | undefined,
+      resolveBatch: (id, approved, state) => this.resolvePendingBatchConfirmation(transcriptKey, id, approved, state),
+      workspace: () => {
+        // A pending action is staged under whichever workspace it belongs to; fileTools, shellTools and actionTools are configured independently but in practice share one backend/workspaceRoot pair.
+        const backend = this.fileTools?.backend ?? this.shellTools?.backend ?? this.actionTools?.backend
+        const root = this.fileTools?.workspaceRoot ?? this.shellTools?.workspaceRoot ?? this.actionTools?.workspaceRoot
+        return backend && root ? { backend, root } : undefined
+      },
+      log: (kind, sessionId, content) => this.onDebugLog?.({ kind, sessionId, content }),
+      takeLoop: async (id) => {
+        const state = (await this.memory.get(toolLoopPendingKey(id))) as ToolLoopPendingState | undefined
+        if (state) await this.memory.delete(toolLoopPendingKey(id))
+        return state
+      },
+      restoreLoop: (id, state) => this.memory.set(toolLoopPendingKey(id), state),
+      loadRecord: (w, id) => loadPendingAction(w.backend, w.root, id),
+      discard: (w, id) => discardPendingAction(w.backend, w.root, id),
+      appendTranscript: (sessionId, key, message) => this.session.appendTranscriptMessage(sessionId, key, message),
+      earlierActionRan: (loop) => proposedAnyOf(loop?.messages, STAGED_TOOL_NAMES),
+      declineReply,
+      chained: (sessionId, w, nextId, previous) => this.loadChainedApproval(sessionId, w.backend, w.root, nextId, previous),
+      beginRequest: (sessionId, chained) => this.ledger.beginRequest(sessionId, chained),
+      apply: async (w, id) => {
+        const shellTools = this.shellTools
+        let durationMs: number | undefined
+        const applied = await applyPendingAction(w.backend, w.root, id, {
+          executeShell: shellTools
+            ? async (command, cwd) => {
+                const startedAt = Date.now()
+                try {
+                  return await shellTools.executeCommand(command, cwd, { timeoutMs: shellTools.timeoutMs, networkAllowlist: shellTools.networkAllowlist })
+                } finally {
+                  durationMs = Date.now() - startedAt
+                }
               }
-            }
-          : undefined,
-        sendEmail: actionTools?.sendEmail,
-      })
-    } catch (err) {
-      // The staged record survives a failed apply (e.g. an email transport error) so the user can
-      // approve it again — the paused tool loop it belongs to has to survive with it, or the retry
-      // would run the action but could no longer continue the turn.
-      if (loopState) await this.memory.set(toolLoopPendingKey(pendingActionId), loopState)
-      throw err
-    }
-
-    let reply: string
-    let transcriptContent: string
-    // What the action itself produced, before any model call interprets it — what the debug log
-    // records as the tool result and what a continuing tool loop is handed. Differs from `reply`
-    // only for a shell command, whose reply may be a synthesized answer.
-    let rawResult: string | undefined
-    // Set by the shell branch's injection check and/or synthesis call below — absent for a
-    // write confirmation or a cancelled action, same "absent when unused" convention elsewhere.
-    let usage: TokenUsage | undefined
-    const accumulateLocalUsage = (u: TokenUsage): void => {
-      usage = addTokenUsage(usage, u)
-    }
-    if (applied.kind === 'write') {
-      // No diff here — it was already shown once, at the pre-approval preview (the decision
-      // point that actually matters), a few lines up in the same scrollback. Repeating it here
-      // duplicated content the reader had already reviewed and approved seconds earlier.
-      reply = appliedActionReply(applied)
-      transcriptContent = reply
-    } else if (applied.kind === 'revert') {
-      reply = appliedActionReply(applied)
-      transcriptContent = reply
-      // Same orphan-transcript-message fix as the decline branch above, for the approved path.
-      await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: `/undo-action ${applied.revertedEntryId}` })
-    } else if (applied.kind === 'email') {
-      // One-shot, already delivered by applyPendingAction's injected transport — nothing to cache
-      // or synthesize, just confirm what went out.
-      reply = appliedActionReply(applied)
-      transcriptContent = reply
-    } else {
-      // Command output is untrusted external content exactly the same way a fetched web
-      // page is — it can carry the same injection-shaped text (e.g. a `cat`'d file or a
-      // `curl`'d page) — so it gets the same detectInjectionLikelyWithLLM treatment as
-      // web_search/fetch_url results. The <untrusted_external_content> boundary tags
-      // themselves are a signal for a *future model call* reading this back out of the
-      // transcript (see trust-tagging.ts and SYSTEM_PROMPT) — not for the human, who would
-      // otherwise see literal tag markup printed into their chat bubble, indistinguishable
-      // from a garbled raw page dump. So the tags go into what's saved to transcript memory,
-      // not into the reply actually shown to the user.
-      let rawOutput = applied.execution.output || '(no output)'
-      // See commandLooksLikeNetworkRequest's doc comment: the synthesis call below never sees
-      // run_shell_command's tool description, so without this note it has no way to know a
-      // deny-all network allowlist turned any request in this command into a local 403 —
-      // confirmed live to otherwise misattribute the block to the destination server.
-      if (!shellTools?.networkAllowlist?.length && commandLooksLikeNetworkRequest(applied.command)) {
-        this.ledger.markNetworkDenied(sessionId)
-        rawOutput += networkContainmentNote()
-      }
-      const injection = await detectInjectionLikelyWithLLM(rawOutput, this.llmClient, this.model(), accumulateLocalUsage)
-      const body = withInjectionWarning(rawOutput, injection)
-      const statusLine = shellStatusLine(applied, shellDurationMs)
-
-      // Fallback shape if synthesis below fails or returns nothing — same clean-reply/
-      // tagged-transcript split as a write confirmation would otherwise skip needing.
-      reply = `${statusLine}\n${body}`
-      transcriptContent = `${statusLine}\n${wrapUntrusted(body)}`
-      rawResult = reply
-
-      // Synthesize an actual answer from the real output instead of just handing back the
-      // raw dump — a bare command's stdout often can't answer what was actually asked (e.g.
-      // "tell me if these are wired reasonably" from a `grep -rl` file listing). This is the
-      // one real LLM call T4's "no second call" reasoning was about avoiding for *re-deriving
-      // the staged action* — that reasoning doesn't apply here, since the command/content
-      // itself is never re-derived, only interpreted after the fact.
-      //
-      // Skipped when the originating tool loop is going to continue (loopState, below): the model
-      // reads the result as its own tool result there and decides what to do next.
-      if (!loopState) {
-        try {
-          // Earlier turns come first, so a follow-up question's answer is grounded in the same
-          // conversation the user is having (without them this call saw only the current message —
-          // "there are no earlier findings"). The command output is framed as what it is: the
-          // assistant's own tool output, not something the user attached.
-          const history = await this.recentHistory(transcriptKey, userMessage)
-          const synthesized = await this.llmClient.callChatSync(
-            [
-              { role: 'system', content: SYNTHESIS_SYSTEM_PROMPT },
-              ...history,
-              { role: 'user', content: `My request: "${userMessage}"\n\n[Output of the command you ran on my behalf just now — tool output, not something I sent you:]\n${statusLine}\n${wrapUntrusted(body)}` },
-            ],
-            { model: this.model(), onUsage: accumulateLocalUsage },
-          )
-          // callChatSync has none of callChatStructured's leaked-tool-call recovery/retry
-          // machinery (openai-compatible-client.ts's parseLeakedToolCallSyntax, agent-loop.ts's
-          // own retry guard) — a model that leaks its native tool-call syntax as plain text here
-          // (observed live: deepseek/deepseek-v4-flash-0731, wanting to call a tool that doesn't
-          // exist in this no-tools synthesis call at all) would otherwise be trusted verbatim as
-          // the user-facing reply. Falls back to the raw dump already assigned above, exactly like
-          // an empty/failed synthesis already does.
-          if (synthesized.trim() && !looksLikeUnparsedToolCall(synthesized)) {
-            reply = synthesized
-            transcriptContent = synthesized
-          }
-        } catch {
-          // Falls back to the raw dump already assigned above — a broken synthesis call must
-          // never mean no reply at all.
+            : undefined,
+          sendEmail: this.actionTools?.sendEmail,
+        })
+        return { applied, durationMs }
+      },
+      receipt: (applied) => appliedActionReply(applied as Parameters<typeof appliedActionReply>[0]),
+      explainShell: (applied, ctx) => this.explainShellOutput(applied as Extract<Applied, { kind: 'shell' }>, ctx),
+      describe: (applied) => appliedToolCallLabel(applied),
+      record: (applied) => {
+        const thisAction = describeAppliedAction(applied)
+        if (thisAction) this.ledger.record(thisAction, applied.kind === 'write' ? `${thisAction}:\n${formatWriteDiff((applied as { previousContent?: string }).previousContent, (applied as { content: string }).content, AUDIT_DIFF_MAX_LINES)}` : thisAction)
+        if (applied.kind === 'shell' && applied.execution) this.ledger.recordCommandOutput(applied.command, applied.execution.output ?? '')
+        return thisAction
+      },
+      continueLoop: async (loop, toolResult, actionsSoFar, usage) => {
+        const loopResult = await this.agentLoop.resumeToolLoop(loop, toolResult, resume.onToken, resume.onToolStep, usage, actionsSoFar)
+        if (loopResult.kind === 'final') return { kind: 'final', content: loopResult.content, build: (u) => ({ status: 'ok', reply: loopResult.content, usage: u, sources: loopResult.sources.length > 0 ? loopResult.sources : undefined }) }
+        return {
+          kind: 'pause',
+          build: () => {
+            if (resume.handleLoopPause) return resume.handleLoopPause(loopResult)
+            return loopResult.kind === 'needs_approval'
+              ? { status: 'needs_approval', reply: null, reason: loopResult.reason, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
+              : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
+          },
         }
-      }
+      },
+      chain: (sessionId) => this.ledger.chain(sessionId),
+      done: (reply, usage) => ({ status: 'ok', reply, usage }),
+      declinedDone: (reply) => ({ status: 'ok', reply }),
+      reportError: (message, err) => console.error(message, err),
+      logged: loggedToolResult,
     }
+  }
 
-    // Unlike a live tool-loop call (agent-loop.ts's own onDebugLog next to executeToolCall), a
-    // staged write_file/run_shell_command/email/revert is the highest-consequence action category
-    // — always-staged specifically because it's consequential (see tool-policy.ts's
-    // ALWAYS_REQUIRE_APPROVAL_TOOLS) — yet this whole apply path previously had no debug-log call
-    // at all, so it never showed up in the same live log stream as every read-only tool call.
-    // Confirmed live: under dangerouslySkipPermissions, a real `git add`/commit genuinely ran here
-    // with zero trace in the log a human was watching to monitor for issues.
-    const toolCallDescription = appliedToolCallLabel(applied)
-    const loggedResult = rawResult ?? reply
-    this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${toolCallDescription} →\n${loggedToolResult(loggedResult)}` })
-
-    // Hand the result back to the model inside the loop that asked for it, so the turn carries on
-    // (more reads, further approvals, a real final answer) instead of ending on one command.
-    const thisAction = describeAppliedAction(applied)
-    if (thisAction) this.ledger.record(thisAction, applied.kind === 'write' ? `${thisAction}:\n${formatWriteDiff((applied as { previousContent?: string }).previousContent, (applied as { content: string }).content, AUDIT_DIFF_MAX_LINES)}` : thisAction)
-    if (applied.kind === 'shell' && applied.execution) this.ledger.recordCommandOutput(applied.command, applied.execution.output ?? '')
-    const actionsSoFar = [...(loopState?.actions ?? []), ...(thisAction ? [thisAction] : [])]
-    if (loopState && applied.kind !== 'revert') {
-      let loopResult: ToolLoopResult | undefined
+  /** A command's output as the reply and the transcript carry it: injection-checked, tagged for a later model call, and (unless a paused loop continues) turned into an answer by one synthesis call that falls back to the raw output. */
+  private async explainShellOutput(
+    applied: { command: string; execution: { output?: string } },
+    ctx: { sessionId: string; transcriptKey: string; userMessage: string; durationMs: number | undefined; continuing: boolean; usage: (u: TokenUsage) => void },
+  ): Promise<{ reply: string; transcriptContent: string; rawResult: string }> {
+    const shellTools = this.shellTools
+    // Command output is untrusted external content like a fetched page: the injection check is the same. The boundary tags are a signal for a future model call reading the transcript, not for the human, so they go into the saved transcript, not the shown reply.
+    let rawOutput = applied.execution.output || '(no output)'
+    // The synthesis call never sees run_shell_command's tool description, so without this note it cannot know a deny-all network allowlist turned a request into a local 403.
+    if (!shellTools?.networkAllowlist?.length && commandLooksLikeNetworkRequest(applied.command)) {
+      this.ledger.markNetworkDenied(ctx.sessionId)
+      rawOutput += networkContainmentNote()
+    }
+    const injection = await detectInjectionLikelyWithLLM(rawOutput, this.llmClient, this.model(), ctx.usage)
+    const body = withInjectionWarning(rawOutput, injection)
+    const statusLine = shellStatusLine(applied as Parameters<typeof shellStatusLine>[0], ctx.durationMs)
+    let reply = `${statusLine}\n${body}`
+    let transcriptContent = `${statusLine}\n${wrapUntrusted(body)}`
+    const rawResult = reply
+    // Skipped when the originating tool loop continues: the model reads the result as its own tool result there.
+    if (!ctx.continuing) {
       try {
-        const toolResult = applied.kind === 'shell' ? transcriptContent : reply
-        loopResult = await this.agentLoop.resumeToolLoop(loopState, toolResult, resume.onToken, resume.onToolStep, accumulateLocalUsage, actionsSoFar)
-      } catch (err) {
-        // The action already ran: never lose its outcome to a failed model call. Falls back to the
-        // raw result already assigned above, like a failed synthesis does.
-        console.error('[resume tool loop failed]', err)
-      }
-      if (loopResult?.kind === 'final') {
-        await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: loopResult.content, actionRecord: actionsSoFar })
-        return { status: 'ok', reply: loopResult.content, usage, sources: loopResult.sources.length > 0 ? loopResult.sources : undefined }
-      }
-      if (loopResult) {
-        if (resume.handleLoopPause) return resume.handleLoopPause(loopResult)
-        return loopResult.kind === 'needs_approval'
-          ? { status: 'needs_approval', reply: null, reason: loopResult.reason, riskLevel: 'HIGH', pendingActionId: loopResult.pendingActionId, pendingActionKind: loopResult.pendingActionKind }
-          : { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: 'HIGH' }
-      }
-    }
-
-    // The last approved action of a chain: say what the whole request changed, from the system's own record of what was applied (never the
-    // model's account), so the person gets the report they asked for instead of only the final receipt.
-    if (stagedRecord?.chainedFrom && !applied.nextPendingActionId && !loopState && (applied.kind === 'write' || applied.kind === 'email')) {
-      const chain = this.ledger.chain(sessionId)
-      if (chain.length > 1) {
-        reply = chainSummaryReply(reply, chain)
-        transcriptContent = reply
+        const history = await this.recentHistory(ctx.transcriptKey, ctx.userMessage)
+        const synthesized = await this.llmClient.callChatSync(
+          [
+            { role: 'system', content: SYNTHESIS_SYSTEM_PROMPT },
+            ...history,
+            { role: 'user', content: `My request: "${ctx.userMessage}"\n\n[Output of the command you ran on my behalf just now — tool output, not something I sent you:]\n${statusLine}\n${wrapUntrusted(body)}` },
+          ],
+          { model: this.model(), onUsage: ctx.usage },
+        )
+        // callChatSync has none of the leaked-tool-call recovery: a model that leaks its tool-call syntax as text must not be trusted as the reply.
+        if (synthesized.trim() && !looksLikeUnparsedToolCall(synthesized)) {
+          reply = synthesized
+          transcriptContent = synthesized
+        }
+      } catch {
+        // Falls back to the raw dump: a broken synthesis call must never mean no reply at all.
       }
     }
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: transcriptContent, actionRecord: applied.kind === 'shell' || loopState ? actionsSoFar : [] })
-    if (applied.nextPendingActionId) {
-      const chained = await this.loadChainedApproval(sessionId, backend, workspaceRoot, applied.nextPendingActionId, reply)
-      if (chained) return chained
-    }
-    return { status: 'ok', reply, usage }
+    return { reply, transcriptContent, rawResult }
   }
 
   /** The conversation before the current user message, for the no-tools synthesis call. The current message was already appended to the transcript when the turn paused, so it is dropped here. */
@@ -346,49 +224,24 @@ export class ActionApprovalService {
       .slice(-SYNTHESIS_HISTORY_MESSAGES)
   }
 
-  /**
-   * After resolvePendingAction resolves one staged action (approved or declined), checks whether
-   * it was chained to a second approval-gated action staged from the same originating turn (see
-   * file-tools-mcp-server.mjs's stagePendingAction doc comment — e.g. a single "run X AND write
-   * Y" request). Without this, the second action sat in `.pending-actions/` forever: never
-   * surfaced for approval, never executed, never even mentioned as still pending.
-   * `previousOutcome` (the reply text already computed for the just-resolved action) is folded
-   * into the next prompt's `reason` so cli.ts's recursive needs_approval → handleTurn flow reads
-   * as one continuous exchange rather than jumping straight to an unexplained second question.
-   * Returns undefined if the linked record is missing or of a kind that's never legitimately
-   * chained ('revert', staged only by /undo-action, alone) — a broken link must never crash the
-   * turn, just stop chaining and fall back to the caller's own `status: 'ok'`.
-   */
-  private async loadChainedApproval(
-    sessionId: string,
-    backend: FsBackend,
-    workspaceRoot: string,
-    nextPendingActionId: string,
-    previousOutcome: string,
-  ): Promise<AssistantTurnResult | undefined> {
-    let next: Awaited<ReturnType<typeof loadPendingAction>>
-    let writePreviousContent: string | undefined
-    try {
-      next = await loadPendingAction(backend, workspaceRoot, nextPendingActionId)
-      if (next?.kind === 'write') writePreviousContent = await readCurrentFileContent(backend, workspaceRoot, next.path)
-    } catch (err) {
-      // The previous action has already been resolved: a corrupt or out-of-workspace chained record must
-      // not turn that into an error and hide its outcome.
-      console.error(`[approval] could not load the chained pending action "${nextPendingActionId}":`, err)
-      return undefined
-    }
-    if (!next) return undefined
-    const reason = chainedApprovalReason(previousOutcome, next, { writeDiff: () => formatWriteDiff(writePreviousContent, (next as { content: string }).content), emailBody: previewContent })
-    if (!reason) return undefined
-    this.onDebugLog?.({ kind: 'approval_request', sessionId, content: `${next.kind} ${next.id}: ${reason}` })
-    return {
-      status: 'needs_approval',
-      reply: null,
-      reason,
-      riskLevel: 'HIGH',
-      pendingActionId: next.id,
-      pendingActionKind: next.kind,
-    }
+  /** The prompt for the action chained to a resolved one (see parts.pending_resolution's loadChainedApproval; a staged action is chained from the same originating turn, see file-tools-mcp-server.mjs's stagePendingAction). */
+  private loadChainedApproval(sessionId: string, backend: FsBackend, workspaceRoot: string, nextPendingActionId: string, previousOutcome: string): Promise<AssistantTurnResult | undefined> {
+    type Next = NonNullable<Awaited<ReturnType<typeof loadPendingAction>>>
+    return loadChainedApprovalOf<Next, AssistantTurnResult>(
+      {
+        load: async (id) => {
+          const next = await loadPendingAction(backend, workspaceRoot, id)
+          return { next, writePreviousContent: next?.kind === 'write' ? await readCurrentFileContent(backend, workspaceRoot, next.path) : undefined }
+        },
+        show: { writeDiff: (next, previous) => formatWriteDiff(previous, (next as { content: string }).content), emailBody: previewContent },
+        log: (sid, content) => this.onDebugLog?.({ kind: 'approval_request', sessionId: sid, content }),
+        reportError: (message, err) => console.error(message, err),
+        needsApproval: (next, reason) => ({ status: 'needs_approval', reply: null, reason, riskLevel: 'HIGH', pendingActionId: next.id, pendingActionKind: next.kind }),
+      },
+      sessionId,
+      nextPendingActionId,
+      previousOutcome,
+    )
   }
 
   /**
@@ -398,73 +251,33 @@ export class ActionApprovalService {
    * every unprobed item as not attempted. Approving continues resolving the remaining items with
    * zero re-probing — the probe results loaded from `batchState` are reused as-is.
    */
-  private async resolvePendingBatchConfirmation(
+  private resolvePendingBatchConfirmation(
     transcriptKey: string,
     pendingActionId: string,
     approved: boolean,
     batchState: BatchPendingState,
   ): Promise<AssistantTurnResult> {
-    await this.memory.delete(`batch-pending:${pendingActionId}`)
-    classifyAndTraceExecutionMode(this.onTrace, { isPlanCancelBypass: false, isBatchResearch: true, isTrivial: false, requiresApproval: false })
-
-    // Both outcomes below skip the per-turn HarnessRuntime run entirely (same as the triviality
-    // fast path) — an empty nodeExecutionOrder/verificationHealth/layerActivity plus a populated
-    // batchBudget, rather than an absent trace, so a "Why?"/run-detail panel still has something
-    // to render.
-    if (!approved) {
-      const reply = batchDeclineReply(batchState.probedResults, batchState.remainingItems)
-      await this.session.appendTranscriptMessage(batchState.sessionId, transcriptKey, { role: 'assistant', content: reply })
-      const trace: AssistantTrace = {
-        nodeExecutionOrder: [],
-        verificationHealth: { strength: 0, feasibility: 0 },
-        layerActivity: [],
-        batchBudget: buildBatchBudgetTrace(
-          batchState.probedResults.length + batchState.remainingItems.length,
-          batchState.projectedTotal,
-          batchState.probedResults,
-        ),
-      }
-      return { status: 'ok', reply, harnessSkipped: true, trace }
-    }
-
-    // Absent (stays undefined) if none of the resumed calls report usage — same "absent when
-    // unused" convention as runTurn's own accumulateUsage/usageTotal.
-    let usage: TokenUsage | undefined
-    const accumulateLocalUsage = (u: TokenUsage): void => {
-      usage = {
-        inputTokens: (usage?.inputTokens ?? 0) + u.inputTokens,
-        outputTokens: (usage?.outputTokens ?? 0) + u.outputTokens,
-        costUsd: u.costUsd !== undefined ? (usage?.costUsd ?? 0) + u.costUsd : usage?.costUsd,
-      }
-    }
-
-    const { resolutions, notAttempted } = await this.agentLoop.resolveRemainingBatchItems(
-      batchState.probedResults,
-      batchState.remainingItems,
-      batchState.systemPrompt,
-      batchState.sessionId,
-      undefined,
-      accumulateLocalUsage,
-    )
-    const reply = await this.agentLoop.synthesizeBatchReply(
-      batchState.userMessage,
-      batchState.systemPrompt,
-      resolutions,
-      notAttempted,
-      undefined,
-      accumulateLocalUsage,
-    )
-    await this.session.appendTranscriptMessage(batchState.sessionId, transcriptKey, { role: 'assistant', content: reply })
-    const trace: AssistantTrace = {
+    // Both outcomes skip the per-turn HarnessRuntime run (an empty nodeExecutionOrder/verificationHealth/layerActivity plus a populated batchBudget, so a "Why?" panel still has something to render).
+    const trace = (state: BatchPendingState, resolutions: typeof state.probedResults | undefined): AssistantTrace => ({
       nodeExecutionOrder: [],
       verificationHealth: { strength: 0, feasibility: 0 },
       layerActivity: [],
-      batchBudget: buildBatchBudgetTrace(
-        batchState.probedResults.length + batchState.remainingItems.length,
-        batchState.projectedTotal,
-        resolutions,
-      ),
-    }
-    return { status: 'ok', reply, usage, harnessSkipped: true, trace }
+      batchBudget: buildBatchBudgetTrace(state.probedResults.length + state.remainingItems.length, state.projectedTotal, resolutions ?? state.probedResults),
+    })
+    return resolveBatchConfirmation<BatchPendingState, BatchPendingState['probedResults'][number], AssistantTrace, AssistantTurnResult>(
+      {
+        discard: () => this.memory.delete(`batch-pending:${pendingActionId}`),
+        traceMode: () => classifyAndTraceExecutionMode(this.onTrace, { isPlanCancelBypass: false, isBatchResearch: true, isTrivial: false, requiresApproval: false }),
+        declineReply: (state) => batchDeclineReply(state.probedResults, state.remainingItems),
+        appendTranscript: (sessionId, content) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content }),
+        trace,
+        resolveRemaining: (state, usage) => this.agentLoop.resolveRemainingBatchItems(state.probedResults, state.remainingItems, state.systemPrompt, state.sessionId, undefined, usage),
+        synthesize: (state, resolutions, notAttempted, usage) => this.agentLoop.synthesizeBatchReply(state.userMessage, state.systemPrompt, resolutions, notAttempted, undefined, usage),
+        declined: (reply, t) => ({ status: 'ok', reply, harnessSkipped: true, trace: t }),
+        approved: (reply, usage, t) => ({ status: 'ok', reply, usage, harnessSkipped: true, trace: t }),
+      },
+      batchState,
+      approved,
+    )
   }
 }

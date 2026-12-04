@@ -1733,3 +1733,63 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 ## Source upkeep
 
 `importPageAsText`, `importFileAsText`, `keepSourceLines`, `recheckSources`, `recheckFolderSources`, `findCandidates` (`source-upkeep.ts`) look after a text's sources over ports: open a page or a file as a new text, keep only some lines of a source (a dropped file can be narrowed, not widened), read the web sources again (at most 30, one after another) or the files of a folder, and look for pages that might back a claim (a web search on the claim's own words, pages already stored left out). What a source is, how a page becomes text and every refusal's wording are the app's.
+
+## Pending resolution
+
+`resolvePendingActionOnce(ports, { sessionId, transcriptKey, pendingActionId, approved, userMessage })` is the order of resolving a staged action by id: a stored batch confirmation goes to `ports.resolveBatch`; otherwise the paused loop is taken out of storage (single use, put back when the apply fails). A decline discards the record, records a declined undo's user line first, says what was not run (`declineReply(afterEarlierAction)`) and offers the next action of a chain. An approval applies, replies with the receipt (write, undo, email) or the app's reading of a command's output (`explainShell`, the one model call), logs, records the action, continues the paused loop (`continueLoop`: a final answer or a pause the app turns into a result; a failed resume falls back to the plain reply), says what a finished chain changed (`chainSummaryReply`) and offers the next action. `resolveBatchConfirmation(ports, state, approved)` discards the stored state, traces the mode, and either declines with the probed results only or resolves the rest (no re-probing) and writes one reply; the token usage of the resumed calls is added with `addTokenUsage`. The stores, the apply, the wording and the result shapes are ports. Throws when no workspace is configured.
+
+## Article ops
+
+`createRecordOps(port, table)` turns a table of operations into methods. `port` is `{ get(id), save(id, record) }` (get throws when there is no record); each table entry is `(record, ...args) => saves(newRecord, result) | gives(result)` (it may be async and may throw). The method is `(id, ...args) => Promise<result>`: load, compute, save only when the outcome has a record to save, give the result. Typed from the table (`RecordOps`), so an operation's argument list and result type are those of its entry. Used for the get-compute-save family of an article service (set a review, add or remove a link, edit a comment, a source or an idea, the scratchpad, the brief, publish).
+
+## Approval gate
+
+`evaluateRiskGate(input, words)`, `evaluateAbandonGate`, `canRememberUnlessUnknown` (`approval-gate.ts`) are the deterministic gate for a turn's message-level risk: a risk that could not be assessed asks (fail safe), HIGH asks, a bulk reminder asks, the rest is allowed. The decision is recomputed from the signals and never read from a boolean the model supplied. Abandoning a plan takes effect only when a plan is active; "do not ask again" never covers a risk that could not be assessed. The reasons' words are the app's.
+
+## Steering notes
+
+`strategyHintFor(hints, fallback, strategy)` and `revisionNoteFor(verdict, prefix, rule)` (`steering-notes.ts`) are the notes a run leaves for its proposer: a hint looked up by a strategy's name, and a revision note for a reviewer's verdict only when it is worth a second answer (the top severity always, the middle one only from one lens). The table, the prefix and the sentences are the app's.
+
+## Task list
+
+`toTaskList(tasks, fallbackRiskLevel)` (`task-list.ts`) turns a flat task-spec list into the harness's tasks: a task's own risk level, else the fallback (one level or a function of the description); status defaults to PENDING and a resumed plan keeps its completed tasks so their dependents are not blocked.
+
+## Tool yield
+
+`yieldOfToolResult(toolName, text, ports)` (`tool-yield.ts`) says whether a web tool result was productive or a dead end with no model call: the empty-search literal is always a dead end, the marker check (a port) decides the rest. The literal and the markers are the app's.
+
+## Answer claim
+
+`assembleAnswerClaim(input)` (`answer-claim-build.ts`) builds the honesty signal of a reply from signals the layers computed: evidence, confidence (the lower of strength and feasibility), freshness (the oldest evidence), source, and a verification status. `contradicted` beats everything, no evidence is `no_evidence`, `verified` needs a passed layer with no critical failure and, when the reply-vs-results check is on, a grounded verdict. A discrepancy the check found is kept as one sentence.
+
+## Name list
+
+`findNameList(message, rules)` and `nameShapedLine(line, rules)` (`name-list-detector.ts`) find an explicit list of lookup targets with no model call and fail closed: lines that read as names after a numbered or bullet marker, the longest run, at the minimum length. Patterns, connector words and limits are the app's.
+
+## Scripted client
+
+`createScriptedClient(script, ports)` (`scripted-client.ts`) is a deterministic model client for tests and demos: structured calls are answered by the app's intercept, then by the first side call whose marker the system prompt contains, else by the next scripted response; running out throws.
+
+## Injected failure
+
+`injectFailureIntoProposer(proposer, settings, words)` (`injected-failure.ts`) wraps a proposer so a benchmark gets a stall on purpose: recurring failure records and an observation seeded on the first call, failed executions for the first iterations, a bounded number of real calls, then the last answer replayed as completed. Eval support only.
+
+## Keyword pick
+
+`scoreByKeywords`, `bestScoring`, `pickByKeywords`, `pickIfConfident`, `lookupOwn` (`keyword-pick.ts`) pick one named item from a table by counting keyword hits in a text: a point per keyword inside the lower-cased text, the first name wins a tie, a switched-off check scores every name zero. `pickByKeywords` falls back to a default name on zero hits, `pickIfConfident` returns null so "no real match" can be told from a weak one. `lookupOwn` is the safe lookup of a name that may come from model output (own names only: "constructor" is not found). The lists, the default and the table are the app's.
+
+## Resend transport
+
+`createResendTransport(options, deliveryError, endpoint?)` (`resend-transport.ts`) delivers one message through the Resend HTTP API: one authenticated POST of sender, recipients, subject and plain text, in Node and the browser. A network failure and a non-success answer become the app's delivery error (the first 300 characters of the answer as detail); a success returns the provider's id. The key and the sender come from the app's settings, never from the model. Staging and approval before a send are the app's.
+
+## Grounded sketch
+
+`runGroundedSketch(request, ports)` (`grounded-sketch.ts`) is one lightweight plan sketch as advice, never a commitment: an optional bounded read-only investigation becomes a grounding text, one model call makes the sketch, the listener hears that one was made, and the result or the lack of one becomes the app's reply. It stores no plan and stages nothing for approval.
+
+`loadChainedApproval(ports, sessionId, nextPendingActionId, previousOutcome)` gives the prompt for the action chained to a resolved one (`chainedApprovalReason` led by the previous outcome, the debug-log line, the app's needs-approval result). Undefined when the linked record is missing, cannot be loaded (reported, never thrown) or is of a kind never chained.
+
+`resolveCategoryFlow(rules, ports, bundle, model)` resolves one category from a table of data (`IssueRules`): `accept_all` accepts every waiting suggestion; `update` counts what it will touch, applies a change to the record and reports `n verb`; `check` runs at most `limit` support checks and saves once if any ran; `suggest` picks the items, says `empty` when there are none, otherwise asks for suggestions with `instruction` (`{lines}` replaced by one line per item) and the refs, and reports how many were added (a `failed` status gives the ports' `failed` note). The wording is the table's; the model calls are the ports'.
+
+## Article flow ports
+
+The ports objects of the verification flows of an article service, over the service's accessors (functions with the article id first). `createRepoSessions({ combine, buildIndex })` keeps the repositories attached per article (`attach` replaces by name, `detach`, `names`, `count`, `reader(id)`: the only one itself, several combined) and the index kept per reader (`cachedIndex`, `startIndex`, `dropIndex`). `repoSearchPorts(sessions, id, { claimQuotes, search, record })` is the port set of `runRepoSearch`; `repoRecordPorts(id, reader, index, maxPassageChars, { setLookup, addCodeSource, attachProposed, settle })` that of `recordSearchResult` (address `reader.addressOf(file)` or `<name>/<file>`); `webVerifyPorts(id, accessors)` that of `verifyClaimOnWeb`. `bindId(id, table)` gives every function of a table the id as its first argument.

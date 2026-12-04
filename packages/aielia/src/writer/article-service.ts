@@ -11,11 +11,11 @@ import { addCommentOnText, refreshComments } from './article-comments.js'
 import { checkableClaims, renderIssuesForChat, unsupportedClaims, type IssueCategory } from './article-issues.js'
 import { applyProfile, renderStyleGuide, setBrief, deleteProfile, loadProfiles, saveProfile } from './article-style.js'
 import type { Brief, Section, StyleProfile } from './article-model.js'
-import { addIdea, editIdea, removeIdea, setIdeaState, suggestIdeas, type IdeaSuggestion } from './article-ideas.js'
-import { attachSourceToText, proposeSourceLinks, textUnitAt, type SourceLinkProposal, type TextRange } from './article-source-links.js'
+import { addIdea, editIdea, removeIdea, setIdeaState, suggestIdeas } from './article-ideas.js'
+import { attachSourceToText, proposeSourceLinks, textUnitAt, type TextRange } from './article-source-links.js'
 import { addDrawnLink, proposeDependencies, type DependencyKind, type DependencyProposal } from './article-dependencies.js'
 import { type ChatTurn } from './writer-chat-history.js'
-import { acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, suggestionReport, acceptedReport, checkedReport, countReport, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
+import { acceptFromEnd, createStoreCapturePort, findCandidates, importFileAsText, importPageAsText, keepSourceLines, recheckFolderSources, recheckSources, runChatEdit, runTextUpdate, runRepoSearch, resolveAllFlow, editSummary, extractAndCheckFlow, recordSearchResult as recordRepoSearchResult, serializeByKey, relabelSnapshot, restoreApproved, restoreVersion, stageRestore as stageRestoreOf, type StagedRestore } from '@buildaharness/runtime'
 import { addSnapshot, writeRetention, AUTOSAVE_LABEL, compareVersions, isLargeChange, summarizeChange, type ChangeSummary, type VersionComparison } from './article-history.js'
 import { checkIntegrity, computeReadiness, confirmLink, createSnapshot, removeLink, restoreSnapshot, setSectionReview, type Problem, type Readiness, type Snapshot } from './article-rules.js'
 import { applyOutlineText, outlineToText } from './article-outline.js'
@@ -31,7 +31,7 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
-import { nextSectionId, titleFromSections, renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, nextNumberedId, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted, fetchSourceText, receiveSourceText, acceptHeldText, updateById, editTextItem, removeItemAndRefs, confirmItem, hasSupportLink, withSupportLink, claimsAfterDetach, withoutFoundSources, runVerification, verifyClaimOnWeb } from '@buildaharness/runtime'
+import { nextSectionId, titleFromSections, renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, nextNumberedId, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted, fetchSourceText, receiveSourceText, acceptHeldText, updateById, editTextItem, removeItemAndRefs, confirmItem, hasSupportLink, withSupportLink, claimsAfterDetach, withoutFoundSources, runVerification, verifyClaimOnWeb, createRepoSessions, repoSearchPorts, repoRecordPorts, webVerifyPorts, createRecordOps, saves, gives, resolveCategoryFlow, type IssueRules, type RecordOps } from '@buildaharness/runtime'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
@@ -137,6 +137,11 @@ export interface ResolveReport {
   note: string
 }
 
+/** The methods built from `articleOps` (declared here so the class has them by name and signature). */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unsafe-declaration-merging -- methods built from the operations table are merged into the class
+export interface ArticleService extends RecordOps<ArticleBundle, ReturnType<typeof articleOps>> {}
+
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- the table-built methods are merged into the class on purpose
 export class ArticleService {
   private readonly store: ArticleStore
   private readonly now: () => string
@@ -146,6 +151,8 @@ export class ArticleService {
     this.store = opts.store
     this.now = opts.now ?? ((): string => new Date().toISOString())
     this.newId = opts.newId ?? ((): string => `a-${crypto.randomUUID().slice(0, 8)}`)
+    // The get-compute-save methods are the table `articleOps` (the shared `article_ops` part loads, saves and gives the result).
+    Object.assign(this, createRecordOps<ArticleBundle, ReturnType<typeof articleOps>>({ get: (id) => this.get(id), save: (id, b) => this.store.save(id, b) }, articleOps({ store: this.store, opts, now: this.now, newId: this.newId, checker: () => this.checker(), writer: () => this.writer(), restoreNeedsApproval: () => this.restoreNeedsApproval() })))
   }
 
   private checker(): string | undefined {
@@ -267,17 +274,6 @@ export class ArticleService {
     outcome.autoChecks.push(...(done.autoChecks as UpdateOutcome['autoChecks']))
     if (done.consistency) outcome.consistency = done.consistency
     return done.meta
-  }
-
-  async addSource(id: string, input: { kind: Source['kind']; address?: string; passage?: string; note?: string; lines?: LineRange }): Promise<string> {
-    const b = await this.get(id)
-    const sourceId = nextNumberedId(b.meta.sources.map((s) => s.id), (n) => `src${n}`, b.meta.sources.length + 1)
-    const repo = input.address ? parseRepoFileLink(input.address) : undefined
-    // A link to a repository file is a code source; the lines of its #L10-L20 fragment are the lines kept.
-    const kind = repo && input.kind === 'web' ? 'code' : input.kind
-    const source = createSource({ id: sourceId, ...input, kind, lines: input.lines ?? repo?.lines, now: this.now() })
-    await this.store.save(id, { ...b, meta: { ...b.meta, sources: [...b.meta.sources, source] } })
-    return source.id
   }
 
   /**
@@ -445,53 +441,25 @@ export class ArticleService {
     return recheckSources(b.meta.sources, { isReadable: isReadableLink, hasReader: !!this.opts.fetchWeb, read: async (sid) => (await this.readSource(id, sid, modelOverride)).status })
   }
 
-  /** The writer takes the new text a re-read found: it becomes the stored passage, so checks made on the old text stop counting until run again. */
-  async acceptSourceChange(id: string, sourceId: string): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const accepted = acceptHeldText(b.meta.sources.find((x) => x.id === sourceId), this.now())
-    if (!accepted.ok) return { ok: false, reason: 'There is no new text waiting.' }
-    await this.store.save(id, { ...b, meta: { ...b.meta, sources: updateById(b.meta.sources, sourceId, () => accepted.source) } })
-    return { ok: true }
-  }
-
-  /** The writer ties a claim to a source: a hand-drawn supported_by link, which the assistant can never remove. */
-  async attachSource(id: string, claimId: string, sourceId: string): Promise<void> {
-    const b = await this.get(id)
-    if (!b.meta.claims.some((c) => c.id === claimId)) throw new Error(`No claim ${claimId}.`)
-    if (!b.meta.sources.some((s) => s.id === sourceId)) throw new Error(`No source ${sourceId}.`)
-    if (hasSupportLink(b.meta.links, 'supported_by', claimId, sourceId)) return
-    const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'drawn', at: this.now() }
-    await this.store.save(id, { ...b, meta: { ...b.meta, ...withSupportLink(b.meta, claimId, link, SUPPORT_STATUSES) } })
-  }
-
-  async checkClaim(id: string, claimId: string, modelOverride?: string): Promise<SupportCheck> {
-    const b = await this.get(id)
-    const { llm, onUsage } = this.opts
-    const model = modelOverride ?? this.checker()
-    const check = await checkClaimSupport({ meta: b.meta, markdown: b.markdown, claimId, modelName: this.opts.modelName ?? model ?? 'model', now: this.now() }, llm, model, onUsage)
-    if (check.meta !== b.meta) await this.store.save(id, { ...b, meta: check.meta })
-    return check
-  }
-
   /**
    * Verifies factual claims: a claim with sources that have passages is checked against them; a claim with none is searched for (the web search on
    * the claim's own words), the first few pages are read and kept as proposed sources, and one check says whether they back it. If none does, the
    * pages are dropped and the claim records that it was looked for and not backed. Nothing in the text changes. At most `limit` claims per run.
    */
-  /** Repositories the writer handed over for this session, per article. Readers hold browser handles and tokens, so they are never stored in the article. */
-  private readonly repos = new Map<string, RepoReader[]>()
+  /** Repositories the writer handed over for this session, per article, and the index kept per reader (readers hold browser handles and tokens, so they are never stored in the article). */
+  private readonly repos = createRepoSessions<RepoReader, RepoIndex>({ combine: combineRepos, buildIndex: buildRepoIndex })
 
   /** Hands a repository to the article for verifying claims. The same repository (by name) replaces the earlier reader. */
   attachRepo(id: string, reader: RepoReader): void {
-    this.repos.set(id, [...(this.repos.get(id) ?? []).filter((r) => r.name !== reader.name), reader])
+    this.repos.attach(id, reader)
   }
 
   detachRepo(id: string, name: string): void {
-    this.repos.set(id, (this.repos.get(id) ?? []).filter((r) => r.name !== name))
+    this.repos.detach(id, name)
   }
 
   attachedRepos(id: string): string[] {
-    return (this.repos.get(id) ?? []).map((r) => r.name)
+    return this.repos.names(id)
   }
 
   async verifyClaims(id: string, opts: { claimIds?: string[]; limit?: number; pages?: number; model?: string; repoOnly?: boolean; batchSize?: number; maxToolCalls?: number; onStep?: (step: LoopStep) => void; onProgress?: (done: number, total: number) => void; onEntry?: (entry: VerifyEntry) => void; shouldStop?: () => boolean } = {}): Promise<VerifyReport> {
@@ -500,7 +468,7 @@ export class ArticleService {
     const { ids, leftOver } = verifyTargets(b.meta, opts.claimIds, opts.limit ?? DEFAULT_VERIFY_LIMIT)
     return runVerification<VerifyEntry>(ids, leftOver, opts, {
       // With a repository attached, the model looks things up in it itself (search, read, list) a batch of claims at a time, and every quote it gives is checked against the file.
-      hasRepos: () => (this.repos.get(id) ?? []).length > 0,
+      hasRepos: () => this.repos.count(id) > 0,
       searchRepos: (claimIds) => this.verifyBySearch(id, claimIds, opts),
       verifyOne: (claimId, repoOnly) => this.verifyOne(id, claimId, opts.pages ?? DEFAULT_VERIFY_PAGES, opts.model, repoOnly),
       // A claim the repository does not settle goes on to the web, unless the writer asked for the repository only (or has stopped the run).
@@ -508,22 +476,12 @@ export class ArticleService {
     })
   }
 
-  private readonly repoIndexes = new WeakMap<RepoReader, Promise<RepoIndex>>()
-
   /** Claims in batches, each checked by a model that can search the first attached repository. Settled claims keep the lines they rest on as code sources and a recorded check. */
   private async verifyBySearch(id: string, ids: readonly string[], opts: { model?: string; batchSize?: number; maxToolCalls?: number; onStep?: (step: LoopStep) => void; onProgress?: (done: number, total: number) => void; shouldStop?: () => boolean }): Promise<VerifyEntry[]> {
     const model = opts.model ?? this.checker()
     // Indexing once per reader, the refusal of a half-read repository, the batches, the stop and the could-not-check fallback are the runtime `repo-search-verify` part's.
-    return runRepoSearch<RepoReader, RepoIndex, LoopResult, VerifyEntry>(ids, opts, {
-      // Several repositories are searched as one, each file under its repository's name.
-      reader: () => {
-        const attached = this.repos.get(id) ?? []
-        return attached.length === 1 ? attached[0]! : combineRepos(attached)
-      },
-      cachedIndex: (reader) => this.repoIndexes.get(reader),
-      startIndex: (reader) => { const index = buildRepoIndex(reader); this.repoIndexes.set(reader, index); return index },
-      dropIndex: (reader) => void this.repoIndexes.delete(reader),
-      claimsOf: async (batch) => {
+    return runRepoSearch<RepoReader, RepoIndex, LoopResult, VerifyEntry>(ids, opts, repoSearchPorts<RepoReader, RepoIndex, LoopResult, VerifyEntry>(this.repos, id, {
+      claimQuotes: async (batch) => {
         const b = await this.get(id)
         return batch.map((cid) => b.meta.claims.find((c) => c.id === cid)).filter((c): c is Claim => c !== undefined).map((c) => ({ id: c.id, quote: c.quote }))
       },
@@ -532,75 +490,33 @@ export class ArticleService {
         const loop: LoopOptions = { model, onUsage: this.opts.onUsage, onStep: opts.onStep, maxToolCalls: opts.maxToolCalls }
         return verifyBatchWithTools({ claims, articleText: b.markdown }, idx, this.opts.llm, loop)
       },
-      record: (reader, idx, r, quote) => this.recordSearchResult(id, reader, idx, r, quote, model),
-    })
-  }
-
-  private recordSearchResult(id: string, reader: RepoReader, idx: RepoIndex, r: LoopResult, quote: string, model?: string): Promise<VerifyEntry> {
-    return recordRepoSearchResult(r, quote, {
-      fileText: (file) => idx.text(file),
-      addressOf: (file) => reader.addressOf?.(file) ?? `${reader.name}/${file}`,
-      repoName: reader.name,
-      maxPassageChars: MAX_SOURCE_CHARS,
-      setLookup: (claimId, outcome, tried) => this.setLookup(id, claimId, outcome, tried),
-      addCodeSource: (input) => this.addSource(id, { kind: 'code', ...input }),
-      attachProposed: (claimId, sid, file) => this.attachProposed(id, claimId, sid, file),
-      settle: async (claimId, verdict, reason, added) => {
-        const b = await this.get(id)
-        const fingerprints: Record<string, string> = {}
-        for (const s of b.meta.sources) if (added.includes(s.id) && s.fingerprint) fingerprints[s.id] = s.fingerprint
-        const claims = b.meta.claims.map((c): Claim => (c.id === claimId ? { ...c, sourceStatus: verdict as Claim['sourceStatus'], needsRecheck: undefined, check: { ranAt: this.now(), model: this.opts.modelName ?? model ?? 'model', reason: reason || 'No reason given.', claimText: c.quote, sourceFingerprints: fingerprints } } : c))
-        await this.store.save(id, { ...b, meta: { ...b.meta, claims } })
-      },
-    }) as Promise<VerifyEntry>
+      record: (reader, idx, r, quote) =>
+        recordRepoSearchResult(r, quote, repoRecordPorts(id, reader, idx, MAX_SOURCE_CHARS, {
+          setLookup: this.setLookup,
+          addCodeSource: (aid, input) => this.addSource(aid, { kind: 'code', ...input }),
+          attachProposed: this.attachProposed,
+          settle: (aid, claimId, verdict, reason, added) => this.settleClaim(aid, claimId, verdict, reason, added, model),
+        })) as Promise<VerifyEntry>,
+    }))
   }
 
   private verifyOne(id: string, claimId: string, pages: number, model?: string, repoOnly = false): Promise<VerifyEntry> {
-    const claimOf = async (): Promise<Claim | undefined> => (await this.get(id)).meta.claims.find((c) => c.id === claimId)
-    return verifyClaimOnWeb<VerifyEntry>(claimId, pages, repoOnly, {
-      quoteOf: async () => (await claimOf())?.quote,
-      hasPassage: async () => sourcesForClaim((await this.get(id)).meta, claimId).some((x) => x.passage?.trim()),
+    return verifyClaimOnWeb<VerifyEntry>(claimId, pages, repoOnly, webVerifyPorts(id, {
+      claimQuote: async (aid, cid) => (await this.get(aid)).meta.claims.find((c) => c.id === cid)?.quote,
+      hasPassage: async (aid, cid) => sourcesForClaim((await this.get(aid)).meta, cid).some((x) => x.passage?.trim()),
       canSearch: () => !!this.opts.searchWeb && !!this.opts.fetchWeb,
-      setLookup: (cid, outcome, tried) => this.setLookup(id, cid, outcome, tried),
-      findCandidates: (cid) => this.findSourceCandidates(id, cid),
-      addWebSource: (url) => this.addSource(id, { kind: 'web', address: url, note: 'Found by a search for this claim.' }),
-      readSource: async (sid) => (await this.readSource(id, sid)).status,
-      attachProposed: (cid, sid, title) => this.attachProposed(id, cid, sid, title),
-      dropFound: (cid, sids) => this.dropFoundSources(id, cid, sids),
-      check: async (cid) => {
-        const check = await this.checkClaim(id, cid, model)
+      setLookup: this.setLookup,
+      findCandidates: (aid, cid) => this.findSourceCandidates(aid, cid),
+      addWebSource: (aid, url) => this.addSource(aid, { kind: 'web', address: url, note: 'Found by a search for this claim.' }),
+      readSource: async (aid, sid) => (await this.readSource(aid, sid)).status,
+      attachProposed: this.attachProposed,
+      dropFound: this.dropFoundSources,
+      check: async (aid, cid) => {
+        const check = await this.checkClaim(aid, cid, model)
         if (check.status !== 'checked') return { checked: false, reason: check.status === 'not_checked' ? check.reason : undefined }
         return { checked: true, verdict: check.verdict, reason: check.reason }
       },
-    }, { noClaim: (cid) => `No claim ${cid}.`, noRepository: 'No repository is attached to this article.' })
-  }
-
-  private async setLookup(id: string, claimId: string, outcome: NonNullable<Claim['lookup']>['outcome'], tried: string[]): Promise<void> {
-    const b = await this.get(id)
-    const claims = updateById(b.meta.claims, claimId, (c): Claim => ({ ...c, lookup: { at: this.now(), claimText: c.quote, outcome, tried } }))
-    await this.store.save(id, { ...b, meta: { ...b.meta, claims } })
-  }
-
-  /** A page found by search is tied to the claim by a proposed link, which the writer can confirm or dismiss like any other proposal. */
-  private async attachProposed(id: string, claimId: string, sourceId: string, title: string): Promise<void> {
-    const b = await this.get(id)
-    const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'proposed', reason: `Found by a search${title ? `: ${title.slice(0, 120)}` : ''}`, at: this.now() }
-    await this.store.save(id, { ...b, meta: { ...b.meta, ...withSupportLink(b.meta, claimId, link, SUPPORT_STATUSES) } })
-  }
-
-  /** Removes sources this run added and the links to them; a claim left with none goes back to having no source. */
-  private async dropFoundSources(id: string, claimId: string, sourceIds: string[]): Promise<void> {
-    const b = await this.get(id)
-    const next = withoutFoundSources(b.meta, claimId, sourceIds, 'source', (rest) => sourcesForClaim({ ...b.meta, ...rest }, claimId).length, { sourceStatus: 'none', check: undefined } as Partial<Claim>)
-    await this.store.save(id, { ...b, meta: { ...b.meta, ...next } })
-  }
-
-  /** The writer confirms a claim (and may change its kind). A confirmed claim is matched first on re-extraction and never dropped silently. */
-  async confirmClaim(id: string, claimId: string, kind?: Claim['kind']): Promise<void> {
-    const b = await this.get(id)
-    if (!b.meta.claims.some((c) => c.id === claimId)) throw new Error(`No claim ${claimId}.`)
-    const claims = confirmItem(b.meta.claims, claimId, kind)
-    await this.store.save(id, { ...b, meta: { ...b.meta, claims } })
+    }), { noClaim: (cid) => `No claim ${cid}.`, noRepository: 'No repository is attached to this article.' })
   }
 
   /** The assistant turns the writer\'s instruction into suggestions; nothing is applied until the writer accepts. */
@@ -709,35 +625,6 @@ export class ArticleService {
     return { ok: true, outcome: await this.updateText(id, r.markdown, options) }
   }
 
-  async rejectSuggestionById(id: string, suggestionId: string): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const r = rejectSuggestion(b.meta, suggestionId)
-    if (!r.ok) return { ok: false, reason: r.reason }
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true }
-  }
-
-  /** Only the writer clears a section\'s needs-review (or sets it held / clean). */
-  async setReview(id: string, sectionId: string, state: 'clean' | 'held' | 'needs_review'): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const r = setSectionReview(b.meta, sectionId, state, undefined, 'writer', this.now())
-    if (!r.ok) return { ok: false, reason: r.reason }
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true }
-  }
-
-  async setCommentState(id: string, commentId: string, state: 'open' | 'addressed' | 'dismissed'): Promise<void> {
-    const b = await this.get(id)
-    if (!b.meta.comments.some((c) => c.id === commentId)) throw new Error(`No comment ${commentId}.`)
-    await this.store.save(id, { ...b, meta: { ...b.meta, comments: b.meta.comments.map((c) => (c.id === commentId ? { ...c, state } : c)) } })
-  }
-
-  /** Saves the article as it is now as a named version the writer can come back to. */
-  async saveVersion(id: string, label?: string): Promise<void> {
-    const b = await this.get(id)
-    await this.store.save(id, { ...b, snapshots: addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, this.now(), label?.trim() || 'Saved by you')) })
-  }
-
   /**
    * A version the page saves by itself (a sentence finished, a section started, the writer moved on to another sentence). The working text is set to
    * `markdown` first so the version's text and its sections agree; nothing is saved when it is the same text as the latest version.
@@ -749,78 +636,8 @@ export class ArticleService {
     return true
   }
 
-  /** Every version, newest first, each with what changed since the version before it (the oldest has nothing to compare with). */
-  async history(id: string): Promise<{ index: number; kind: Snapshot['kind']; label?: string; at: string; readiness: Snapshot['readiness']; change: ChangeSummary }[]> {
-    const b = await this.get(id)
-    return b.snapshots
-      .map((s, index) => ({
-        index,
-        kind: s.kind,
-        label: s.label,
-        at: s.at,
-        readiness: s.readiness,
-        change: summarizeChange(index === 0 ? undefined : { markdown: b.snapshots[index - 1].markdown, meta: b.snapshots[index - 1].meta }, { markdown: s.markdown, meta: s.meta }),
-      }))
-      .reverse()
-  }
-
-  /** What the working article has changed since the latest saved version; undefined when nothing was saved yet. */
-  async changeSinceLastVersion(id: string): Promise<ChangeSummary | undefined> {
-    const b = await this.get(id)
-    const last = b.snapshots[b.snapshots.length - 1]
-    return last ? summarizeChange({ markdown: last.markdown, meta: last.meta }, { markdown: b.markdown, meta: b.meta }) : undefined
-  }
-
-  /** What changed between a stored version and the article now (text, claim status, sources, readiness). */
-  async compareWithCurrent(id: string, index: number): Promise<VersionComparison> {
-    const b = await this.get(id)
-    const snap = b.snapshots[index]
-    if (!snap) throw new Error(`No version ${index}.`)
-    return compareVersions({ markdown: snap.markdown, meta: snap.meta }, { markdown: b.markdown, meta: b.meta })
-  }
-
-  async getVersion(id: string, index: number): Promise<Snapshot> {
-    const snap = (await this.get(id)).snapshots[index]
-    if (!snap) throw new Error(`No version ${index}.`)
-    return snap
-  }
-
-  /**
-   * Restoring makes a new working version from an old one and rewrites no history. The present article is saved as a checkpoint first,
-   * so nothing is lost. Reviewer comments and the writer's corrections are the record of the conversation, not of the text, so they stay as they are.
-   */
-  async restore(id: string, index: number, approvedFingerprint?: string): Promise<ArticleBundle> {
-    const b = await this.get(id)
-    if (!b.snapshots[index]) throw new Error(`No version ${index}.`)
-    // Behind the `restoreNeedsApproval` feature (default off): without it the restore applies at once, as it always did.
-    if ((await this.restoreNeedsApproval()) === true && !(await restoreApproved(b.snapshots, index, b.markdown, approvedFingerprint))) {
-      throw new Error('Restoring an earlier version needs your approval first.')
-    }
-    const r = restoreVersion<Snapshot, ArticleBundle>(b.snapshots, index, {
-      present: createSnapshot('checkpoint', b.markdown, b.meta, this.now(), 'Before restoring an earlier version'),
-      rules: writeRetention(),
-      restore: (snap, _present) => {
-        const restored = restoreSnapshot(snap)
-        const meta: ArticleMeta = { ...restored.meta, status: 'drafting', comments: b.meta.comments, corrections: b.meta.corrections }
-        return { markdown: restored.markdown, meta, snapshots: [] }
-      },
-    })
-    if (!r.ok) throw new Error(r.reason)
-    const next: ArticleBundle = { ...r.working, snapshots: r.list }
-    await this.store.save(id, next)
-    return next
-  }
-
   private restoreNeedsApproval = (): Promise<boolean> => (this.opts.restoreNeedsApproval ?? (() => createWriteExtraFeatures(this.store).on('restoreNeedsApproval')))()
   private wrapText = (): Promise<boolean> => (this.opts.wrapArticleText ?? (() => createWriteExtraFeatures(this.store).on('wrapArticleText')))()
-
-  /** What an approval of restoring a version shows and signs (the version, and a fingerprint bound to it and to the present text). */
-  async stageRestore(id: string, index: number): Promise<StagedRestore> {
-    const b = await this.get(id)
-    const r = await stageRestoreOf(b.snapshots, index, b.markdown)
-    if (!r.ok) throw new Error(r.reason)
-    return r.staged
-  }
 
   /** The assistant reads the whole article and proposes dependencies between sections. Proposals wait for the writer to confirm them. */
   async findDependencies(id: string, modelOverride?: string): Promise<DependencyProposal> {
@@ -843,117 +660,7 @@ export class ArticleService {
     return { status: r.status, filled: r.filled, reason: r.reason }
   }
 
-  /** The writer draws a link by hand. */
-  async addDependency(id: string, from: string, to: string, kind: DependencyKind): Promise<{ ok: true } | { ok: false; reason: string }> {
-    const b = await this.get(id)
-    const r = addDrawnLink(b.meta, from, to, kind, this.now())
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true }
-  }
-
-  /** Only the writer confirms a proposed link, or removes any link. */
-  async confirmDependency(id: string, linkId: string): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const r = confirmLink(b.meta, linkId, 'writer')
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true }
-  }
-
-  async removeDependency(id: string, linkId: string): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const r = removeLink(b.meta, linkId, 'writer')
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true }
-  }
-
-  /** Attaches a stored source to the text in a range (a phrase, a sentence or what is selected), creating a claim for that text if there is none. */
-  async attachSourceToText(id: string, range: TextRange, sourceId: string): Promise<{ ok: true; claimIds: string[]; createdClaim: boolean } | { ok: false; reason: string }> {
-    const b = await this.get(id)
-    const r = attachSourceToText(b.meta, b.markdown, range, sourceId, this.now())
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true, claimIds: r.claimIds, createdClaim: r.createdClaim }
-  }
-
-  /** A source stored without saying what it is for: the assistant proposes which claims it bears on, and the writer confirms. */
-  async proposeLinksForSource(id: string, sourceId: string, modelOverride?: string): Promise<SourceLinkProposal> {
-    const b = await this.get(id)
-    const { llm, onUsage } = this.opts
-    const model = modelOverride ?? this.checker()
-    const r = await proposeSourceLinks({ meta: b.meta, sourceId, now: this.now() }, llm, model, onUsage)
-    if (r.status === 'proposed' && r.added.length > 0) await this.store.save(id, { ...b, meta: r.meta })
-    return r
-  }
-
-  /** The writer removes a source from a claim (the link only; the stored source stays). Proposals and drawn links alike. */
-  async detachSource(id: string, claimId: string, sourceId: string): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const link = b.meta.links.find((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId)
-    if (!link) return { ok: false, reason: 'That source is not attached to that claim.' }
-    const r = removeLink(b.meta, link.id, 'writer')
-    if (!r.ok) return r
-    const claims = claimsAfterDetach(r.meta.claims, r.meta.links, 'supported_by', claimId, SUPPORT_STATUSES)
-    await this.store.save(id, { ...b, meta: { ...r.meta, claims } })
-    return { ok: true }
-  }
-
   // ---- ideas
-
-  async addIdea(id: string, input: { text: string; origin?: Idea['origin']; model?: string; sectionId?: string }): Promise<{ ok: true; idea: Idea } | { ok: false; reason: string }> {
-    const b = await this.get(id)
-    const r = addIdea(b.meta, { ...input, origin: input.origin ?? 'writer' }, this.now())
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true, idea: r.idea }
-  }
-
-  async updateIdea(id: string, ideaId: string, patch: { text?: string; sectionId?: string | null; state?: Idea['state'] }): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    let meta = b.meta
-    if (patch.text !== undefined || patch.sectionId !== undefined) {
-      const r = editIdea(meta, ideaId, { text: patch.text, sectionId: patch.sectionId })
-      if (!r.ok) return r
-      meta = r.meta
-    }
-    if (patch.state) {
-      const r = setIdeaState(meta, ideaId, patch.state)
-      if (!r.ok) return r
-      meta = r.meta
-    }
-    await this.store.save(id, { ...b, meta })
-    return { ok: true }
-  }
-
-  /** The scratchpad: the writer's free notes, kept as one block of text and given to the chat and the assistant as the ideas to draw on. */
-  async setScratchpad(id: string, text: string): Promise<void> {
-    const b = await this.get(id)
-    await this.store.save(id, { ...b, meta: { ...b.meta, scratchpad: text } })
-  }
-
-  /** Adds a line to the end of the scratchpad (a chat answer worth keeping). */
-  async appendToScratchpad(id: string, text: string): Promise<void> {
-    const b = await this.get(id)
-    if (!text.trim()) return
-    await this.store.save(id, { ...b, meta: { ...b.meta, scratchpad: appendBlock(b.meta.scratchpad, text) } })
-  }
-
-  async deleteIdea(id: string, ideaId: string): Promise<void> {
-    const b = await this.get(id)
-    await this.store.save(id, { ...b, meta: removeIdea(b.meta, ideaId) })
-  }
-
-  /** The assistant proposes new ideas from the article, the sources and what the writer asked for. They are added as open ideas, marked with the model. */
-  async suggestIdeas(id: string, request?: string, modelOverride?: string): Promise<IdeaSuggestion> {
-    const b = await this.get(id)
-    const { llm, onUsage } = this.opts
-    const model = modelOverride ?? this.writer()
-    const r = await suggestIdeas({ meta: b.meta, markdown: b.markdown, request, now: this.now(), modelName: model }, llm, model, onUsage)
-    if (r.status === 'suggested' && r.added.length > 0) await this.store.save(id, { ...b, meta: r.meta })
-    return r
-  }
 
   /** Writes the chosen ideas into the article as suggestions the writer accepts; each idea is marked used when its suggestion is accepted. */
   async writeIdeasIn(id: string, ideaIds: string[], instruction?: string, modelOverride?: string): Promise<EditSuggestResult> {
@@ -962,11 +669,6 @@ export class ArticleService {
   }
 
   // ---- brief and writing profile
-
-  async setBrief(id: string, brief: Brief): Promise<void> {
-    const b = await this.get(id)
-    await this.store.save(id, { ...b, meta: setBrief(b.meta, brief) })
-  }
 
   /** Saves a profile in the writer's settings (new, or replacing one with the same id). Returns it, or undefined when it has no name. */
   saveProfile(profile: { id?: string; name: string; voice?: string; terms?: { use: string; instead?: string }[] }): Promise<StyleProfile | undefined> {
@@ -981,15 +683,6 @@ export class ArticleService {
     await deleteProfile(this.store, profileId)
   }
 
-  /** Gives the article a copy of a saved profile (null removes it). A later edit of the saved profile does not change articles that already use it until the writer applies it again. */
-  async useProfile(id: string, profileId: string | null): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const profile = profileId === null ? null : (await loadProfiles(this.store)).find((p) => p.id === profileId)
-    if (profile === undefined) return { ok: false, reason: `No profile ${profileId}.` }
-    await this.store.save(id, { ...b, meta: applyProfile(b.meta, profile) })
-    return { ok: true }
-  }
-
   // ---- editing in place
 
   /** Renames a section by changing its heading line in the text, which is where the heading lives. The section keeps its identity. */
@@ -1000,69 +693,6 @@ export class ArticleService {
     const renamed = renameSectionHeading(b.markdown, sec, heading)
     if (!renamed.ok) return { ok: false, reason: renamed.code === 'opening' ? 'The opening has no heading to rename.' : 'A heading cannot be empty.' }
     await this.updateText(id, renamed.markdown, { analyze: false })
-    return { ok: true }
-  }
-
-  /** The one-line purpose the outline shows under a section. An empty text removes it. */
-  async setSectionPurpose(id: string, sectionId: string, purpose: string): Promise<void> {
-    const b = await this.get(id)
-    if (!b.meta.sections.some((x) => x.id === sectionId)) throw new Error(`No section ${sectionId}.`)
-    const text = purpose.trim()
-    await this.store.save(id, { ...b, meta: { ...b.meta, sections: b.meta.sections.map((x) => (x.id === sectionId ? { ...x, purpose: text || undefined } : x)) } })
-  }
-
-  async addComment(id: string, range: TextRange, text: string): Promise<{ ok: true } | { ok: false; reason: string }> {
-    const b = await this.get(id)
-    const r = addCommentOnText(b.meta, b.markdown, range, text, this.now())
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: r.meta })
-    return { ok: true }
-  }
-
-  async editComment(id: string, commentId: string, patch: { text?: string; decision?: string }): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const r = editTextItem(b.meta.comments, commentId, patch, { required: 'text', optional: 'decision', missingReason: `No comment ${commentId}.`, emptyReason: 'A comment needs some text.' })
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: { ...b.meta, comments: r.items } })
-    return { ok: true }
-  }
-
-  async deleteComment(id: string, commentId: string): Promise<void> {
-    const b = await this.get(id)
-    const comments = removeItemAndRefs(b.meta.comments, commentId, 'conflictsWith')
-    await this.store.save(id, { ...b, meta: { ...b.meta, comments } })
-  }
-
-  async editCorrection(id: string, correctionId: string, patch: { note?: string; supersedes?: string }): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const r = editTextItem(b.meta.corrections, correctionId, patch, { required: 'note', optional: 'supersedes', missingReason: `No correction ${correctionId}.`, emptyReason: 'A correction needs some text.' })
-    if (!r.ok) return r
-    await this.store.save(id, { ...b, meta: { ...b.meta, corrections: r.items } })
-    return { ok: true }
-  }
-
-  /** Editing a source's passage replaces it as the writer's own new text, so checks made against the old passage stop counting until they are run again. */
-  async editSource(id: string, sourceId: string, patch: { address?: string; note?: string; passage?: string }): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const src = b.meta.sources.find((x) => x.id === sourceId)
-    if (!src) return { ok: false, reason: `No source ${sourceId}.` }
-    let next = { ...src }
-    if (patch.address !== undefined) next.address = patch.address.trim() || undefined
-    if (patch.note !== undefined) next.note = patch.note.trim() || undefined
-    if (patch.passage !== undefined && patch.passage !== src.passage) next = { ...acceptNewPassage(next, patch.passage, this.now()), fetchedPassage: undefined }
-    await this.store.save(id, { ...b, meta: { ...b.meta, sources: updateById(b.meta.sources, sourceId, () => next) } })
-    return { ok: true }
-  }
-
-  /** Renames a saved version. A published version is frozen, label included. */
-  async renameVersion(id: string, index: number, label: string): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const snap = b.snapshots[index]
-    if (!snap) return { ok: false, reason: `No version ${index}.` }
-    if (snap.kind === 'published') return { ok: false, reason: 'A published version is frozen.' }
-    const relabelled = relabelSnapshot(b.snapshots, index, label)
-    if (!relabelled.ok) return { ok: false, reason: relabelled.reason }
-    await this.store.save(id, { ...b, snapshots: relabelled.list })
     return { ok: true }
   }
 
@@ -1088,60 +718,21 @@ export class ArticleService {
    */
   async resolveCategory(id: string, category: IssueCategory, options: { model?: string } = {}): Promise<ResolveReport> {
     const b = await this.get(id)
-    const meta = b.meta
-    const model = options.model
-    const fix = async (instruction: string, refs: { commentIds?: string[]; sectionIds?: string[] }, none: string): Promise<ResolveReport> => {
-      const r = await this.suggest(id, instruction, model, refs)
-      if (r.status === 'failed') return { category, done: 0, note: 'The suggestions could not be made. Nothing was changed.' }
-      return suggestionReport(category, r.added.length, none, model)
-    }
-    switch (category) {
-      case 'suggestions': {
-        const r = await this.acceptAllSuggestions(id)
-        return acceptedReport(category, r.accepted, r.skipped)
-      }
-      case 'stale': {
-        const n = meta.suggestions.filter((x) => x.state === 'stale').length
-        await this.store.save(id, { ...b, meta: { ...meta, suggestions: meta.suggestions.map((x) => (x.state === 'stale' ? { ...x, state: 'rejected' as const } : x)) } })
-        return countReport(category, n, 'dismissed')
-      }
-      case 'links': {
-        const n = meta.links.filter((l) => l.origin === 'proposed').length
-        await this.store.save(id, { ...b, meta: { ...meta, links: meta.links.map((l) => (l.origin === 'proposed' ? { ...l, origin: 'confirmed' as const } : l)) } })
-        return countReport(category, n, 'confirmed')
-      }
-      case 'checkable': {
-        const todo = checkableClaims(meta).slice(0, 25)
-        let next = meta
-        let checked = 0
-        const { llm, onUsage } = this.opts
+    return resolveCategoryFlow<ArticleBundle, ArticleMeta, unknown, IssueCategory>(ISSUE_RULES, {
+      category,
+      metaOf: (x) => x.meta,
+      markdownOf: (x) => x.markdown,
+      save: (x, meta) => this.store.save(id, { ...x, meta }),
+      suggest: (instruction, refs, model) => this.suggest(id, instruction, model, refs),
+      acceptAll: () => this.acceptAllSuggestions(id),
+      checkClaim: async (meta, markdown, claimId, model) => {
         const used = model ?? this.checker()
-        for (const c of todo) {
-          const r = await checkClaimSupport({ meta: next, markdown: b.markdown, claimId: c.id, modelName: this.opts.modelName ?? used ?? 'model', now: this.now() }, llm, used, onUsage)
-          if (r.status === 'checked') { next = r.meta; checked++ }
-        }
-        if (next !== meta) await this.store.save(id, { ...b, meta: next })
-        return checkedReport(category, checked, todo.length, used)
-      }
-      case 'comments': {
-        const open = meta.comments.filter((c) => c.state === 'open' && c.conflictsWith.length === 0)
-        if (open.length === 0) return { category, done: 0, note: 'No comments to act on.' }
-        const lines = open.map((c) => `- ${c.label ?? c.id}${c.span ? ` (on: "${c.span.quote}")` : ''}: ${c.text}${c.decision ? ` The writer decided: ${c.decision}.` : ''}`)
-        return fix(`Address these open reviewer comments with the smallest edits that do what each asks:\n${lines.join('\n')}`, { commentIds: open.map((c) => c.id) }, 'None of these comments can be addressed by editing the text.')
-      }
-      case 'unsupported': {
-        const claims = unsupportedClaims(meta)
-        if (claims.length === 0) return { category, done: 0, note: 'Nothing to fix.' }
-        const lines = claims.map((c) => `- "${c.quote}"`)
-        return fix(`These claims have no source, or the source does not back them. For each, suggest an edit that removes it or qualifies it so the text claims only what can be backed. Do not invent a source, a figure or a fact:\n${lines.join('\n')}`, {}, 'I found no safe way to change these without a source.')
-      }
-      case 'sections': {
-        const secs = meta.sections.filter((x) => x.review.state === 'needs_review')
-        if (secs.length === 0) return { category, done: 0, note: 'Nothing to review.' }
-        const lines = secs.map((x) => `- ${x.heading || '(opening)'}: ${x.review.reason ?? 'something it depends on changed'}`)
-        return fix(`These sections were flagged because something they depend on changed. Suggest the edits that bring each in line, and change nothing that does not need to change:\n${lines.join('\n')}`, { sectionIds: secs.map((x) => x.id) }, 'These sections look fine as they are.')
-      }
-    }
+        const r = await checkClaimSupport({ meta, markdown, claimId, modelName: this.opts.modelName ?? used ?? 'model', now: this.now() }, this.opts.llm, used, this.opts.onUsage)
+        return r.status === 'checked' ? r.meta : undefined
+      },
+      checkModel: (model) => model ?? this.checker(),
+      failed: 'The suggestions could not be made. Nothing was changed.',
+    }, b, options.model)
   }
 
   /** Every category in a sensible order, one action each. It prepares suggestions but does not apply them; `accept` also applies them at the end. */
@@ -1149,26 +740,8 @@ export class ArticleService {
     return resolveAllFlow<IssueCategory, ResolveReport>(['links', 'checkable', 'comments', 'unsupported', 'sections', 'stale'], 'suggestions', options, (category) => this.resolveCategory(id, category, { model: options.model }))
   }
 
-  /** The writer changes the replacement text of a waiting suggestion before accepting it. */
-  async editSuggestion(id: string, suggestionId: string, replacement: string): Promise<{ ok: boolean; reason?: string }> {
-    const b = await this.get(id)
-    const r = editProposal(b.meta.suggestions, suggestionId, replacement, { unknown: (i) => `No suggestion ${i}.`, notPending: (i, st) => `Suggestion ${i} is ${st}, not pending.` })
-    if (!r.ok) return { ok: false, reason: r.reason }
-    await this.store.save(id, { ...b, meta: { ...b.meta, suggestions: r.list } })
-    return { ok: true }
-  }
-
   readiness(bundle: ArticleBundle): { readiness: Readiness; problems: Problem[] } {
     return { readiness: computeReadiness(bundle.meta), problems: checkIntegrity(bundle.meta) }
-  }
-
-  /** A dated, frozen snapshot (D4). Publishing is always allowed (D3); the snapshot records the readiness counts at that moment. */
-  async publish(id: string, label?: string): Promise<ArticleBundle> {
-    const b = await this.get(id)
-    const snapshot = createSnapshot('published', b.markdown, b.meta, this.now(), label)
-    const next: ArticleBundle = { ...b, meta: { ...b.meta, status: 'published' }, snapshots: [...b.snapshots, snapshot] }
-    await this.store.save(id, next)
-    return next
   }
 
   async exportArticle(id: string): Promise<ArticleFolder> {
@@ -1187,6 +760,323 @@ export class ArticleService {
     if (await this.store.load(id)) return { ok: false, reason: `An article with id ${id} already exists here.` }
     await this.store.save(id, loaded.bundle)
     return { ok: true, id }
+  }
+}
+
+/** What each issue category does (data read by the shared `resolve_flow` part): the instruction wording given to the model and what the action reports. */
+ 
+const ISSUE_RULES: IssueRules<IssueCategory, ArticleMeta, any> = {
+  suggestions: { kind: 'accept_all' },
+  stale: { kind: 'update', count: (m) => m.suggestions.filter((x) => x.state === 'stale').length, apply: (m) => ({ ...m, suggestions: m.suggestions.map((x) => (x.state === 'stale' ? { ...x, state: 'rejected' as const } : x)) }), verb: 'dismissed' },
+  links: { kind: 'update', count: (m) => m.links.filter((l) => l.origin === 'proposed').length, apply: (m) => ({ ...m, links: m.links.map((l) => (l.origin === 'proposed' ? { ...l, origin: 'confirmed' as const } : l)) }), verb: 'confirmed' },
+  checkable: { kind: 'check', pick: (m) => checkableClaims(m), limit: 25 },
+  comments: {
+    kind: 'suggest',
+    pick: (m) => m.comments.filter((c) => c.state === 'open' && c.conflictsWith.length === 0),
+    empty: 'No comments to act on.',
+    line: (c) => `- ${c.label ?? c.id}${c.span ? ` (on: "${c.span.quote}")` : ''}: ${c.text}${c.decision ? ` The writer decided: ${c.decision}.` : ''}`,
+    instruction: 'Address these open reviewer comments with the smallest edits that do what each asks:\n{lines}',
+    refs: (items) => ({ commentIds: items.map((c) => c.id) }),
+    none: 'None of these comments can be addressed by editing the text.',
+  },
+  unsupported: {
+    kind: 'suggest',
+    pick: (m) => unsupportedClaims(m),
+    empty: 'Nothing to fix.',
+    line: (c) => `- "${c.quote}"`,
+    instruction: 'These claims have no source, or the source does not back them. For each, suggest an edit that removes it or qualifies it so the text claims only what can be backed. Do not invent a source, a figure or a fact:\n{lines}',
+    refs: () => ({}),
+    none: 'I found no safe way to change these without a source.',
+  },
+  sections: {
+    kind: 'suggest',
+    pick: (m) => m.sections.filter((x) => x.review.state === 'needs_review'),
+    empty: 'Nothing to review.',
+    line: (x) => `- ${x.heading || '(opening)'}: ${x.review.reason ?? 'something it depends on changed'}`,
+    instruction: 'These sections were flagged because something they depend on changed. Suggest the edits that bring each in line, and change nothing that does not need to change:\n{lines}',
+    refs: (items) => ({ sectionIds: items.map((x) => x.id) }),
+    none: 'These sections look fine as they are.',
+  },
+}
+
+// ----------------------------------------------------------------------------- the get-compute-save operations
+
+interface ArticleOpsContext {
+  store: ArticleStore
+  opts: ArticleServiceOptions
+  now: () => string
+  newId: () => string
+  checker: () => string | undefined
+  writer: () => string | undefined
+  restoreNeedsApproval: () => Promise<boolean>
+}
+
+type Reason = { ok: boolean; reason?: string }
+const OK: Reason = { ok: true }
+
+/**
+ * What each of these methods computes from the loaded article. The loading, the saving (only when an entry gives a record to save) and the
+ * result are the shared `article_ops` part's; every entry keeps the name, the arguments and the result of the method it replaced.
+ */
+function articleOps(c: ArticleOpsContext) {
+  const { opts, now } = c
+  const withMeta = (b: ArticleBundle, meta: ArticleMeta): ArticleBundle => ({ ...b, meta })
+  return {
+    /** Only the writer clears a section's needs-review (or sets it held / clean). */
+    setReview: (b: ArticleBundle, sectionId: string, state: 'clean' | 'held' | 'needs_review') => {
+      const r = setSectionReview(b.meta, sectionId, state, undefined, 'writer', now())
+      if (!r.ok) return gives({ ok: false, reason: r.reason } as Reason)
+      return saves(withMeta(b, r.meta), OK)
+    },
+    setCommentState: (b: ArticleBundle, commentId: string, state: 'open' | 'addressed' | 'dismissed') => {
+      if (!b.meta.comments.some((x) => x.id === commentId)) throw new Error(`No comment ${commentId}.`)
+      return saves(withMeta(b, { ...b.meta, comments: b.meta.comments.map((x) => (x.id === commentId ? { ...x, state } : x)) }), undefined)
+    },
+    /** The writer draws a link by hand. */
+    addDependency: (b: ArticleBundle, from: string, to: string, kind: DependencyKind) => {
+      const r = addDrawnLink(b.meta, from, to, kind, now())
+      if (!r.ok) return gives(r as { ok: false; reason: string })
+      return saves(withMeta(b, r.meta), { ok: true } as { ok: true })
+    },
+    /** Only the writer confirms a proposed link, or removes any link. */
+    confirmDependency: (b: ArticleBundle, linkId: string) => {
+      const r = confirmLink(b.meta, linkId, 'writer')
+      if (!r.ok) return gives(r as Reason)
+      return saves(withMeta(b, r.meta), OK)
+    },
+    removeDependency: (b: ArticleBundle, linkId: string) => {
+      const r = removeLink(b.meta, linkId, 'writer')
+      if (!r.ok) return gives(r as Reason)
+      return saves(withMeta(b, r.meta), OK)
+    },
+    /** Attaches a stored source to the text in a range (a phrase, a sentence or what is selected), creating a claim for that text if there is none. */
+    attachSourceToText: (b: ArticleBundle, range: TextRange, sourceId: string) => {
+      const r = attachSourceToText(b.meta, b.markdown, range, sourceId, now())
+      if (!r.ok) return gives(r as { ok: false; reason: string })
+      return saves(withMeta(b, r.meta), { ok: true, claimIds: r.claimIds, createdClaim: r.createdClaim } as { ok: true; claimIds: string[]; createdClaim: boolean })
+    },
+    /** A source stored without saying what it is for: the assistant proposes which claims it bears on, and the writer confirms. */
+    proposeLinksForSource: async (b: ArticleBundle, sourceId: string, modelOverride?: string) => {
+      const model = modelOverride ?? c.checker()
+      const r = await proposeSourceLinks({ meta: b.meta, sourceId, now: now() }, opts.llm, model, opts.onUsage)
+      return r.status === 'proposed' && r.added.length > 0 ? saves(withMeta(b, r.meta), r) : gives(r)
+    },
+    /** The writer removes a source from a claim (the link only; the stored source stays). Proposals and drawn links alike. */
+    detachSource: (b: ArticleBundle, claimId: string, sourceId: string) => {
+      const link = b.meta.links.find((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId)
+      if (!link) return gives({ ok: false, reason: 'That source is not attached to that claim.' } as Reason)
+      const r = removeLink(b.meta, link.id, 'writer')
+      if (!r.ok) return gives(r as Reason)
+      const claims = claimsAfterDetach(r.meta.claims, r.meta.links, 'supported_by', claimId, SUPPORT_STATUSES)
+      return saves(withMeta(b, { ...r.meta, claims }), OK)
+    },
+    addIdea: (b: ArticleBundle, input: { text: string; origin?: Idea['origin']; model?: string; sectionId?: string }) => {
+      const r = addIdea(b.meta, { ...input, origin: input.origin ?? 'writer' }, now())
+      if (!r.ok) return gives(r as { ok: false; reason: string })
+      return saves(withMeta(b, r.meta), { ok: true, idea: r.idea } as { ok: true; idea: Idea })
+    },
+    updateIdea: (b: ArticleBundle, ideaId: string, patch: { text?: string; sectionId?: string | null; state?: Idea['state'] }) => {
+      let meta = b.meta
+      if (patch.text !== undefined || patch.sectionId !== undefined) {
+        const r = editIdea(meta, ideaId, { text: patch.text, sectionId: patch.sectionId })
+        if (!r.ok) return gives(r as Reason)
+        meta = r.meta
+      }
+      if (patch.state) {
+        const r = setIdeaState(meta, ideaId, patch.state)
+        if (!r.ok) return gives(r as Reason)
+        meta = r.meta
+      }
+      return saves(withMeta(b, meta), OK)
+    },
+    /** The scratchpad: the writer's free notes, kept as one block of text and given to the chat and the assistant as the ideas to draw on. */
+    setScratchpad: (b: ArticleBundle, text: string) => saves(withMeta(b, { ...b.meta, scratchpad: text }), undefined),
+    /** Adds a line to the end of the scratchpad (a chat answer worth keeping). */
+    appendToScratchpad: (b: ArticleBundle, text: string) => (!text.trim() ? gives(undefined) : saves(withMeta(b, { ...b.meta, scratchpad: appendBlock(b.meta.scratchpad, text) }), undefined)),
+    deleteIdea: (b: ArticleBundle, ideaId: string) => saves(withMeta(b, removeIdea(b.meta, ideaId)), undefined),
+    /** The assistant proposes new ideas from the article, the sources and what the writer asked for. They are added as open ideas, marked with the model. */
+    suggestIdeas: async (b: ArticleBundle, request?: string, modelOverride?: string) => {
+      const model = modelOverride ?? c.writer()
+      const r = await suggestIdeas({ meta: b.meta, markdown: b.markdown, request, now: now(), modelName: model }, opts.llm, model, opts.onUsage)
+      return r.status === 'suggested' && r.added.length > 0 ? saves(withMeta(b, r.meta), r) : gives(r)
+    },
+    setBrief: (b: ArticleBundle, brief: Brief) => saves(withMeta(b, setBrief(b.meta, brief)), undefined),
+    /** Gives the article a copy of a saved profile (null removes it). A later edit of the saved profile does not change articles that already use it until the writer applies it again. */
+    useProfile: async (b: ArticleBundle, profileId: string | null) => {
+      const profile = profileId === null ? null : (await loadProfiles(c.store)).find((p) => p.id === profileId)
+      if (profile === undefined) return gives({ ok: false, reason: `No profile ${profileId}.` } as Reason)
+      return saves(withMeta(b, applyProfile(b.meta, profile)), OK)
+    },
+    /** The one-line purpose the outline shows under a section. An empty text removes it. */
+    setSectionPurpose: (b: ArticleBundle, sectionId: string, purpose: string) => {
+      if (!b.meta.sections.some((x) => x.id === sectionId)) throw new Error(`No section ${sectionId}.`)
+      const text = purpose.trim()
+      return saves(withMeta(b, { ...b.meta, sections: b.meta.sections.map((x) => (x.id === sectionId ? { ...x, purpose: text || undefined } : x)) }), undefined)
+    },
+    addComment: (b: ArticleBundle, range: TextRange, text: string) => {
+      const r = addCommentOnText(b.meta, b.markdown, range, text, now())
+      if (!r.ok) return gives(r as { ok: false; reason: string })
+      return saves(withMeta(b, r.meta), { ok: true } as { ok: true })
+    },
+    editComment: (b: ArticleBundle, commentId: string, patch: { text?: string; decision?: string }) => {
+      const r = editTextItem(b.meta.comments, commentId, patch, { required: 'text', optional: 'decision', missingReason: `No comment ${commentId}.`, emptyReason: 'A comment needs some text.' })
+      if (!r.ok) return gives(r as Reason)
+      return saves(withMeta(b, { ...b.meta, comments: r.items }), OK)
+    },
+    deleteComment: (b: ArticleBundle, commentId: string) => saves(withMeta(b, { ...b.meta, comments: removeItemAndRefs(b.meta.comments, commentId, 'conflictsWith') }), undefined),
+    editCorrection: (b: ArticleBundle, correctionId: string, patch: { note?: string; supersedes?: string }) => {
+      const r = editTextItem(b.meta.corrections, correctionId, patch, { required: 'note', optional: 'supersedes', missingReason: `No correction ${correctionId}.`, emptyReason: 'A correction needs some text.' })
+      if (!r.ok) return gives(r as Reason)
+      return saves(withMeta(b, { ...b.meta, corrections: r.items }), OK)
+    },
+    /** Editing a source's passage replaces it as the writer's own new text, so checks made against the old passage stop counting until they are run again. */
+    editSource: (b: ArticleBundle, sourceId: string, patch: { address?: string; note?: string; passage?: string }) => {
+      const src = b.meta.sources.find((x) => x.id === sourceId)
+      if (!src) return gives({ ok: false, reason: `No source ${sourceId}.` } as Reason)
+      let next = { ...src }
+      if (patch.address !== undefined) next.address = patch.address.trim() || undefined
+      if (patch.note !== undefined) next.note = patch.note.trim() || undefined
+      if (patch.passage !== undefined && patch.passage !== src.passage) next = { ...acceptNewPassage(next, patch.passage, now()), fetchedPassage: undefined }
+      return saves(withMeta(b, { ...b.meta, sources: updateById(b.meta.sources, sourceId, () => next) }), OK)
+    },
+    /** Renames a saved version. A published version is frozen, label included. */
+    renameVersion: (b: ArticleBundle, index: number, label: string) => {
+      const snap = b.snapshots[index]
+      if (!snap) return gives({ ok: false, reason: `No version ${index}.` } as Reason)
+      if (snap.kind === 'published') return gives({ ok: false, reason: 'A published version is frozen.' } as Reason)
+      const relabelled = relabelSnapshot(b.snapshots, index, label)
+      if (!relabelled.ok) return gives({ ok: false, reason: relabelled.reason } as Reason)
+      return saves({ ...b, snapshots: relabelled.list }, OK)
+    },
+    /** The writer changes the replacement text of a waiting suggestion before accepting it. */
+    editSuggestion: (b: ArticleBundle, suggestionId: string, replacement: string) => {
+      const r = editProposal(b.meta.suggestions, suggestionId, replacement, { unknown: (i) => `No suggestion ${i}.`, notPending: (i, st) => `Suggestion ${i} is ${st}, not pending.` })
+      if (!r.ok) return gives({ ok: false, reason: r.reason } as Reason)
+      return saves(withMeta(b, { ...b.meta, suggestions: r.list }), OK)
+    },
+    rejectSuggestionById: (b: ArticleBundle, suggestionId: string) => {
+      const r = rejectSuggestion(b.meta, suggestionId)
+      if (!r.ok) return gives({ ok: false, reason: r.reason } as Reason)
+      return saves(withMeta(b, r.meta), OK)
+    },
+    /** The writer confirms a claim (and may change its kind). A confirmed claim is matched first on re-extraction and never dropped silently. */
+    confirmClaim: (b: ArticleBundle, claimId: string, kind?: Claim['kind']) => {
+      if (!b.meta.claims.some((x) => x.id === claimId)) throw new Error(`No claim ${claimId}.`)
+      return saves(withMeta(b, { ...b.meta, claims: confirmItem(b.meta.claims, claimId, kind) }), undefined)
+    },
+    /** The writer ties a claim to a source: a hand-drawn supported_by link, which the assistant can never remove. */
+    attachSource: (b: ArticleBundle, claimId: string, sourceId: string) => {
+      if (!b.meta.claims.some((x) => x.id === claimId)) throw new Error(`No claim ${claimId}.`)
+      if (!b.meta.sources.some((s) => s.id === sourceId)) throw new Error(`No source ${sourceId}.`)
+      if (hasSupportLink(b.meta.links, 'supported_by', claimId, sourceId)) return gives(undefined)
+      const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'drawn', at: now() }
+      return saves(withMeta(b, { ...b.meta, ...withSupportLink(b.meta, claimId, link, SUPPORT_STATUSES) }), undefined)
+    },
+    /** The writer takes the new text a re-read found: it becomes the stored passage, so checks made on the old text stop counting until run again. */
+    acceptSourceChange: (b: ArticleBundle, sourceId: string) => {
+      const accepted = acceptHeldText(b.meta.sources.find((x) => x.id === sourceId), now())
+      if (!accepted.ok) return gives({ ok: false, reason: 'There is no new text waiting.' } as Reason)
+      return saves(withMeta(b, { ...b.meta, sources: updateById(b.meta.sources, sourceId, () => accepted.source) }), OK)
+    },
+    /** Every version, newest first, each with what changed since the version before it (the oldest has nothing to compare with). */
+    history: (b: ArticleBundle) =>
+      gives(
+        b.snapshots
+          .map((s, index) => ({
+            index,
+            kind: s.kind,
+            label: s.label,
+            at: s.at,
+            readiness: s.readiness,
+            change: summarizeChange(index === 0 ? undefined : { markdown: b.snapshots[index - 1].markdown, meta: b.snapshots[index - 1].meta }, { markdown: s.markdown, meta: s.meta }),
+          }))
+          .reverse() as { index: number; kind: Snapshot['kind']; label?: string; at: string; readiness: Snapshot['readiness']; change: ChangeSummary }[],
+      ),
+    /** What the working article has changed since the latest saved version; undefined when nothing was saved yet. */
+    changeSinceLastVersion: (b: ArticleBundle) => {
+      const last = b.snapshots[b.snapshots.length - 1]
+      return gives((last ? summarizeChange({ markdown: last.markdown, meta: last.meta }, { markdown: b.markdown, meta: b.meta }) : undefined) as ChangeSummary | undefined)
+    },
+    /** What changed between a stored version and the article now (text, claim status, sources, readiness). */
+    compareWithCurrent: (b: ArticleBundle, index: number) => {
+      const snap = b.snapshots[index]
+      if (!snap) throw new Error(`No version ${index}.`)
+      return gives(compareVersions({ markdown: snap.markdown, meta: snap.meta }, { markdown: b.markdown, meta: b.meta }) as VersionComparison)
+    },
+    getVersion: (b: ArticleBundle, index: number) => {
+      const snap = b.snapshots[index]
+      if (!snap) throw new Error(`No version ${index}.`)
+      return gives(snap as Snapshot)
+    },
+    /**
+     * Restoring makes a new working version from an old one and rewrites no history. The present article is saved as a checkpoint first,
+     * so nothing is lost. Reviewer comments and the writer's corrections are the record of the conversation, not of the text, so they stay as they are.
+     */
+    restore: async (b: ArticleBundle, index: number, approvedFingerprint?: string) => {
+      if (!b.snapshots[index]) throw new Error(`No version ${index}.`)
+      // Behind the `restoreNeedsApproval` feature (default off): without it the restore applies at once, as it always did.
+      if ((await c.restoreNeedsApproval()) === true && !(await restoreApproved(b.snapshots, index, b.markdown, approvedFingerprint))) {
+        throw new Error('Restoring an earlier version needs your approval first.')
+      }
+      const r = restoreVersion<Snapshot, ArticleBundle>(b.snapshots, index, {
+        present: createSnapshot('checkpoint', b.markdown, b.meta, now(), 'Before restoring an earlier version'),
+        rules: writeRetention(),
+        restore: (snap, _present) => {
+          const restored = restoreSnapshot(snap)
+          const meta: ArticleMeta = { ...restored.meta, status: 'drafting', comments: b.meta.comments, corrections: b.meta.corrections }
+          return { markdown: restored.markdown, meta, snapshots: [] }
+        },
+      })
+      if (!r.ok) throw new Error(r.reason)
+      const next: ArticleBundle = { ...r.working, snapshots: r.list }
+      return saves(next, next)
+    },
+    /** What an approval of restoring a version shows and signs (the version, and a fingerprint bound to it and to the present text). */
+    stageRestore: async (b: ArticleBundle, index: number) => {
+      const r = await stageRestoreOf(b.snapshots, index, b.markdown)
+      if (!r.ok) throw new Error(r.reason)
+      return gives(r.staged as StagedRestore)
+    },
+    addSource: (b: ArticleBundle, input: { kind: Source['kind']; address?: string; passage?: string; note?: string; lines?: LineRange }) => {
+      const sourceId = nextNumberedId(b.meta.sources.map((s) => s.id), (n) => `src${n}`, b.meta.sources.length + 1)
+      const repo = input.address ? parseRepoFileLink(input.address) : undefined
+      // A link to a repository file is a code source; the lines of its #L10-L20 fragment are the lines kept.
+      const kind = repo && input.kind === 'web' ? 'code' : input.kind
+      const source = createSource({ id: sourceId, ...input, kind, lines: input.lines ?? repo?.lines, now: now() })
+      return saves(withMeta(b, { ...b.meta, sources: [...b.meta.sources, source] }), source.id)
+    },
+    checkClaim: async (b: ArticleBundle, claimId: string, modelOverride?: string) => {
+      const model = modelOverride ?? c.checker()
+      const check = await checkClaimSupport({ meta: b.meta, markdown: b.markdown, claimId, modelName: opts.modelName ?? model ?? 'model', now: now() }, opts.llm, model, opts.onUsage)
+      return check.meta !== b.meta ? saves(withMeta(b, check.meta), check) : gives(check)
+    },
+    setLookup: (b: ArticleBundle, claimId: string, outcome: NonNullable<Claim['lookup']>['outcome'], tried: string[]) =>
+      saves(withMeta(b, { ...b.meta, claims: updateById(b.meta.claims, claimId, (x): Claim => ({ ...x, lookup: { at: now(), claimText: x.quote, outcome, tried } })) }), undefined),
+    /** A page found by search is tied to the claim by a proposed link, which the writer can confirm or dismiss like any other proposal. */
+    attachProposed: (b: ArticleBundle, claimId: string, sourceId: string, title: string) => {
+      const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'proposed', reason: `Found by a search${title ? `: ${title.slice(0, 120)}` : ''}`, at: now() }
+      return saves(withMeta(b, { ...b.meta, ...withSupportLink(b.meta, claimId, link, SUPPORT_STATUSES) }), undefined)
+    },
+    /** Removes sources this run added and the links to them; a claim left with none goes back to having no source. */
+    dropFoundSources: (b: ArticleBundle, claimId: string, sourceIds: string[]) => {
+      const next = withoutFoundSources(b.meta, claimId, sourceIds, 'source', (rest) => sourcesForClaim({ ...b.meta, ...rest }, claimId).length, { sourceStatus: 'none', check: undefined } as Partial<Claim>)
+      return saves(withMeta(b, { ...b.meta, ...next }), undefined)
+    },
+    /** Settles a claim with the verdict of a repository search and the check that backs it, with the fingerprints of the sources that search added. */
+    settleClaim: (b: ArticleBundle, claimId: string, verdict: string, reason: string, added: string[], model?: string) => {
+      const fingerprints: Record<string, string> = {}
+      for (const s of b.meta.sources) if (added.includes(s.id) && s.fingerprint) fingerprints[s.id] = s.fingerprint
+      const claims = b.meta.claims.map((x): Claim => (x.id === claimId ? { ...x, sourceStatus: verdict as Claim['sourceStatus'], needsRecheck: undefined, check: { ranAt: now(), model: opts.modelName ?? model ?? 'model', reason: reason || 'No reason given.', claimText: x.quote, sourceFingerprints: fingerprints } } : x))
+      return saves(withMeta(b, { ...b.meta, claims }), undefined)
+    },
+    /** Saves the article as it is now as a named version the writer can come back to. */
+    saveVersion: (b: ArticleBundle, label?: string) => saves({ ...b, snapshots: addSnapshot(b.snapshots, createSnapshot('checkpoint', b.markdown, b.meta, now(), label?.trim() || 'Saved by you')) }, undefined),
+    /** A dated, frozen snapshot (D4). Publishing is always allowed (D3); the snapshot records the readiness counts at that moment. */
+    publish: (b: ArticleBundle, label?: string) => {
+      const snapshot = createSnapshot('published', b.markdown, b.meta, now(), label)
+      const next: ArticleBundle = { ...b, meta: { ...b.meta, status: 'published' }, snapshots: [...b.snapshots, snapshot] }
+      return saves(next, next)
+    },
   }
 }
 
