@@ -135,7 +135,7 @@ export function buildModel(d: AppDesign): Model {
     moves,
     undos,
     mails,
-    hasModel: judgements.size > 0 || d.chat_app !== undefined,
+    hasModel: judgements.size > 0 || d.chat_app !== undefined || Object.keys(d.judges ?? {}).length > 0,
     usesMailbox: [...judgements.values()].some((j) => j.mailbox !== undefined) || mails.size > 0,
     hasDecisions: moves.size + undos.size + mails.size > 0,
     usesBytes: [...moves.values()].some((m) => m.def.fingerprint === 'bytes'),

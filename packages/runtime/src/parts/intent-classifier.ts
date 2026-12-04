@@ -141,11 +141,13 @@ export interface JudgementWhen {
 
 export interface JudgementSpec {
   id: string
-  kind: 'flag' | 'choice' | 'strings' | 'indices' | 'name' | 'tasks'
+  kind: 'flag' | 'choice' | 'strings' | 'indices' | 'name' | 'tasks' | 'records'
   /** What the model is told this field is (carried in the schema as its description). */
   help?: string
   /** An answer without a usable value makes the whole classification unusable. */
   required?: boolean
+  /** With `required`: the field is listed as required in the answer schema, but a missing or unusable value reads as the fallback instead of discarding the classification. */
+  lenient?: boolean
   /** The field is left out of the result when it does not apply, instead of being false or empty. */
   optional?: boolean
   when?: JudgementWhen
@@ -157,6 +159,22 @@ export interface JudgementSpec {
   limit?: number
   /** `indices`: the list the numbers point into, a `strings` judgement (its answered length) or a note's list (the length it showed). */
   of?: string
+  /** `records`: the fields of one entry of the list. */
+  fields?: RecordField[]
+}
+
+/** One field of an entry of a `records` judgement (for example one fact the message states). */
+export interface RecordField {
+  id: string
+  type: 'string' | 'boolean' | 'choice'
+  /** `choice`: the allowed values. */
+  choices?: string[]
+  /** Listed as required in the schema of one entry. */
+  required?: boolean
+  /** The entry is dropped when this field is missing or unusable. A field that is not strict is only checked when it is present. */
+  strict?: boolean
+  /** `string`: the text must not be empty. */
+  nonempty?: boolean
 }
 
 /** What a judgement is read against. */
@@ -183,7 +201,11 @@ export function judgementSchema(specs: readonly JudgementSpec[]): { properties: 
     else if (s.kind === 'strings') properties[s.id] = { type: 'array', items: { type: 'string' }, ...described }
     else if (s.kind === 'indices') properties[s.id] = { type: 'array', items: { type: 'integer' }, ...described }
     else if (s.kind === 'name') properties[s.id] = { type: ['string', 'null'], enum: [...(s.choices ?? []), null], ...described }
-    else properties[s.id] = { type: 'array', items: TASK_ANSWER, ...described }
+    else if (s.kind === 'records') {
+      const fields = s.fields ?? []
+      const item = { type: 'object', properties: Object.fromEntries(fields.map((f) => [f.id, f.type === 'boolean' ? { type: 'boolean' } : f.type === 'choice' ? { type: 'string', enum: [...(f.choices ?? [])] } : { type: 'string' }])), required: fields.filter((f) => f.required).map((f) => f.id) }
+      properties[s.id] = { type: 'array', items: item, ...described }
+    } else properties[s.id] = { type: 'array', items: TASK_ANSWER, ...described }
   }
   return { properties, required: specs.filter((s) => s.required).map((s) => s.id) }
 }
@@ -195,7 +217,7 @@ export function failSafeJudgements(specs: readonly JudgementSpec[]): Record<stri
     if (s.optional) continue
     if (s.kind === 'flag') out[s.id] = typeof s.fallback === 'boolean' ? s.fallback : false
     else if (s.kind === 'choice') out[s.id] = s.fallback ?? s.choices?.[0] ?? ''
-    else if (s.kind === 'strings' || s.kind === 'indices') out[s.id] = []
+    else if (s.kind === 'strings' || s.kind === 'indices' || s.kind === 'records') out[s.id] = []
     else out[s.id] = null
   }
   return out
@@ -205,6 +227,18 @@ const isTaskAnswer = (value: unknown): value is { id: string; description: strin
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
   return typeof v.id === 'string' && typeof v.description === 'string' && (v.riskLevel === 'LOW' || v.riskLevel === 'MEDIUM' || v.riskLevel === 'HIGH') && Array.isArray(v.depends_on) && v.depends_on.every((d) => typeof d === 'string')
+}
+
+const isRecordAnswer = (value: unknown, fields: readonly RecordField[]): boolean => {
+  if (typeof value !== 'object' || value === null) return false
+  const v = value as Record<string, unknown>
+  return fields.every((f) => {
+    const x = v[f.id]
+    if (x === undefined) return !f.strict
+    if (f.type === 'boolean') return typeof x === 'boolean'
+    if (f.type === 'choice') return typeof x === 'string' && (f.choices ?? []).includes(x)
+    return typeof x === 'string' && (!f.nonempty || x !== '')
+  })
 }
 
 const truthy = (value: unknown): boolean => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== false)
@@ -218,7 +252,7 @@ export function readJudgements(parsed: unknown, specs: readonly JudgementSpec[],
   const out: Record<string, unknown> = {}
   for (const s of specs) {
     const value = raw[s.id]
-    if (s.required) {
+    if (s.required && !s.lenient) {
       const ok = s.kind === 'flag' ? typeof value === 'boolean' : s.kind === 'name' ? value === null || typeof value === 'string' : s.kind === 'choice' ? typeof value === 'string' : true
       if (!ok) return null
     }
@@ -236,6 +270,7 @@ export function readJudgements(parsed: unknown, specs: readonly JudgementSpec[],
         if (applies && Array.isArray(value)) out[s.id] = readIndexList(value, bound)
       } else out[s.id] = readIndexList(value, bound)
     } else if (s.kind === 'name') out[s.id] = applies && typeof value === 'string' && (s.choices ?? []).includes(value) ? value : null
+    else if (s.kind === 'records') out[s.id] = applies && Array.isArray(value) ? value.filter((v) => isRecordAnswer(v, s.fields ?? [])) : []
     else {
       const tasks = Array.isArray(value) ? value.filter(isTaskAnswer) : []
       const clean = tasks.length > 1 ? sanitizeTaskDependencies(tasks) : null

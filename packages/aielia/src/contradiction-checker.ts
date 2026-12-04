@@ -2,7 +2,7 @@ import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { ExternalContradictionInput } from '@buildaharness/harness'
 import { getCodingFactMarkerPatterns, testAny } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
-import { defineJudge } from '@buildaharness/runtime'
+import { defineJudge, flagDefaultOn, flagDefaultOff } from '@buildaharness/runtime'
 
 export interface BeliefCandidate {
   id: string
@@ -287,10 +287,7 @@ function stripBeliefIds(description: string, knownIds: string[]): string {
  * site — `harness-bridge.ts`, where the `contradictionChecker` host hook is wired.
  */
 export function semanticContradictionEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_SEMANTIC_CONTRADICTION ?? '').trim().toLowerCase()
-  if (raw === '') return true
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_SEMANTIC_CONTRADICTION', env)
 }
 
 /**
@@ -300,9 +297,7 @@ export function semanticContradictionEnabled(env?: Record<string, string | undef
  * else, or a missing/unknown value, stays MEDIUM. Never LOW or SYSTEM_BREAKING.
  */
 export function semanticContradictionSeverityEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_SEMANTIC_CONTRADICTION_SEVERITY ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_SEMANTIC_CONTRADICTION_SEVERITY', env)
 }
 
 const SEVERITY_PROMPT_ADDENDUM =

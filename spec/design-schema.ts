@@ -530,6 +530,41 @@ const Transcript = z
   })
   .strict()
 
+/** One field of a judge's answer. */
+const JudgeAnswerField = z
+  .object({
+    type: z.enum(['boolean', 'string', 'number', 'integer', 'strings']).describe('`strings`: a list of texts.'),
+    choices: z.array(z.string().min(1)).min(1).optional().describe('`string`: the only values the answer may hold.'),
+    help: z.string().min(1).optional().describe('What the model is told the field is (its description in the answer schema).'),
+    optional: z.boolean().optional().describe('The model may leave the field out. Every other field must be there, or the answer is not usable.'),
+  })
+  .strict()
+
+/**
+ * One fixed question put to a model (`parts.judge`): the prompt, the shape of the answer, the verdict when there is no usable answer
+ * (the fail-safe, stated and never defaulted) and where a turn calls it. The generator writes `src/judges.ts`.
+ */
+const JudgeDef = z
+  .object({
+    system: z.string().min(1).describe('The instructions. The generator adds the text that says what outside-content tags mean when `untrusted_input` is true.'),
+    marker: z.string().min(1).describe('A phrase from the opening of `system`, stable across edits: a scripted client and a spending policy tell this call apart by it.'),
+    input: z.enum(['text', 'json']).describe('`text`: the input is a string sent as it is. `json`: any value, sent as JSON.'),
+    untrusted_input: z.boolean().optional().describe('The input is outside content: it is wrapped in the untrusted tags and the notice that says what they mean is added to `system`. Needs `input: text`.'),
+    answer: z.record(Ident, JudgeAnswerField).describe('The fields of the JSON answer.'),
+    verdict: z.object({ field: Ident.optional() }).strict().describe('What the judge gives back: the whole answer, or the one `field`.'),
+    fail_safe: z
+      .object({
+        mode: z.enum(['open', 'closed']).describe('`open`: work goes on as if the check had passed. `closed`: the verdict blocks or asks a person. Both give `verdict`; the name records the choice.'),
+        verdict: z.unknown().describe('The verdict when there is no usable answer: a JSON value of the verdict\'s shape.'),
+      })
+      .strict(),
+    skip: z.object({ when: z.literal('blank'), verdict: z.unknown() }).strict().optional().describe('`blank`: an empty text input needs no call and gives this verdict. Needs `input: text`.'),
+    max_tokens: z.number().int().positive().optional(),
+    temperature: z.number().min(0).max(2).optional(),
+    used_by: z.array(z.object({ turn: Ident, stage: Ident }).strict()).min(1).describe('Where a turn calls it: the stage, an `app:<name>` stage of that turn, whose function calls `judges.<name>`.'),
+  })
+  .strict()
+
 /** Durable plans with approval (`parts.plans`, `plan_approval`): staged, approved or declined by a person, then run step by step. */
 const Plans = z
   .object({
@@ -1004,6 +1039,7 @@ export const AppDesign = z
     commands: Commands.optional().describe('The command table, first run, provider setup and consent.'),
     chat_app: ChatApp.optional().describe('The chat app\'s entry point: `ask`, held calls answered, memory confirm and reject, generated over the turn.'),
     texts: Texts.optional().describe('A store of texts with suggestions, comments and saved versions (Write\'s articles).'),
+    judges: z.record(Ident, JudgeDef).optional().describe('Fixed questions put to a model (`parts.judge`): prompt, answer shape, fail-safe verdict and the turn stage that calls each.'),
     ports: z.record(Ident, Port).optional(),
     records: z.record(Ident, RecordsDef).optional(),
     judgements: z.record(Ident, Judgement).optional(),
@@ -1024,6 +1060,8 @@ export type DesignFolderPort = z.infer<typeof FolderPort>
 export type DesignExtractorPort = z.infer<typeof ExtractorPort>
 export type DesignMailboxPort = z.infer<typeof MailboxPort>
 export type DesignJudgement = z.infer<typeof Judgement>
+export type DesignJudge = z.infer<typeof JudgeDef>
+export type DesignJudgeAnswerField = z.infer<typeof JudgeAnswerField>
 export type DesignDecision = z.infer<typeof Decision>
 export type DesignTool = z.infer<typeof Tool>
 export type DesignLoop = z.infer<typeof Loop>

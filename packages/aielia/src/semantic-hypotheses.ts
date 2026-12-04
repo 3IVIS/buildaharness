@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { SemanticHypothesisProposal } from '@buildaharness/harness'
-import { defineJudge } from '@buildaharness/runtime'
+import { defineJudge, flagDefaultOff } from '@buildaharness/runtime'
 
 /** Marks a proposer-facing note that carries competing explanations (see AgentLoop.createHarnessProposer). */
 export const HYPOTHESIS_NOTE_PREFIX = '[hypotheses] '
@@ -66,9 +66,7 @@ const JUDGE_PROMPT =
  * ships off until a benchmark shows it helps. Read at one site: harness-bridge.ts.
  */
 export function semanticHypothesesEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_SEMANTIC_HYPOTHESES ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_SEMANTIC_HYPOTHESES', env)
 }
 
 const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()) : [])

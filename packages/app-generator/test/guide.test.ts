@@ -53,6 +53,16 @@ describe('the guide', () => {
     expect(files.find((f) => f.path === 'src/features.ts')!.content).toContain("'approval-staging'")
   })
 
+  it('the judges it shows are accepted by the generator', () => {
+    const design = JSON.parse(readFileSync(join(here, 'fixtures/judges/judges-demo.app.json'), 'utf8'))
+    const from = guide.indexOf('**`judges`**')
+    const open = guide.indexOf('```json\n"judges"', from)
+    const block = guide.slice(open + '```json\n'.length, guide.indexOf('\n```', open))
+    design.judges = JSON.parse(`{${block}}`).judges
+    const files = generateProject(design, { cases: [] })
+    expect(files.find((f) => f.path === 'src/judges.ts')!.content).toContain('isInstructionJudge')
+  })
+
   it('names every command it shows', () => {
     for (const word of ['buildaharness-generate', '--check', '--out', 'cases/']) expect(guide).toContain(word)
   })

@@ -179,6 +179,23 @@ export const turnParts = [
     docs: note('Transcript index'),
   }),
   part({
+    id: 'parts.session_store',
+    description: 'The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia\'s layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier\'s judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other\'s cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app\'s own records.',
+    kind: 'code',
+    role: 'wiring',
+    implementation: { import: RUNTIME, exports: ['SessionStore', 'createSessionStore', 'planModeKey', 'standingConstraintsKey', 'notifiedNoticesKey', 'spendKey', 'indexMessage'], types: ['PlanModeState', 'CheckpointLookup', 'SessionStoreOptions'] },
+    operations: [
+      { export: 'createSessionStore', description: 'The store of one app\'s sessions, built over the memory store with the app\'s hooks; its methods append a message (appendMessage), read and fold the transcript (loadAndFoldTranscript), record and lift standing rules, show a notice once (firstUnseenNotice), record and check spend (recordSpend, checkSpendForTurn), enter and exit plan mode, undo the last exchange and report or clear a left-behind checkpoint (getCheckpointStatus, clearCheckpoint).', input: obj(), code: [code('memory', 'The store.'), optional('options', 'The app\'s hooks: model, spend ceiling and its wording, which user messages are not stored, how an assistant message is stored, the fold, the error report, the checkpoint lookup.', 'SessionStoreOptions')], returns: 'SessionStore' },
+      { export: 'planModeKey', description: 'The key of the plan-mode record of a session or a thread.', input: obj({ sessionId: str, threadId: str }, ['sessionId']), code: [], output: str },
+    ],
+    ports: [port('memory', 'MemoryAdapter', 'Where all of it is kept.')],
+    modelCalls: '0',
+    effects: effects('reversible', ['`transcript:<session>`, `transcript-msg:<session>:<n>`, `standing-constraints:<session>`, `notified-contradictions:<session>`, `spend:<session>`, `plan-mode:<session>`, `resume-attempts:<session>`, through the store']),
+    failure: reports('An index write that fails goes to the app\'s hook and is swallowed; a flush that throws never blocks a fold; a store that fails to read or write throws as the store does.', [], []),
+    limits: 'The key layout is fixed (the app\'s stored data uses it). What a stored assistant message looks like, which messages are not stored, how a transcript is folded, the wording of a reached ceiling, and the app\'s own per-session records (facts, plans, goal tree, staged files, undo log) are the app\'s. Exports to a framework do not carry it (support is missing).',
+    docs: note('Session store'),
+  }),
+  part({
     id: 'parts.execution_mode',
     description: 'The mode a turn runs at, named and decided from four facts: a plan cancel handled in place (PLAN), a batch research list (RESEARCH), an approval gate (CONSEQUENTIAL), a trivial turn (FAST), anything else (TOOL), in that order. Each mode has a one-line statement of what it guarantees. A tracing form also reports the mode.',
     kind: 'code',

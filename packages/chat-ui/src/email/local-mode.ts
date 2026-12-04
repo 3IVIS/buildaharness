@@ -1,4 +1,4 @@
-import { createMemorySettingsStore, type ILLMClient } from '@buildaharness/runtime'
+import { createMemorySettingsStore, omitUndefined, type ILLMClient } from '@buildaharness/runtime'
 import {
   InMemoryEmailCache, LocalMailProvider, classifyLocalFolder, inferOwnAddress, resolveFolderKinds, syncForWindow,
   type Account, type MailPrivacy, type ReviewWindow, type LocalMailActions, type LocalMailSource, type WorkbenchEvent,
@@ -48,10 +48,11 @@ export async function createLocalMailbox(o: LocalMailboxOptions): Promise<Sample
       id: `local:${id}`, provider: 'apple_mail', address: own ?? 'this-computer@local', displayName: o.accountIds.length > 1 ? `Mail on this computer (${i + 1})` : 'Mail on this computer',
       aieliaMayRead: model !== undefined, excludedFolders: o.privacy?.excludedFolders ?? [], excludedSenders: o.privacy?.excludedSenders ?? [],
     }
-    const provider = new LocalMailProvider({ account, source: o.source, localAccountId: id, folderKinds, ...(o.actions ? { actions: o.actions } : {}) })
+    const provider = new LocalMailProvider(omitUndefined({ account, source: o.source, localAccountId: id, folderKinds, actions: o.actions }))
     const cache = new InMemoryEmailCache()
-    await syncForWindow(provider, cache, settings, o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
+    await syncForWindow(provider, cache, settings, o.windowDays ?? 30, omitUndefined({ now: o.now }))
     parts.push({ provider, cache, suffix: o.accountIds.length > 1 ? ` (${i + 1})` : '' })
   }
-  return assembleMailbox(parts, { ...(llm ? { llm } : {}), ...(o.factsCheck ? { factsCheck: o.factsCheck } : {}), windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, ...(o.actions ? { canMove: () => true } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
+  // Options that are not set are left out (`omitUndefined`), so the mailbox's own defaults apply.
+  return assembleMailbox(parts, omitUndefined({ llm, factsCheck: o.factsCheck, windowDays: o.windowDays ?? 30, label: 'Apple Mail on this computer.', serverSearch: false, canMove: o.actions ? () => true : undefined, now: o.now, onEvent: o.onEvent }))
 }

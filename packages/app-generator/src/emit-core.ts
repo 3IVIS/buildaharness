@@ -147,9 +147,11 @@ export function modelFile(m: Model, header: string): string {
   const id = m.d.identity.id
   const code = new Lines()
   const asks = [...m.judgements.values()]
+  // The chat and the `judges` section call the model as a client, behind the cap.
+  const llmExposed = m.d.chat_app !== undefined || Object.keys(m.d.judges ?? {}).length > 0
   code.block('export interface Model {', () => {
     code.push('meter: CapMeter')
-    if (m.d.chat_app) code.push('/** The model behind the spending cap: once the total reaches the cap, no call starts. */', 'llm: ILLMClient')
+    if (llmExposed) code.push('/** The model behind the spending cap: once the total reaches the cap, no call starts. */', 'llm: ILLMClient')
     for (const j of asks) code.push(`/** The text model for ${str(j.name)}, with the design's temperature and token limit; a call may bring a signal that cancels it. */`, `${j.ask}: TextModel`)
   })
   code.blank()
@@ -163,7 +165,7 @@ export function modelFile(m: Model, header: string): string {
     code.push(`const capped = createCappedClient(inner, meter, { getCapUsd: () => ${member('config', model.cap_setting)} })`)
     code.block('return {', () => {
       code.push('meter,')
-      if (m.d.chat_app) code.push('llm: capped,')
+      if (llmExposed) code.push('llm: capped,')
       for (const j of asks) {
         const options = [
           ...(j.def.temperature !== undefined ? [`temperature: ${j.constant}.temperature`] : []),
@@ -400,7 +402,7 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
       code.blank()
     }
     if (d.chat_app) {
-      code.push(`const chat = createChat({ config, fs, settings: platform.settings, ${m.hasFeatures ? 'features, ' : ''}model: () => getModel(platform.client), hooks: createChatHooks({ config, fs, settings: platform.settings }) })`)
+      code.push(`const chat = createChat(buildOptions(config, chatPlatform(platform, { model: () => getModel(platform.client), hooks: createChatHooks({ config, fs, settings: platform.settings })${m.hasFeatures ? ', features' : ''} })))`)
     }
     code.blank()
     code.block('const session = createAppSession({', () => {
@@ -444,6 +446,8 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     rt('TextModel', true),
     { module: './identity.js', name: 'IDENTITY' },
     { module: './chat.js', name: 'createChat' },
+    { module: './chat-assembly.js', name: 'buildOptions' },
+    { module: './chat-assembly.js', name: 'chatPlatform' },
     { module: './chat.js', name: 'Chat', type: true },
     { module: './chat-hooks.js', name: 'createChatHooks' },
     { module: './model.js', name: 'createModel' },
@@ -463,7 +467,11 @@ export function appFile(m: Model, actions: ActionCode[], header: string): string
     ...[...m.judgements.values()].map((j): ImportCandidate => ({ module: `./judgements/${j.file}.js`, name: j.recordType, type: true })),
     ...actions.map((a): ImportCandidate => ({ module: `./actions/${a.name}.js`, name: a.fn })),
   ]
-  return finish(header, code.toString(), imports)
+  // A design with nothing that reads or writes files (a turn of judges alone) would leave `fs` unused, which the project's compiler refuses.
+  let text = code.toString()
+  const fsLine = '  const { fs } = platform\n'
+  if (text.includes(fsLine) && !/\bfs\b/.test(text.replace(fsLine, '').replace("'fs'", ''))) text = text.replace(fsLine, '')
+  return finish(header, text, imports)
 }
 
 export const pascalName = pascal

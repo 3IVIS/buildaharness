@@ -1,4 +1,4 @@
-import { createMemorySettingsStore, type ILLMClient } from '@buildaharness/runtime'
+import { createMemorySettingsStore, omitUndefined, type ILLMClient } from '@buildaharness/runtime'
 import { InMemoryEmailCache, syncForWindow, type EmailProvider, type ReviewWindow, type WorkbenchEvent } from '@buildaharness/aielia'
 import { assembleMailbox } from './mailbox-assemble'
 import type { SampleMailbox } from './sample-mode'
@@ -26,7 +26,8 @@ export interface RemoteMailboxOptions {
  */
 export async function createRemoteMailbox(o: RemoteMailboxOptions): Promise<SampleMailbox> {
   const cache = new InMemoryEmailCache()
-  await syncForWindow(o.provider, cache, createMemorySettingsStore(), o.windowDays ?? 30, { ...(o.now ? { now: o.now } : {}) })
+  await syncForWindow(o.provider, cache, createMemorySettingsStore(), o.windowDays ?? 30, omitUndefined({ now: o.now }))
   const llm = o.provider.account.aieliaMayRead ? o.llm : undefined
-  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], { ...(llm ? { llm } : {}), ...(o.factsCheck ? { factsCheck: o.factsCheck } : {}), windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, ...(o.canMove ? { canMove: o.canMove } : {}), ...(o.now ? { now: o.now } : {}), ...(o.onEvent ? { onEvent: o.onEvent } : {}) })
+  // Options that are not set are left out (`omitUndefined`), so the mailbox's own defaults apply.
+  return assembleMailbox([{ provider: o.provider, cache, suffix: '' }], omitUndefined({ llm, factsCheck: o.factsCheck, windowDays: o.windowDays ?? 30, label: o.label, serverSearch: true, canMove: o.canMove, now: o.now, onEvent: o.onEvent }))
 }

@@ -5400,6 +5400,133 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.claim_verify_flow",
+      "description": "The order of work when claims are verified, over the app's own steps as ports: a repository is searched first and a claim it does not settle goes on to the web (unless only the repository was asked for, no web is available or a stop was signalled); otherwise claim by claim with a stop honoured between claims and progress reported. A claim with a stored passage is checked against it; one without is searched for, the first pages are read and kept as proposed sources, one check says whether they back it, and if none does they are dropped and the lookup recorded.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "runVerification",
+          "verifyClaimOnWeb"
+        ],
+        "types": [
+          "VerifyFlowEntry",
+          "VerifyFlowReport",
+          "VerifyRunPorts",
+          "VerifyRunOptions",
+          "LookupOutcome",
+          "VerifyCheckResult",
+          "VerifyOnePorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "runVerification",
+          "description": "The entries, how many claims are left over and whether the run was stopped.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "leftOver": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ids",
+              "leftOver"
+            ]
+          },
+          "code": [
+            {
+              "name": "options",
+              "description": "repoOnly, shouldStop, onProgress and onEntry.",
+              "required": true,
+              "type": "VerifyRunOptions"
+            },
+            {
+              "name": "ports",
+              "description": "The repository search and the one-claim step.",
+              "required": true,
+              "type": "VerifyRunPorts"
+            }
+          ],
+          "output": {},
+          "returns": "VerifyFlowReport"
+        },
+        {
+          "export": "verifyClaimOnWeb",
+          "description": "One claim's entry: the verdict, the pages kept, or why it could not be checked.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "claimId": {
+                "type": "string"
+              },
+              "pages": {
+                "type": "number"
+              },
+              "repoOnly": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "claimId",
+              "pages",
+              "repoOnly"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The claim, the search, the reads and the check.",
+              "required": true,
+              "type": "VerifyOnePorts"
+            },
+            {
+              "name": "messages",
+              "description": "The app's two wordings.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A claim that cannot be checked is an entry with an outcome and a reason; the run itself does not throw for it.",
+        "statuses": [
+          "reason"
+        ],
+        "throws": []
+      },
+      "limits": "How a claim is checked (a model call), where sources are kept and the repository search are the app's ports.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Claim verification flow"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "runner",
@@ -8123,6 +8250,125 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.connection_sharing",
+      "description": "Two screens of one app served from the same origin (a chat and a writer) keep their model connections apart. This copies a connection from one to the other once, so a person who set up one is not asked again: the chat page's settings (provider, key or model proxy with its token, page-reading proxy, search key, repository token) into the other screen's own connection, and back. A page that already has its own connection is never touched; a copy is made once (a marker records it, also when the other screen was cleared on purpose). The storage is a key-value port that may throw; nothing here throws into the caller.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createConnectionSharing"
+        ],
+        "types": [
+          "ConnectionSharing",
+          "ConnectionSharingOptions",
+          "KeyValuePort"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createConnectionSharing",
+          "description": "Sharing over a key-value port, the keys of the chat side, the other side and the marker, and the providers a direct connection may have.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "chatKey": {
+                "type": "string"
+              },
+              "otherKey": {
+                "type": "string"
+              },
+              "seededKey": {
+                "type": "string"
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "chatKey",
+              "otherKey",
+              "seededKey",
+              "providers"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The key-value port: getItem and setItem (the browser's localStorage fits).",
+              "required": true,
+              "type": "KeyValuePort"
+            }
+          ],
+          "returns": "ConnectionSharing"
+        },
+        {
+          "export": "createConnectionSharing",
+          "method": "connectionFromChat",
+          "description": "The connection in a chat page's saved settings, in the other screen's shape; none without a usable key (a proxy needs its address).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "chat": {}
+            }
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "createConnectionSharing",
+          "method": "connectionFromChatOnce",
+          "description": "The other screen's first start: a copy of the chat page's connection, once.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "createConnectionSharing",
+          "method": "seedChatFromOther",
+          "description": "The chat page's first start: a copy of the other screen's connection, only when the chat page has none of its own.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A store that throws reads as nothing found and writes nothing; no error reaches the caller.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The keys, the providers and the shape of the chat side are the app's. The part copies a connection; where it is entered and cleared is the screens'.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Connection sharing"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "store",
@@ -9394,6 +9640,103 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Documents of a folder"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.env_flags",
+      "description": "Reads an on/off setting from an environment variable the way every AUDIT_* switch does: on unless switched off (0, false, off, no, disabled), or off unless switched on (1, true, on, yes, enabled). A typo keeps the default.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "flagDefaultOn",
+          "flagDefaultOff",
+          "flagEnv"
+        ],
+        "types": [
+          "FlagEnv"
+        ]
+      },
+      "operations": [
+        {
+          "export": "flagDefaultOn",
+          "description": "A switch that is on unless switched off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [
+            {
+              "name": "env",
+              "description": "The environment to read; the process's own when left out.",
+              "required": true,
+              "type": "FlagEnv"
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "flagDefaultOff",
+          "description": "A switch that is off unless switched on.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "code": [
+            {
+              "name": "env",
+              "description": "The environment to read; the process's own when left out.",
+              "required": true,
+              "type": "FlagEnv"
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Reads one variable. Settings that a person can change, with sources and cautions, are the features part.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Environment flags"
       }
     },
     {
@@ -20754,6 +21097,92 @@
       "version": 1,
       "ports": [
         {
+          "name": "runOrganise",
+          "type": "RunOrganise",
+          "description": "Runs one organising tool behind the host's tool policy.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model behind the workbench"
+        ],
+        "storage": [
+          "mail moves, only after a person's approval"
+        ]
+      },
+      "approval": "built_in",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_app",
+      "description": "Email behind the shared app-to-screen interface: one list of action names and inputs (catch up, senders, filing, spam, rules, to-do, ask, draft, reply, locate, search, move filed mail, undo moves, organise, undo change) for screens, the command line and the offline sample. Moving and organising are approval kinds: an action only puts them up, and only the surface's resolve, called for a person, runs them; no action and no model tool holds resolve. Prompts and model answers are never events here. Without a workbench (no model) only search is there.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "createMailboxEmailAppWith",
+          "workbenchActions",
+          "organiseActionsWith",
+          "EMAIL_ACTION_INPUTS",
+          "JUNK_MOVE_KIND",
+          "ORGANISE_KIND",
+          "junkMoveKind",
+          "organiseKind"
+        ],
+        "types": [
+          "MailboxEmailActionsOf",
+          "MailboxEmailAppOf",
+          "OrganiseOutcome",
+          "EmailActionName"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createMailboxEmailAppWith",
+          "description": "The app of one open mailbox.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "o",
+              "description": "The provider and, with a model, the workbench.",
+              "required": true
+            },
+            {
+              "name": "runOrganise",
+              "description": "The organising call with its tool policy.",
+              "required": true,
+              "type": "RunOrganise"
+            }
+          ],
+          "returns": "MailboxEmailAppOf"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An action that is not in the list says so; a decision that is not approved changes nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The kinds that move mail are staged; a surface that never calls resolve never moves anything.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
           "name": "provider",
           "type": "EmailProvider",
           "description": "The mail backend, written by the host.",
@@ -21470,6 +21899,7 @@
           "parseJunkAnswer",
           "newestInboundSender",
           "InMemoryJunkStore",
+          "proposeJunkMoves",
           "JUNK_SYSTEM_PROMPT",
           "buildSenderProfiles",
           "classifySenders",
@@ -21764,6 +22194,92 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "OfflineSessionPorts",
+          "description": "The reply drafter, the read-only tool runner, the organising call and the send coordinator.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": [
+          "in memory only"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_offline_session",
+      "description": "The /email commands over the fake provider and an invented sample mailbox, with no network and no model, so the whole read, triage, to-do and draft path runs through the same shared code a connected account uses and can be driven by piped input. Models are injectable; the defaults are fixed stand-ins that answer from the generator's own labels. Sending is never done without an explicit approve of the fingerprint shown. The reply drafter, the read-only tool runner, the organising call and the send coordinator are ports.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail/testkit",
+        "exports": [
+          "createOfflineMailSession",
+          "OfflineMailSession",
+          "sampleTriageModel",
+          "sampleDraftModel",
+          "sampleJunkModel"
+        ],
+        "types": [
+          "OfflineSessionPorts",
+          "OfflineEmailSessionOptions",
+          "OfflineCatchUp",
+          "OfflineReview",
+          "OfflineSpam",
+          "OfflineReply"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createOfflineMailSession",
+          "description": "A session over the sample mailbox; then review(), catchUp(), spam(), todo(), reply() and approve().",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The drafter, the read-only tool runner, the organising call and the send coordinator.",
+              "required": true,
+              "type": "OfflineSessionPorts"
+            },
+            {
+              "name": "opts",
+              "description": "The sample mailbox, the model stand-ins and the clock.",
+              "required": true,
+              "type": "OfflineEmailSessionOptions"
+            }
+          ],
+          "returns": "OfflineMailSession"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A staged message that changed after it was shown needs approving again; an unknown staged id throws an EmailSendError.",
+        "statuses": [],
+        "throws": [
+          "EmailSendError"
+        ]
+      },
+      "limits": "For tests and offline demonstrations only; it reads no real mail.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail testkit"
       }
     },
     {
@@ -22455,6 +22971,157 @@
         "throws": []
       },
       "limits": "Only the owner's decisions change a rule's state. The store is in memory; the host keeps it where it wants.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "runOrganise",
+          "type": "RunOrganise",
+          "description": "Runs one organising tool; the app binds its tool policy here.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the mail provider given"
+        ],
+        "storage": [
+          "mail moves, labels and read marks through the logged change path"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_rules_apply",
+      "description": "Filing rules meeting mail. New mail meets the active rules through the organising path, so the policy gate, the per-turn ceiling and the action log all apply: one message is filed at once and logged (and recorded as filed by the rule, for the correction path), several become a preview a person confirms. A rule on mail already in the mailbox is only ever a preview. After filing, every message a rule filed is checked against the rule gate again; mail that no longer passes is a leak: the filing is undone when it still can be, the leak recorded and the rule paused. The organising call (and so the tool policy in front of it) is a port.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "applyRulesToNewMailWith",
+          "previewRuleOnExistingWith",
+          "rescanFiled"
+        ],
+        "types": [
+          "ApplyNewMailResult",
+          "RunOrganise"
+        ]
+      },
+      "operations": [
+        {
+          "export": "applyRulesToNewMailWith",
+          "description": "Match new messages to active rules and file or stage them.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "messages",
+              "description": "The new messages.",
+              "required": true,
+              "type": "Message"
+            },
+            {
+              "name": "d",
+              "description": "The rule store, the gate, the model function and the organising deps.",
+              "required": true,
+              "type": "RuleMatchDeps"
+            },
+            {
+              "name": "runOrganise",
+              "description": "The organising call with its tool policy.",
+              "required": true,
+              "type": "RunOrganise"
+            }
+          ],
+          "returns": "ApplyNewMailResult"
+        },
+        {
+          "export": "previewRuleOnExistingWith",
+          "description": "The preview of an active rule over mail already in the mailbox, or nothing when nothing would change.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "ruleId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ruleId"
+            ]
+          },
+          "code": [
+            {
+              "name": "existing",
+              "description": "The messages to look at.",
+              "required": true,
+              "type": "Message"
+            },
+            {
+              "name": "d",
+              "description": "The rule store, the gate, the model function and the organising deps.",
+              "required": true,
+              "type": "RuleMatchDeps"
+            }
+          ],
+          "returns": "PendingChange"
+        },
+        {
+          "export": "rescanFiled",
+          "description": "Check what rules filed against the gate again; undo and pause on a leak.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The rule store.",
+              "required": true,
+              "type": "RuleStore"
+            },
+            {
+              "name": "gate",
+              "description": "The rule gate.",
+              "required": true,
+              "type": "RuleGate"
+            },
+            {
+              "name": "ctx",
+              "description": "The action context.",
+              "required": true,
+              "type": "ActionContext"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A rule whose action cannot be turned into a change is skipped; a message that no longer passes the gate is undone when it can be and reported otherwise.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Only active rules act. A single message is applied at once; anything larger waits for a person.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -23317,6 +23984,103 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_todo_view",
+      "description": "The to-do list as views: the smart folders (To do, Needs reply, Waiting on others) with their counts and threads, the four groups for a chosen folder, the reason strip text for an open thread, and the correction a drag to another group records (dropping on the same group records nothing). Pure functions over the scored to-do items.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "smartFolders",
+          "folderGroups",
+          "reasonFor",
+          "dropCorrection"
+        ],
+        "types": [
+          "SmartFolderId",
+          "SmartFolder"
+        ]
+      },
+      "operations": [
+        {
+          "export": "smartFolders",
+          "description": "The three smart folders with counts and thread ids.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The scored to-do items.",
+              "required": true,
+              "type": "ScoredTodo"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        },
+        {
+          "export": "reasonFor",
+          "description": "The reason an open thread is on the list, and its group.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "threadId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "threadId"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The scored to-do items.",
+              "required": true,
+              "type": "ScoredTodo"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Nothing to fail: an unknown thread has no reason.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Open items only.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "opts",
@@ -23427,6 +24191,97 @@
         "throws": []
       },
       "limits": "The one-sentence reasons and the thread subjects are written from mail: wrap them before another model reads them. Records are in the store the host gives; the part keeps none.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Mail contract"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "o",
+          "type": "WorkbenchOptions",
+          "description": "The provider, an already-synced cache, the model function (text in, text out), and the two ports: the read-only tool runner and the reply drafter.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [
+          "the model behind the model function",
+          "the mail provider given"
+        ],
+        "storage": [
+          "mail moves, only through a confirmed filing move, which is logged and can be undone"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.mail_workbench",
+      "description": "The mail capabilities as one object a screen can drive, read-only by construction: catch up on a window of mail, sort senders, judge spam, propose a folder for mail that needs nothing, propose filing rules through the rule gate, build the to-do list, answer a question with the read-only mail tools, and draft a reply. Spam, filing and rule results are proposals; the two moves it can make (a confirmed filing move and its undo) are called only by a person's approval and run through the logged change path, in batches under the ceiling, stopping at the first failure. Every model call and tool call is reported to a listener with its prompt and answer. Mail text reaches a model only through the shared wrapping. The read-only tool runner (which tools exist and the gate in front of them) and the reply drafter (the record a draft is kept in, and the facts check) are ports; the draft type is generic.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime/mail",
+        "exports": [
+          "createMailWorkbench",
+          "MailWorkbench",
+          "MAIL_ASK_SYSTEM_PROMPT"
+        ],
+        "types": [
+          "WorkbenchOptions",
+          "WorkbenchPorts",
+          "WorkbenchReadTools",
+          "WorkbenchToolDeps",
+          "WorkbenchDraftInput",
+          "WorkbenchOrganiseDeps",
+          "WorkbenchEvent",
+          "ModelFn",
+          "SpamRow",
+          "RuleProposal",
+          "CatchUpView",
+          "SenderRow",
+          "SenderGroup",
+          "SendersView",
+          "SpamView",
+          "AskResult",
+          "FilingMoveReport",
+          "FilingUndoReport"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createMailWorkbench",
+          "description": "Create the workbench over a provider, a synced cache, a model function and the two ports; then call refresh(), catchUp(), senders(), spam(), filing(), ruleProposals(), todo(), ask(), draft(), moveFiled() and undoMoves().",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "o",
+              "description": "The provider, the cache, the model function, the window, the clock, the event listener and the ports.",
+              "required": true,
+              "type": "WorkbenchOptions"
+            }
+          ],
+          "returns": "MailWorkbench"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A model call that fails is reported as an event and rethrown; a move stops at the first failure and reports what had moved; more than the ceiling is refused before anything moves.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Counts cover the mail synced to the cache. The two moves are only for a caller that holds a person's approval: it is not a model tool.",
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Mail contract"
@@ -24586,6 +25441,67 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Own connection"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.page_to_article",
+      "description": "The text of a fetched page or opened file made ready to edit: HTML turned into Markdown, line endings normalised, blank-line runs cut to one, trailing spaces dropped; the title is the first top-level heading, or the HTML title, or the first short line, or the address's host.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "pageToArticle"
+        ]
+      },
+      "operations": [
+        {
+          "export": "pageToArticle",
+          "description": "The title and the Markdown (ending in one newline, or empty when there is no text).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "address"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Pure: a page with no text gives an empty Markdown and the host as the title.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Cutting the text to a size and refusing an empty page are the caller's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Page to article"
       }
     },
     {
@@ -27553,6 +28469,337 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Record fields"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.record_list_ops",
+      "description": "Edits of a record's keyed lists, generic over the app's types: change one item by id; edit an item with one required and one optional text field (an empty required one is refused, an empty optional one is dropped); remove an item and every reference to it; confirm a claim; add and remove a support link with the claim's status following (none, attached); and drop the sources a run added with the links to them, resetting a claim left with no backing.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "updateById",
+          "editTextItem",
+          "removeItemAndRefs",
+          "confirmItem",
+          "hasSupportLink",
+          "withSupportLink",
+          "claimsAfterDetach",
+          "withoutFoundSources"
+        ],
+        "types": [
+          "ListRefusal",
+          "SupportLink",
+          "SupportStatuses"
+        ]
+      },
+      "operations": [
+        {
+          "export": "updateById",
+          "description": "The list with the item changed.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The list.",
+              "required": true
+            },
+            {
+              "name": "change",
+              "description": "Returns the new item.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "editTextItem",
+          "description": "The list with the item edited, or the reason it was refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The list.",
+              "required": true
+            },
+            {
+              "name": "patch",
+              "description": "The fields given.",
+              "required": true
+            },
+            {
+              "name": "rule",
+              "description": "The two fields and the two refusals.",
+              "required": true
+            }
+          ],
+          "output": {},
+          "returns": "ListRefusal"
+        },
+        {
+          "export": "removeItemAndRefs",
+          "description": "The list without the item and without references to it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "refsField": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "refsField"
+            ]
+          },
+          "code": [
+            {
+              "name": "items",
+              "description": "The list.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "confirmItem",
+          "description": "The claims with one confirmed, optionally of another kind.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "code": [
+            {
+              "name": "claims",
+              "description": "The claims.",
+              "required": true
+            },
+            {
+              "name": "kind",
+              "description": "The new kind.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "hasSupportLink",
+          "description": "Whether the claim already has that link to the source.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "linkKind": {
+                "type": "string"
+              },
+              "claimId": {
+                "type": "string"
+              },
+              "sourceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "linkKind",
+              "claimId",
+              "sourceId"
+            ]
+          },
+          "code": [
+            {
+              "name": "links",
+              "description": "The links.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "withSupportLink",
+          "description": "The claims and links with the link added.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "claimId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "claimId"
+            ]
+          },
+          "code": [
+            {
+              "name": "lists",
+              "description": "The claims and links.",
+              "required": true
+            },
+            {
+              "name": "link",
+              "description": "The link.",
+              "required": true,
+              "type": "SupportLink"
+            },
+            {
+              "name": "statuses",
+              "description": "The status names.",
+              "required": true,
+              "type": "SupportStatuses"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "claimsAfterDetach",
+          "description": "The claims with one reset to no source when nothing backs it any more.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "linkKind": {
+                "type": "string"
+              },
+              "claimId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "linkKind",
+              "claimId"
+            ]
+          },
+          "code": [
+            {
+              "name": "claims",
+              "description": "The claims.",
+              "required": true
+            },
+            {
+              "name": "linksNow",
+              "description": "The links left.",
+              "required": true
+            },
+            {
+              "name": "statuses",
+              "description": "The status names.",
+              "required": true,
+              "type": "SupportStatuses"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "withoutFoundSources",
+          "description": "The claims, sources and links without the sources a run added.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "claimId": {
+                "type": "string"
+              },
+              "sourceType": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "claimId",
+              "sourceType"
+            ]
+          },
+          "code": [
+            {
+              "name": "lists",
+              "description": "The three lists.",
+              "required": true
+            },
+            {
+              "name": "sourceIds",
+              "description": "The sources to drop.",
+              "required": true
+            },
+            {
+              "name": "remaining",
+              "description": "Counts what still backs the claim.",
+              "required": true
+            },
+            {
+              "name": "reset",
+              "description": "The fields a claim left unbacked is given.",
+              "required": true
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A missing item or an empty required text is a refusal with the caller's reason.",
+        "statuses": [
+          "reason"
+        ],
+        "throws": []
+      },
+      "limits": "Pure functions of the lists: reading and saving the record, the id of a new link and the wording are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Record list operations"
       }
     },
     {
@@ -30924,6 +32171,110 @@
     },
     {
       "version": 1,
+      "ports": [
+        {
+          "name": "memory",
+          "type": "MemoryAdapter",
+          "description": "Where all of it is kept.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "`transcript:<session>`, `transcript-msg:<session>:<n>`, `standing-constraints:<session>`, `notified-contradictions:<session>`, `spend:<session>`, `plan-mode:<session>`, `resume-attempts:<session>`, through the store"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.session_store",
+      "description": "The bookkeeping of a conversation besides its model calls, kept in the memory store under keys by session id (Aielia's layout): the transcript (every message also gets its search entry; a steering note the person sent mid-turn is held and written just before the next assistant message; a message the app names, such as an automatic retry nudge, is not stored; a refused request is written as a settled pair), a fold before a turn (the older messages are told to a flush first; a failing flush never blocks), the rules the person set for the rest of the session (record, lift by position, apply the classifier's judgement), notices already shown (once per session, kept across a restart; a content-free generic notice is held back once any was shown), the session spend against a ceiling (always recorded, serialised so two writers do not drop each other's cost, checked only when a ceiling is set), plan drafting as the exclusive mode of a session or thread, the last-exchange undo, and the leftovers of a run that died (the checkpoint, how many resumes failed, whether any session is still worth resuming). Ending a conversation is two halves around the app's own records.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "SessionStore",
+          "createSessionStore",
+          "planModeKey",
+          "standingConstraintsKey",
+          "notifiedNoticesKey",
+          "spendKey",
+          "indexMessage"
+        ],
+        "types": [
+          "PlanModeState",
+          "CheckpointLookup",
+          "SessionStoreOptions"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createSessionStore",
+          "description": "The store of one app's sessions, built over the memory store with the app's hooks; its methods append a message (appendMessage), read and fold the transcript (loadAndFoldTranscript), record and lift standing rules, show a notice once (firstUnseenNotice), record and check spend (recordSpend, checkSpendForTurn), enter and exit plan mode, undo the last exchange and report or clear a left-behind checkpoint (getCheckpointStatus, clearCheckpoint).",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "memory",
+              "description": "The store.",
+              "required": true
+            },
+            {
+              "name": "options",
+              "description": "The app's hooks: model, spend ceiling and its wording, which user messages are not stored, how an assistant message is stored, the fold, the error report, the checkpoint lookup.",
+              "required": false,
+              "type": "SessionStoreOptions"
+            }
+          ],
+          "returns": "SessionStore"
+        },
+        {
+          "export": "planModeKey",
+          "description": "The key of the plan-mode record of a session or a thread.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "threadId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An index write that fails goes to the app's hook and is swallowed; a flush that throws never blocks a fold; a store that fails to read or write throws as the store does.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The key layout is fixed (the app's stored data uses it). What a stored assistant message looks like, which messages are not stored, how a transcript is folded, the wording of a reached ceiling, and the app's own per-session records (facts, plans, goal tree, staged files, undo log) are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Session store"
+      }
+    },
+    {
+      "version": 1,
       "ports": [],
       "modelCalls": "0",
       "effects": {
@@ -31476,6 +32827,147 @@
       "limits": "It asks no one and checks no path. Not a sandbox.",
       "docs": {
         "file": "packages/app-node/README.md"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "options",
+          "type": "FetchSourceOptions",
+          "description": "The page reader (fetchWeb) and the rest of the options.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.source_intake",
+      "description": "Bringing a source's text in: deciding whether a source can be read, reading its address, making the text readable and cutting it, and saying why when it cannot; then applying the text: the first text becomes the passage, the same text keeps it current, a different text is held aside (the stored passage and every check stay) while the caller judges what it touches, and the writer can accept the held text.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "fetchSourceText",
+          "receiveSourceText",
+          "acceptHeldText"
+        ],
+        "types": [
+          "HeldSource",
+          "FetchSourceOptions",
+          "FetchedSource",
+          "ReceiveSourcePorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "fetchSourceText",
+          "description": "The text read, or the reason it could not be (not readable, no reader, unreachable).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "maxChars": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "maxChars"
+            ]
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The source with its address.",
+              "required": true
+            },
+            {
+              "name": "options",
+              "description": "The page reader, what is readable, the address mapping, the text conversion and the wording.",
+              "required": true,
+              "type": "FetchSourceOptions"
+            }
+          ],
+          "output": {},
+          "returns": "FetchedSource"
+        },
+        {
+          "export": "receiveSourceText",
+          "description": "read, unchanged or changed (with the impacts the judgement returned).",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The source.",
+              "required": true,
+              "type": "HeldSource"
+            },
+            {
+              "name": "ports",
+              "description": "now, save and assess.",
+              "required": true,
+              "type": "ReceiveSourcePorts"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "acceptHeldText",
+          "description": "The source with the held text as its passage, or a refusal when none is waiting.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "now"
+            ]
+          },
+          "code": [
+            {
+              "name": "source",
+              "description": "The source.",
+              "required": false,
+              "type": "HeldSource"
+            }
+          ],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A source that cannot be read is reported with a reason and a status; nothing throws.",
+        "statuses": [
+          "reason"
+        ],
+        "throws": []
+      },
+      "limits": "Which sources are readable, the wording, and the judgement of what a changed text touches (a model call) are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Source intake"
       }
     },
     {
@@ -35051,6 +36543,157 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_registry",
+      "description": "A table of tool handlers by name: find the handler, run it, and report an unknown name as `Unknown tool: <name>`. One handler may serve several names and is told which was called.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "createToolRegistry"
+        ],
+        "types": [
+          "ToolHandler",
+          "ToolHandlerRegistry"
+        ]
+      },
+      "operations": [
+        {
+          "export": "createToolRegistry",
+          "description": "A registry over pairs of tool names and a handler.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "entries",
+              "description": "Pairs of [names, handler(input, ctx, name)].",
+              "required": true
+            }
+          ],
+          "returns": "ToolHandlerRegistry"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An unregistered name throws `Unknown tool: <name>`. A handler's own error passes through unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "It only finds the handler. What a tool does, its configuration check and its error texts are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool registry"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
+          "type": "StageCallsPorts",
+          "description": "What the app stages and how a staged call reads: its tools and its pending-action words.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "whatever the app's staging tools record as a pending action"
+        ]
+      },
+      "approval": "caller",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.tool_staging",
+      "description": "Finds the calls of a model reply that must be staged for approval instead of run: a table of staging tools in lookup order (the first one proposed wins and the rest of the reply is not run), refusals before staging, rejections the model can correct, and adoption of a call a backend already staged.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "stageProposedCalls"
+        ],
+        "types": [
+          "StagedProposal",
+          "StagingTool",
+          "StageCallsPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "stageProposedCalls",
+          "description": "Stage the first staging call in the reply. Gives paused, rejected or nothing.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [
+            {
+              "name": "response",
+              "description": "The model reply: its text and tool calls.",
+              "required": true
+            },
+            {
+              "name": "ports",
+              "description": "Staging tools in order (configured, preflight, execute, describe), the paused-result builder, the step reporter and the adoption of backend-staged calls.",
+              "required": true,
+              "type": "StageCallsPorts"
+            }
+          ],
+          "output": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "paused",
+                  "rejected"
+                ]
+              }
+            }
+          },
+          "returns": "StageOutcome"
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A tool that is proposed but not configured, and a failing `describe`, throw. A refusal or a throw from `execute` is a rejection the model sees.",
+        "statuses": [
+          "paused",
+          "rejected"
+        ],
+        "throws": []
+      },
+      "limits": "What a staging tool is, how it stages and how its reason is worded are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Tool staging"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "memory",
@@ -36504,6 +38147,200 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Turn stages"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.ui_prefs",
+      "description": "Small helpers every screen of an app needs: a remembered on/off preference, an id remembered for the device (made and kept the first time), a fresh id, whether the person has ever chosen how to reach a model (nothing persisted, nothing pinned by a build value), and whole seconds as m:ss. The store is a key-value port that may throw; none of these throw.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "readFlagPref",
+          "writeFlagPref",
+          "rememberedId",
+          "newId",
+          "isFirstRun",
+          "formatElapsed"
+        ]
+      },
+      "operations": [
+        {
+          "export": "readFlagPref",
+          "description": "A remembered preference: on only when stored as 1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The key-value port.",
+              "required": true,
+              "type": "KeyValuePort"
+            }
+          ],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "writeFlagPref",
+          "description": "Remember a preference as 1 or 0.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "value": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The key-value port.",
+              "required": true,
+              "type": "KeyValuePort"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "rememberedId",
+          "description": "The id kept under a key, made and kept the first time.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
+          "code": [
+            {
+              "name": "store",
+              "description": "The key-value port.",
+              "required": true,
+              "type": "KeyValuePort"
+            },
+            {
+              "name": "make",
+              "description": "Makes an id; default a UUID.",
+              "required": false
+            }
+          ],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "newId",
+          "description": "A fresh id.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "isFirstRun",
+          "description": "True when none of the chosen keys is persisted and none of the pinned keys is pinned.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "persisted": {},
+              "pinned": {},
+              "chosenKeys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "pinnedKeys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "persisted",
+              "pinned",
+              "chosenKeys",
+              "pinnedKeys"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "formatElapsed",
+          "description": "Whole seconds as m:ss.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "seconds": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "seconds"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "A store that throws reads as off or as no saved value, and writes nothing.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "Which keys a screen uses, and what counts as chosen, are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "UI preferences"
       }
     },
     {

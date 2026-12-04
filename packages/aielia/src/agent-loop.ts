@@ -15,7 +15,7 @@ import type {
   ReminderStore,
 } from '@buildaharness/runtime'
 import {
-  wrapUntrusted, withInjectionWarning,
+  wrapUntrusted, withInjectionWarning, createToolRegistry, stageProposedCalls,
   stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
   EMPTY_REPLY_NUDGE, type ToolLoopStepPorts, type StageOutcome,
   batchItemPrompt, deadEndStopRule, resolutionFromSubLoop, batchProbeCount, projectBatch, batchConfirmationReason,
@@ -1020,128 +1020,60 @@ export class AgentLoop {
     sessionId: string,
     reportStep: (tool: string, input: Record<string, unknown>) => void,
   ): Promise<StageOutcome<Extract<ToolLoopResult, { kind: 'needs_approval' }>> | undefined> {
-    const alreadyStagedCall = response.toolCalls.find(call => call.name === '__staged_action')
-    if (alreadyStagedCall) {
-      const { id, kind, ...payload } = alreadyStagedCall.input as { id: string; kind: 'write' | 'shell' | 'email' } & Record<string, unknown>
-      if (kind === 'write') {
-        const { path, content } = payload as { path: string; content: string }
-        const previousContent = this.fileTools
-          ? await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, path)
-          : undefined
-        return {
-          kind: 'paused',
-          result: {
-            kind: 'needs_approval',
-            reason: `Proposes writing to "${path}":\n${formatWriteDiff(previousContent, content)}`,
-            pendingActionId: id,
-            pendingActionKind: 'write',
-          },
+    type Paused = Extract<ToolLoopResult, { kind: 'needs_approval' }>
+    const fileTools = this.fileTools
+    return stageProposedCalls<Paused>(response, {
+      adoptedCallName: '__staged_action',
+      adoptStaged: async (call) => {
+        const { id, kind, ...payload } = call.input as { id: string; kind: 'write' | 'shell' | 'email' } & Record<string, unknown>
+        if (kind === 'write') {
+          const { path, content } = payload as { path: string; content: string }
+          const previousContent = fileTools ? await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, path) : undefined
+          return { kind: 'needs_approval', reason: `Proposes writing to "${path}":\n${formatWriteDiff(previousContent, content)}`, pendingActionId: id, pendingActionKind: 'write' }
         }
-      }
-      if (kind === 'email') {
-        const { to, subject, body, cc, bcc } = payload as { to: string; subject: string; body: string; cc?: string; bcc?: string }
-        return {
-          kind: 'paused',
-          result: {
-            kind: 'needs_approval',
-            reason: formatEmailApprovalReason({ to, subject, body, cc, bcc }),
-            pendingActionId: id,
-            pendingActionKind: 'email',
-          },
+        if (kind === 'email') {
+          const { to, subject, body, cc, bcc } = payload as { to: string; subject: string; body: string; cc?: string; bcc?: string }
+          return { kind: 'needs_approval', reason: formatEmailApprovalReason({ to, subject, body, cc, bcc }), pendingActionId: id, pendingActionKind: 'email' }
         }
-      }
-      const { command, cwd } = payload as { command: string; cwd: string }
-      return {
-        kind: 'paused',
-        result: {
-          kind: 'needs_approval',
-          reason: shellApprovalReason(command, cwd),
-          pendingActionId: id,
-          pendingActionKind: 'shell',
+        const { command, cwd } = payload as { command: string; cwd: string }
+        return { kind: 'needs_approval', reason: shellApprovalReason(command, cwd), pendingActionId: id, pendingActionKind: 'shell' }
+      },
+      reportStep,
+      paused: (p, resume) => ({ kind: 'needs_approval', reason: p.reason, pendingActionId: p.id, pendingActionKind: p.kind as Paused['pendingActionKind'], resume }),
+      // Stop at the first of these in the reply — don't execute any other tool calls from the same response — and stage the call
+      // rather than ever touching real disk, running a command or delivering mail. Every run_shell_command call is gated, full stop:
+      // no "safe subset" skips staging, including an identical repeat of an already-resolved (command, cwd) pair.
+      tools: [
+        {
+          name: 'write_file', configured: !!fileTools, missingConfig: 'fileTools',
+          preflight: (input) => this.unreadExistingFile(sessionId, input, sources),
+          execute: (input) => executeFileTool(fileTools as FileToolsContext, 'write_file', input),
+          describe: async (staged) => {
+            const result = staged as Awaited<ReturnType<typeof executeFileTool>>
+            if (result.kind !== 'staged_write') throw new Error('write_file executor returned an unexpected result kind')
+            const previousContent = await readCurrentFileContent((fileTools as FileToolsContext).backend, (fileTools as FileToolsContext).workspaceRoot, result.path)
+            return { id: result.id, kind: 'write', reason: `Proposes writing to "${result.path}":\n${formatWriteDiff(previousContent, result.content)}` }
+          },
         },
-      }
-    }
-
-    const writeCall = response.toolCalls.find(call => call.name === 'write_file')
-    if (writeCall) {
-      if (!this.fileTools) throw new Error('write_file tool call received but fileTools is not configured')
-      reportStep('write_file', writeCall.input)
-      // Stop immediately — don't execute any other tool calls from this same
-      // response — and stage the write rather than ever touching real disk.
-      const unread = await this.unreadExistingFile(sessionId, writeCall.input, sources)
-      if (unread) return { kind: 'rejected', call: writeCall, error: new Error(unread) }
-      let result: Awaited<ReturnType<typeof executeFileTool>>
-      try {
-        result = await executeFileTool(this.fileTools, 'write_file', writeCall.input)
-      } catch (err) {
-        return { kind: 'rejected', call: writeCall, error: err }
-      }
-      if (result.kind !== 'staged_write') {
-        throw new Error('write_file executor returned an unexpected result kind')
-      }
-      const previousContent = await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, result.path)
-      return {
-        kind: 'paused',
-        result: {
-          kind: 'needs_approval',
-          reason: `Proposes writing to "${result.path}":\n${formatWriteDiff(previousContent, result.content)}`,
-          pendingActionId: result.id,
-          pendingActionKind: 'write',
-          resume: { toolCall: writeCall, assistantContent: response.content },
+        {
+          name: 'run_shell_command', configured: !!this.shellTools, missingConfig: 'shellTools',
+          execute: (input) => executeShellTool(this.shellTools as ShellToolsContext, 'run_shell_command', input),
+          describe: async (staged) => {
+            const result = staged as Awaited<ReturnType<typeof executeShellTool>>
+            return { id: result.id, kind: 'shell', reason: shellApprovalReason(result.command, result.cwd) }
+          },
         },
-      }
-    }
-
-    const shellCall = response.toolCalls.find(call => call.name === 'run_shell_command')
-    if (shellCall) {
-      if (!this.shellTools) throw new Error('run_shell_command tool call received but shellTools is not configured')
-      reportStep('run_shell_command', shellCall.input)
-      // Every run_shell_command call is gated, full stop — there is no "safe subset" that
-      // skips staging, including an identical repeat of an already-resolved (command, cwd) pair
-      // (its result may no longer reflect current state).
-      let result: Awaited<ReturnType<typeof executeShellTool>>
-      try {
-        result = await executeShellTool(this.shellTools, 'run_shell_command', shellCall.input)
-      } catch (err) {
-        return { kind: 'rejected', call: shellCall, error: err }
-      }
-      return {
-        kind: 'paused',
-        result: {
-          kind: 'needs_approval',
-          reason: shellApprovalReason(result.command, result.cwd),
-          pendingActionId: result.id,
-          pendingActionKind: 'shell',
-          resume: { toolCall: shellCall, assistantContent: response.content },
+        {
+          // executeActionTool throws InvalidEmailArgsError on a malformed recipient: handed back to the model as a tool error, not thrown out of the turn.
+          name: 'send_email', configured: !!this.actionTools, missingConfig: 'actionTools',
+          execute: (input) => executeActionTool(this.actionTools as ActionToolsContext, 'send_email', input),
+          describe: async (staged) => {
+            const result = staged as Awaited<ReturnType<typeof executeActionTool>>
+            return { id: result.id, kind: 'email', reason: formatEmailApprovalReason(result) }
+          },
         },
-      }
-    }
-
-    const emailCall = response.toolCalls.find(call => call.name === 'send_email')
-    if (emailCall) {
-      if (!this.actionTools) throw new Error('send_email tool call received but actionTools is not configured')
-      reportStep('send_email', emailCall.input)
-      // Same as write_file/run_shell_command: stop immediately, stage the proposal, never deliver
-      // inline. executeActionTool throws InvalidEmailArgsError on a malformed recipient — that is
-      // handed back to the model as a tool error (stagingRejected), not thrown out of the turn.
-      let result: Awaited<ReturnType<typeof executeActionTool>>
-      try {
-        result = await executeActionTool(this.actionTools, 'send_email', emailCall.input)
-      } catch (err) {
-        return { kind: 'rejected', call: emailCall, error: err }
-      }
-      return {
-        kind: 'paused',
-        result: {
-          kind: 'needs_approval',
-          reason: formatEmailApprovalReason(result),
-          pendingActionId: result.id,
-          pendingActionKind: 'email',
-          resume: { toolCall: emailCall, assistantContent: response.content },
-        },
-      }
-    }
-    return undefined
+      ],
+    })
   }
 
   /**
@@ -1330,13 +1262,14 @@ export class AgentLoop {
   /** The opt-in layers' plan for the turn in flight (adaptive mode only), set by the assistant each turn; see resolveOptInPlan. */
   optInPlan?: EscalationPlan
 
-  private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
-    if (name === 'read_file' || name === 'list_directory') {
+  /** The read-only tools by name. Each handler reads the app's current tool contexts when it runs, so a late-set `fileTools` is seen. */
+  private readonly toolRegistry = createToolRegistry<{ userMessage: string; onUsage?: (usage: TokenUsage) => void }>([
+    [['read_file', 'list_directory'], async (input, _ctx, name) => {
       if (!this.fileTools) throw new Error(`Tool "${name}" called but fileTools is not configured`)
       const result = await executeFileTool(this.fileTools, name, input)
       return result.kind === 'text' ? result.text : ''
-    }
-    if (name === 'web_search' || name === 'fetch_url') {
+    }],
+    [['web_search', 'fetch_url'], async (input, ctx, name) => {
       if (!this.webTools) throw new Error(`Tool "${name}" called but webTools is not configured`)
       const result = await executeWebTool(this.webTools, name, input)
       const text = result.kind === 'text' ? result.text : ''
@@ -1344,18 +1277,19 @@ export class AgentLoop {
       // (injectionDetectionEnabled); no gate installed ⇒ always run, exactly as before.
       const injection = this.injectionDetectionGate && !this.injectionDetectionGate()
         ? { flagged: false, reason: '' }
-        : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), onUsage)
+        : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), ctx.onUsage)
       return wrapUntrusted(withInjectionWarning(text, injection))
-    }
-    if (name === 'create_reminder' || name === 'list_reminders') {
-      return executeReminderTool(this.reminderStore, name, input, userMessage)
-    }
-    if (name === 'recall_memory') {
+    }],
+    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input, ctx.userMessage)],
+    [['recall_memory'], (input) => {
       // Digest text is the assistant's own stored state; the tool wraps it as untrusted itself.
       if (!this.digestReader || !recallToolEnabled()) throw new Error('Tool "recall_memory" called but recall is not enabled')
       return executeRecallTool(this.digestReader, input)
-    }
-    throw new Error(`Unknown tool: ${name}`)
+    }],
+  ])
+
+  private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
+    return this.toolRegistry.execute(name, input, { userMessage, onUsage })
   }
 
   /**

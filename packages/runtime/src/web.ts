@@ -11,6 +11,7 @@ export type { DnsResolver } from './web-address'
 export { fetchTextSafely, MAX_FETCH_CHARS, MAX_REDIRECTS, UnsupportedContentTypeError, UpstreamServerError } from './web-fetch'
 export type { FetchTextSafelyOptions, FetchTextSafelyResult } from './web-fetch'
 export { htmlTitle, htmlToMarkdown, looksLikeHtml } from './web-html'
+export { UNTRUSTED_TAG, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted, defangUntrustedTags } from './parts/untrusted-wrap'
 export { createPinnedFetch } from './web-pinned'
 export type { PinnedFetchOptions, PinnedFetchPlatform } from './web-pinned'
 

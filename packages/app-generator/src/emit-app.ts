@@ -3,6 +3,8 @@
 //                      reject-fact (the facts waiting for a yes); the model is the capped client; the memory is gated by its feature;
 //   src/chat-hooks.ts  YOURS: the bodies of the tools (and the hooks of a held shell command, email, or a hand-written approval). Written once,
 //                      never overwritten, listed by --check like a custom action;
+//   src/chat-assembly.ts  `buildOptions` (the shared `defineAssembly`: the chat's deps from the configuration and what the surface supplies) and
+//                      `chatPlatform` (what the app hands the surface's side of it), so a window and a command line assemble the chat one way;
 //   src/actions/*.ts   the actions over createChat, so the command line, the app session and the cases all run the same code;
 //   test/chat.test.ts  and test/cases.test.ts (the design's cases, driving the chat).
 // Nothing here is written for a design without `chat_app`.
@@ -631,12 +633,95 @@ export function chatCasesTestFile(m: Model, header: string): string {
   ])
 }
 
+// -- src/chat-assembly.ts ----------------------------------------------------------------------------------------------------------
+
+/** The chat's deps built from the configuration and what only the surface supplies, over the shared `defineAssembly`. */
+export function chatAssemblyFile(m: Model, header: string): string {
+  const hasFeatures = m.hasFeatures
+  const out: string[] = [
+    '/**',
+    " * What only the surface supplies to the chat: where it keeps files and small values, the model (made on first use), the bodies of the tools",
+    hasFeatures ? " * and the design's features." : ' * and, for a design with no features, nothing to switch.',
+    ' */',
+    'export interface ChatPlatform {',
+    '  fs: FsBackend',
+    '  settings: SettingsStore',
+    '  model: () => Promise<Model>',
+    '  hooks: ChatHooks',
+    hasFeatures ? '  features: Features' : '  /** Nothing a surface can switch in this design. */\n  features: Record<never, boolean>',
+    '}',
+    '',
+    '/**',
+    " * The chat's deps from the configuration and the platform: the base every surface passes, with a key left out rather than passed as undefined.",
+    ' * The assembly itself is the shared `defineAssembly`; this is the design\'s table.',
+    ' */',
+    'export const buildOptions: (config: Config, platform: ChatPlatform) => ChatDeps = defineAssembly<Config, ChatPlatform, ChatDeps, never>({',
+    `  base: (config, platform) => ({ config, fs: platform.fs, settings: platform.settings, ${hasFeatures ? 'features: platform.features, ' : ''}model: platform.model, hooks: platform.hooks }),`,
+    '})',
+    '',
+    '/** The platform of the chat from what the app already has (its files and settings) and the parts only the app builds. */',
+    `export function chatPlatform(app: Pick<Platform, 'fs' | 'settings'>, parts: { model: ChatPlatform['model']; hooks: ChatHooks${hasFeatures ? '; features: Features' : ''} }): ChatPlatform {`,
+    `  return { fs: app.fs, settings: app.settings, model: parts.model, hooks: parts.hooks, features: ${hasFeatures ? 'parts.features' : '{}'} }`,
+    '}',
+  ]
+  return assemble(header, out.join('\n'), [
+    value(RT, 'defineAssembly'),
+    type(RT, 'Features'),
+    type(RT, 'FsBackend'),
+    type(RT, 'SettingsStore'),
+    type('./chat.js', 'ChatDeps'),
+    type('./chat.js', 'ChatHooks'),
+    type('./model.js', 'Model'),
+    type('./ports.js', 'Platform'),
+    type('./settings.js', 'Config'),
+  ])
+}
+
+export function chatAssemblyTestFile(m: Model, header: string): string {
+  const hasFeatures = m.hasFeatures
+  const code = [
+    "describe('the chat assembly', () => {",
+    "  it('the deps are the configuration and what the surface supplies, with no key left undefined', () => {",
+    '    const config = {} as Config',
+    '    const fs = {} as FsBackend',
+    '    const settings = createMemorySettingsStore()',
+    '    const model = async (): Promise<Model> => ({}) as Model',
+    '    const hooks = {} as ChatHooks',
+    ...(hasFeatures ? ['    const features = {} as Features'] : []),
+    `    const deps = buildOptions(config, chatPlatform({ fs, settings }, { model, hooks${hasFeatures ? ', features' : ''} }))`,
+    '    expect(deps.config).toBe(config)',
+    '    expect(deps.fs).toBe(fs)',
+    '    expect(deps.settings).toBe(settings)',
+    '    expect(deps.model).toBe(model)',
+    '    expect(deps.hooks).toBe(hooks)',
+    ...(hasFeatures ? ['    expect(deps.features).toBe(features)'] : []),
+    `    expect(Object.keys(deps).sort()).toEqual(${JSON.stringify(['config', ...(hasFeatures ? ['features'] : []), 'fs', 'hooks', 'model', 'settings']).replace(/"/g, "'").replace(/,/g, ', ')})`,
+    '  })',
+    '})',
+  ]
+  return assemble(header, code.join('\n'), [
+    value(RT, 'createMemorySettingsStore'),
+    type(RT, 'Features'),
+    type(RT, 'FsBackend'),
+    value('vitest', 'describe'),
+    value('vitest', 'expect'),
+    value('vitest', 'it'),
+    value('../src/chat-assembly.js', 'buildOptions'),
+    value('../src/chat-assembly.js', 'chatPlatform'),
+    type('../src/chat.js', 'ChatHooks'),
+    type('../src/model.js', 'Model'),
+    type('../src/settings.js', 'Config'),
+  ])
+}
+
 /** The files of a chat design's entry point; none for a design without. */
 export function chatFiles(m: Model, header: string, cases: boolean): AppFile[] {
   if (!m.d.chat_app) return []
   return [
     { path: 'src/chat.ts', content: chatFile(m, header) },
+    { path: 'src/chat-assembly.ts', content: chatAssemblyFile(m, header) },
     { path: 'src/chat-hooks.ts', content: chatHooksFile(m, header), yours: true },
+    { path: 'test/chat-assembly.test.ts', content: chatAssemblyTestFile(m, header) },
     { path: 'test/chat.test.ts', content: chatTestFile(m, header) },
     ...(cases ? [{ path: 'test/cases.test.ts', content: chatCasesTestFile(m, header) }] : []),
   ]

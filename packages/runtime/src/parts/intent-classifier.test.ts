@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage, ILLMClient, LLMStructuredResponse } from '../llm-client'
 import { TurnAbortedError } from '../stop'
-import { buildIntentPrompt, classifyIntent, failSafeRisk, hasDependencyCycle, readIndexList, readOneOf, readTrimmedStrings, sanitizeTaskDependencies, toTaskRiskLevel } from './intent-classifier'
+import { buildIntentPrompt, classifyIntent, failSafeRisk, hasDependencyCycle, readIndexList, readOneOf, readTrimmedStrings, sanitizeTaskDependencies, toTaskRiskLevel, failSafeJudgements, judgementSchema, readJudgements, type JudgementSpec } from './intent-classifier'
 
 const client = (answer: string | Error, seen: ChatMessage[][] = []): ILLMClient => ({
   async *callChat() { yield '' },
@@ -76,5 +76,49 @@ describe('task dependencies', () => {
     expect(hasDependencyCycle(cyclic)).toBe(true)
     expect(sanitizeTaskDependencies(cyclic)).toEqual([t('a'), t('b', ['a'])])
     expect(hasDependencyCycle([t('a'), t('b', ['a'])])).toBe(false)
+  })
+})
+
+describe('records judgements and lenient required fields', () => {
+  const specs: JudgementSpec[] = [
+    {
+      id: 'facts',
+      kind: 'records',
+      required: true,
+      lenient: true,
+      fields: [
+        { id: 'text', type: 'string', required: true, strict: true, nonempty: true },
+        { id: 'level', type: 'choice', choices: ['a', 'b'], required: true, strict: true },
+        { id: 'note', type: 'string' },
+      ],
+    },
+    { id: 'seen', kind: 'flag', required: true, lenient: true, fallback: true },
+    { id: 'done', kind: 'flag', required: true },
+  ]
+  const ctx = { hasActivePlan: false, riskLevel: 'LOW' }
+
+  it('puts the entry schema and the required lists in the answer schema', () => {
+    expect(judgementSchema(specs)).toEqual({
+      properties: {
+        facts: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, level: { type: 'string', enum: ['a', 'b'] }, note: { type: 'string' } }, required: ['text', 'level'] } },
+        seen: { type: 'boolean' },
+        done: { type: 'boolean' },
+      },
+      required: ['facts', 'seen', 'done'],
+    })
+  })
+
+  it('drops an unusable entry, keeps the rest, and checks a field that is not strict only when present', () => {
+    const entries = [{ text: 'x', level: 'a' }, { text: '', level: 'a' }, { text: 'y', level: 'z' }, { level: 'a' }, { text: 'z', level: 'b', note: 4 }, { text: 'w', level: 'b', note: 'n' }, 7]
+    expect(readJudgements({ facts: entries, done: true }, specs, ctx)).toEqual({ facts: [entries[0], entries[5]], seen: true, done: true })
+  })
+
+  it('a lenient field that is missing or malformed does not discard the answer, a strict one does', () => {
+    expect(readJudgements({ facts: 'no', seen: 'yes', done: true }, specs, ctx)).toEqual({ facts: [], seen: true, done: true })
+    expect(readJudgements({ facts: [], seen: false }, specs, ctx)).toBeNull()
+  })
+
+  it('the careful answer of a failed call has an empty list and the fallbacks', () => {
+    expect(failSafeJudgements(specs)).toEqual({ facts: [], seen: true, done: false })
   })
 })

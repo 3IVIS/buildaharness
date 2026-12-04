@@ -20,6 +20,13 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
   untrusted wrap and the app's injection check, the email line). All optional and additive: a design without them generates the same files as before;
   exports refuse them with their sections.
 
+- `judges` (`<name>: { system, marker, input, untrusted_input?, answer, verdict, fail_safe, skip?, max_tokens?, temperature?, used_by }`): fixed questions
+  put to a model over `parts.judge`, with the data form of `read` (the answer's fields, each checked for its kind; the whole answer or one field is the
+  verdict), the stated fail-safe verdict (`open` or `closed`, never defaulted), a `skip` for a blank text, and the `app:` turn stages that call each
+  (`used_by`). The validator refuses a marker not in the prompt, a fail-safe or skip verdict of the wrong shape, an untrusted or skipped input that is not
+  text, a stage that does not exist or is built in, and a design with no `model`. The generator writes `src/judges.ts` and `test/judges.test.ts`. Optional and
+  additive; exports refuse it.
+
 - `transcript` (`{ store, backfill? }`): the conversation kept per session with a searchable index of its messages (`transcript-msg:<session>:<n>`,
   the layout Aielia writes) and a `history` port for the turn's guard (`parts.transcript_index`); `memory.digest.session_edge` / `flush` (the digest
   at the end of a conversation, and the flush of what a fold is about to drop, through the write route with the gate forced on); `memory.reviewer.staging`

@@ -1,4 +1,4 @@
-import { detectInjectionEscalated, type ILLMClient, type InjectionDetection, type TokenUsage } from '@buildaharness/runtime'
+import { detectInjectionEscalated, flagDefaultOn, type ILLMClient, type InjectionDetection, type TokenUsage } from '@buildaharness/runtime'
 import { containsCJK } from '@buildaharness/harness'
 import { getInjectionPatterns } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
@@ -62,10 +62,7 @@ function effectiveLengthForLLMCheck(text: string): number {
  * `semanticContradictionEnabled()` (contradiction-checker.ts) and the harness's `supervisorEnabled()`.
  */
 export function llmInjectionDetectEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_LLM_INJECTION_DETECT ?? '').trim().toLowerCase()
-  if (raw === '') return true
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_LLM_INJECTION_DETECT', env)
 }
 
 /**

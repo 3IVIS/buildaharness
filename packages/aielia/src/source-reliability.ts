@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
-import { defineJudge } from '@buildaharness/runtime'
+import { defineJudge, flagDefaultOff } from '@buildaharness/runtime'
 
 export type SourceReliability = 'HIGH' | 'MEDIUM' | 'LOW'
 
@@ -69,9 +69,7 @@ const SYSTEM_PROMPT =
  * helps. Read at one site: `AgentLoop.createHarnessProposer`.
  */
 export function sourceReliabilityEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_SEMANTIC_SOURCE_RELIABILITY ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_SEMANTIC_SOURCE_RELIABILITY', env)
 }
 
 const WEIGHABLE_TOOLS = new Set(['read_file', 'fetch_url', 'web_search'])

@@ -42,6 +42,12 @@ describe('the chat entry point', () => {
     expect(text(files, 'src/model.ts')).toContain('createCappedClient')
     expect(text(files, 'src/chat-hooks.ts')).toContain('is not written yet')
     expect(text(files, 'src/chat.ts')).toContain('createChatApprovals(')
+    // the chat is assembled by the shared assembly: buildOptions over defineAssembly, and the platform adapter the app hands it
+    expect(paths).toContain('src/chat-assembly.ts')
+    expect(paths).toContain('test/chat-assembly.test.ts')
+    expect(text(files, 'src/chat-assembly.ts')).toContain('export const buildOptions: (config: Config, platform: ChatPlatform) => ChatDeps = defineAssembly<Config, ChatPlatform, ChatDeps, never>({')
+    expect(text(files, 'src/chat-assembly.ts')).toContain('export function chatPlatform(')
+    expect(text(files, 'src/app.ts')).toContain('const chat = createChat(buildOptions(config, chatPlatform(platform, {')
     // the commands table is connected to the command line
     expect(text(files, 'src/cli.ts')).toContain("helpLines('cli')")
     expect(text(files, 'src/cli.ts')).toContain('words.join')
@@ -62,6 +68,14 @@ describe('the chat entry point', () => {
     expect(loops).toContain('isDeclared: (name) => tools.some((t) => t.name === name)')
     expect(loops).toContain('offered.some((t) => t.name === c.name)')
     expect(text(files, 'test/loops.test.ts')).toContain('while its feature is off is refused, never run or held for approval')
+  })
+
+  it('a design without chat_app writes no chat assembly', async () => {
+    const d = await design()
+    delete d.chat_app
+    delete d.cases
+    delete d.commands
+    expect(generateProject(d).map((f) => f.path).filter((p) => p.includes('chat-assembly'))).toEqual([])
   })
 
   it('a design with an empty `actions` and no chat_app generates', async () => {
@@ -120,6 +134,7 @@ describe('the chat entry point', () => {
       expect(ran.code, ran.out).toBe(0)
       expect(ran.out).toContain('cases.test.ts  (13 tests)')
       expect(ran.out).toContain('chat.test.ts')
+      expect(ran.out).toContain('chat-assembly.test.ts  (1 test)')
       const home = join(dirname(dir), 'home')
       const run = (args: string[]) => node(dir, join(dir, 'dist/main.js'), args, { HOME: home, XDG_CONFIG_HOME: join(home, 'c'), XDG_DATA_HOME: join(home, 'd') })
       const help = await run(['help'])

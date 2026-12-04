@@ -27,7 +27,7 @@ import {
   buildFeedbackRow,
 } from '@buildaharness/harness'
 import { decideSupervisorDirective } from './supervisor-decider.js'
-import { runHarnessTurn, discardPausedHarnessRun, harnessOptionsBuilder, forwardLayerActivity, layerLine } from '@buildaharness/runtime'
+import { flagDefaultOn, flagDefaultOff, runHarnessTurn, discardPausedHarnessRun, harnessOptionsBuilder, forwardLayerActivity, layerLine } from '@buildaharness/runtime'
 import type { ILLMClient, MemoryAdapter, TokenUsage } from '@buildaharness/runtime'
 import { DEFAULT_ONE_LOOP_MODE, type OneLoopMode } from './one-loop-flag.js'
 import { tierForFact, isKnowledgeTier, factReliability, type UserFact } from './fact-extraction.js'
@@ -66,10 +66,7 @@ import type { LayerDecision, LayerPolicyMode } from '@buildaharness/harness'
  * (`layer-settings.ts`). Read at exactly one call site (below). Same shape as `semanticContradictionEnabled()`.
  */
 export function verificationEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_VERIFICATION ?? '').trim().toLowerCase()
-  if (raw === '') return true
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_VERIFICATION', env)
 }
 
 /**
@@ -79,9 +76,7 @@ export function verificationEnabled(env?: Record<string, string | undefined>): b
  * how a LATER run orders its recovery strategies, so it ships off until a benchmark shows it helps. Read at one site (below).
  */
 export function experienceLearningEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_EXPERIENCE_LEARNING ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_EXPERIENCE_LEARNING', env)
 }
 
 /**
@@ -91,9 +86,7 @@ export function experienceLearningEnabled(env?: Record<string, string | undefine
  * whose tasks fail together — ends with nothing to run and the turn answers "could not complete". Read fresh each run.
  */
 export function retryFailedTaskEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_RETRY_FAILED_TASK ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_RETRY_FAILED_TASK', env)
 }
 
 /**
@@ -105,10 +98,7 @@ export function retryFailedTaskEnabled(env?: Record<string, string | undefined>)
  * off). Bounded by the ladder's MAX_SWITCHES and the stall rule. Read fresh each run.
  */
 export function retrySystemErrorsEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_RETRY_SYSTEM_ERRORS ?? '').trim().toLowerCase()
-  if (raw === '') return true
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_RETRY_SYSTEM_ERRORS', env)
 }
 
 /**
@@ -120,10 +110,7 @@ export function retrySystemErrorsEnabled(env?: Record<string, string | undefined
  * `verificationEnabled()`.
  */
 export function reviewerPassEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_REVIEWER_PASS ?? '').trim().toLowerCase()
-  if (raw === '') return true
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_REVIEWER_PASS', env)
 }
 
 /**

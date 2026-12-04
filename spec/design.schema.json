@@ -2401,6 +2401,173 @@
           "additionalProperties": false,
           "description": "A store of texts with suggestions, comments and saved versions (Write's articles)."
         },
+        "judges": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "system": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The instructions. The generator adds the text that says what outside-content tags mean when `untrusted_input` is true."
+              },
+              "marker": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A phrase from the opening of `system`, stable across edits: a scripted client and a spending policy tell this call apart by it."
+              },
+              "input": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "json"
+                ],
+                "description": "`text`: the input is a string sent as it is. `json`: any value, sent as JSON."
+              },
+              "untrusted_input": {
+                "type": "boolean",
+                "description": "The input is outside content: it is wrapped in the untrusted tags and the notice that says what they mean is added to `system`. Needs `input: text`."
+              },
+              "answer": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "boolean",
+                        "string",
+                        "number",
+                        "integer",
+                        "strings"
+                      ],
+                      "description": "`strings`: a list of texts."
+                    },
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "minItems": 1,
+                      "description": "`string`: the only values the answer may hold."
+                    },
+                    "help": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What the model is told the field is (its description in the answer schema)."
+                    },
+                    "optional": {
+                      "type": "boolean",
+                      "description": "The model may leave the field out. Every other field must be there, or the answer is not usable."
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false
+                },
+                "propertyNames": {
+                  "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                },
+                "description": "The fields of the JSON answer."
+              },
+              "verdict": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "What the judge gives back: the whole answer, or the one `field`."
+              },
+              "fail_safe": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "closed"
+                    ],
+                    "description": "`open`: work goes on as if the check had passed. `closed`: the verdict blocks or asks a person. Both give `verdict`; the name records the choice."
+                  },
+                  "verdict": {
+                    "description": "The verdict when there is no usable answer: a JSON value of the verdict's shape."
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              "skip": {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "const": "blank"
+                  },
+                  "verdict": {}
+                },
+                "required": [
+                  "when"
+                ],
+                "additionalProperties": false,
+                "description": "`blank`: an empty text input needs no call and gives this verdict. Needs `input: text`."
+              },
+              "max_tokens": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "temperature": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "used_by": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "turn": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    },
+                    "stage": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-zA-Z0-9_]*$"
+                    }
+                  },
+                  "required": [
+                    "turn",
+                    "stage"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "description": "Where a turn calls it: the stage, an `app:<name>` stage of that turn, whose function calls `judges.<name>`."
+              }
+            },
+            "required": [
+              "system",
+              "marker",
+              "input",
+              "answer",
+              "verdict",
+              "fail_safe",
+              "used_by"
+            ],
+            "additionalProperties": false
+          },
+          "propertyNames": {
+            "pattern": "^[a-z][a-zA-Z0-9_]*$"
+          },
+          "description": "Fixed questions put to a model (`parts.judge`): prompt, answer shape, fail-safe verdict and the turn stage that calls each."
+        },
         "ports": {
           "type": "object",
           "additionalProperties": {

@@ -58,6 +58,12 @@ import {
 import {
   FileSystemAdapter,
   FileSystemExperienceStore,
+  formatElapsed,
+  isFirstRun as sharedIsFirstRun,
+  newId,
+  readFlagPref,
+  rememberedId,
+  writeFlagPref,
   type ILLMClient,
   type TokenUsage,
 } from '@buildaharness/runtime'
@@ -133,46 +139,19 @@ const envDefaultKeys = new Set(Object.keys(envDefaults) as (keyof AssistantConfi
 const PLAN_VIZ_OPEN_KEY = 'aielia.planViz.open'
 const PLAN_VIZ_FULLSCREEN_KEY = 'aielia.planViz.fullscreen'
 
-/** localStorage can throw (private mode, quota, no window); the drawer just starts closed/docked then. */
-function readPlanVizPref(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === '1'
-  } catch {
-    return false
-  }
-}
+// `localStorage` is reached inside each call: it can throw (private mode, quota, no window), and the shared helpers then fall back (drawer closed/docked, a fresh id).
+const browserStore = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) }
 
-function writePlanVizPref(key: string, value: boolean): void {
-  try {
-    localStorage.setItem(key, value ? '1' : '0')
-  } catch {
-    // preference simply isn't remembered
-  }
-}
+const readPlanVizPref = (key: string): boolean => readFlagPref(browserStore, key)
+const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(browserStore, key, value)
 
 const SESSION_ID_KEY = 'aielia.sessionId'
 
-function rememberedSessionId(): string {
-  try {
-    const saved = localStorage.getItem(SESSION_ID_KEY)
-    if (saved) return saved
-    const fresh = newId()
-    localStorage.setItem(SESSION_ID_KEY, fresh)
-    return fresh
-  } catch {
-    return newId()
-  }
-}
-
-function newId(): string {
-  return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
-}
+const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
 
 /** True when the user has never chosen how to reach a model — nothing persisted and nothing pinned by a build-time var. */
-function isFirstRun(persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean {
-  if (persisted.llmBackend !== undefined || persisted.apiKey !== undefined || persisted.authToken !== undefined) return false
-  return !(['llmBackend', 'apiKey', 'authToken', 'proxyUrl'] as const).some((k) => overriddenKeys.has(k))
-}
+const isFirstRun = (persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean =>
+  sharedIsFirstRun(persisted, overriddenKeys, ['llmBackend', 'apiKey', 'authToken'], ['llmBackend', 'apiKey', 'authToken', 'proxyUrl'])
 
 /** Picks the platform-appropriate ConfigStore — localStorage in a plain browser, a Tauri-fs-backed JSON file on desktop (same appLocalDataDir already used for transcripts). */
 async function createConfigStore(): Promise<ConfigStore> {
@@ -306,10 +285,6 @@ async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHo
 function spendLimitProblem(config: AssistantConfig): string | undefined {
   const problems = findInvalidNumericSettings(config, 'vite', ['sessionCostLimitUsd', 'sessionCallLimit'])
   return problems.length > 0 ? `${problems.join(' ')} Fix it under Settings → Limits (empty means no limit).` : undefined
-}
-
-function formatElapsed(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 export function App(): React.JSX.Element {

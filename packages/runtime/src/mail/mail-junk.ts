@@ -6,6 +6,9 @@ import { MAIL_UNTRUSTED_PROMPT } from './mail-flags'
 import type { Account, Folder, Message } from './model'
 import { mayReadMessage } from './privacy'
 import type { TriageStore, TriageThread } from './mail-triage'
+import { previewChange } from './mail-change'
+import type { EmailCache } from './mail-cache'
+import type { OrganiseActionContext, OrganiseSession, PendingChange } from './mail-organise-tools'
 
 /**
  * Spam judgement (plans/aielia_email_capabilities_plan.html, C5). A verdict next to triage, not a triage category: promotions the user
@@ -330,4 +333,33 @@ export async function classifyJunk(items: readonly TriageThread[], o: ClassifyJu
     }
   }
   return result
+}
+
+// ---------- the proposal ----------
+
+export interface JunkProposal { pending?: PendingChange; threads: string[]; reason?: 'no_junk_folder' | 'nothing_to_move' | 'over_ceiling' }
+
+/**
+ * Put the likely-spam threads up for the user as ONE move to Junk, always as a preview (never applied here). The user accepts it through
+ * `confirmPending`; it is logged and can be undone like any change. Mail already in Junk is left alone.
+ */
+export async function proposeJunkMoves(verdicts: readonly JunkVerdict[], ctx: { account: Pick<Account, 'id'>; action: OrganiseActionContext & { cache: Pick<EmailCache, 'queryMessages'> }; session: OrganiseSession }): Promise<JunkProposal> {
+  const folders = await ctx.action.cache.getFolders(ctx.account.id)
+  const junk = folders.find((f) => f.kind === 'junk')
+  const wanted = verdicts.filter((v) => v.verdict === 'likely_spam')
+  if (!junk) return { threads: [], reason: 'no_junk_folder' }
+  const ids: string[] = []
+  const threads: string[] = []
+  for (const v of wanted) {
+    const msgs = (await ctx.action.cache.queryMessages({ threadId: v.threadId }, { offset: 0, limit: 200 })).items.filter((m) => m.accountId === ctx.account.id && !m.folderIds.includes(junk.id))
+    if (msgs.length === 0) continue
+    ids.push(...msgs.map((m) => m.id)); threads.push(v.threadId)
+  }
+  if (ids.length === 0) return { threads: [], reason: 'nothing_to_move' }
+  const change = { type: 'move', folderId: junk.id } as const
+  const preview = await previewChange(ctx.action, change, ids)
+  if (preview.rows.length === 0) return { threads: [], reason: 'nothing_to_move' }
+  if (preview.overCeiling) return { threads, reason: 'over_ceiling' }
+  const pending = ctx.session.add({ tool: 'mail_move', change, messageIds: preview.rows.map((r) => r.messageId), preview, reason: 'bulk' })
+  return { pending, threads }
 }

@@ -42,6 +42,11 @@ export interface TranscriptIndexOptions {
  */
 export async function appendIndexedMessage(memory: MemoryAdapter, sessionId: string, message: { role: 'user' | 'assistant'; content: string }, options: TranscriptIndexOptions = {}): Promise<void> {
   await memory.set(transcriptKey(sessionId), { role: message.role, content: message.content } satisfies ChatMessage, 'append')
+  await indexMessage(memory, sessionId, message, options)
+}
+
+/** Only the index half of `appendIndexedMessage`, for a caller that wrote the message to the conversation itself. Best effort, like the whole. */
+export async function indexMessage(memory: MemoryAdapter, sessionId: string, message: { role: 'user' | 'assistant'; content: string }, options: TranscriptIndexOptions = {}): Promise<void> {
   try {
     const counterKey = transcriptCountKey(sessionId)
     const next = ((await memory.get(counterKey)) as number | undefined) ?? 0

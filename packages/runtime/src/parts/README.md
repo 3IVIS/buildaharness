@@ -608,6 +608,36 @@ const prompts = await loadPrompts({ system: 'prompts/system.md' }, readText)
 - **Failure:** `loadPrompts` throws `PromptMissingError` naming the prompt and file. Environment pins belong to the settings table (`defineSettings`), not here.
 - Aielia's `buildAssistantOptions` is this part with Aielia's table; the parity test snapshots which keys each surface passes.
 
+## Connection sharing
+
+```ts
+const sharing = createConnectionSharing({ store: localStorage, chatKey: 'app.chat.config', otherKey: 'app.write.connection', seededKey: 'app.settings-shared', providers: ['anthropic', 'openai'] })
+sharing.connectionFromChatOnce()   // the other screen's first start: the chat page's connection, copied once (a marker records it)
+sharing.seedChatFromOther()        // the chat page's first start: the other screen's connection, only when the chat page has none
+sharing.connectionFromChat(saved)  // the connection in a chat page's saved settings, in the other screen's shape
+```
+
+A page that already has its own connection is never touched. A store that throws reads as nothing found; no error reaches the caller. The keys and the shape of the chat side are the app's.
+
+- **Outputs:** an `OwnConnection` (provider, key or model proxy address with its token, page-reading proxy, search key, repository token) or nothing; the chat side's settings object, written once.
+- **Effects:** reads and writes the key-value store the app gives it, nothing else.
+- **Failure:** none reaches the caller; a failing store reads as nothing found.
+- Aielia's `shared-settings.ts` is this part with Aielia's keys; the stored values are the bytes it wrote before.
+
+## UI preferences
+
+```ts
+writeFlagPref(localStorage, 'app.drawer.open', true)    // stored as '1'
+readFlagPref(localStorage, 'app.drawer.open')           // true; a failing store reads as false
+const id = rememberedId(localStorage, 'app.sessionId')  // made once, kept
+isFirstRun(persisted, pinned, ['llmBackend', 'apiKey'], ['llmBackend', 'proxyUrl'])   // never chosen and nothing pinned
+formatElapsed(65)                                        // '1:05'
+```
+
+- **Outputs:** a boolean, an id, a clock text.
+- **Effects:** reads and writes the key-value store the app gives it.
+- **Failure:** none reaches the caller; a failing store reads as off, or gives a fresh id each time.
+
 ## Sample mode
 
 ```ts
@@ -903,6 +933,26 @@ const folded = await compactTranscriptSemantic(stored, summarize)            // 
 - **Summariser:** one bounded call with the older messages as JSON (long ones shortened in the middle), `{ summary }` back, cut to 8000 characters; null on an error, an empty answer or an input over 80000 characters.
 - **Not here:** which messages are older and when to fold (`compactTranscript*`), whether a message is stored at all, the flag that turns the summary on. Support in the four frameworks: missing.
 
+## Session store
+
+```ts
+const store = createSessionStore(memory, { model: () => model, spend: { config: cap, check: checkSpendCap },
+  skipUserMessage: isNudge, assistantText: (text, record) => text + suffix(record), fold, aboutToFold, onError, checkpoints })
+await store.appendMessage(sessionId, `transcript:${sessionId}`, { role: 'assistant', content, actionRecord })   // transcript + index entry
+const turn = await store.loadAndFoldTranscript(sessionId, summarize, flush)    // read, fold, write back only when something was folded
+await store.recordStandingConstraints(sessionId, ['No tabs']); await store.liftStandingConstraints(sessionId, [1])
+const notice = await store.firstUnseenNotice(sessionId, [text], genericText)   // shown once per session, kept across restarts
+await store.recordSpend(sessionId, usage); await store.checkSpendForTurn(sessionId)
+await store.enterPlanMode(sessionId, threadId?); await store.getPlanModeState(sessionId, threadId?)
+await store.clearTranscript(sessionId) /* the app deletes its own records */; await store.clearBookkeeping(sessionId)
+```
+
+- **Keys (Aielia's layout):** `transcript:<s>`, `transcript-msg:<s>:<n>`, `standing-constraints:<s>`, `notified-contradictions:<s>`, `spend:<s>`, `plan-mode:<s>[:<thread>]`, `resume-attempts:<s>`; checkpoints are read through the `CheckpointLookup` the app gives (run id `turn:<s>`).
+- **Transcript:** a held steering note (`recordAbsorbedSteering`) is written as its own user message just before the next assistant message; a user message `skipUserMessage` names is not stored; `recordDeclined` writes the user message and a `(Declined - ...)` reply together; `undoLastTurn` drops the last exchange (the user message(s) and reply, or the trailing user message(s) of a paused turn).
+- **Spend:** serialised so two writers do not drop each other's cost; always recorded, checked only when a ceiling is set. The wording of a reached ceiling is the `check` the app gives.
+- **Left-behind runs:** `getCheckpointStatus`, `clearCheckpoint`, `anySessionResumable` (a checkpoint that failed fewer than `RESUME_ATTEMPT_CAP` = 2 resumes; the app sweeps its stale staged files only when none is).
+- **Not here:** what an assistant message looks like once stored (the system's action record), which messages are not stored, how a transcript is folded, the wording of a ceiling, the app's own per-session records (facts, plans, goal tree, staged files, undo log). Support in the four frameworks: missing.
+
 ## Harness options
 
 ```ts
@@ -1087,6 +1137,22 @@ A brief (named fields of free text) and a writing profile (voice and terms to us
 
 Small mechanics around the model calls and page reads of a service: a model client that remembers the message of the last error it raised (the error still reaches the caller), a wait for work that ends at once when a stop is signalled (the work finishes in the background), reading the pages a message pointed to with each failure kept with its reason, and a saved text setting with a fallback.
 
+## Page to article
+
+The text of a fetched page or opened file made ready to edit: HTML becomes Markdown, line endings are normalised, runs of blank lines cut to one, trailing spaces dropped. The title is the first top-level heading, or the HTML page title, or the first short line, or the address's host.
+
+## Source intake
+
+Bringing a source's text in. `fetchSourceText` decides whether a source can be read, reads its address, makes the text readable and cuts it, and says why when it cannot (and whether the source is to be marked unreachable). `receiveSourceText` applies the text: the first becomes the passage, the same keeps it current, a different one is held aside while the caller's judgement says what it touches; `acceptHeldText` takes the held text. Generic over the app's source type; the wording and the judgement are the app's.
+
+## Record list operations
+
+Edits of a record's keyed lists, generic over the app's types: change one item by id, edit an item with one required and one optional text field (empty required refused), remove an item and every reference to it, confirm a claim, add and remove a support link with the claim's status following (none, attached), and drop the sources a run added with the links to them.
+
+## Claim verification flow
+
+The order of work when claims are verified, over the app's own steps as ports. A repository is searched first and a claim it does not settle goes on to the web (unless only the repository was asked for, no web is available or a stop was signalled); otherwise claim by claim with a stop honoured between claims. A claim with a stored passage is checked against it; one without is searched for, the first pages are read and kept as proposed sources, one check says whether they back it, and if none does they are dropped and the lookup recorded.
+
 ## Terminal view
 
 ```ts
@@ -1151,6 +1217,18 @@ classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requires
 ## Process plan templates
 
 `conceptToPlanTemplate(concept)` and `conceptPlanTemplates(source)` make plan templates from process concepts read by their fields (`ProcessConceptLike`). Success criteria are appended as "Done when"; tools and strategy hint are dropped; not cached.
+
+## Tool registry
+
+`createToolRegistry([[names, handler], ...])` finds the handler of a tool by name (`has`, `execute(name, input, ctx)`); the handler is told which name was called. An unregistered name throws `Unknown tool: <name>`; a handler's own error passes through unchanged. What each tool does, and its "not configured" error, are the app's.
+
+## Tool staging
+
+`stageProposedCalls(response, ports)` finds the calls of a model reply that must be staged for approval instead of run. `ports.tools` is the table of staging tools in lookup order (the first one proposed wins and the rest of the reply is not run); each has `configured`, `preflight` (a refusal the model sees), `execute` (a throw is a rejection the model can correct) and `describe` (id, kind, reason; a throw is an error of the turn). `adoptStaged` takes a call a backend staged itself. Returns `{ kind: 'paused', result }`, `{ kind: 'rejected', call, error }` or undefined.
+
+## Environment flags
+
+`flagDefaultOn(name, env?)` is on unless the value is `0`/`false`/`off`/`no`/`disabled`; `flagDefaultOff(name, env?)` is off unless it is `1`/`true`/`on`/`yes`/`enabled`. Any other value keeps the default. `env` is a port; without one the process's own is read (empty in a browser).
 
 ## Turn stages
 

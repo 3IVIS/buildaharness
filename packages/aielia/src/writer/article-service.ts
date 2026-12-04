@@ -31,7 +31,7 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
-import { nextSectionId, titleFromSections, renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, nextNumberedId, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted } from '@buildaharness/runtime'
+import { nextSectionId, titleFromSections, renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, nextNumberedId, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted, fetchSourceText, receiveSourceText, acceptHeldText, updateById, editTextItem, removeItemAndRefs, confirmItem, hasSupportLink, withSupportLink, claimsAfterDetach, withoutFoundSources, runVerification, verifyClaimOnWeb } from '@buildaharness/runtime'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
@@ -109,6 +109,9 @@ function sectionText(markdown: string, s: { span: { start: number; end: number }
 }
 
 const clip = clipText
+
+/** A claim's source status when nothing backs it and once something is attached. */
+const SUPPORT_STATUSES = { none: 'none', attached: 'attached' } as const
 
 export interface SourceCandidate {
   title: string
@@ -294,45 +297,34 @@ export class ArticleService {
     const b = await this.get(id)
     const src = b.meta.sources.find((x) => x.id === sourceId)
     if (!src) return { status: 'not_a_link', impacts: [], reason: `No source ${sourceId}.` }
-    if (!isReadableLink(src)) return { status: 'not_a_link', impacts: [], reason: 'Only a web link or a link to a repository file can be read.' }
-    if (!this.opts.fetchWeb) return { status: 'unavailable', impacts: [], reason: 'This browser cannot read web pages. Paste the passage instead.' }
-    const address = src.address as string
-    let text: string
-    try {
-      const raw = await this.opts.fetchWeb(parseRepoFileLink(address)?.rawUrl ?? address)
+    const got = await fetchSourceText(src, {
+      fetchWeb: this.opts.fetchWeb,
+      isReadable: isReadableLink,
+      fetchAddress: (address) => parseRepoFileLink(address)?.rawUrl ?? address,
       // A web page comes back as its HTML; the passage is the readable text of it, not the markup (a code file is kept exactly as it is).
-      const readable = src.kind === 'web' && looksLikeHtml(raw) ? pageToArticle(raw.slice(0, MAX_PAGE_HTML_CHARS), address).markdown : raw
-      text = readable.slice(0, MAX_SOURCE_CHARS).trim()
-    } catch (e) {
-      await this.saveSource(id, b, applyRecheck(src, { unreachable: true }, this.now()))
-      return { status: 'unreachable', impacts: [], reason: e instanceof Error ? e.message : String(e) }
-    }
-    if (!text) {
-      await this.saveSource(id, b, applyRecheck(src, { unreachable: true }, this.now()))
-      return { status: 'unreachable', impacts: [], reason: 'The page had no text.' }
-    }
-    return this.receiveText(id, b, src, excerptFor(src, text), modelOverride)
+      toReadable: (raw, s) => (s.kind === 'web' && looksLikeHtml(raw) ? pageToArticle(raw.slice(0, MAX_PAGE_HTML_CHARS), s.address as string).markdown : raw),
+      maxChars: MAX_SOURCE_CHARS,
+      messages: { notReadable: 'Only a web link or a link to a repository file can be read.', unavailable: 'This browser cannot read web pages. Paste the passage instead.', noText: 'The page had no text.' },
+    })
+    if (got.status === 'unreachable') await this.saveSource(id, b, applyRecheck(src, { unreachable: true }, this.now()))
+    if (got.status !== 'text') return { status: got.status, impacts: [], reason: got.reason }
+    return this.receiveText(id, b, src, excerptFor(src, got.text), modelOverride)
   }
 
-  private saveSource(id: string, b: ArticleBundle, s: Source, meta = b.meta): Promise<void> {
-    return this.store.save(id, { ...b, meta: { ...meta, sources: meta.sources.map((x) => (x.id === s.id ? s : x)) } })
+  private saveSource(id: string, b: ArticleBundle, s: Source, meta: ArticleMeta = b.meta): Promise<void> {
+    return this.store.save(id, { ...b, meta: { ...meta, sources: updateById(meta.sources, s.id, () => s) } })
   }
 
   /** New text for a source: the first text becomes the passage; the same text keeps it current; different text is held until accepted, and a model judges which citing claims it touches. */
-  private async receiveText(id: string, b: ArticleBundle, src: Source, text: string, modelOverride?: string): Promise<{ status: 'read' | 'unchanged' | 'changed'; impacts: SourceImpact[] }> {
-    if (src.passage === undefined) {
-      await this.saveSource(id, b, acceptNewPassage(src, text, this.now()))
-      return { status: 'read', impacts: [] }
-    }
-    const rechecked = applyRecheck(src, { passage: text }, this.now())
-    if (rechecked.freshness !== 'changed') {
-      await this.saveSource(id, b, { ...rechecked, fetchedPassage: undefined })
-      return { status: 'unchanged', impacts: [] }
-    }
-    const model = modelOverride ?? this.checker()
-    const assessed = await assessSourceChange({ meta: b.meta, sourceId: src.id, before: src.passage, after: text, now: this.now() }, this.opts.llm, model, this.opts.onUsage)
-    await this.saveSource(id, b, { ...rechecked, fetchedPassage: text }, assessed.meta)
-    return { status: 'changed', impacts: assessed.impacts }
+  private receiveText(id: string, b: ArticleBundle, src: Source, text: string, modelOverride?: string): Promise<{ status: 'read' | 'unchanged' | 'changed'; impacts: SourceImpact[] }> {
+    return receiveSourceText<Source, ArticleMeta, SourceImpact>(src, text, {
+      now: this.now,
+      save: (next, assessed) => this.saveSource(id, b, next, assessed),
+      assess: async (source, before, after) => {
+        const r = await assessSourceChange({ meta: b.meta, sourceId: source.id, before, after, now: this.now() }, this.opts.llm, modelOverride ?? this.checker(), this.opts.onUsage)
+        return { assessed: r.meta, impacts: r.impacts }
+      },
+    })
   }
 
   /**
@@ -491,10 +483,9 @@ export class ArticleService {
   /** The writer takes the new text a re-read found: it becomes the stored passage, so checks made on the old text stop counting until run again. */
   async acceptSourceChange(id: string, sourceId: string): Promise<{ ok: boolean; reason?: string }> {
     const b = await this.get(id)
-    const src = b.meta.sources.find((x) => x.id === sourceId)
-    if (!src?.fetchedPassage) return { ok: false, reason: 'There is no new text waiting.' }
-    const next = { ...acceptNewPassage(src, src.fetchedPassage, this.now()), fetchedPassage: undefined }
-    await this.store.save(id, { ...b, meta: { ...b.meta, sources: b.meta.sources.map((x) => (x.id === sourceId ? next : x)) } })
+    const accepted = acceptHeldText(b.meta.sources.find((x) => x.id === sourceId), this.now())
+    if (!accepted.ok) return { ok: false, reason: 'There is no new text waiting.' }
+    await this.store.save(id, { ...b, meta: { ...b.meta, sources: updateById(b.meta.sources, sourceId, () => accepted.source) } })
     return { ok: true }
   }
 
@@ -503,10 +494,9 @@ export class ArticleService {
     const b = await this.get(id)
     if (!b.meta.claims.some((c) => c.id === claimId)) throw new Error(`No claim ${claimId}.`)
     if (!b.meta.sources.some((s) => s.id === sourceId)) throw new Error(`No source ${sourceId}.`)
-    if (b.meta.links.some((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId)) return
+    if (hasSupportLink(b.meta.links, 'supported_by', claimId, sourceId)) return
     const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'drawn', at: this.now() }
-    const claims = b.meta.claims.map((c): Claim => (c.id === claimId && c.sourceStatus === 'none' ? { ...c, sourceStatus: 'attached' } : c))
-    await this.store.save(id, { ...b, meta: { ...b.meta, claims, links: [...b.meta.links, link] } })
+    await this.store.save(id, { ...b, meta: { ...b.meta, ...withSupportLink(b.meta, claimId, link, SUPPORT_STATUSES) } })
   }
 
   async checkClaim(id: string, claimId: string, modelOverride?: string): Promise<SupportCheck> {
@@ -543,28 +533,14 @@ export class ArticleService {
     let b = await this.get(id)
     if (b.meta.claims.length === 0) b = (await this.analyze(id, opts.model)).bundle
     const { ids, leftOver } = verifyTargets(b.meta, opts.claimIds, opts.limit ?? DEFAULT_VERIFY_LIMIT)
-    const entries: VerifyEntry[] = []
-    // With a repository attached, the model looks things up in it itself (search, read, list) a batch of claims at a time, and every quote it gives is checked against the file.
-    if ((this.repos.get(id) ?? []).length > 0) {
-      const found = await this.verifyBySearch(id, ids, opts)
-      for (const e of found) {
-        // A claim the repository does not settle goes on to the web, unless the writer asked for the repository only (or has stopped the run).
-        entries.push(e.outcome === 'no_source_found' && !opts.repoOnly && this.opts.searchWeb && this.opts.fetchWeb && !opts.shouldStop?.() ? await this.verifyOne(id, e.claimId, opts.pages ?? DEFAULT_VERIFY_PAGES, opts.model) : e)
-        opts.onEntry?.(entries[entries.length - 1])
-        opts.onProgress?.(entries.length, ids.length)
-      }
-      const stopped = opts.shouldStop?.() === true
-      return { entries, leftOver: stopped ? leftOver + ids.length - found.length : leftOver, ...(stopped ? { stopped: true } : {}) }
-    }
-    for (const claimId of ids) {
-      // A stop is honoured between claims: the ones already checked keep their results.
-      if (opts.shouldStop?.()) return { entries, leftOver: leftOver + ids.length - entries.length, stopped: true }
-      opts.onProgress?.(entries.length, ids.length)
-      entries.push(await this.verifyOne(id, claimId, opts.pages ?? DEFAULT_VERIFY_PAGES, opts.model, opts.repoOnly === true))
-      opts.onEntry?.(entries[entries.length - 1])
-    }
-    opts.onProgress?.(entries.length, ids.length)
-    return { entries, leftOver }
+    return runVerification<VerifyEntry>(ids, leftOver, opts, {
+      // With a repository attached, the model looks things up in it itself (search, read, list) a batch of claims at a time, and every quote it gives is checked against the file.
+      hasRepos: () => (this.repos.get(id) ?? []).length > 0,
+      searchRepos: (claimIds) => this.verifyBySearch(id, claimIds, opts),
+      verifyOne: (claimId, repoOnly) => this.verifyOne(id, claimId, opts.pages ?? DEFAULT_VERIFY_PAGES, opts.model, repoOnly),
+      // A claim the repository does not settle goes on to the web, unless the writer asked for the repository only (or has stopped the run).
+      canSearchWeb: () => !!this.opts.searchWeb && !!this.opts.fetchWeb,
+    })
   }
 
   private readonly repoIndexes = new WeakMap<RepoReader, Promise<RepoIndex>>()
@@ -630,51 +606,29 @@ export class ArticleService {
     return entry(r.verdict as VerifyEntry['outcome'], found, r.reason)
   }
 
-  private async verifyOne(id: string, claimId: string, pages: number, model?: string, repoOnly = false): Promise<VerifyEntry> {
-    const first = (await this.get(id)).meta.claims.find((c) => c.id === claimId)
-    if (!first) return { claimId, quote: '', outcome: 'could_not_check', found: [], reason: `No claim ${claimId}.` }
-    const entry = (outcome: VerifyEntry['outcome'], found: string[] = [], reason?: string): VerifyEntry => ({ claimId, quote: first.quote, outcome, found, reason })
-    const hasPassage = sourcesForClaim((await this.get(id)).meta, claimId).some((x) => x.passage?.trim())
-    const added: string[] = []
-    const tried: string[] = []
-    if (!hasPassage) {
-      if (repoOnly) return entry('cannot_search', [], 'No repository is attached to this article.')
-      if (!this.opts.searchWeb || !this.opts.fetchWeb) {
-        await this.setLookup(id, claimId, 'unavailable', [])
-        return entry('cannot_search')
-      }
-      const found = await this.findSourceCandidates(id, claimId)
-      if (found.status !== 'found') return entry('search_failed', [], found.reason)
-      if (found.results.length === 0) {
-        await this.setLookup(id, claimId, 'no_results', [])
-        return entry('no_source_found')
-      }
-      for (const r of found.results.slice(0, pages)) {
-        const sid = await this.addSource(id, { kind: 'web', address: r.url, note: 'Found by a search for this claim.' })
-        const read = await this.readSource(id, sid)
-        if (read.status !== 'read') { await this.dropFoundSources(id, claimId, [sid]); continue }
-        await this.attachProposed(id, claimId, sid, r.title)
-        added.push(sid)
-        tried.push(r.url)
-      }
-      if (added.length === 0) {
-        await this.setLookup(id, claimId, 'no_results', [])
-        return entry('no_source_found')
-      }
-    }
-    const check = await this.checkClaim(id, claimId, model)
-    if (check.status !== 'checked') return entry('could_not_check', tried, check.status === 'not_checked' ? check.reason : undefined)
-    if (check.verdict === 'not_supported' && added.length > 0) {
-      await this.dropFoundSources(id, claimId, added)
-      await this.setLookup(id, claimId, 'none_supported', tried)
-      return entry('no_source_found', [], check.reason)
-    }
-    return entry(check.verdict, tried, check.reason)
+  private verifyOne(id: string, claimId: string, pages: number, model?: string, repoOnly = false): Promise<VerifyEntry> {
+    const claimOf = async (): Promise<Claim | undefined> => (await this.get(id)).meta.claims.find((c) => c.id === claimId)
+    return verifyClaimOnWeb<VerifyEntry>(claimId, pages, repoOnly, {
+      quoteOf: async () => (await claimOf())?.quote,
+      hasPassage: async () => sourcesForClaim((await this.get(id)).meta, claimId).some((x) => x.passage?.trim()),
+      canSearch: () => !!this.opts.searchWeb && !!this.opts.fetchWeb,
+      setLookup: (cid, outcome, tried) => this.setLookup(id, cid, outcome, tried),
+      findCandidates: (cid) => this.findSourceCandidates(id, cid),
+      addWebSource: (url) => this.addSource(id, { kind: 'web', address: url, note: 'Found by a search for this claim.' }),
+      readSource: async (sid) => (await this.readSource(id, sid)).status,
+      attachProposed: (cid, sid, title) => this.attachProposed(id, cid, sid, title),
+      dropFound: (cid, sids) => this.dropFoundSources(id, cid, sids),
+      check: async (cid) => {
+        const check = await this.checkClaim(id, cid, model)
+        if (check.status !== 'checked') return { checked: false, reason: check.status === 'not_checked' ? check.reason : undefined }
+        return { checked: true, verdict: check.verdict, reason: check.reason }
+      },
+    }, { noClaim: (cid) => `No claim ${cid}.`, noRepository: 'No repository is attached to this article.' })
   }
 
   private async setLookup(id: string, claimId: string, outcome: NonNullable<Claim['lookup']>['outcome'], tried: string[]): Promise<void> {
     const b = await this.get(id)
-    const claims = b.meta.claims.map((c): Claim => (c.id === claimId ? { ...c, lookup: { at: this.now(), claimText: c.quote, outcome, tried } } : c))
+    const claims = updateById(b.meta.claims, claimId, (c): Claim => ({ ...c, lookup: { at: this.now(), claimText: c.quote, outcome, tried } }))
     await this.store.save(id, { ...b, meta: { ...b.meta, claims } })
   }
 
@@ -682,26 +636,21 @@ export class ArticleService {
   private async attachProposed(id: string, claimId: string, sourceId: string, title: string): Promise<void> {
     const b = await this.get(id)
     const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'proposed', reason: `Found by a search${title ? `: ${title.slice(0, 120)}` : ''}`, at: this.now() }
-    const claims = b.meta.claims.map((c): Claim => (c.id === claimId && c.sourceStatus === 'none' ? { ...c, sourceStatus: 'attached' } : c))
-    await this.store.save(id, { ...b, meta: { ...b.meta, claims, links: [...b.meta.links, link] } })
+    await this.store.save(id, { ...b, meta: { ...b.meta, ...withSupportLink(b.meta, claimId, link, SUPPORT_STATUSES) } })
   }
 
   /** Removes sources this run added and the links to them; a claim left with none goes back to having no source. */
   private async dropFoundSources(id: string, claimId: string, sourceIds: string[]): Promise<void> {
     const b = await this.get(id)
-    const gone = new Set(sourceIds)
-    const sources = b.meta.sources.filter((x) => !gone.has(x.id))
-    const links = b.meta.links.filter((l) => !(l.to.type === 'source' && gone.has(l.to.id)))
-    const remaining = sourcesForClaim({ ...b.meta, sources, links }, claimId).length
-    const claims = b.meta.claims.map((c): Claim => (c.id === claimId && remaining === 0 ? { ...c, sourceStatus: 'none', check: undefined } : c))
-    await this.store.save(id, { ...b, meta: { ...b.meta, claims, sources, links } })
+    const next = withoutFoundSources(b.meta, claimId, sourceIds, 'source', (rest) => sourcesForClaim({ ...b.meta, ...rest }, claimId).length, { sourceStatus: 'none', check: undefined } as Partial<Claim>)
+    await this.store.save(id, { ...b, meta: { ...b.meta, ...next } })
   }
 
   /** The writer confirms a claim (and may change its kind). A confirmed claim is matched first on re-extraction and never dropped silently. */
   async confirmClaim(id: string, claimId: string, kind?: Claim['kind']): Promise<void> {
     const b = await this.get(id)
     if (!b.meta.claims.some((c) => c.id === claimId)) throw new Error(`No claim ${claimId}.`)
-    const claims = b.meta.claims.map((c): Claim => (c.id === claimId ? { ...c, confirmed: true, needsRecheck: undefined, kind: kind ?? c.kind, author: c.author === 'model' ? 'mixed' : c.author } : c))
+    const claims = confirmItem(b.meta.claims, claimId, kind)
     await this.store.save(id, { ...b, meta: { ...b.meta, claims } })
   }
 
@@ -986,8 +935,7 @@ export class ArticleService {
     if (!link) return { ok: false, reason: 'That source is not attached to that claim.' }
     const r = removeLink(b.meta, link.id, 'writer')
     if (!r.ok) return r
-    const stillBacked = r.meta.links.some((l) => l.kind === 'supported_by' && l.from.id === claimId)
-    const claims = r.meta.claims.map((c) => (c.id === claimId && !stillBacked && c.sourceStatus === 'attached' ? { ...c, sourceStatus: 'none' as const } : c))
+    const claims = claimsAfterDetach(r.meta.claims, r.meta.links, 'supported_by', claimId, SUPPORT_STATUSES)
     await this.store.save(id, { ...b, meta: { ...r.meta, claims } })
     return { ok: true }
   }
@@ -1113,29 +1061,23 @@ export class ArticleService {
 
   async editComment(id: string, commentId: string, patch: { text?: string; decision?: string }): Promise<{ ok: boolean; reason?: string }> {
     const b = await this.get(id)
-    const c = b.meta.comments.find((x) => x.id === commentId)
-    if (!c) return { ok: false, reason: `No comment ${commentId}.` }
-    const text = patch.text !== undefined ? patch.text.trim() : c.text
-    if (!text) return { ok: false, reason: 'A comment needs some text.' }
-    const decision = patch.decision !== undefined ? patch.decision.trim() || undefined : c.decision
-    await this.store.save(id, { ...b, meta: { ...b.meta, comments: b.meta.comments.map((x) => (x.id === commentId ? { ...x, text, decision } : x)) } })
+    const r = editTextItem(b.meta.comments, commentId, patch, { required: 'text', optional: 'decision', missingReason: `No comment ${commentId}.`, emptyReason: 'A comment needs some text.' })
+    if (!r.ok) return r
+    await this.store.save(id, { ...b, meta: { ...b.meta, comments: r.items } })
     return { ok: true }
   }
 
   async deleteComment(id: string, commentId: string): Promise<void> {
     const b = await this.get(id)
-    const comments = b.meta.comments.filter((x) => x.id !== commentId).map((x) => ({ ...x, conflictsWith: x.conflictsWith.filter((o) => o !== commentId) }))
+    const comments = removeItemAndRefs(b.meta.comments, commentId, 'conflictsWith')
     await this.store.save(id, { ...b, meta: { ...b.meta, comments } })
   }
 
   async editCorrection(id: string, correctionId: string, patch: { note?: string; supersedes?: string }): Promise<{ ok: boolean; reason?: string }> {
     const b = await this.get(id)
-    const c = b.meta.corrections.find((x) => x.id === correctionId)
-    if (!c) return { ok: false, reason: `No correction ${correctionId}.` }
-    const note = patch.note !== undefined ? patch.note.trim() : c.note
-    if (!note) return { ok: false, reason: 'A correction needs some text.' }
-    const supersedes = patch.supersedes !== undefined ? patch.supersedes.trim() || undefined : c.supersedes
-    await this.store.save(id, { ...b, meta: { ...b.meta, corrections: b.meta.corrections.map((x) => (x.id === correctionId ? { ...x, note, supersedes } : x)) } })
+    const r = editTextItem(b.meta.corrections, correctionId, patch, { required: 'note', optional: 'supersedes', missingReason: `No correction ${correctionId}.`, emptyReason: 'A correction needs some text.' })
+    if (!r.ok) return r
+    await this.store.save(id, { ...b, meta: { ...b.meta, corrections: r.items } })
     return { ok: true }
   }
 
@@ -1148,7 +1090,7 @@ export class ArticleService {
     if (patch.address !== undefined) next.address = patch.address.trim() || undefined
     if (patch.note !== undefined) next.note = patch.note.trim() || undefined
     if (patch.passage !== undefined && patch.passage !== src.passage) next = { ...acceptNewPassage(next, patch.passage, this.now()), fetchedPassage: undefined }
-    await this.store.save(id, { ...b, meta: { ...b.meta, sources: b.meta.sources.map((x) => (x.id === sourceId ? next : x)) } })
+    await this.store.save(id, { ...b, meta: { ...b.meta, sources: updateById(b.meta.sources, sourceId, () => next) } })
     return { ok: true }
   }
 

@@ -40,6 +40,8 @@ export function coreFor(core: string, turns: Turns): string {
   if (any(turns, (t) => t.steering !== undefined)) {
     swap('  goals?: GoalGraphView\n', '  goals?: GoalGraphView\n  /** The goal this turn\'s work belongs to, when the turn found one. */\n  goalThreadId?: string\n')
   }
+  // The messages a loop is given are built only for a turn that has a loop stage: a turn of app stages alone would leave the helper unused.
+  if (!any(turns, (t) => t.stages.some((s) => s.use.startsWith('loop:')))) out = out.replace(/\n\nconst messagesOf = [^\n]*$/, '')
   const input: string[] = []
   if (any(turns, (t) => t.gate?.remember === true)) input.push('  /** The person said yes and asked not to be asked again for this message at this risk. */', '  rememberApproval?: boolean')
   if (any(turns, (t) => t.audit?.rich_inputs === true)) {

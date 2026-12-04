@@ -10,6 +10,10 @@ export {
   buildTodoList,
   sortTodo,
   groupTodo,
+  smartFolders,
+  folderGroups,
+  reasonFor,
+  dropCorrection,
 } from '../mail-contract.js'
 export type {
   TodoGroup,
@@ -19,4 +23,6 @@ export type {
   TodoThread,
   TodoInputs,
   Scores,
+  SmartFolderId,
+  SmartFolder,
 } from '../mail-contract.js'

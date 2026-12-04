@@ -103,6 +103,7 @@ import {
   fetchTextSafely,
   formatSearchResults,
   PrivateNetworkTargetError,
+  wrapUntrusted,
 } from '@buildaharness/runtime/web'
 import {
   assertRealPathInWorkspace as assertRealPathInWorkspaceWith,
@@ -112,7 +113,6 @@ import {
   PathOutsideWorkspaceError,
   resolveInWorkspace,
 } from '@buildaharness/runtime/approval'
-import { wrapUntrusted } from '@buildaharness/runtime'
 
 // Resolves lexical pattern JSON files relative to this script's own location — see the
 // fact-markers/injection-patterns reads below (this file is a standalone script copied verbatim

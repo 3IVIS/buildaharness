@@ -107,6 +107,7 @@ const EXPORT_REFUSAL: Record<string, string> = {
   commands: 'a command table, first run and consent gate (parts.command_table, first_run, provider_setup, consent_gate) are not supported in any framework yet (support: missing)',
   chat_app: 'the chat entry point is written over the generated turn, loop and memory',
   transcript: 'a searchable conversation (parts.transcript_index) is not supported in any framework yet (support: missing)',
+  judges: 'a fixed question to a model (parts.judge) is not exported: the exports have no turn stage to call it from (support: missing)',
   texts: 'a store of texts (parts.versioned_format, text_anchor, anchored_proposals, versions, keyed_queue) is not supported in any framework yet (support: missing)',
 }
 const SUPPORTED_NODE_TYPES = ['input', 'output', 'registered_node', 'condition', 'transform']
@@ -274,6 +275,7 @@ class Checker {
     this.turns()
     this.commands()
     this.chatApp()
+    this.judges()
     this.model()
     this.ports()
     this.records()
@@ -303,6 +305,7 @@ class Checker {
       ['ports', Object.keys(this.d.ports ?? {})],
       ['records', Object.keys(this.d.records ?? {})],
       ['judgements', Object.keys(this.d.judgements ?? {})],
+      ['judges', Object.keys(this.d.judges ?? {})],
       ['decisions', Object.keys(this.d.decisions ?? {})],
       ['app_steps', Object.keys(this.d.app_steps ?? {})],
       ['custom_actions', Object.keys(this.d.custom_actions ?? {})],
@@ -913,9 +916,9 @@ class Checker {
 
   private model(): void {
     const m = this.d.model
-    const callsModel = Object.keys(this.d.judgements ?? {}).length > 0
+    const callsModel = Object.keys(this.d.judgements ?? {}).length > 0 || Object.keys(this.d.judges ?? {}).length > 0
     if (!m) {
-      if (callsModel) this.bad('model', 'the design has judgements, which call a model, but no `model` with a spending cap setting')
+      if (callsModel) this.bad('model', 'the design has judgements or judges, which call a model, but no `model` with a spending cap setting')
       return
     }
     const setting = (key: string, field: string) => {
@@ -935,6 +938,70 @@ class Checker {
     const cap = setting(m.cap_setting, 'cap_setting')
     if (cap && cap.type !== 'positive') this.bad('model.cap_setting', `"${m.cap_setting}" must be a positive setting: the spending cap in dollars`)
     if (cap && m.cap === 'optional' && cap.default !== undefined) this.bad('model.cap_setting', `"${m.cap_setting}" has a default but the cap is optional: with a default the cap is always set. Remove the default, or drop \`cap: optional\``)
+  }
+
+  // -- judges ----------------------------------------------------------------------
+
+  /** Whether a JSON value is of the kind an answer field holds. */
+  private judgeValueFits(f: { type: string; choices?: string[] }, v: unknown): boolean {
+    if (f.type === 'boolean') return typeof v === 'boolean'
+    if (f.type === 'number') return typeof v === 'number'
+    if (f.type === 'integer') return typeof v === 'number' && Number.isInteger(v)
+    if (f.type === 'strings') return Array.isArray(v) && v.every((x) => typeof x === 'string')
+    return typeof v === 'string' && (f.choices === undefined || f.choices.includes(v))
+  }
+
+  private judges(): void {
+    const judges = this.d.judges
+    if (!judges) return
+    this.partsFor('judges', ['parts.judge'])
+    if (!this.d.model) this.bad('judges', 'a judge calls a model: the design needs a `model` with a spending cap setting')
+    for (const [name, j] of Object.entries(judges)) {
+      const at = `judges.${name}`
+      if (!j.system.includes(j.marker)) this.bad(`${at}.marker`, 'is not in `system`: it must be a phrase from the prompt, or the call cannot be told apart')
+      if (j.untrusted_input && j.input !== 'text') this.bad(`${at}.untrusted_input`, 'wraps a text: it needs `input: text`')
+      if (j.skip && j.input !== 'text') this.bad(`${at}.skip`, 'is for an empty text: it needs `input: text`')
+      const fields = Object.entries(j.answer)
+      if (fields.length === 0) this.bad(`${at}.answer`, 'has no field: say what the model answers')
+      for (const [k, f] of fields) {
+        if (f.choices && f.type !== 'string') this.bad(`${at}.answer.${k}.choices`, 'belongs to a `string` field')
+      }
+      // The shape of the verdict: the whole answer, or one field of it.
+      const field = j.verdict.field
+      const target = field !== undefined ? j.answer[field] : undefined
+      if (field !== undefined && !target) this.bad(`${at}.verdict.field`, `"${field}" is not a field of the answer`)
+      const fits = (v: unknown, path: string): void => {
+        if (v === undefined) return this.bad(path, 'is needed: the fail-safe and a skip give a verdict, never nothing')
+        if (field !== undefined) {
+          if (target && !this.judgeValueFits(target, v)) this.bad(path, `must be a ${target.type}${target.choices ? ` of ${target.choices.join(', ')}` : ''}, the type of "${field}"`)
+          return
+        }
+        if (typeof v !== 'object' || v === null || Array.isArray(v)) return this.bad(path, 'must be an object with the answer\'s fields (the verdict is the whole answer)')
+        const o = v as Record<string, unknown>
+        for (const [k, f] of fields) {
+          if (o[k] === undefined) {
+            if (!f.optional) this.bad(path, `is missing "${k}", a field of the answer`)
+          } else if (!this.judgeValueFits(f, o[k])) this.bad(`${path}.${k}`, `must be a ${f.type}${f.choices ? ` of ${f.choices.join(', ')}` : ''}`)
+        }
+        for (const k of Object.keys(o)) if (!j.answer[k]) this.bad(`${path}.${k}`, 'is not a field of the answer')
+      }
+      fits(j.fail_safe.verdict, `${at}.fail_safe.verdict`)
+      if (j.skip) fits(j.skip.verdict, `${at}.skip.verdict`)
+      const seen = new Set<string>()
+      for (const [i, u] of j.used_by.entries()) {
+        const here = `${at}.used_by[${i}]`
+        const turn = this.d.turn?.[u.turn]
+        if (!turn) {
+          this.bad(`${here}.turn`, `"${u.turn}" is not in turn`)
+          continue
+        }
+        const stage = turn.stages.find((s) => s.id === u.stage)
+        if (!stage) this.bad(`${here}.stage`, `"${u.stage}" is not a stage of turn "${u.turn}"`)
+        else if (!stage.use.startsWith('app:')) this.bad(`${here}.stage`, `"${u.stage}" is a built-in stage (${stage.use}); a judge is called from an \`app:<name>\` stage, whose function you write`)
+        if (seen.has(`${u.turn}/${u.stage}`)) this.bad(here, 'is listed twice')
+        seen.add(`${u.turn}/${u.stage}`)
+      }
+    }
   }
 
   // -- ports, records, judgements ---------------------------------------------
@@ -1591,7 +1658,7 @@ class Checker {
     const targets = this.options.exportTo ?? []
     if (targets.length === 0) return
     if (this.d.tools) this.bad('tools', 'exports do not carry a tool manifest: the tool gate belongs to the generated project. Remove `tools` to export, or use the generated project')
-    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['chat_app', this.d.chat_app], ['transcript', this.d.transcript], ['texts', this.d.texts]]
+    const sections: [string, unknown][] = [['loops', this.d.loops], ['memory', this.d.memory], ['plans', this.d.plans], ['goals', this.d.goals], ['harness', this.d.harness], ['turn', this.d.turn], ['commands', this.d.commands], ['chat_app', this.d.chat_app], ['transcript', this.d.transcript], ['texts', this.d.texts], ['judges', this.d.judges]]
     for (const [name, value] of sections) {
       if (value !== undefined) this.bad(name, `exports do not carry \`${name}\`: ${EXPORT_REFUSAL[name]}. Remove \`${name}\` to export, or use the generated project`)
     }

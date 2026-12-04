@@ -44,15 +44,24 @@ function walk(dir, out = []) {
 /** A shared source: a shared library, or one of this package's own doors to one (shared-parts, mail-contract, shared-settings, shared-ui). */
 const SHARED_SRC = /['"](?:@buildaharness\/(?:runtime|nodes|app-node|harness)(?:\/[^'"]*)?|(?:\.\.?\/)+(?:shared-parts|mail-contract|mail-testkit-contract|shared-settings)(?:\.js)?|(?:\.\.?\/)+shared-ui\/[^'"]*|[^'"]*\.contract(?:\.js)?)['"]\s*$/
 
+/** A value re-export (`export ... from './x.js'`) of a file that the map already calls a shim passes the shared value on: the chain ends in a shared source (a door of a door). Plain imports of an app shim do not count. */
+function reExportsShim(stmt, file) {
+  if (!/^export\s/.test(stmt.trim()) || !file) return false
+  const spec = /from\s+['"](\.[^'"]*)['"]\s*$/.exec(stmt)?.[1]
+  if (!spec) return false
+  const base = join(dirname(file), spec.replace(/\.js$/, ''))
+  return ['.ts', '.tsx'].some((ext) => map[base + ext]?.status === 'shim')
+}
+
 /** Splits a file into: lines of import/export-from statements, and app code (non-blank, non-comment lines that are not such statements). Also tells whether a value (not only types) comes from a shared source. */
-function analyse(text) {
+function analyse(text, file) {
   const noBlock = text.replace(/\/\*[\s\S]*?\*\//g, (m) => '\n'.repeat(m.split('\n').length - 1))
   const t = noBlock.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')
   let covered = 0
   let sharedValue = false
   for (const m of t.matchAll(/(?:^|\n)\s*((?:import|export)\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\}|\w+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+\w+))?)\s*from\s+['"][^'"]+['"])/g)) {
     covered += m[1].split('\n').length
-    if (SHARED_SRC.test(m[1]) && !/^(import|export)\s+type\s/.test(m[1].trim())) {
+    if ((SHARED_SRC.test(m[1]) || reExportsShim(m[1], file)) && !/^(import|export)\s+type\s/.test(m[1].trim())) {
       const names = m[1].replace(/^(import|export)\s*/, '').replace(/\s+from[\s\S]*$/, '').replace(/^\{|\}$/g, '').split(',').map((x) => x.trim()).filter(Boolean)
       if (names.length === 0 || names.some((n) => !n.startsWith('type '))) sharedValue = true
     }
@@ -73,7 +82,7 @@ for (const f of files) {
   }
   const text = readFileSync(join(ROOT, f), 'utf8')
   const lines = text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0)
-  const { code, sharedValue } = analyse(text)
+  const { code, sharedValue } = analyse(text, f)
   let status
   let kind
   let appLines = 0 // lines of this file that stay app code, by the class below
