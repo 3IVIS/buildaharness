@@ -27,11 +27,11 @@ Parts that need to know a particular app's data stay in the app. A design uses a
 
 ## 2. Install
 
-Your registry or the folder you were given holds the packed libraries (`*.tgz`). In an empty folder:
+The libraries are on npm (`@buildaharness/app-generator` pulls in the schema and the runtime). In an empty folder:
 
 ```bash
 npm init -y
-npm install ./libs/*.tgz          # flow-spec, harness, runtime, nodes, app-node, app-generator
+npm install @buildaharness/app-generator
 npx buildaharness-generate --help
 ```
 
@@ -107,16 +107,7 @@ npx buildaharness-generate note-check.app.json --out ../note-check
 cd ../note-check && npm install && npm test
 ```
 
-For a design like this one (documents, judgements, decisions, features), the generated project's libraries (`@buildaharness/runtime` 0.3.5 and `@buildaharness/app-node`) come from the npm registry, so `npm install` needs no overrides or packed files.
-
-**The chat sections need the next runtime release.** The tool loop, memory, turn, commands, features and held actions of section 4 ("A chat assistant") use parts that the published `@buildaharness/runtime` 0.3.5 does not have: with it, `tsc` fails and most generated tests stop with "`runTurnStages` is not a function", although the version number is the same as the packed one. Until the next release is published, install such a project from the packed libraries in `libs/`: in its `package.json` point `@buildaharness/runtime` and `@buildaharness/app-node` at the packed files, in `dependencies` and again in `overrides` (`@buildaharness/app-node` depends on the runtime too, and the override keeps npm from fetching the registry copy for it):
-
-```json
-"dependencies": { "@buildaharness/runtime": "file:../libs/buildaharness-runtime-0.3.5.tgz", "@buildaharness/app-node": "file:../libs/buildaharness-app-node-0.1.0.tgz" },
-"overrides": { "@buildaharness/runtime": "file:../libs/buildaharness-runtime-0.3.5.tgz" }
-```
-
-(Use the file names of the packed libraries you were given.) The generator itself is installed from the packed libraries in section 2 in any case.
+The generated project's libraries (`@buildaharness/runtime` 0.4 and `@buildaharness/app-node` 0.2) come from the npm registry, so `npm install` needs no overrides or packed files. The chat sections (tool loop, memory, turn, commands, features, held actions) need runtime 0.4.0 or later, which is what the generator writes.
 
 Run it (it needs a real model key; the tests need none):
 

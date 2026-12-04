@@ -3,7 +3,7 @@ import { requireStringArg } from '@buildaharness/runtime/tool-args'
 import { declaredToolDefinition } from './tool-declarations.js'
 // Share-or-keep: the workspace path guard is the shared part in `@buildaharness/runtime/approval`
 // (`workspace-path.ts`), which this file used to copy line for line. Shared; re-exported under the same names.
-import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, trustedStamp, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
+import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, trustedStamp, createApprovals, trustedByConversationKind, NotAppliedError, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
 import { sharedApprovalFormatEnabled } from './approvals-shared-format-flag.js'
 import type { EmailMessage, SendEmail, SendEmailResult } from './email.js'
 import { checkOutgoingText } from './outgoing-text-check.js'
@@ -178,6 +178,16 @@ function pendingStore(backend: FsBackend, workspaceRoot: string, codec: typeof c
 // Reading never depends on it: the v1 codec decodes both, and `recordOf` hands back Chat's own keys either way.
 const chatCodecV2 = chatPendingCodec({ formatVersion: 2 })
 
+const APPLIABLE_KINDS: readonly string[] = ['write', 'shell', 'email', 'revert']
+
+/** The codec of the approve step's store: it reads both versions; a record it must put back keeps v2 when it is v2 and the feature is on, otherwise it is written as v1 (readable by every version). */
+function approvalCodec(): { decode(raw: unknown): Pending | undefined; encode(p: Pending): unknown } {
+  return {
+    decode: (raw) => chatCodec.decode(raw),
+    encode: (p) => (sharedApprovalFormatEnabled() && !p.legacy ? chatCodecV2 : chatCodec).encode(p),
+  }
+}
+
 /** An id is only ever a UUID minted by stagePendingAction; reject anything that could climb out of `.pending-actions/` (e.g. "../../x") before it is used to read or delete a file. */
 function assertSafePendingId(id: string): void {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid pending action id "${id}"`)
@@ -250,7 +260,50 @@ export async function applyPendingAction(
 ): Promise<ApplyPendingActionResult> {
   const record = await loadPendingAction(backend, workspaceRoot, id)
   if (!record) throw new Error(`No pending action staged with id "${id}"`)
+  // Only a record of a kind this module stages is ever handed to the shared approve; anything else is not a pending action.
+  if (!APPLIABLE_KINDS.includes(record.kind)) throw new Error(`Staged action "${id}" is not a valid pending action`)
 
+  // R5 (plans/approvals_migration_plan.md, section 11): the approve-by-id flow is the shared `approve` over a
+  // `trusted_by_conversation` kind. The caller reaches this only after the person's yes in the conversation; a v2 record is
+  // approved with the fingerprint stored when it was staged (an edited payload no longer matches and is refused), a v1 record
+  // (no stored fingerprint) with the one computed over its stored payload now. Anything the apply throws keeps the record in
+  // place and reaches the caller unchanged, as before (`NotAppliedError` is only the way back to the store).
+  let failure: { error: unknown } | undefined
+  const kind = trustedByConversationKind<Record<string, unknown>, ApplyPendingActionResult>({
+    parse: (raw) => (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}),
+    async apply(payload) {
+      try {
+        return await applyStagedRecord(backend, workspaceRoot, id, { ...record, ...payload } as PendingActionRecord, options)
+      } catch (error) {
+        failure = { error }
+        throw new NotAppliedError(error instanceof Error ? error.message : String(error))
+      }
+    },
+  })
+  const store = fileStore(backend, pendingActionsDir(workspaceRoot), { ...approvalCodec(), claim: 'in_place' })
+  const approvals = createApprovals({ kinds: { write: kind, shell: kind, email: kind, revert: kind }, store })
+  const stored = await store.get(id)
+  const fingerprint = stored && !stored.legacy ? stored.fingerprint : ((await approvals.get(id))?.fingerprint ?? '')
+  const outcome = await approvals.approve(id, fingerprint)
+  if (outcome.status === 'applied') return outcome.result as ApplyPendingActionResult
+  if (outcome.status === 'not_applied') throw failure ? failure.error : new Error(outcome.error)
+  if (outcome.status === 'outcome_unknown') throw new Error(outcome.error)
+  if (outcome.reason === 'unknown') throw new Error(`No pending action staged with id "${id}"`)
+  if (outcome.reason === 'in_progress') throw new Error(`Pending action "${id}" is already being applied`)
+  if (outcome.reason === 'changed') throw new Error(`Staged action "${id}" changed after it was staged; it was not applied`)
+  throw new Error(`Staged action "${id}" is not a valid pending action${outcome.error ? ` (${outcome.error})` : ''}`)
+}
+
+async function applyStagedRecord(
+  backend: FsBackend,
+  workspaceRoot: string,
+  id: string,
+  record: PendingActionRecord,
+  options: {
+    executeShell?: (command: string, cwd: string) => Promise<ShellExecutionResult>
+    sendEmail?: SendEmail
+  },
+): Promise<ApplyPendingActionResult> {
   if (record.kind === 'revert') {
     // Deliberately does NOT call snapshotBeforeWrite/snapshotWorkspaceTree the way the write/shell
     // branches below do — a revert is one-shot and must never itself produce a new undo-log entry
@@ -267,7 +320,6 @@ export async function applyPendingAction(
       await backend.removeFile(resolved)
     }
     await deleteUndoLogEntry(backend, workspaceRoot, record.revertedEntryId)
-    await pendingStore(backend, workspaceRoot).remove(id)
     return record as ApplyPendingActionResult
   }
 
@@ -303,7 +355,6 @@ export async function applyPendingAction(
     } catch (err) {
       console.error('[undo-log] could not record the undo entry for an applied write:', err)
     }
-    await pendingStore(backend, workspaceRoot).remove(id)
     // `snapshot.previousContent` is `string | null` when undoable (null meaning "new file, no
     // prior content"); collapsed to `undefined` here since both that case and !undoable (binary,
     // couldn't capture) mean the same thing to a diff: nothing to diff against.
@@ -329,7 +380,6 @@ export async function applyPendingAction(
     if (record.cc) message.cc = record.cc
     if (record.bcc) message.bcc = record.bcc
     const delivery = await options.sendEmail(message)
-    await pendingStore(backend, workspaceRoot).remove(id)
     return { ...record, delivery }
   }
 
@@ -358,7 +408,6 @@ export async function applyPendingAction(
   } catch (err) {
     console.error('[undo-log] could not record the undo entry for an applied shell command:', err)
   }
-  await pendingStore(backend, workspaceRoot).remove(id)
   return { ...record, execution }
 }
 

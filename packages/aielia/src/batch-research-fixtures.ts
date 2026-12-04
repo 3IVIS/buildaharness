@@ -1,4 +1,4 @@
-import type { LLMStructuredResponse } from '@buildaharness/runtime'
+import { fixtureModelScript, fixtureRequestMessage, fixtureSearch, type LLMStructuredResponse } from '@buildaharness/runtime'
 import type { WebSearchResult } from './web-tools.js'
 
 /**
@@ -71,53 +71,19 @@ export const SCHOOL_DATES_BATCH_FIXTURE: readonly BatchFixtureItem[] = [
   },
 ]
 
-/** The batch request message a user would actually send — each item on its own line, matching
- * detectHomogeneousBatchList's expected shape. */
+// The three builders are the runtime part `scripted_search_fixture` (generic over the item); the school-dates data above stays here.
+
+/** The batch request message a user would actually send — each item on its own line. */
 export function fixtureUserMessage(items: readonly BatchFixtureItem[] = SCHOOL_DATES_BATCH_FIXTURE): string {
-  return items.map((i) => i.item).join('\n')
+  return fixtureRequestMessage(items)
 }
 
-/** True once an item's last 3 search yields are all 'dead_end' — the same condition
- * resolveBatchItem's trackYield closure checks (BATCH_DEAD_END_WINDOW = 3). */
-function tripsDeadEndWindow(item: BatchFixtureItem): boolean {
-  return item.searchYields.length >= 3 && item.searchYields.slice(-3).every((y) => y === 'dead_end')
-}
-
-/**
- * The ordered callChatStructured script every item's own sub-loop consumes, in the exact order
- * runBatchToolLoop/resolveRemainingBatchItems resolve them (probe items first, in array order,
- * then the rest in array order) — a ScriptedToolLLMClient (see assistant.test.ts) plays this back
- * verbatim regardless of what the mocked web_search calls actually return.
- */
+/** The ordered callChatStructured script every item's own sub-loop consumes (probe items first, then the rest, in array order). */
 export function fixtureStructuredResponses(items: readonly BatchFixtureItem[] = SCHOOL_DATES_BATCH_FIXTURE): LLMStructuredResponse[] {
-  let callId = 0
-  const responses: LLMStructuredResponse[] = []
-  for (const fixtureItem of items) {
-    for (const _yield of fixtureItem.searchYields) {
-      responses.push({ content: '', toolCalls: [{ id: `fixture-${callId++}`, name: 'web_search', input: { query: fixtureItem.item } }] })
-    }
-    if (!tripsDeadEndWindow(fixtureItem)) {
-      if (fixtureItem.finalAnswer === undefined) {
-        throw new Error(`Fixture item "${fixtureItem.item}" needs a finalAnswer — its search yields don't trip the dead-end window`)
-      }
-      responses.push({ content: fixtureItem.finalAnswer })
-    }
-  }
-  return responses
+  return fixtureModelScript(items)
 }
 
-/**
- * A stateful web_search mock consuming `searchYields` in the same flattened order
- * fixtureStructuredResponses schedules its tool calls in — 'dead_end' yields an empty result
- * array (web-tools.ts's executor turns that into the literal "No results found."); 'productive'
- * yields one real-looking result.
- */
+/** A stateful web_search mock consuming `searchYields` in the order the script schedules its tool calls. */
 export function fixtureWebSearch(items: readonly BatchFixtureItem[] = SCHOOL_DATES_BATCH_FIXTURE): () => Promise<WebSearchResult[]> {
-  const yields = items.flatMap((i) => i.searchYields)
-  let i = 0
-  return async () => {
-    const y = yields[i++]
-    if (y === 'dead_end') return []
-    return [{ title: 'School website', url: 'https://example.com', snippet: 'The open house date is confirmed on the school calendar.' }]
-  }
+  return fixtureSearch(items)
 }

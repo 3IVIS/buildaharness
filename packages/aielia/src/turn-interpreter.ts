@@ -1,6 +1,6 @@
 import { planTasksForRun } from './plan-question.js'
 import type { Task } from '@buildaharness/harness'
-import { interpretIntentWithPorts, resolveTasksWithPorts, type InterpretParams, type TurnInterpretationOf, type ResolvedTasksOf, type ILLMClient, type TokenUsage, type ReminderStore, type ChatMessage } from '@buildaharness/runtime'
+import { interpretIntentWithPorts, resolveTasksWithPorts, planCancelOutcome, reframeAllowedUnderPolicy, type PlanCancelWording, type InterpretParams, type TurnInterpretationOf, type ResolvedTasksOf, type ILLMClient, type TokenUsage, type ReminderStore, type ChatMessage } from '@buildaharness/runtime'
 import { checkRequestAmbiguity } from './ambiguity-guard.js'
 import type { AmbiguityGuardMode } from './ambiguity-guard-flag.js'
 import { classifyTurnIntent, classificationForAuditRetry, type TurnIntentClassification } from './turn-intent-classifier.js'
@@ -13,7 +13,7 @@ import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import { resolveEscalationPlan, decompositionReframeEnabled } from './layer-policy-wiring.js'
 import { PlanService } from './plan-service.js'
 import { toHarnessTasks, toTaskRiskLevel, planTaskRiskLevel } from './task-mapping.js'
-import type { AssistantTrace, AssistantTurnResult } from './assistant-types.js'
+import type { AssistantTurnResult } from './assistant-types.js'
 
 /**
  * `AUDIT_DECOMPOSITION` gate — feature-value audit (Phase C4 of the internal plan). Default
@@ -37,6 +37,11 @@ export function decompositionEnabled(env?: Record<string, string | undefined>): 
  * The order and conditions are the shared `turn_interpretation` part's; this class gives it the app's model calls, plan service and wording.
  * Does NOT append to the transcript or call onTrace itself: every variant carries what the sequencer (assistant.ts) needs to do both.
  */
+const CANCEL_WORDING: PlanCancelWording = {
+  next: (cancelled, next) => `Cancelled "${cancelled}". Continuing with the rest of the plan — next up: ${next}`,
+  last: (cancelled) => `Cancelled "${cancelled}". That was the last remaining task, so the plan is complete.`,
+}
+
 export type TurnInterpretation = TurnInterpretationOf<AssistantTurnResult, TurnIntentClassification, PlanRecord>
 
 export type ResolvedTasks = ResolvedTasksOf<Task, PlanRecord>
@@ -54,17 +59,14 @@ export class TurnInterpreter {
 
   /** AL8b: decomposition-reframe policy decision; any error => today's behaviour (allowed). */
   private reframePolicyAllows(classification: { riskLevel: string; isTrivial?: boolean }, taskCount: number): boolean {
-    if (this.layerPolicyMode !== 'adaptive') return true
-    try {
-      const plan = resolveEscalationPlan(
+    return reframeAllowedUnderPolicy(this.layerPolicyMode, {
+      resolvePlan: () => resolveEscalationPlan(
         this.layerPolicyMode,
         { riskLevel: toTaskRiskLevel(classification.riskLevel as never), taskCount, hasDurablePlan: false, consequentialTools: deriveConsequentialTools(Object.keys(TOOL_EFFECT_CLASS), TOOL_EFFECT_CLASS), isTrivial: classification.isTrivial },
         undefined,
-      )
-      return decompositionReframeEnabled(plan)
-    } catch {
-      return true
-    }
+      ),
+      reframeEnabled: (plan) => decompositionReframeEnabled(plan),
+    })
   }
 
   interpretIntent(params: InterpretParams<ChatMessage, TurnIntentClassification>): Promise<TurnInterpretation> {
@@ -73,29 +75,7 @@ export class TurnInterpreter {
       loadActivePlan: (sessionId) => ps.loadActivePlan(sessionId),
       matchTaskCancel: (message, plan) => ps.matchTaskCancelAttempt(message, plan),
       cancelTask: (sessionId, plan, taskId) => ps.cancelPlanTask(sessionId, plan, taskId),
-      cancelOutcome: (updatedPlan, match) => {
-        const next = ps.nextPendingTask(updatedPlan)
-        const reply = next
-          ? `Cancelled "${match.taskDescription}". Continuing with the rest of the plan — next up: ${next.description}`
-          : `Cancelled "${match.taskDescription}". That was the last remaining task, so the plan is complete.`
-        const completionPct = ps.planCompletionPct(updatedPlan)
-        const skippedTrace: AssistantTrace = { nodeExecutionOrder: [], verificationHealth: { strength: 0, feasibility: 0 }, layerActivity: [] }
-        const result: AssistantTurnResult = {
-          status: 'ok',
-          reply,
-          riskLevel: 'LOW',
-          stepsUsed: 0,
-          harnessSkipped: true,
-          trace: skippedTrace,
-          planStatus: {
-            templateName: updatedPlan.templateName,
-            successCriteria: updatedPlan.successCriteria,
-            completionPct,
-            tasks: updatedPlan.tasks.map((t) => ({ id: t.id, description: t.description, status: t.cancelled ? 'CANCELLED' : t.status })),
-          },
-        }
-        return { result, reply, planUpdated: { templateName: updatedPlan.templateName, completionPct } }
-      },
+      cancelOutcome: (updatedPlan, match) => planCancelOutcome(updatedPlan, match, { nextPendingTask: (plan) => ps.nextPendingTask(plan), completionPct: (plan) => ps.planCompletionPct(plan) }, CANCEL_WORDING),
       // The single consolidated classification call (turn-intent-classifier.ts).
       classify: (input) => classifyTurnIntent(input.userMessage, this.llmClient, { hasActivePlan: input.hasActivePlan, standingConstraints: input.standingConstraints, knownFactKeys: input.knownFactKeys }, this.model(), input.onUsage),
       inherit: classificationForAuditRetry,

@@ -147,8 +147,8 @@ export class ClaudeCliLLMClient implements ILLMClient {
           ...(options.actionTools ? { ENABLE_EMAIL_TOOL: '1' } : {}),
           // M3: recall_memory is registered (gated, then served by the parent via onToolExecute) only under AUDIT_RECALL_TOOL.
           ...(recallToolEnabled() ? { ENABLE_RECALL_TOOL: '1' } : {}),
-          // Feature approvals-shared-format: only present when on, so the env block is unchanged otherwise.
-          ...(sharedApprovalFormatEnabled() ? { [APPROVALS_SHARED_FORMAT_CHILD_ENV]: '1' } : {}),
+          // Feature approvals-shared-format (default on, and the server's own default is on): passed only when it is OFF ('0'), so the env block is unchanged by default.
+          ...(sharedApprovalFormatEnabled() ? {} : { [APPROVALS_SHARED_FORMAT_CHILD_ENV]: '0' }),
           // Always passed (even empty): the server reads an unset value as the default, every family off.
           ASSISTANT_LEXICAL_RESOLVED_OFF: lexicalOffEnvValue(),
           // Eval harness only: absent in the product, so the env block is unchanged.

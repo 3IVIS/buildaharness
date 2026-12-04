@@ -5,7 +5,7 @@
  * and `opt_in` only. The private part of the kernel (graders, judge, corpus, partition code) lives in
  * the private overlay's advisor tooling; no private-tree paths appear in this file.
  */
-import { findSurfaceIn, isKernelPathIn, kernelOverlapsIn } from '@buildaharness/runtime'
+import { advisorLayerSurfaces, findSurfaceIn, isKernelPathIn, kernelOverlapsIn } from '@buildaharness/runtime'
 import { LAYER_SETTINGS } from './layer-settings.js'
 
 /** Layers a suggestion may name. The floor layers (control_state, tool_policy, mandatory_verification, approval_staging, diagnostics, hypothesis) are deliberately absent. */
@@ -60,22 +60,9 @@ export function isAdvisorLayerId(id: string): id is AdvisorLayerId {
   return ADVISOR_LAYER_SET.has(id)
 }
 
-/** Surfaces for the layer on/off flags, derived from `LAYER_SETTINGS`. Floor and flagless layers are skipped. */
+/** Surfaces for the layer on/off flags, derived from `LAYER_SETTINGS` (the runtime part `setting_table_rows`). Floor and flagless layers are skipped. */
 export function layerSurfaces(): SurfaceSpec[] {
-  return LAYER_SETTINGS.flatMap((l): SurfaceSpec[] => {
-    if (l.group === 'floor' || !l.flag || !isAdvisorLayerId(l.id)) return []
-    return [{
-      id: `layer:${l.id}`,
-      class: 'I',
-      slot: l.flag,
-      scope: ['layer_flag'],
-      valueSchema: { kind: 'boolean' },
-      beacon: { kind: 'layer_fired', layerId: l.id },
-      safetyRelevant: SAFETY_RELEVANT.has(l.id),
-      feedsCorrectionSignal: FEEDS_CORRECTION.has(l.id),
-      layerId: l.id,
-    }]
-  })
+  return advisorLayerSurfaces<AdvisorLayerId>(LAYER_SETTINGS, { isId: isAdvisorLayerId, safetyRelevant: SAFETY_RELEVANT, feedsCorrection: FEEDS_CORRECTION })
 }
 
 export const SURFACE_REGISTRY: readonly SurfaceSpec[] = layerSurfaces()

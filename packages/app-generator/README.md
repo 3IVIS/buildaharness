@@ -1,6 +1,6 @@
 # @buildaharness/app-generator
 
-Writes a standalone TypeScript app from an **app design file** (`<id>.app.json`, schema and validator in `spec/design-schema.ts` and `spec/design-validate.ts`; design in `plans/buildaharness_generator_design.md`).
+Writes a standalone TypeScript app from an **app design file** (`<id>.app.json`, schema and validator in `@buildaharness/flow-spec/design`).
 
 The project it writes is ordinary code over the published libraries `@buildaharness/runtime` and `@buildaharness/app-node`: one short function per action, no flow interpreter at run time, a command line, the screen interface (`createApp(...).session`), settings and identity from the design, and tests that use a scripted model and the design's behaviour cases. Generation is one way: edit the project freely; the generator never overwrites it and never reads it again.
 

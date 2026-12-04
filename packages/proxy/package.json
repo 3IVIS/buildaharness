@@ -15,7 +15,7 @@
     "jose": "^5.0.0"
   },
   "devDependencies": {
-    "@buildaharness/runtime": "^0.3.4",
+    "@buildaharness/runtime": "^0.4.0",
     "typescript": "^5.4.5",
     "vitest": "^1.6.0",
     "wrangler": "^3.0.0"

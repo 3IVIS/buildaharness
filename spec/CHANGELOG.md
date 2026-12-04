@@ -6,7 +6,7 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ---
 
-## [Unreleased]
+## [1.2.0] — 2026-12-04
 
 ### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
 
@@ -38,10 +38,6 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
   memory on. Both optional and additive; exports refuse `chat_app`. A design with a tool whose `enabled_by` feature is off now has the call to it
   refused by the generated loop (it was held for approval).
 
-- `<id>.app.json`: an app as data. It contains flows (FlowSpec, unchanged) and adds what a flow cannot say: actions,
-  settings, folder and extractor ports, records, judgements, decisions that need a person's yes, hand-written steps.
-  Every object is strict (an unknown key is an error). `validateDesign(raw, catalogue)` also checks references against
-  the part descriptions and accepts only straight-line and if/else actions of shared parts. No change to FlowSpec.
 - `custom_actions` (an action written by hand: name, description, `input`, `output`; the generator writes a stub that is never
   overwritten; exports refuse it) and, for the step config of a part's code template, the kinds `setting`, `text`,
   `list_field` and `group_field` and a list of `optional` keys (used by `parts.report_file`). Both additive.
@@ -88,6 +84,47 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
   and the generator writes the same files for it. Part descriptions may carry a code template of `use: "wiring"`
   (`parts.features`, `wiring.features`).
 
+### Added — texts, claims, config, harness and the rest of the design keys since 1.1.0 (waves 10 to 20)
+
+Every new key is optional and additive: a 1.1.0 design validates and generates the same files. Exports refuse each of them unless said otherwise.
+
+- New top-level sections: `config` (the typed settings table with its views, `positive_keys`, and `layers`, the reasoning layers one row each);
+  `harness` (`description`, `checkpoint`, `max_steps`, `recovery`, `layers`: the layers and the checkpoint a turn runs through); `texts` (a store
+  of texts with suggestions, comments and saved versions: `store`, `noun`, `unreadable`, `id_prefix`, `stored_at`, `format`, `files`, `passages`,
+  `keys`, `sections`, `follow`, `comments`, `id_migrations`, `suggestions`, `snapshots`, `queue`, `feature_keys`, `read_tools`, `name`, `versions`,
+  `seed_versions`, `schema`); `claims` (claims of a text with the passage each cites, checked by a judge: `list`, `text_field`, `passage_field`,
+  `id_prefix`, `judge`, `verdict_field`, `supported`, `reason_field`, `unchecked`); `ask_and_apply` (a tool through which the model proposes an
+  edit that a yes applies: `tool`, `by`, `system`, `waits`, `applied`); and, from earlier in this entry, `features`, `tools`, `loops`, `memory`,
+  `transcript`, `plans`, `goals`, `turn`, `commands`, `chat_app`, `judges`, `custom_actions`.
+- `identity`: `homepage`, `legacy`. `model.cap` (`optional`).
+- `settings.<name>`: `env_exact`, `build_env`, `build_env_display_only`, `read_only`, `choices_error`, `hooks` (the last of these generate
+  `src/setting-hooks.ts`); all need `config`.
+- `tools.<name>`: `description`, `effect`, `harness_class`, `output` (`untrusted`), `enabled_by`, `stage`, `use`, `folder` (a folder-listing body the
+  generator writes), `input`, `strict_input`.
+- `memory`: `feature`, `record`, `project_scope`, `supersession` (with the keys listed above); `turn`: `description`, `classifier`, `audit`, `gate`,
+  `system_blocks`, `guard`, `steering`, `grounding`, `stages`; `commands`: `surfaces`, `table`, `providers`, `first_run`, `consent`, `cli_help`
+  (`table` or `invocation`); `chat_app.gates`; `plans.max_tasks`; `custom_actions.<name>`: `stop`, `body` (over `texts` and `claims`).
+- Judgements over a mailbox: `thread_view` (what a model sees of a thread), `junk` (the junk pipeline, `parts.mail_junk`), `entry` (nested lists and
+  length limits); `record_fields`, `normalise`, `pin`, `own_untrusted_notice`, `chunk_before_render`.
+- Decisions: `file_property`, `to_folder` (a held file move that never overwrites), `pending_dir`, `undo_dir`, `preview` (`diff` or `content`), `result`,
+  `hook` (the function the app supplies to send mail), plus the mail keys above (`send_setting`, `delay_seconds`, `ceiling`, `undo`, `change_log`,
+  `apply_without_asking`).
+- Mailbox ports: `route`, `read_setting`, `exclude_folders`, `exclude_senders`, `folder`, `window_days`, `maxThreads`, `all_folders_except`,
+  `list_withheld`. Actions: `needs_features`.
+- `design.schema.json` is regenerated from these (`node scripts/gen-design-schema.mjs`); `design-validate.ts` checks the references of every one.
+- No change to FlowSpec (`schema.json`) and no removed or renamed key.
+
+---
+
+## [1.1.0] — 2026-12-02
+
+### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
+
+- `<id>.app.json`: an app as data. It contains flows (FlowSpec, unchanged) and adds what a flow cannot say: actions,
+  settings, folder and extractor ports, records, judgements, decisions that need a person's yes, hand-written steps.
+  Every object is strict (an unknown key is an error). `validateDesign(raw, catalogue)` also checks references against
+  the part descriptions and accepts only straight-line and if/else actions of shared parts. No change to FlowSpec.
+
 ### Added — `map_nodes`
 
 - Runs a chain of registered nodes once for each item of a list: `over`, `steps` (each a node with `input_map` from
@@ -100,7 +137,7 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
   `config`, `input_map`, `output_map`. A new registered node needs no schema change. The browser runtime runs it; no
   export implements it yet, so the support matrix says `missing` and every compiler refuses a flow that has one.
 
-### Changed — one definition, two entry points (package 1.1.0, not yet published)
+### Changed — one definition, two entry points (package 1.1.0)
 
 - The shapes are defined once in `define.ts`. `@buildaharness/flow-spec` stays the strict published contract;
   `@buildaharness/flow-spec/editor` is the lenient view the canvas apps and the client runtime use (it replaces their

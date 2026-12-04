@@ -33,8 +33,8 @@ const AT = '2026-11-01T10:00:00.000Z'
 const saved = { a: process.env[APPROVALS_SHARED_FORMAT_ENV], b: process.env[APPROVALS_SHARED_FORMAT_CHILD_ENV] }
 const setOn = (on: boolean) => {
   delete process.env[APPROVALS_SHARED_FORMAT_CHILD_ENV]
-  if (on) process.env[APPROVALS_SHARED_FORMAT_ENV] = 'on'
-  else delete process.env[APPROVALS_SHARED_FORMAT_ENV]
+  // R4: unset means ON (the default); the operator pin '0' switches v2 off.
+  process.env[APPROVALS_SHARED_FORMAT_ENV] = on ? 'on' : '0'
 }
 afterEach(() => {
   for (const [k, v] of [[APPROVALS_SHARED_FORMAT_ENV, saved.a], [APPROVALS_SHARED_FORMAT_CHILD_ENV, saved.b]] as const) {
@@ -44,10 +44,11 @@ afterEach(() => {
 })
 
 describe('the feature', () => {
-  it('is an operator switch, default off, pinned by its variable', () => {
-    expect(APPROVALS_SHARED_FORMAT_FEATURE).toMatchObject({ id: 'approvals-shared-format', kind: 'switch', default: false, who: 'operator' })
-    expect(sharedApprovalFormatEnabled({})).toBe(false)
+  it('is an operator switch, default ON (R4), pinned by its variable', () => {
+    expect(APPROVALS_SHARED_FORMAT_FEATURE).toMatchObject({ id: 'approvals-shared-format', kind: 'switch', default: true, who: 'operator' })
+    expect(sharedApprovalFormatEnabled({})).toBe(true)
     expect(sharedApprovalFormatEnabled({ [APPROVALS_SHARED_FORMAT_ENV]: '1' })).toBe(true)
+    expect(sharedApprovalFormatEnabled({ [APPROVALS_SHARED_FORMAT_ENV]: '0' })).toBe(false)
     expect(sharedApprovalFormatEnabled({ [APPROVALS_SHARED_FORMAT_ENV]: 'off' })).toBe(false)
     expect(sharedApprovalFormatEnabled({ [APPROVALS_SHARED_FORMAT_ENV]: 'banana' })).toBe(false)
   })
@@ -114,7 +115,7 @@ describe('pending actions', () => {
     const second = await mcpStage(dir, { kind: 'write', path: 'b', content: 'y' })
     const head = JSON.parse(await readFile(file, 'utf-8')) as Record<string, unknown>
     expect(head).toMatchObject({ formatVersion: 2, futureField: { k: 1 }, nextPendingActionId: second.id })
-    delete process.env[APPROVALS_SHARED_FORMAT_ENV]
+    process.env[APPROVALS_SHARED_FORMAT_ENV] = '0'
     const third = await mcpStage(dir, { kind: 'write', path: 'c', content: 'z' })
     expect(JSON.parse(await readFile(join(dir, '.pending-actions', `${third.id}.json`), 'utf-8'))).not.toHaveProperty('formatVersion')
   })

@@ -390,11 +390,17 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
 const numbered = (text: string, ids: string[]): string => ids.reduce((t, id, i) => t.split(id).join(`<id${i + 1}>`), text)
 
 describe.skipIf(problem)('gap 7: the held write, shell command and email are generated from decisions and leave what Aielia leaves', () => {
+  let savedFormatPin: string | undefined
   beforeEach(() => {
+    // R4: Aielia writes format v2 by default; the generated Chat writes v1, so this proof pins v1 (the operator pin 0). The only change here.
+    savedFormatPin = process.env.ASSISTANT_SHARED_APPROVAL_FORMAT
+    process.env.ASSISTANT_SHARED_APPROVAL_FORMAT = '0'
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-03-01T00:00:00.000Z'))
   })
   afterEach(() => {
+    if (savedFormatPin === undefined) delete process.env.ASSISTANT_SHARED_APPROVAL_FORMAT
+    else process.env.ASSISTANT_SHARED_APPROVAL_FORMAT = savedFormatPin
     vi.useRealTimers()
   })
 

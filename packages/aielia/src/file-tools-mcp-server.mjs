@@ -172,12 +172,16 @@ async function resolveAndVerify(workspaceRoot, requestedPath) {
 // (@buildaharness/runtime/tool-server): this process only supplies node:fs. One process per `claude -p` call, so the chain never
 // leaks across turns.
 function sharedApprovalFormatOn() {
+  // Feature approvals-shared-format (default ON): the parent passes ASSISTANT_APPROVAL_FORMAT_V2 as 1 or 0; run standalone, the
+  // operator pin ASSISTANT_SHARED_APPROVAL_FORMAT decides. Neither set: on. A value that is neither on nor off holds it off (v1).
   const on = ['1', 'true', 'on', 'yes']
-  return [process.env.ASSISTANT_APPROVAL_FORMAT_V2, process.env.ASSISTANT_SHARED_APPROVAL_FORMAT].some((v) => on.includes((v ?? '').trim().toLowerCase()))
+  for (const v of [process.env.ASSISTANT_APPROVAL_FORMAT_V2, process.env.ASSISTANT_SHARED_APPROVAL_FORMAT]) {
+    const s = (v ?? '').trim().toLowerCase()
+    if (s !== '') return on.includes(s)
+  }
+  return true
 }
 
-// Feature approvals-shared-format (default off): the parent passes ASSISTANT_APPROVAL_FORMAT_V2=1, or the operator pins
-// ASSISTANT_SHARED_APPROVAL_FORMAT when this runs standalone.
 const stager = createToolServerStager({ fs: nodeFs, dirName: PENDING_ACTIONS_DIR, versionTwo: sharedApprovalFormatOn })
 
 export function stagePendingAction(workspaceRoot, payload) {

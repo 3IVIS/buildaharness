@@ -3667,13 +3667,17 @@
         "exports": [
           "createRecordOps",
           "saves",
-          "gives"
+          "gives",
+          "declaredOp"
         ],
         "types": [
           "OpOutcome",
           "RecordOpsPort",
           "RecordOp",
-          "RecordOps"
+          "RecordOps",
+          "DeclaredRecordOp",
+          "FieldSource",
+          "RecordPath"
         ]
       },
       "operations": [
@@ -3730,6 +3734,22 @@
           },
           "code": [],
           "output": {}
+        },
+        {
+          "export": "declaredOp",
+          "description": "An operation written as data, for the same table: set_field puts an argument at a path of the record; patch_item finds the item whose id is the first argument in the list at a path, sets the named fields (from an argument, trimmed to undefined when blank, or a fixed value) and throws the declared missing text when there is no such item. Both save and give no result.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "spec": {}
+            },
+            "required": [
+              "spec"
+            ]
+          },
+          "code": [],
+          "output": {},
+          "returns": "DeclaredRecordOp"
         }
       ],
       "failure": {
@@ -4442,6 +4462,91 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Structured model question"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.assistant_assembly_support",
+      "description": "Two decisions the assistant's wiring needs that carry no model call. A write over an existing file is allowed only when the session read the file or wrote it itself, matched by workspace-relative path against entries like `read_file: <path>` and `wrote <path>`; a file that was only listed or run does not count. A memory consolidation run that did not happen (disabled, no audit log, failed) says why and changes nothing without counting; a run that finished is counted, and says either that nothing was proposed or how many proposals wait for the user.",
+      "kind": "code",
+      "role": "step",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "sessionKnowsFile",
+          "consolidationOutcome"
+        ],
+        "types": [
+          "ConsolidationRunStatus",
+          "ConsolidationWording"
+        ]
+      },
+      "operations": [
+        {
+          "export": "sessionKnowsFile",
+          "description": "Whether the session read or wrote the file.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "code": []
+        },
+        {
+          "export": "consolidationOutcome",
+          "description": "The outcome of a consolidation run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "code": [
+            {
+              "name": "wording",
+              "description": "The sentences.",
+              "required": true,
+              "type": "ConsolidationWording"
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws; an error of the count goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The path rules and the wording are the app's. Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Assistant assembly support"
       }
     },
     {
@@ -31406,6 +31511,320 @@
       "ports": [
         {
           "name": "ports",
+          "type": "RiskJudgePorts",
+          "description": "Whether the check is on and whether a message lists several items.",
+          "required": true
+        }
+      ],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.pattern_risk_judge",
+      "description": "The keyword risk judgment over a compiled pattern table: HIGH when a high-risk pattern matches a clause of its own, MEDIUM for a reminder (with approval when it lists several items) or a medium pattern, LOW otherwise; past-tense questions, reported speech and first-person narrative clauses are exempt, and a high-risk clause after a reminder is not hidden by it. A switched-off check answers HIGH with approval required. The switch and the \"lists several items\" test are ports.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "judgeRisk",
+          "judgeRiskByPatterns",
+          "splitSentences",
+          "RISK_NOT_JUDGED"
+        ],
+        "types": [
+          "PatternRiskLevel",
+          "PatternRiskJudgment",
+          "RiskPatternTables",
+          "RiskJudgePorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "judgeRisk",
+          "description": "The judgment, gated by the switch.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ]
+          },
+          "code": [
+            {
+              "name": "tables",
+              "description": "The compiled pattern table.",
+              "required": true,
+              "type": "RiskPatternTables"
+            },
+            {
+              "name": "ports",
+              "description": "The switch and the list test.",
+              "required": true,
+              "type": "RiskJudgePorts"
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "judgeRiskByPatterns",
+          "description": "The judgment, never switched off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ]
+          },
+          "code": [
+            {
+              "name": "risk",
+              "description": "The compiled pattern table.",
+              "required": true,
+              "type": "RiskPatternTables"
+            },
+            {
+              "name": "looksEnumerated",
+              "description": "Whether the message lists several items.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "splitSentences",
+          "description": "The text split at sentence-ending punctuation and newlines.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "never",
+        "description": "Total on typed input.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The patterns, their reasons and the wording of the reasons are the app's data. This is a keyword check, not a replacement for a model judgment; it is a fallback for a plan step with no risk of its own.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Pattern risk judge"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.pattern_tables",
+      "description": "Language-keyed pattern tables compiled as data: one regex per language from a field, a list of sources with their reasons, a list of plain strings, one joined source with the first reason, the first language's wording, word sets and keyword tables merged across languages, and the two tests over the result (a match in any language, a split on every pattern). A new language is a data addition; no pattern is declared in code.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "compileField",
+          "compileSource",
+          "compileSourceLists",
+          "compileStringLists",
+          "compileJoinedSource",
+          "firstLanguageText",
+          "mergeWordSets",
+          "mergeKeywordTables",
+          "testAny",
+          "splitOnAny"
+        ],
+        "types": [
+          "PatternSource",
+          "CompiledPattern",
+          "LanguageTable"
+        ]
+      },
+      "operations": [
+        {
+          "export": "compileField",
+          "description": "One regex per language from the field of the table.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "data": {},
+              "key": {
+                "type": "string"
+              },
+              "flags": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "data",
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "compileSourceLists",
+          "description": "The sources of the field of every language, compiled with their reasons.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "data": {},
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "data",
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "compileJoinedSource",
+          "description": "One pattern joining the field of every language with a bar, with the first language's reason.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "data": {},
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "data",
+              "key"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "mergeKeywordTables",
+          "description": "Keyword lists per name merged across languages.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "data": {}
+            },
+            "required": [
+              "data"
+            ]
+          },
+          "code": [],
+          "output": {}
+        },
+        {
+          "export": "testAny",
+          "description": "Whether the text matches any pattern.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "patterns": {},
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "patterns",
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "boolean"
+          }
+        },
+        {
+          "export": "splitOnAny",
+          "description": "The text split on each pattern in turn, trimmed, without empty pieces.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "patterns": {},
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "patterns",
+              "text"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "A table with no language, or a source that is not a valid regex, throws.",
+        "statuses": [],
+        "throws": [
+          "Error",
+          "SyntaxError"
+        ]
+      },
+      "limits": "The tables (the regex sources, the words) are the app's JSON data; the helpers declare no pattern. Other fields (the other helpers) take the same table shape.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Pattern tables"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [
+        {
+          "name": "ports",
           "description": "What the app supplies: where staged records and paused loops are kept, the apply, the receipt wording, the model call that reads a command's output, the loop continuation, the ledger and the turn result shapes.",
           "required": true
         }
@@ -37652,6 +38071,113 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.scripted_search_fixture",
+      "description": "Scripted-client fixtures for a batch of list items: the request message (one item per line), the ordered model script (one web_search call per scripted yield, then the final answer unless the last three yields were dead ends), and a stateful search mock that plays the yields back in the same order (an empty result for a dead end). Generic over the item; the items are the app's data.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "fixtureRequestMessage",
+          "fixtureModelScript",
+          "fixtureSearch",
+          "DEAD_END_WINDOW"
+        ],
+        "types": [
+          "SearchFixtureItem"
+        ]
+      },
+      "operations": [
+        {
+          "export": "fixtureRequestMessage",
+          "description": "The request message.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "string"
+          }
+        },
+        {
+          "export": "fixtureModelScript",
+          "description": "The ordered model script.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "fixtureSearch",
+          "description": "The search mock.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "code": [],
+          "output": {}
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "An item that needs a final answer and has none throws.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "For tests and demos only.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Scripted search fixture"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.search_panel_state",
       "description": "The state of a search panel as a reducer: the typed query, the hits of the last search (none until one ran), whether a search is running and which hit is expanded. A blank query clears the results instead of searching; a failed search keeps the old results. Generic over the hit type.",
       "kind": "code",
@@ -39789,6 +40315,127 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Session store"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.setting_table_rows",
+      "description": "A design's settings and layers as typed tables: each setting from the data (type, default, choices, the variable on each surface, secret, help, read-only message) joined with the app's hook functions, which must agree with the hooks the data declares; each layer row as a typed layer setting; and the on/off flag surface of each layer an advisor may name (floor layers and flagless layers skipped).",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "settingDefFromData",
+          "settingTableFromData",
+          "layerSettingsFromRows",
+          "advisorLayerSurfaces"
+        ],
+        "types": [
+          "SettingData",
+          "LayerGroup",
+          "LayerSetting",
+          "LayerRowData",
+          "LayerSurface"
+        ]
+      },
+      "operations": [
+        {
+          "export": "settingTableFromData",
+          "description": "The typed table, in the data order.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "data": {}
+            },
+            "required": [
+              "data"
+            ]
+          },
+          "code": [
+            {
+              "name": "hooksOf",
+              "description": "The app's functions per setting key.",
+              "required": true
+            }
+          ],
+          "output": {}
+        },
+        {
+          "export": "layerSettingsFromRows",
+          "description": "The typed layer settings.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "rows"
+            ]
+          },
+          "code": [],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        {
+          "export": "advisorLayerSurfaces",
+          "description": "The flag surfaces of the layers an advisor may name.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "layers": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "layers"
+            ]
+          },
+          "code": [
+            {
+              "name": "advisor",
+              "description": "The id test and the two id sets.",
+              "required": true
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "closed",
+        "description": "Data and hooks that disagree throw when the table is built.",
+        "statuses": [],
+        "throws": [
+          "Error"
+        ]
+      },
+      "limits": "The data and the hook functions are the app's; this joins them.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Setting table rows"
       }
     },
     {
@@ -47693,6 +48340,88 @@
         "mastra": "missing",
         "microsoft_agent_framework": "missing"
       },
+      "id": "parts.turn_facts",
+      "description": "The facts one turn gives: the lexical pass over the user's message plus, when the model-inferred switch is on, the classifier's stated facts (each stamped with the turn's time and origin), merged and de-duplicated. The harness bridge and the memory writer call the same function, so both see the identical list.",
+      "kind": "code",
+      "role": "helper",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "buildTurnFactsWith"
+        ],
+        "types": [
+          "TurnFactsPorts"
+        ]
+      },
+      "operations": [
+        {
+          "export": "buildTurnFactsWith",
+          "description": "The merged facts of the turn.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "userMessage": {
+                "type": "string"
+              },
+              "statedFacts": {
+                "type": "array",
+                "items": {}
+              },
+              "policyEnabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "sessionId",
+              "userMessage",
+              "statedFacts"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The lexical pass, the stated-fact constructor, the switch and the clock.",
+              "required": true,
+              "type": "TurnFactsPorts"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      ],
+      "failure": {
+        "behaviour": "caller",
+        "description": "An error of a port goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The lexical pass, the fact shape and the switch are the app's.",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn facts"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
       "id": "parts.turn_guard",
       "description": "What surrounds one turn, whatever the turn does inside. Before the turn: the spend ceiling is asked, except for a turn that only continues one that already passed (a resume after an approval, a correction of a reply already given), and a refusal is a result with its reason, no model call made. Around the turn: a stop that ends it at once (the work is raced against the signal, a stopped turn's later model calls are refused by a gate that stays armed until its work ends, and the next turn waits for that work for a grace period before arming the gate again). After the turn: a bounded correction retry (a budget of tries, which findings earn one, and an attempt that may not replace what was already delivered: a throw or an unfinished result is reported and swallowed). Also adds up the usage of every call of a turn. Before the turn runs, the gate on a message: an unknown or high risk, or a request for several reminders at once, waits for a person; \"don't ask again\" covers only that exact message at that risk and is kept in memory only; an unclear request is asked about first (one bounded model call that fails open).",
       "kind": "code",
@@ -48167,6 +48896,87 @@
     },
     {
       "version": 1,
+      "ports": [],
+      "modelCalls": "0",
+      "effects": {
+        "level": "none",
+        "network": [],
+        "storage": []
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.turn_interpreter_support",
+      "description": "Two decisions at the front of a turn that need no model call. A per-task plan cancel returns its reply (naming the next task, or saying the cancelled one was the last), a result that says the harness was skipped with an empty but present trace, the plan's status as it now stands with a cancelled task shown as CANCELLED, and what the plan trace records. The single-task reframe call is always allowed under a static layer policy without resolving anything; under an adaptive one the resolved plan decides, and an error in resolving it means the call is allowed.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "planCancelOutcome",
+          "reframeAllowedUnderPolicy"
+        ],
+        "types": [
+          "PlanCancelPlan",
+          "PlanCancelPorts",
+          "PlanCancelWording"
+        ]
+      },
+      "operations": [
+        {
+          "export": "planCancelOutcome",
+          "description": "The outcome of a per-task plan cancel.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "updatedPlan": {
+                "type": "object",
+                "properties": {}
+              },
+              "match": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "updatedPlan",
+              "match"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The next pending task and the completion percentage.",
+              "required": true,
+              "type": "PlanCancelPorts"
+            },
+            {
+              "name": "wording",
+              "description": "The two replies.",
+              "required": true,
+              "type": "PlanCancelWording"
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "Never throws; a failure to resolve the adaptive plan allows the call.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The wording and the plan helpers are the app's (type parameters). Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn interpreter support"
+      }
+    },
+    {
+      "version": 1,
       "ports": [
         {
           "name": "goals",
@@ -48538,6 +49348,114 @@
       "docs": {
         "file": "packages/runtime/src/parts/README.md",
         "heading": "Turn presentation"
+      }
+    },
+    {
+      "version": 1,
+      "ports": [],
+      "modelCalls": "0 (the grounding call is the app's port)",
+      "effects": {
+        "level": "reversible",
+        "network": [],
+        "storage": [
+          "the transcript, plan and goal tree, through the ports"
+        ]
+      },
+      "approval": "none",
+      "support": {
+        "langgraph": "missing",
+        "crewai": "missing",
+        "mastra": "missing",
+        "microsoft_agent_framework": "missing"
+      },
+      "id": "parts.turn_result_assembly",
+      "description": "The result of a turn that ends ok, assembled in one fixed order for each way it can end. A trivial turn writes the exchange, checks its facts and returns an empty but present trace, so the Why view still renders. A plan-pacing pause saves the plan's statuses first, lands the run's evidence on the goal thread, keeps the model's answer in the reply with the pacing question after it, and grounds the answer without the note. A finished run adds the stop note of a plan that stopped on a rejected step (unless the reply already says the task was not accomplished) and the unresolved-constraint note, writes the exchange, saves the plan only on this path so an aborted turn leaves it as it was, and grounds the full reply. An escalation records only the user message and shows the supervisor's question with its choices. The run's checkpoint or result is reduced to a view by the app; the stores, wording and claim shape are the app's ports.",
+      "kind": "code",
+      "role": "wiring",
+      "implementation": {
+        "import": "@buildaharness/runtime",
+        "exports": [
+          "assembleTrivialResult",
+          "assemblePausedResult",
+          "assembleSuccessResult",
+          "assembleEscalatedResult"
+        ],
+        "types": [
+          "RunView",
+          "ResultAssemblyPorts",
+          "AssembleBase"
+        ]
+      },
+      "operations": [
+        {
+          "export": "assembleSuccessResult",
+          "description": "The result of a finished run.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "p": {
+                "type": "object",
+                "properties": {}
+              },
+              "run": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "p",
+              "run"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The exchange, the plan, the goal thread, the claim and the notes.",
+              "required": true,
+              "type": "ResultAssemblyPorts"
+            }
+          ]
+        },
+        {
+          "export": "assemblePausedResult",
+          "description": "The result of a plan-pacing pause.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "p": {
+                "type": "object",
+                "properties": {}
+              },
+              "run": {
+                "type": "object",
+                "properties": {}
+              }
+            },
+            "required": [
+              "p",
+              "run"
+            ]
+          },
+          "code": [
+            {
+              "name": "ports",
+              "description": "The same ports.",
+              "required": true,
+              "type": "ResultAssemblyPorts"
+            }
+          ]
+        }
+      ],
+      "failure": {
+        "behaviour": "reports",
+        "description": "An error of a port goes out unchanged.",
+        "statuses": [],
+        "throws": []
+      },
+      "limits": "The result shapes, the stores and the wording of a note are the app's (type parameters). Exports to a framework do not carry it (support is missing).",
+      "docs": {
+        "file": "packages/runtime/src/parts/README.md",
+        "heading": "Turn result assembly"
       }
     },
     {

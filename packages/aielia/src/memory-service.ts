@@ -1,6 +1,6 @@
 import type { ExperienceStore, StrategyWeightKey, DecompositionEntry, RecoverySequenceEntry, ExperienceStoreData, ExternalContradictionInput } from '@buildaharness/harness'
 import {
-  admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, mergeTurnFacts,
+  admitCandidate as coreAdmitCandidate, excludeInjectedBlock as coreExcludeInjectedBlock, renderFactsBlock as coreRenderFactsBlock, buildTurnFactsWith,
   candidateFromStatedFact,
   FactMemoryService, FactMemoryFacade, FactMemoryWiring, FactEventTransaction, FactSessionDigests, flagDefaultOn, flagDefaultOff,
   type AdmitDecision as CoreAdmitDecision, type RenderedFacts as CoreRenderedFacts,
@@ -303,17 +303,12 @@ export function modelInferredFactsEnabled(env?: Record<string, string | undefine
  * against the other's by identity.
  */
 export function buildTurnFacts(sessionId: string, userMessage: string, statedFacts: StatedFact[], policyEnabled: boolean = true, now: () => string = () => new Date().toISOString()): UserFact[] {
-  const lexicalFacts = extractFactsFromTurn(userMessage, `turn:${sessionId}`)
-  // The single AUDIT_MODEL_INFERRED_FACTS read: every path a `model_inferred` fact takes into the
-  // session store, durable store, pending-confirmation queue, prompt or the harness's
-  // currentTurnFacts goes through this function, so dropping them here (and only here) leaves the
-  // classifier call itself and the lexical `user_asserted` pass untouched.
-  // AL8a: `policyEnabled` is the layer policy's verdict for model_inferred_facts (default true =
-  // today's behaviour); an explicit AUDIT_MODEL_INFERRED_FACTS value still wins over it.
-  const llmFacts: UserFact[] = (explicitEnvOverride('AUDIT_MODEL_INFERRED_FACTS') ?? policyEnabled) && modelInferredFactsEnabled()
-    ? statedFacts.map((fact) => candidateFromStatedFact(fact, now(), `turn:${sessionId}`))
-    : []
-  return mergeTurnFacts(lexicalFacts, llmFacts)
+  // The single AUDIT_MODEL_INFERRED_FACTS read: every path a `model_inferred` fact takes into the stores, the prompt or the harness's currentTurnFacts goes through
+  // here, so dropping them (and only here) leaves the classifier call and the lexical pass untouched. An explicit value wins over the layer policy's verdict (AL8a).
+  return buildTurnFactsWith<UserFact, StatedFact>(
+    { lexical: extractFactsFromTurn, fromStated: candidateFromStatedFact, modelInferredOn: (policy) => (explicitEnvOverride('AUDIT_MODEL_INFERRED_FACTS') ?? policy) && modelInferredFactsEnabled(), now },
+    sessionId, userMessage, statedFacts, policyEnabled,
+  )
 }
 
 /** One memory operation: its pending writes, and the events to hand to the sinks once those writes have landed. */

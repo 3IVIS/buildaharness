@@ -5,3 +5,5 @@ export { parseCase, runCase, checkCase, assertCase, outcomesOf, mailboxOfCase } 
 export type { CaseMailbox, AppCase, CaseStep, CaseEnv, CaseTarget, CaseRun, Observed, Expected, RunCaseOptions } from './testkit/case'
 export { fakeFs, gate } from './testkit/fs'
 export type { FakeFs } from './testkit/fs'
+export { runFactRepositoryContract } from './testkit/fact-repository-contract'
+export type { ContractTestApi } from './testkit/fact-repository-contract'

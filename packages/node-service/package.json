@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@buildaharness/nodes": "^0.1.0",
-    "@buildaharness/runtime": "^0.3.4"
+    "@buildaharness/runtime": "^0.4.0"
   },
   "devDependencies": {
     "@types/node": "^20.19.41",

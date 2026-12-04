@@ -54,3 +54,7 @@ assertCase(c, observed)
 ## Files
 
 `fakeFs({ rename?, stat? })` is an in-memory `FsBackend` with `files`, `failWrite` and `failRead`. `gate()` is a promise opened by hand.
+
+## Fact repository contract
+
+`runFactRepositoryContract(name, make, { describe, it, expect })` registers the contract any `FactRepository` must pass (round trip, one commit per `apply`, a stale version rejected with nothing changed, empty versus removed, queries, bounded events, withheld text). The runner's three functions are passed in, so the kit imports no test runner. A SQLite or Dexie repository is done when it passes.

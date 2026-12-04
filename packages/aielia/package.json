@@ -48,9 +48,9 @@
     "shadow-report": "tsx scripts/shadow-report.ts"
   },
   "dependencies": {
-    "@buildaharness/app-node": "^0.1.0",
+    "@buildaharness/app-node": "^0.2.0",
     "@buildaharness/harness": "^0.3.3",
-    "@buildaharness/runtime": "^0.3.4",
+    "@buildaharness/runtime": "^0.4.0",
     "@dagrejs/dagre": "^3.1.1",
     "@modelcontextprotocol/sdk": "^1.29.0",
     "diff": "^8.0.4",

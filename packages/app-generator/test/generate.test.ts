@@ -78,7 +78,7 @@ describe('what the generator writes', () => {
     const pkg = JSON.parse(generate(documentDesign()).find((f) => f.path === 'package.json')!.content)
     expect(pkg.dependencies).toEqual({ '@buildaharness/app-node': LIBRARIES['@buildaharness/app-node'], '@buildaharness/runtime': LIBRARIES['@buildaharness/runtime'], zod: LIBRARIES.zod })
     const version = (dir: string): string => JSON.parse(readFileSync(join(REPO, dir, 'package.json'), 'utf8')).version
-    // a minor version of a 0.x library is pinned: ^0.3.5 stays below 0.4
+    // a minor version of a 0.x library is pinned: ^0.4.0 stays below 0.5
     expect(LIBRARIES['@buildaharness/runtime']).toBe(`^${version('packages/runtime')}`)
     expect(LIBRARIES['@buildaharness/app-node']).toBe(`^${version('packages/app-node')}`)
     const reference = JSON.parse(readFileSync(join(REFERENCE, 'package.json'), 'utf8'))

@@ -1,6 +1,6 @@
 {
   "name": "@buildaharness/flow-spec",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Runtime-agnostic AI agent workflow specification \u2014 Zod schema and JSON Schema",
   "exports": {
     ".": {

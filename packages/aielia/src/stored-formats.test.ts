@@ -2,7 +2,7 @@
 // Share-or-keep (2026-12-02): these stay Chat's own, see the header of action-snapshot.ts. The fixtures are literal
 // strings of the shapes real sessions have on disk; any change to what is written or read fails here first, because the
 // claude-cli MCP server (file-tools-mcp-server.mjs, plain .mjs) writes the same pending records and old sessions hold both.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtemp, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,6 +28,12 @@ function memBackend(): FsBackend & { files: Map<string, string> } {
 }
 
 const ROOT = '/ws'
+// R4: the shared format v2 is the default. These pins are the v1 bytes, so they run with the operator pin that switches v2 off
+// (the v2 bytes are pinned in approvals-shared-format.test.ts). This is the only change to this file.
+const PIN = 'ASSISTANT_SHARED_APPROVAL_FORMAT'
+let savedPin: string | undefined
+beforeEach(() => { savedPin = process.env[PIN]; process.env[PIN] = '0' })
+afterEach(() => { if (savedPin === undefined) delete process.env[PIN]; else process.env[PIN] = savedPin })
 const AT = '2026-11-01T10:00:00.000Z'
 
 const PENDING: Record<string, string> = {

@@ -1742,6 +1742,8 @@ The four stores live in the fixed sub-folders `transcripts`, `experience`, `chec
 
 `createRecordOps(port, table)` turns a table of operations into methods. `port` is `{ get(id), save(id, record) }` (get throws when there is no record); each table entry is `(record, ...args) => saves(newRecord, result) | gives(result)` (it may be async and may throw). The method is `(id, ...args) => Promise<result>`: load, compute, save only when the outcome has a record to save, give the result. Typed from the table (`RecordOps`), so an operation's argument list and result type are those of its entry. Used for the get-compute-save family of an article service (set a review, add or remove a link, edit a comment, a source or an idea, the scratchpad, the brief, publish).
 
+`declaredOp(spec)` writes an entry as data instead of a function: `{ kind: 'set_field', path, arg }` puts the argument at `arg` at a path of the record (`['meta', 'scratchpad']`); `{ kind: 'patch_item', list, set, missing }` finds the item whose `id` is the first argument in the list at `list`, sets each named field (from an argument, `blankIsUndefined` trims to undefined, or a fixed `value`) and throws `missing` (`{id}` replaced) when there is no such item. Both save and give no result. Everything off the path is shared with the old record, not copied. Entries that compute something else stay functions in the same table.
+
 ## Approval gate
 
 `evaluateRiskGate(input, words)`, `evaluateAbandonGate`, `canRememberUnlessUnknown` (`approval-gate.ts`) are the deterministic gate for a turn's message-level risk: a risk that could not be assessed asks (fail safe), HIGH asks, a bulk reminder asks, the rest is allowed. The decision is recomputed from the signals and never read from a boolean the model supplied. Abandoning a plan takes effect only when a plan is active; "do not ask again" never covers a risk that could not be assessed. The reasons' words are the app's.
@@ -1801,3 +1803,35 @@ The string rules of the safe mail reader (`mail-html-rules.ts`): `MAIL_ALLOWED_T
 ## Sample plan
 
 `sampleNineTaskPlan()` (`sample-plan.ts`) returns a nine-task plan with every task status (complete, running, pending, human required, blocked, failed, cancelled) as plain data, for demos and the plan viewer's tests. The app turns it into its viewer snapshot.
+
+## Pattern tables
+
+`compileField`, `compileSource`, `compileSourceLists`, `compileStringLists`, `compileJoinedSource`, `firstLanguageText`, `mergeWordSets`, `mergeKeywordTables`, `testAny`, `splitOnAny` (`pattern-tables.ts`) compile a table keyed by language code (each language a record of regex source strings, lists of `{source, reason}` or word lists) across every language present: one regex per language, sources with their reasons, a joined source with the first reason, word sets and keyword lists merged. `testAny` is a match in any language; `splitOnAny` splits on each pattern in turn and drops empty pieces. A new language is a data addition. No pattern is declared in code.
+
+## Pattern risk judge
+
+`judgeRisk(message, tables, { active, looksEnumerated })` and `judgeRiskByPatterns(message, tables, looksEnumerated)` (`pattern-risk-judge.ts`) are the keyword risk judgment over a compiled table (`RiskPatternTables`): HIGH when a high-risk pattern matches a clause of its own, MEDIUM for a reminder (with approval when the message lists several items) or a medium pattern, LOW otherwise. Past-tense questions, reported speech and first-person narrative clauses are exempt; a high-risk clause after a reminder is not hidden by it. A switched-off check answers `RISK_NOT_JUDGED` (HIGH, approval required). `splitSentences` splits at sentence-ending punctuation and newlines.
+
+## Scripted search fixture
+
+`fixtureRequestMessage`, `fixtureModelScript`, `fixtureSearch` (`scripted-search-fixture.ts`) build the test doubles for a batch of list items from a table of `{ item, searchYields, finalAnswer }`: the request (one item per line), the ordered model script (one `web_search` call per yield, then the answer unless the last three yields were dead ends) and a stateful search mock that plays the yields back in order. For tests and demos.
+
+## Setting table rows
+
+`settingDefFromData(key, data, hooks)` and `settingTableFromData(data, hooks)` (`setting-table-rows.ts`) turn a design's `settings` section into the typed `SettingDef` table: the data's fields (type, default, choices, the variable on each surface, secret, help, read-only message), then the app's hook functions (`fromEnv`, `format`) and a help text a hook carries. A hook the data declares and the code lacks, or the reverse, throws. `layerSettingsFromRows(rows)` turns `config.layers.rows` into typed `LayerSetting`s (optional fields only when present). `advisorLayerSurfaces(layers, { isId, safetyRelevant, feedsCorrection })` derives the on/off flag surface of each layer an advisor may name; floor layers, flagless layers and other ids are skipped.
+
+## Turn facts
+
+`buildTurnFactsWith(ports, sessionId, userMessage, statedFacts, policyEnabled = true)` (`turn-facts.ts`) is the list of facts one turn gives: the lexical pass over the message plus, when the model-inferred switch is on, the classifier's stated facts (each with the turn's time and origin `turn:<sessionId>`), merged and de-duplicated by `mergeTurnFacts`. The harness bridge (current-turn facts for contradiction detection) and the memory writer both call it, so they see the same list. Ports: the lexical pass, the stated-fact constructor, the single read of the switch and the clock.
+
+## Turn result assembly
+
+`assembleTrivialResult`, `assemblePausedResult`, `assembleSuccessResult` and `assembleEscalatedResult` (`turn-result-assembly.ts`) build the result of a turn that ends ok (or escalates) in one fixed order, over the steps of `turn-results.ts`. A trivial turn writes the exchange and returns an empty but present trace. A pause saves the plan first, lands the run's evidence on the goal thread, keeps the shown answer and adds the pacing question, and grounds the answer without the note. A finished run adds the plan stop note (unless the reply already says the task was not accomplished) and a suffix, saves the plan only on that path, and grounds the full reply. An escalation records only the user message. The app reduces its checkpoint or run result to a `RunView` and supplies the ports (`ResultAssemblyPorts`: exchange, plan progress, goal sync, sources, risk state, stop note, claim builder, optional grounding).
+
+## Turn interpreter support
+
+`planCancelOutcome(updatedPlan, match, ports, wording)` (`turn-interpreter-support.ts`) is the outcome of a per-task plan cancel: the reply (the next task, or that the cancelled one was the last), a harness-skipped result with an empty but present trace and the plan's status (a cancelled task shows as CANCELLED), and what the plan trace records. `reframeAllowedUnderPolicy(mode, { resolvePlan, reframeEnabled })` is true under a static policy without resolving, asks the resolved plan under an adaptive one, and is true when resolving throws.
+
+## Assistant assembly support
+
+`sessionKnowsFile({ sourcesRead, appliedActions, relative, relativeOf })` (`assistant-assembly-support.ts`) is true when the session read the file (`read_file: <path>`) or wrote it (`wrote <path>`), matched by workspace-relative path; a write over an existing file is refused otherwise. `consolidationOutcome(status, stagedCount, wording)` says why a consolidation run that did not happen (`disabled`, `needs_audit_log`, `failed`) changed nothing, without counting; a finished run is counted and reported as none or as how many proposals wait for the user.

@@ -33,6 +33,9 @@ import {
   createLoopPause,
   createSourcesReadRecord,
   clearSessionSequence,
+  sessionKnowsFile,
+  consolidationOutcome,
+  type ConsolidationWording,
   createRetryBudget,
   selectGoalScope,
   applyStandingConstraints,
@@ -475,6 +478,14 @@ export interface PersonalAssistantOptions {
   ambiguityGuardMode?: AmbiguityGuardMode
 }
 
+const CONSOLIDATION_WORDING: ConsolidationWording = {
+  disabled: 'Memory consolidation is off (set AUDIT_MEMORY_CONSOLIDATION=1).',
+  needsAuditLog: 'Consolidation needs the audit log so every change can be undone (AUDIT_MEMORY_AUDIT_LOG=1).',
+  failed: 'The consolidation call failed; nothing was changed.',
+  none: 'No consolidation proposals.',
+  staged: (n) => `${n} consolidation proposal${n === 1 ? '' : 's'} staged; review and accept or dismiss them (nothing has changed yet).`,
+}
+
 /**
  * A light, everyday-use wrapper around HarnessRuntime: one harness run per chat turn,
  * one real LLM call per turn (skipped entirely while a HIGH-risk action awaits approval).
@@ -643,11 +654,12 @@ export class PersonalAssistant {
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)
     // A write over an existing file is refused unless this session read it or wrote it itself (see AgentLoop.unreadExistingFile).
-    this.agentLoop.sessionKnowsFile = (sessionId, relative) => {
-      const root = fileTools?.workspaceRoot ?? ''
-      if (this.sourcesRead.get(sessionId).some((entry) => entry.startsWith('read_file: ') && workspaceRelative(root, entry.slice('read_file: '.length)) === relative)) return true
-      return this.actionApproval.appliedActions.some((action) => action.startsWith('wrote ') && workspaceRelative(root, action.slice('wrote '.length)) === relative)
-    }
+    this.agentLoop.sessionKnowsFile = (sessionId, relative) => sessionKnowsFile({
+      sourcesRead: this.sourcesRead.get(sessionId),
+      appliedActions: this.actionApproval.appliedActions,
+      relative,
+      relativeOf: (path) => workspaceRelative(fileTools?.workspaceRoot ?? '', path),
+    })
     // Plan mode's P5 file-backed persistence reuses AssistantSession's existing
     // write_file/run_shell_command workspace lookup rather than re-deriving fileTools/
     // shellTools/actionTools precedence a second time here — `undefined` on a surface with no
@@ -958,13 +970,7 @@ export class PersonalAssistant {
   /** The consolidator MemoryService.consolidate() runs for `/memory consolidate` (chat-ui's button): runs the proposal pass now and reports; applying anything is still the user's accept. */
   private async runRegisteredConsolidation(sessionId: string): Promise<ConsolidationOutcome> {
     const run = await this.proposeMemoryConsolidation(sessionId, true)
-    if (run.status === 'disabled') return { status: 'nothing_to_do', message: 'Memory consolidation is off (set AUDIT_MEMORY_CONSOLIDATION=1).' }
-    if (run.status === 'needs_audit_log') return { status: 'nothing_to_do', message: 'Consolidation needs the audit log so every change can be undone (AUDIT_MEMORY_AUDIT_LOG=1).' }
-    if (run.status === 'failed') return { status: 'nothing_to_do', message: 'The consolidation call failed; nothing was changed.' }
-    const staged = (await this.memoryProposals()).length
-    return staged === 0
-      ? { status: 'nothing_to_do', message: 'No consolidation proposals.' }
-      : { status: 'done', message: `${staged} consolidation proposal${staged === 1 ? '' : 's'} staged; review and accept or dismiss them (nothing has changed yet).` }
+    return consolidationOutcome(run.status, async () => (await this.memoryProposals()).length, CONSOLIDATION_WORDING)
   }
 
   /** M5: staged proposals awaiting the user. */

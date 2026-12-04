@@ -79,13 +79,21 @@ function norm(value: unknown): unknown {
 }
 
 let uuid = 0
+// R4: format v2 is the default; these snapshots were recorded with the v1 undo-log bytes, so the operator pin 0 keeps them (the only change here).
+let savedFormatPin: string | undefined
 beforeEach(() => {
+  savedFormatPin = process.env.ASSISTANT_SHARED_APPROVAL_FORMAT
+  process.env.ASSISTANT_SHARED_APPROVAL_FORMAT = '0'
   uuid = 0
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-03-01T00:00:00.000Z'))
   vi.spyOn(globalThis.crypto, 'randomUUID').mockImplementation(() => `id-${++uuid}` as `${string}-${string}-${string}-${string}-${string}`)
 })
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+afterEach(() => {
+  if (savedFormatPin === undefined) delete process.env.ASSISTANT_SHARED_APPROVAL_FORMAT
+  else process.env.ASSISTANT_SHARED_APPROVAL_FORMAT = savedFormatPin
+  vi.useRealTimers(); vi.restoreAllMocks()
+})
 
 interface Harness {
   assistant: PersonalAssistant

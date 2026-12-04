@@ -4,9 +4,8 @@ name: Publish @buildaharness/app-generator
 #
 #   git tag app-generator-v0.1.0 && git push origin app-generator-v0.1.0
 #
-# NOT USABLE YET: packages/app-generator/package.json has "private": true, and the "Check version matches tag and the
-# package is public" step fails on purpose while it does. The owner removes "private" when the release is decided
-# (plans/step_f_publish_checklist.md); nothing else in this file needs to change.
+# The first step refuses a package that still has "private": true (it never gets as far as `npm publish`) and a tag that does not
+# equal the package version.
 #
 # Depends on @buildaharness/flow-spec and @buildaharness/runtime at the ranges in packages/app-generator/package.json, and
 # on @buildaharness/app-node being on the registry (the generated apps depend on it). The workspace builds are re-run here

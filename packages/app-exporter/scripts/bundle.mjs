@@ -24,6 +24,8 @@ const catalogueFromJson = {
 }
 
 for (const f of ['index.js', 'cli.js']) rmSync(join(root, 'dist', f), { force: true })
+// chunk names carry a hash, so every build with a change adds files: clear the old ones or a local pack ships them all
+rmSync(join(root, 'dist', 'chunks'), { recursive: true, force: true })
 rmSync(join(root, 'dist', 'lib', 'steps-lib.js'), { force: true })
 
 const result = await build({

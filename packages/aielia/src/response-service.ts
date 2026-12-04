@@ -1,4 +1,4 @@
-import { recordExchange, savePlanProgress, pacingReply, escalationReason, syncGoalThreadEvidence, syncGoalThreadSafely, completeGoalThread, type ExchangePorts, type PlanProgressPorts, type GoalSyncPorts } from '@buildaharness/runtime'
+import { syncGoalThreadSafely, completeGoalThread, assembleTrivialResult, assemblePausedResult, assembleSuccessResult, assembleEscalatedResult, type ExchangePorts, type PlanProgressPorts, type GoalSyncPorts, type ResultAssemblyPorts, type AssembleBase } from '@buildaharness/runtime'
 import { renderPlanStopNote } from './plan-question.js'
 import { renderUnresolvedConstraintNote } from './constraint-check.js'
 import { NOT_ACCOMPLISHED_REPLY_PREFIX } from '@buildaharness/harness'
@@ -27,6 +27,18 @@ import type { BatchBudgetTrace } from './agent-loop.js'
 import type { AssistantTrace, AssistantTurnResult } from './assistant-types.js'
 import type { TraceEvent } from './trace-events.js'
 
+type Base = AssembleBase<TurnIntentClassification, AssistantSource, BatchBudgetTrace>
+type PathParams = Base & {
+  activePlan: PlanRecord | null
+  lastVerification: VerificationResult | null
+  layerActivity: LayerActivityEvent[]
+  goalThreadId?: string
+  /** Task id → why the completion check judged it not done, from this run; persisted on the plan. */
+  taskNotes?: Record<string, string>
+}
+type ControlStateSnapshot = HarnessCheckpoint['runState']['controlState']
+type TraceHealth = AssistantTrace['verificationHealth']
+type AssemblyPorts = ResultAssemblyPorts<TurnIntentClassification, LayerActivityEvent, ExternalContradictionInput, PlanRecord, Parameters<PlanService['saveAndSummarize']>[2], NonNullable<AssistantTurnResult['planStatus']>, GoalTaskIn, GoalGraphRecord, GoalThread, ThreadSuggestion, AssistantSource, VerificationResult, ReturnType<typeof buildAnswerClaim>, TraceHealth, ControlStateSnapshot, ReturnType<typeof riskSummary>, Parameters<typeof buildAnswerClaim>[0]['evidence'], BatchBudgetTrace, GroundingResult>
 type GoalTaskIn = { id: string; status: string; description?: string; depends_on?: string[]; risk_level?: string }
 
 /** Drops the internal `excerpt` (raw tool text, grounding-check input only) so it never reaches a result, transcript or UI. */
@@ -114,192 +126,60 @@ export class ResponseService {
     await completeGoalThread(this.goalSync, sessionId, threadId, onUsage)
   }
 
-  async buildTrivialResult(params: {
-    sessionId: string
-    transcriptKey: string
-    userMessage: string
-    draftReply: string
-    classification: TurnIntentClassification
-    sources: AssistantSource[] | undefined
-    batchBudgetTrace: BatchBudgetTrace | undefined
-    usageTotal: TokenUsage | undefined
-    onUsage?: (usage: TokenUsage) => void
-  }): Promise<AssistantTurnResult> {
-    const { sessionId, transcriptKey, userMessage, draftReply, classification, sources, batchBudgetTrace, usageTotal, onUsage } = params
-    // recordFacts()'s entry-time consistency check runs, and its contradictions are folded into the notice, before returning: a plain fact-stating
-    // message is exactly the shape most likely to hit this trivial fast path.
-    const contradictionNotice = await recordExchange(this.exchange, { sessionId, transcriptKey, userMessage, reply: draftReply, classification, layerActivity: [], onUsage })
-    // No layer fired this turn — an empty trace rather than an absent one, so the "Why?"/"Run
-    // detail" UI can still render (all 11 layer cells shown, none highlighted) instead of hiding
-    // the panel outright, which read as broken rather than "skipped on purpose".
-    const skippedTrace: AssistantTrace = { nodeExecutionOrder: [], verificationHealth: { strength: 0, feasibility: 0 }, layerActivity: [], batchBudget: batchBudgetTrace }
-    return { status: 'ok', reply: draftReply, riskLevel: classification.riskLevel, stepsUsed: 0, harnessSkipped: true, trace: skippedTrace, sources: publicSources(sources), usage: usageTotal, contradictionNotice }
-  }
-
-  async buildPausedResult(params: {
-    sessionId: string
-    transcriptKey: string
-    userMessage: string
-    draftReply: string
-    classification: TurnIntentClassification
-    activePlan: PlanRecord | null
-    checkpoint: HarnessCheckpoint
-    lastVerification: VerificationResult | null
-    layerActivity: LayerActivityEvent[]
-    sources: AssistantSource[] | undefined
-    batchBudgetTrace: BatchBudgetTrace | undefined
-    usageTotal: TokenUsage | undefined
-    onUsage?: (usage: TokenUsage) => void
-    goalThreadId?: string
-    /** Task id → why the completion check judged it not done, from this run; persisted on the plan. */
-    taskNotes?: Record<string, string>
-  }): Promise<AssistantTurnResult> {
-    const { sessionId, transcriptKey, userMessage, draftReply, classification, activePlan, checkpoint, lastVerification, layerActivity, sources, batchBudgetTrace, usageTotal, onUsage, goalThreadId, taskNotes } = params
-
-    // An intentional plan-pacing stop — not a bug. Persist the plan's current task statuses (same
-    // as the success path) so the next turn's pacing/position computations start from up-to-date
-    // state, and surface a plain "ready to continue?" reply instead of the harness's own
-    // draft/final result.
-    // R3 of the internal plan: under the one-loop flag, `draftReply` is
-    // deferred (assistant.ts never precomputes it before calling harnessBridge.run() when a
-    // caller-supplied proposer is in play — see agent-loop.ts's createOneLoopProposer) — it stays
-    // `''` unless a plan-pacing pause happens to fire after the harness-driven proposer has
-    // already produced a real answer for the just-completed task. `checkpoint.progress.finalResult`
-    // is exactly that answer: harness-runtime.ts's driveMainLoop sets `ctx.finalResult =
-    // execResult.output` right after a task completes, strictly before shouldPause is ever
-    // checked, so by the time a pause can fire at all, finalResult already holds that task's real
-    // output text. This is also safe (and a no-op) on the flag-OFF path: there,
-    // `toolExecutors.default` is always `() => draftReply` for every task, so finalResult always
-    // equals draftReply already — reading it here instead changes nothing observable (INV-19),
-    // it just also covers the flag-ON case where draftReply alone would otherwise be empty. Same
-    // `typeof ... === 'string' ? ... : draftReply` fallback shape buildSuccessResult below already
-    // uses for the exact same reason.
-    const reportedReply = typeof checkpoint.progress.finalResult === 'string' ? checkpoint.progress.finalResult : draftReply
-
-    let planStatus: AssistantTurnResult['planStatus']
-    let reply = 'Paused.'
-    let pausedNote: string | undefined
-    if (activePlan) {
-      const { plan: updatedPlan, planStatus: ps } = await savePlanProgress(this.planProgress, sessionId, activePlan, checkpoint.runState.taskGraph.tasks, taskNotes)
-      planStatus = ps
-      // draftReply (the model's own answer, already streamed to the caller) must not be dropped: persisting only the pacing note would leave the
-      // transcript recording a reply the user never saw and discarding the one they did.
-      ;({ reply, pausedNote } = pacingReply(reportedReply, this.planService.nextPendingTask(updatedPlan)))
-    }
-    // Land this run's task evidence on the goal thread for every turn, not only a plan-driven one.
-    await syncGoalThreadEvidence(this.goalSync, sessionId, goalThreadId, checkpoint.runState.taskGraph.tasks, onUsage)
-
-    const contradictionNotice = await recordExchange(this.exchange, { sessionId, transcriptKey, userMessage, reply, classification, layerActivity, onUsage })
-
-    const trace: AssistantTrace = {
-      nodeExecutionOrder: checkpoint.progress.nodeExecutionOrder,
-      verificationHealth: { ...checkpoint.runState.diagnostics.verification_health },
-      layerActivity,
-      batchBudget: batchBudgetTrace,
-    }
-
-    const answerClaim = buildAnswerClaim({
-      evidence: checkpoint.runState.evidenceStore.observations,
-      verification: lastVerification,
-      contradicted: contradictionNotice !== undefined,
-      verificationHealth: trace.verificationHealth,
-      // The substantive answer, not the pacing note appended to it.
-      grounding: await this.groundingChecker?.({ question: userMessage, reply: reportedReply, sources }, onUsage),
-    })
-
+  private get assembly(): AssemblyPorts {
     return {
-      status: 'ok',
-      reply,
-      riskLevel: classification.riskLevel,
-      controlState: {
-        riskState: riskSummary(new ControlState(checkpoint.runState.controlState)),
-        escalationReason: checkpoint.runState.controlState.escalation_reason,
-      },
-      stepsUsed: checkpoint.progress.stepsUsed,
-      harnessSkipped: false,
-      trace,
-      sources: publicSources(sources),
-      planStatus,
-      contradictionNotice,
-      answerClaim,
-      pausedNote,
-      usage: usageTotal,
+      exchange: this.exchange,
+      planProgress: this.planProgress,
+      goalSync: this.goalSync,
+      nextPendingTask: (plan: PlanRecord) => this.planService.nextPendingTask(plan),
+      publicSources,
+      riskState: (raw: ControlStateSnapshot) => riskSummary(new ControlState(raw)),
+      planStopNote: renderPlanStopNote,
+      alreadyNotAccomplished: (reply: string) => reply.startsWith(NOT_ACCOMPLISHED_REPLY_PREFIX),
+      buildAnswerClaim,
+      grounding: this.groundingChecker,
     }
   }
 
-  async buildSuccessResult(params: {
-    sessionId: string
-    transcriptKey: string
-    userMessage: string
-    draftReply: string
-    classification: TurnIntentClassification
-    activePlan: PlanRecord | null
-    result: HarnessRunResult
-    lastVerification: VerificationResult | null
-    layerActivity: LayerActivityEvent[]
-    sources: AssistantSource[] | undefined
-    batchBudgetTrace: BatchBudgetTrace | undefined
-    usageTotal: TokenUsage | undefined
-    onUsage?: (usage: TokenUsage) => void
-    goalThreadId?: string
-    /** Task id → why the completion check judged it not done, from this run; persisted on the plan. */
-    taskNotes?: Record<string, string>
-  }): Promise<AssistantTurnResult> {
-    const { sessionId, transcriptKey, userMessage, draftReply, classification, activePlan, result, lastVerification, layerActivity, sources, batchBudgetTrace, usageTotal, onUsage, goalThreadId, taskNotes } = params
+  buildTrivialResult(params: Base): Promise<AssistantTurnResult> {
+    return assembleTrivialResult(this.assembly, params)
+  }
 
-    const stepsUsed = result.stepsUsed
-    const controlState = {
-      riskState: riskSummary(new ControlState(result.initResult.controlState)),
-      escalationReason: result.initResult.controlState.escalation_reason,
-    }
-    const trace: AssistantTrace = {
-      nodeExecutionOrder: result.nodeExecutionOrder,
-      verificationHealth: { ...result.initResult.diagnostics.verification_health },
-      layerActivity,
-      batchBudget: batchBudgetTrace,
-    }
-
-    const baseReply = typeof result.finalResult === 'string' ? result.finalResult : draftReply
-    // A plan run that stopped on a rejected step says so, unless the reply already is that news.
-    const stopNote = activePlan && !baseReply.startsWith(NOT_ACCOMPLISHED_REPLY_PREFIX) ? renderPlanStopNote(activePlan, taskNotes) : ''
-    const reply = `${baseReply}${stopNote}${renderUnresolvedConstraintNote(result.unresolvedConstraintViolations)}`
-
-    const contradictionNotice = await recordExchange(this.exchange, { sessionId, transcriptKey, userMessage, reply, classification, layerActivity, onUsage })
-
-    // Write the harness's resulting task statuses back onto the plan only on this success path: an aborted or errored turn leaves the stored plan as
-    // it was, so a crash mid-turn cannot corrupt plan state; the plan is resumed and re-driven next turn.
-    let planStatus: AssistantTurnResult['planStatus']
-    if (activePlan) planStatus = (await savePlanProgress(this.planProgress, sessionId, activePlan, result.initResult.taskGraph.tasks, taskNotes)).planStatus
-    // See the paused path: the thread sync applies to every turn, not only a plan-driven one.
-    await syncGoalThreadEvidence(this.goalSync, sessionId, goalThreadId, result.initResult.taskGraph.tasks, onUsage)
-
-    const answerClaim = buildAnswerClaim({
-      evidence: result.initResult.evidenceStore.observations,
-      verification: lastVerification,
-      contradicted: contradictionNotice !== undefined,
-      verificationHealth: trace.verificationHealth,
-      grounding: await this.groundingChecker?.({ question: userMessage, reply, sources }, onUsage),
+  buildPausedResult(params: PathParams & { checkpoint: HarnessCheckpoint }): Promise<AssistantTurnResult> {
+    const { checkpoint: c } = params
+    return assemblePausedResult(this.assembly, params, {
+      finalResult: c.progress.finalResult,
+      planTasks: c.runState.taskGraph.tasks,
+      goalTasks: c.runState.taskGraph.tasks,
+      nodeExecutionOrder: c.progress.nodeExecutionOrder,
+      verificationHealth: c.runState.diagnostics.verification_health,
+      stepsUsed: c.progress.stepsUsed,
+      evidence: c.runState.evidenceStore.observations,
+      controlState: c.runState.controlState,
+      escalationReason: c.runState.controlState.escalation_reason,
     })
-
-    return { status: 'ok', reply, riskLevel: classification.riskLevel, controlState, stepsUsed, harnessSkipped: false, trace, sources: publicSources(sources), planStatus, contradictionNotice, answerClaim, usage: usageTotal }
   }
 
-  async buildEscalatedResult(params: {
-    sessionId: string
-    transcriptKey: string
-    userMessage: string
-    err: EscalationHalt
-    classification: TurnIntentClassification
-  }): Promise<AssistantTurnResult> {
-    const { sessionId, transcriptKey, userMessage, err, classification } = params
-    await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
-    // A supervisor question (with its choices) is shown verbatim rather than the generic missing-information join.
-    const reason = escalationReason(err.blocker)
-    this.onTrace?.({ kind: 'escalation', reason })
-    // stepsUsed is always 0 here: the only place the pre-split code ever assigned a nonzero
-    // stepsUsed before this catch ran is the harness success path, which is now fully inside
-    // HarnessBridge.run() — this catch is only reachable when EscalationHalt propagated out of
-    // that call (or out of code before it), so stepsUsed was never advanced past its initial 0.
-    return { status: 'escalated', reply: null, reason, riskLevel: classification.riskLevel, stepsUsed: 0 }
+  buildSuccessResult(params: PathParams & { result: HarnessRunResult }): Promise<AssistantTurnResult> {
+    const { result: r } = params
+    return assembleSuccessResult(this.assembly, params, {
+      finalResult: r.finalResult,
+      planTasks: r.initResult.taskGraph.tasks,
+      goalTasks: r.initResult.taskGraph.tasks,
+      nodeExecutionOrder: r.nodeExecutionOrder,
+      verificationHealth: r.initResult.diagnostics.verification_health,
+      stepsUsed: r.stepsUsed,
+      evidence: r.initResult.evidenceStore.observations,
+      controlState: r.initResult.controlState,
+      escalationReason: r.initResult.controlState.escalation_reason,
+      replySuffix: renderUnresolvedConstraintNote(r.unresolvedConstraintViolations),
+    })
+  }
+
+  buildEscalatedResult(params: { sessionId: string; transcriptKey: string; userMessage: string; err: EscalationHalt; classification: TurnIntentClassification }): Promise<AssistantTurnResult> {
+    return assembleEscalatedResult(
+      { appendUserMessage: (sessionId, transcriptKey, userMessage) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage }), traceEscalation: (reason) => this.onTrace?.({ kind: 'escalation', reason }) },
+      { ...params, blocker: params.err.blocker },
+    )
   }
 }

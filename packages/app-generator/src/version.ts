@@ -3,10 +3,10 @@
 export const GENERATOR_NAME = '@buildaharness/app-generator'
 export const GENERATOR_VERSION = '0.1.0'
 
-/** The ranges written into a generated package.json. A minor version of a 0.x library is pinned (`^0.3.5` stays below 0.4). */
+/** The ranges written into a generated package.json. A minor version of a 0.x library is pinned (`^0.4.0` stays below 0.5). */
 export const LIBRARIES = {
-  '@buildaharness/runtime': '^0.3.5',
-  '@buildaharness/app-node': '^0.1.0',
+  '@buildaharness/runtime': '^0.4.0',
+  '@buildaharness/app-node': '^0.2.0',
   zod: '^3.23.8',
   '@types/node': '^20.14.0',
   typescript: '^5.4.5',

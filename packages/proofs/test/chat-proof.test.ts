@@ -360,13 +360,19 @@ afterAll(async () => {
 })
 
 let clock = 0
+let savedFormatPin: string | undefined
 beforeEach(() => {
+  // R4: Aielia writes format v2 by default; the generated Chat writes v1, so this proof pins v1 (the operator pin 0). The only change here.
+  savedFormatPin = process.env.ASSISTANT_SHARED_APPROVAL_FORMAT
+  process.env.ASSISTANT_SHARED_APPROVAL_FORMAT = '0'
   clock = 0
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-03-01T00:00:00.000Z'))
   void clock
 })
 afterEach(() => {
+  if (savedFormatPin === undefined) delete process.env.ASSISTANT_SHARED_APPROVAL_FORMAT
+  else process.env.ASSISTANT_SHARED_APPROVAL_FORMAT = savedFormatPin
   vi.useRealTimers()
 })
 

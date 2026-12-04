@@ -948,11 +948,12 @@ export const writeParts = [
     description: 'Operations that load a record by id, compute a change from it and (usually) save it, declared as a table and turned into methods: the loading, the saving and the order (load, compute, save only when the operation says so, give the result) are written once, and each entry says only what it computes.',
     kind: 'code',
     role: 'helper',
-    implementation: { import: RUNTIME, exports: ['createRecordOps', 'saves', 'gives'], types: ['OpOutcome', 'RecordOpsPort', 'RecordOp', 'RecordOps'] },
+    implementation: { import: RUNTIME, exports: ['createRecordOps', 'saves', 'gives', 'declaredOp'], types: ['OpOutcome', 'RecordOpsPort', 'RecordOp', 'RecordOps', 'DeclaredRecordOp', 'FieldSource', 'RecordPath'] },
     operations: [
       { export: 'createRecordOps', description: 'The methods of a table of operations over a record store; each takes the id first, then the entry\'s own arguments, and gives its result.', input: obj(), code: [code('port', 'get(id) (throws when there is none) and save(id, record).', 'RecordOpsPort'), code('table', 'Each entry: (record, ...args) gives saves(newRecord, result) or gives(result); may be async.')], output: anything },
       { export: 'saves', description: 'An outcome that saves a record and gives a result.', input: obj({ record: anything, result: anything }, ['record', 'result']), code: [], output: anything },
       { export: 'gives', description: 'An outcome that saves nothing and gives a result.', input: obj({ result: anything }, ['result']), code: [], output: anything },
+      { export: 'declaredOp', description: 'An operation written as data, for the same table: set_field puts an argument at a path of the record; patch_item finds the item whose id is the first argument in the list at a path, sets the named fields (from an argument, trimmed to undefined when blank, or a fixed value) and throws the declared missing text when there is no such item. Both save and give no result.', input: obj({ spec: anything }, ['spec']), code: [], output: anything, returns: 'DeclaredRecordOp' },
     ],
     ports: [port('port', undefined, 'Where the records are kept: a load that throws on a missing record, and a save.')],
     approval: 'none',

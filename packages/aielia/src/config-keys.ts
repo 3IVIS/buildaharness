@@ -1,4 +1,4 @@
-import { choiceOrDefault, formatChoices, formatSwitchMap, parseSettingList, settingsEnvView, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingEnvContext, type SettingsRule } from '@buildaharness/runtime'
+import { choiceOrDefault, formatChoices, formatSwitchMap, parseSettingList, settingTableFromData, settingsEnvView, type EnvKeySpec as SharedEnvKeySpec, type EnvSurface as SharedEnvSurface, type SettingDef, type SettingData, type SettingEnvContext, type SettingsRule } from '@buildaharness/runtime'
 import type { AssistantConfig } from './config.js'
 import { MEMORY_WRITE_MODES, resolveMemoryWriteMode } from './memory-governance.js'
 import { normalizeOneLoopMode } from './one-loop-flag.js'
@@ -50,21 +50,6 @@ const formatLayers = (value: unknown): string => formatSwitchMap(value, '(defaul
  * there: type, default, choices, the variable on each surface, secret, help, the read-only message. The functions a design calls `hooks`
  * (`from_env`, `format`) and the one help text that lives with its flag (`planMode`) are below.
  */
-interface SettingData {
-  type: SettingDef['type']
-  default?: unknown
-  choices?: readonly string[]
-  choices_error?: string
-  integer?: boolean
-  secret?: boolean
-  env?: string
-  build_env?: string
-  build_env_display_only?: boolean
-  read_only?: string
-  help?: string
-  hooks?: readonly ('from_env' | 'format')[]
-}
-
 type DataKeys = keyof typeof tableDesign.settings
 /** Fails to compile when the data and `AssistantConfig` name different keys, in either direction. */
 const KEYS_MATCH: [keyof AssistantConfig] extends [DataKeys] ? ([DataKeys] extends [keyof AssistantConfig] ? true : never) : never = true
@@ -104,30 +89,8 @@ const HOOKS: Record<string, Pick<SettingDef, 'fromEnv' | 'format' | 'help'>> = {
   layers: { format: formatLayers },
 }
 
-function settingDef(key: string, d: SettingData): SettingDef {
-  const hooks = HOOKS[key] ?? {}
-  const declared = new Set<string>(d.hooks ?? [])
-  const missing = (['from_env', 'format'] as const).filter((h) => declared.has(h) !== Boolean(h === 'from_env' ? hooks.fromEnv : hooks.format))
-  if (missing.length) throw new Error(`config-table.design.json and the hooks of config-keys.ts disagree about ${key}: ${missing.join(', ')}`)
-  return {
-    type: d.type,
-    ...(d.choices ? { choices: d.choices } : {}),
-    ...(d.choices_error ? { choicesError: d.choices_error } : {}),
-    ...(d.default !== undefined ? { default: d.default } : {}),
-    ...(d.integer ? { integer: true } : {}),
-    ...(d.secret ? { secret: true } : {}),
-    ...(d.env ? { env: d.env } : {}),
-    ...(d.build_env ? { buildEnv: d.build_env } : {}),
-    ...(d.build_env_display_only ? { buildEnvDisplayOnly: true } : {}),
-    ...(d.read_only ? { readOnly: d.read_only } : {}),
-    ...(d.help ? { help: d.help } : {}),
-    ...(hooks.fromEnv ? { fromEnv: hooks.fromEnv } : {}),
-    ...(hooks.format ? { format: hooks.format } : {}),
-    ...(hooks.help ? { help: hooks.help } : {}),
-  }
-}
-
-const TABLE = Object.fromEntries(Object.entries(tableDesign.settings as Record<string, SettingData>).map(([key, d]) => [key, settingDef(key, d)])) as Record<keyof AssistantConfig, SettingDef>
+// Joining the data with the hooks (and checking they agree) is the runtime part `setting_table_rows`.
+const TABLE = settingTableFromData<keyof AssistantConfig>(tableDesign.settings as Record<string, SettingData>, HOOKS)
 
 const DIRECT_API_BACKENDS: ReadonlySet<AssistantConfig['llmBackend']> = new Set(['anthropic', 'openai', 'openrouter', 'deepseek'])
 

@@ -63,4 +63,18 @@ export const memoryParts = [
     limits: 'A class to extend, not a function, so it has no operation here. The app keeps its constructor and ports, the single durable commit point and the audit funnel (a structural test pins both to one place in its text), the on/off switch and the snapshots that read its own experience store. No model call of its own. Exports to a framework do not carry it (support is missing).',
     docs: note('Fact memory facade'),
   }),
+  part({
+    id: 'parts.turn_facts',
+    description: "The facts one turn gives: the lexical pass over the user's message plus, when the model-inferred switch is on, the classifier's stated facts (each stamped with the turn's time and origin), merged and de-duplicated. The harness bridge and the memory writer call the same function, so both see the identical list.",
+    kind: 'code',
+    role: 'helper',
+    implementation: { import: RUNTIME, exports: ['buildTurnFactsWith'], types: ['TurnFactsPorts'] },
+    operations: [
+      { export: 'buildTurnFactsWith', description: 'The merged facts of the turn.', input: obj({ sessionId: str, userMessage: str, statedFacts: list(anything), policyEnabled: bool }, ['sessionId', 'userMessage', 'statedFacts']), code: [code('ports', 'The lexical pass, the stated-fact constructor, the switch and the clock.', 'TurnFactsPorts')], output: list(anything) },
+    ],
+    approval: 'none',
+    failure: { behaviour: 'caller', description: 'An error of a port goes out unchanged.', statuses: [], throws: [] },
+    limits: "The lexical pass, the fact shape and the switch are the app's.",
+    docs: note('Turn facts'),
+  }),
 ]
