@@ -108,6 +108,7 @@ import {
   assertRealPathInWorkspace as assertRealPathInWorkspaceWith,
   chatPendingCodec,
   fileStore,
+  trustedStamp,
   PathOutsideWorkspaceError,
   resolveInWorkspace,
 } from '@buildaharness/runtime/approval'
@@ -181,6 +182,11 @@ export function stagePendingAction(workspaceRoot, payload) {
   return run
 }
 
+function sharedApprovalFormatOn() {
+  const on = ['1', 'true', 'on', 'yes']
+  return [process.env.ASSISTANT_APPROVAL_FORMAT_V2, process.env.ASSISTANT_SHARED_APPROVAL_FORMAT].some((v) => on.includes((v ?? '').trim().toLowerCase()))
+}
+
 async function stagePendingActionNow(workspaceRoot, payload) {
   const id = randomUUID()
   const dir = `${workspaceRoot}/${PENDING_ACTIONS_DIR}`
@@ -205,13 +211,15 @@ async function stagePendingActionNow(workspaceRoot, payload) {
   }
   // The record itself is written by the shared store in Chat's own shape (`{id, stagedAt, [chainedFrom,] kind, ...payload}`).
   const { kind, ...rest } = payload
-  await fileStore(nodeFs, dir, { ...chatPendingCodec(), claim: 'in_place' }).put({
+  // Feature approvals-shared-format (default off): the parent passes ASSISTANT_APPROVAL_FORMAT_V2=1, or the operator pins
+  // ASSISTANT_SHARED_APPROVAL_FORMAT when this runs standalone. On: a format version 2 record, a superset of version 1.
+  const v2 = sharedApprovalFormatOn()
+  const stamp = v2 ? await trustedStamp(kind, rest) : { basis: null, shown: { summary: kind, reversible: false }, fingerprint: '' }
+  await fileStore(nodeFs, dir, { ...chatPendingCodec(v2 ? { formatVersion: 2 } : {}), claim: 'in_place' }).put({
     id,
     kind,
     payload: rest,
-    basis: null,
-    shown: { summary: kind, reversible: false },
-    fingerprint: '',
+    ...stamp,
     stagedAt: new Date().toISOString(),
     ...(chainedFrom ? { chainedFrom: true } : {}),
   })

@@ -42,7 +42,7 @@ function walk(dir, out = []) {
 }
 
 /** A shared source: a shared library, or one of this package's own doors to one (shared-parts, mail-contract, shared-settings, shared-ui). */
-const SHARED_SRC = /['"](?:@buildaharness\/(?:runtime|nodes|app-node|harness)(?:\/[^'"]*)?|(?:\.\.?\/)+(?:shared-parts|mail-contract|shared-settings)(?:\.js)?|(?:\.\.?\/)+shared-ui\/[^'"]*|[^'"]*\.contract(?:\.js)?)['"]\s*$/
+const SHARED_SRC = /['"](?:@buildaharness\/(?:runtime|nodes|app-node|harness)(?:\/[^'"]*)?|(?:\.\.?\/)+(?:shared-parts|mail-contract|mail-testkit-contract|shared-settings)(?:\.js)?|(?:\.\.?\/)+shared-ui\/[^'"]*|[^'"]*\.contract(?:\.js)?)['"]\s*$/
 
 /** Splits a file into: lines of import/export-from statements, and app code (non-blank, non-comment lines that are not such statements). Also tells whether a value (not only types) comes from a shared source. */
 function analyse(text) {
@@ -50,7 +50,7 @@ function analyse(text) {
   const t = noBlock.split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')
   let covered = 0
   let sharedValue = false
-  for (const m of t.matchAll(/(?:^|\n)\s*((?:import|export)\s[^;]*?from\s+['"][^'"]+['"])/g)) {
+  for (const m of t.matchAll(/(?:^|\n)\s*((?:import|export)\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\}|\w+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+\w+))?)\s*from\s+['"][^'"]+['"])/g)) {
     covered += m[1].split('\n').length
     if (SHARED_SRC.test(m[1]) && !/^(import|export)\s+type\s/.test(m[1].trim())) {
       const names = m[1].replace(/^(import|export)\s*/, '').replace(/\s+from[\s\S]*$/, '').replace(/^\{|\}$/g, '').split(',').map((x) => x.trim()).filter(Boolean)

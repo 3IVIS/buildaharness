@@ -30,6 +30,31 @@ const verdict = await askModel({
 
 `parseModelJson(text)` is the reading step alone, for streamed or hand-built calls: everything `JSON.parse` accepts gives the same value; otherwise the outermost object or array inside fences or prose; otherwise the original `SyntaxError`.
 
+## Ask and apply
+
+```ts
+const result = await askAndApply({
+  client, callType: 'ideas', system: PROMPT, input: { article, request }, schema: SCHEMA, model, onUsage, history,
+  read: (parsed) => (Array.isArray((parsed as { ideas?: unknown })?.ideas) ? (parsed as { ideas: unknown[] }).ideas : undefined),
+  apply: (ideas) => ({ status: 'suggested', added: addAll(ideas) }),   // the app's write step
+  failed: (reason) => ({ status: 'failed', added: [] }),
+})
+```
+
+- **Inputs:** one question as for `askModel` (system, input, schema, model, usage, history, signal) plus `callType`, which counts the call under the step's own name, and three functions: `read` (the parsed JSON as the answer type, or undefined when its shape is wrong), `apply` (uses a checked answer) and `failed` (the result when there is none).
+- **Output:** what `apply` or `failed` returns. Generic over the answer type and the result type.
+- **Failure:** a failed call, a reply with no JSON and an answer of the wrong shape all call `failed(reason)`: the error's message, or `ANSWER_UNREADABLE`. Nothing is thrown by the call. An error thrown inside `apply` is not caught.
+- **`askChecked`:** the first two steps alone, `{ ok: true, answer } | { ok: false, reason }`, for a step that asks several times and applies once.
+- **Not covered:** what is written; that stays the app's `apply`, since it is bound to the app's own types.
+
+## Claim reconciliation
+
+`reconcileModelClaims({ markdown, sections, claims, modelClaims }, { editText, create, makeId? })` matches the claims a model found in a text with the stored ones: a sure match keeps its id (changed wording goes through `editText`, which resets what depended on the old wording); an unsure match keeps the claim and sets `needsRecheck`; a confirmed claim the model no longer finds is kept with `needsRecheck`; an unconfirmed one that is gone is dropped and reported in `removed`; the model never changes a confirmed claim's kind; a quote that is not in the text goes to `unanchored`; a quote overlapping one already taken is ignored; the section is the deepest one that holds the position. Result `{ claims, added, matched, flagged, removed, unanchored }`, claims in text order. Generic over the claim and section types (`StoredClaim`). `readModelClaims(raw, kinds, fallback)` reads the model's `{ claims: [{ quote, kind, matchesId, sure }] }` (undefined when it is not a list). `batchSections(sections, markdown, maxChars)` groups sections so one call stays within a size. `dropLinksToMissing(meta, type, liveIds)` takes out links that end at a record of that type that no longer exists. Pure; the question to the model is `askChecked`.
+
+## Record rules
+
+`removeLinkRule(meta, linkId, byOwner, rule)` and `confirmLinkRule(meta, linkId, byOwner, { ...rule, confirmedOrigin })`: a link whose origin is protected (`rule.protectedOrigins`: confirmed, hand-drawn) goes only for the owner, and only the owner confirms; the result is `{ ok, meta }` or a refusal with the reason in `rule.messages`. `reviewTransition(current, next, by, rule)` says whether `by` may move a record's review state: a model (`rule.flaggers`) may flag it, never clear it; only the owner marks it cleared or leaves the flagged state. `findDanglingReferences(items, known)` lists every reference (`{ type, id, lead, noun? }`) whose id is not in the collection of its type, as `where` and `${lead} ${noun ?? type} ${id} that does not exist`, in the order given. Nothing is deleted. Pure; the wording is the caller's.
+
 ## Judge
 
 ```ts
@@ -361,6 +386,10 @@ const writer = mailWriterOf(provider, () => ({ move: true, send: false, delete: 
 - A design's `mailbox` port names the route and exclusions; the host writes the provider. Exports refuse such a design.
 
 `LocalMailProvider({ account, source, localAccountId, actions? })` reads mail a desktop program already downloaded through the read-only `LocalMailSource` port (changes only through `LocalMailActions`; never sends or deletes); `AppleMailActions` is the scripted adapter over a `ScriptRunner`; `classifyLocalFolder`, `resolveFolderKinds`, `inferOwnAddress`, `recentInboxCounts` and `mapLocalSourceError` are the helpers. Support in the four frameworks: missing.
+
+**Rule gate.** `createRuleGate(cache, { triage, correspondents, ownAddresses })` is the `RuleGate` the filing rules ask after every match; `threadEligibility(messages, triage, rec)` is its pure decision (first reason that applies: `no_triage`, `needs_reply`, `deadline`, `waiting_on`, `category` (only newsletter, receipt, notification, promotion are no-action), `you_wrote_in_thread`, `correspondent`), `correspondentsOf(cache, account)` finds the addresses the owner has written to and `eligibleMessageIds(messages, gate)` the examples that may back a rule. It fails closed: no triage record, not eligible.
+
+**IMAP sign-in.** `signInImap({ platform, store, newId?, now? }, input)` resolves the typed server (`resolveImapServer`: a preset, or plain host names), registers the hosts and hands the password to `platform.transportFor(id, server)`, tests the login by listing folders, then saves the record; a failure after the password was stored calls `platform.clearPassword(id)` and throws an `ImapSignInError` (`describeImapFailure` words it per provider). `buildImapProvider`, `reopenImapAccount`, `removeImapAccount` and `suggestImapSettings` (form values from an Apple Mail account) go with it. The `ImapPlatform` is the host's: the desktop app's transport talks to Rust, which keeps the password.
 
 ## Text anchor
 
@@ -993,3 +1022,140 @@ Four slots of at most `FRAGMENT_SLOT_CAP` characters, one per `FRAGMENT_PHASES` 
 ## Repository verification
 
 `verifyBatchWithTools({ claims: [{ id, quote }], articleText }, index, llm, options?)` checks claims against a `RepoIndex` with a model that may call `search`, `read` and `list` (`REPO_TOOLS`). Verdicts: supported, partly_supported, contradicted, not_supported, not_about_code. Every verdict except the last two must cite a file and a verbatim excerpt; `checkAnswers`/`locateExcerpt` accept it only when the words are in that file and give back the line range found in the file, not the one the model said. A claim with no answer, no usable verdict or no found quote carries a `problem`; those go back to the model once in the same conversation (`gapPass`, default on). A backend without tool definitions goes through `callWithTextTools`. Options: `maxToolCalls` (60), `maxTurns`, `maxTokens` (12,000), `onStep`, `onUsage`. Read only.
+
+## Proposal lifecycle
+
+A suggested change to an app's own settings, from what a model wrote to what is kept. `suggestionFromJSON(json)` is total: anything malformed is a no-op with an empty surface (rejected later) and the fingerprint (`suggestionFingerprint`, FNV over surface, change and cluster, not prose) is recomputed, never trusted. `validateSuggestionWith(suggestion, ctx, ports)` runs before any model call and reports every reason that applies (`RejectionReason`): unknown or kernel surface, bad value, no-op, already in force, operator-pinned, unmet requirement, dismissed fingerprint, capability beyond the grant, edit too large, evidence that does not resolve, model-limited cluster, unknown reference, forbidden task id in the prose. The surfaces, kernel list, layer facts (`pinned`, `current`, `unmetWhenOn`, `protected`) and references come from the app through `ValidatorPorts`. `admit({ partitions, turnsLayerOn, bestRecordedScore, config? })` decides whether a candidate beat the incumbent on partitions the proposer never saw: equal task ids and versions, scores in [0, 1], a paired gain of at least the deadband on an unseen partition, a quantised score one Ladder step above the best recorded, no partition worse than minus the deadband, a cost rise paid for by a gain, and a fired beacon when a layer is turned on. The label is `certificate` only when the paired loss plus `sqrt(2 ln(K*T/delta)/m)` is below zero and that term is at most 0.1, otherwise `screen`. `describeEvidence` lists the evidence record in a fixed order with absent fields as "missing"; `fixBreakList` gives the tasks fixed and broken. `SuggestionArchive` is append-only (lineage by parent id, cell, gate result, decision), bounded by retention (90 days) and count (1,000); its best score survives pruning and only rises; `toJSON`/`fromJSON` (total) are the stored form. Nothing here applies a change, sends or collects anything.
+
+## Procedure library
+
+`parseProcedureEntry(raw)` accepts an entry of one of four classes (`decomposition`, `tool_workflow`, `verification_plan`, `recovery_sequence`) with an evidence status (`provisional`, `screened`, `certified`), a description, `whenToUse { taskClass, condition }`, preconditions, checks, a required verification and steps; unknown keys, empty text, text over `PROCEDURE_LIMITS` and an entry over 1,200 serialised characters are rejected, not repaired. `parseProcedureLibrary` keeps the valid ones (first id wins). `withProcedureHint(prompt, library, class, taskClass)` adds at most three matching entries (strongest evidence first, 700 characters) showing description, status and condition only; with no match it returns the same string. `procedureBody` gives one entry's steps on request. The lifecycle (`ProcedureLifecycleState { library, drafts, stats }`): `addDraft` (a draft is never loaded), `promotableDrafts` (enough independent sources, default 3), `curateDrafts` with an injected `ProcedureCurator` (`ACCEPT`, `REPLACE`, `MERGE`, `SKIP`, `PRUNE`; a class at its cap of 8 takes only a refinement), `recordCarryEvent` votes, `recordRound`, `retireItems` (only when the judge reliability given is at least 0.8) and `driftFlags` (idle for 10 rounds; a flag only).
+
+## Plan viewer
+
+```ts
+import dagre from '@dagrejs/dagre'
+const { snapshot, nodes, warnings } = planToSnapshot(plan, liveStatuses)     // plan or goal graph -> web snapshot + terminal nodes
+const render = createPlanViewer(dagre).renderPlan(nodes, { maxCols: 100, selectedId })   // lines, boxes, edges, routes, or { ok: false, reason, message }
+const model = navModelFrom(nodes, render.boxes); const next = planNavigator.press(model, state, 'down')
+const view = followSelection(prev, box, { width: render.width, height: render.height }, { cols, rows })
+planDetailLines(nodes, id, width)                                              // the drawer text for one task
+```
+
+- **Rule:** pure and total. `normalizePlanNodes` repairs duplicate ids, unknown or self dependencies and cycles (deterministically); a status change never moves a box; at most 150 tasks and 600 dependencies are drawn, beyond that the caller shows its checklist; labels are stripped of control and bidi characters and shortened by terminal cell width (a wide character is two cells).
+- **Not here:** the graph engine (pass `@dagrejs/dagre`: `GraphLayoutEngine`), the Ink pane, the React drawer and the web page. They draw what these return.
+- **Test kit:** `@buildaharness/runtime/plan-viewer/testkit` has oracles (edges, overlap, strays, navigation, viewport), seeded plan generators and named plans; `templatePlansFrom(templates)` takes the app's own plan templates.
+
+## Session formatters
+
+```ts
+formatMemorySummary(summary)            // facts, reminders, pending confirmation, strategy weights
+formatMemoryStatus(status); memoryStatusChecks(status)
+formatSearchResults(hits, query); formatGoalGraphState(view); formatUndoLogListing(entries)
+formatStatus({ configListing, transcriptLength, planActive, undoLogEntries, spendCapLine })
+formatCostSummary({ lastTurn, session, backend, spendCapLine }); formatTranscriptMarkdown(transcript, provenanceComment)
+```
+
+- **Rule:** each formatter reads only the fields of its structural type (`FactView`, `PendingFactView`, `MemoryStatusView`, `UndoLogEntryView`, ...), so the app's own records go in as they are. An empty list is an explicit line, never a blank. The doctor report is `formatDoctorReport` of the doctor part.
+- **Not here:** reading state, writing files, the wording of the app's configuration listing (passed as `configListing`) and its provenance comment.
+
+## Turn explain
+
+```ts
+const explain = createTurnExplainer({ summarizeSettledToolStep, lowerConfidenceSourceLines })
+explain.explainWhy(input); explain.explainLayers(input); explain.explainSources(input); explain.explainSteps(input); explain.explainPlan(input)
+explain.explainCommand('/why', input)    // undefined for anything that is not a bare explain command
+nodeDisplayName('gather_evidence')       // 'Gathering evidence'
+```
+
+- **Rule:** what a user is told about a finished turn is one function of data the turn produced, so the CLI and the chat app cannot drift. `/why` lists only the layers that fired, once each, in order; `/layers` lists all 11; the confidence buckets are plain language, never raw scores. A fast-path turn has no trace and says so.
+- **Not here:** the app's tool-step wording and its source-reliability rule (the two ports). Node and layer names are the harness's.
+
+## Text store
+
+A store of text records that each hold a bundle (the text plus the data about it): the port (`TextStore`: list, load, save, remove, optional clear-all, and settings), an in-memory store that copies bundles in and out, a store on any key-value memory adapter (an index, one record per id, settings under their own keys; a damaged record is refused with a reason, never half-loaded), the next free numbered id, a check for web addresses, clipped labels, writes that wait their turn per record of a store, the three-way add of new items by id, partial record updates that skip a write that changes nothing, and small text helpers (rewrite one heading line, append a block to a note, the web search query for a claim and the usable search results). Generic over the bundle and reference types; the keys, the stored form and the messages are the app's.
+
+## Text folder
+
+The portable folder form of a text and the data about it, as a map from path to text: the text, a metadata file, one file per stored source passage, and numbered version files. Loading succeeds completely or refuses with a message naming what could not be read (no text file, no metadata file, invalid JSON, a missing passage file, an unreadable version). Generic over the meta, source and version types; the file names and how each is read are passed in, and the written bytes are the app's.
+
+## Style profile
+
+A brief (named fields of free text) and a writing profile (voice and terms to use or avoid) given to a model whenever it writes. Fields are trimmed and cut, empty ones dropped, terms de-duplicated ignoring case and capped; the guide is plain lines in the order of the labels; saved profiles live in one settings key, skip unreadable entries and replace by id. The field names, labels and wording are the app's.
+
+## Call support
+
+Small mechanics around the model calls and page reads of a service: a model client that remembers the message of the last error it raised (the error still reaches the caller), a wait for work that ends at once when a stop is signalled (the work finishes in the background), reading the pages a message pointed to with each failure kept with its reason, and a saved text setting with a fallback.
+
+## Terminal view
+
+```ts
+const log = new LogViewBridge({ rules: { planPrefix, assistantPrefix, toolPrefixes }, sanitize: stripControls })
+log.beginTurn(); log.handleEvent({ type: 'token', text: 'Hi' }); log.handleEvent({ type: 'line', lines: ['there'], stream: 'stdout' })
+const tracker = new TurnActivityTracker(log); await tracker.track(() => dispatch(line))
+const prompts = new PromptViewBridge(stripControls); const yes = prompts.askYesNo('Apply?'); prompts.submit('y')
+const pane = new PlanPaneBridge<VizNode>(rawWrite); await pane.open(nodes); pane.update(next); await pane.close()
+```
+
+- **Rule:** a streamed reply and the line that closes it merge into one committed block; stderr is an error, a plan marker a plan, the assistant label an assistant block; an answer to a yes/no question is yes only when it starts with `y`; the pane opens and closes through an empty frame so the screen switch never shows a half frame; updates are throttled and identical content is ignored.
+- **Not here:** Ink, React, `process.stdout` capture, the app's prefixes and control-character stripping (passed in). The stores have the `subscribe` / `getSnapshot` shape.
+
+## Settings view
+
+```ts
+settingsPatch(form, config, CONFIG_KEYS)               // only what changed
+withLayerChoice(layers, 'reviewer', true, defaultOn)    // stored only when it differs from the default
+usageTableView(lastTurn, session, backend); healthRowsView(checks); layerGroupState(layers, choices, pins, unmetCount)
+```
+
+- **Rule:** a field the environment pins cannot be changed by a save; a layer left at its default is not stored, so a later change of the default still applies; the usage wording matches `/cost`.
+- **Not here:** the form, the inputs and the validation rules of the app's configuration.
+
+## Write view
+
+```ts
+usageText(ms, usage); stepText(step); failureTextWith(modelFailureHint, 'The check could not finish', err, backend)
+groupSources(meta); codeLinesOf(source); splitAddress(address); describeChange(summary)
+commentChanges(openComments, editedText); sectionUnderCursor(sections, markdown, selection)
+```
+
+- **Rule:** an empty model call reads "no model call"; a source of one file is one group; context lines around a found code passage are cut when the note says where the lines are; comments are paragraphs paired with the open ones in order.
+- **Not here:** the panels. The hint for a failed model call is the app's (`failureTextWith` takes it).
+
+## Execution mode
+
+```ts
+classifyExecutionMode({ isPlanCancelBypass, isBatchResearch, isTrivial, requiresApproval })  // 'PLAN' | 'RESEARCH' | 'CONSEQUENTIAL' | 'FAST' | 'TOOL'
+```
+
+- **Order:** plan cancel, batch research, approval, trivial, then tool. `EXECUTION_MODE_GUARANTEES` states what each mode promises.
+- **Effects:** none; `classifyAndTraceExecutionMode` also calls a trace hook with the mode.
+- **Not covered:** deciding the four facts (the app's).
+
+## Layer policy
+
+`resolveEscalationPlan(mode, signals, state, rules, budget, enabledOptIn)` gives the policy that executes; `escalationEnabled`, `optInLayerEnabled`, `decompositionReframeEnabled` and `injectionDetectionEnabled` answer whether a layer runs.
+
+- **Order:** explicit environment value, then the plan's decision (adaptive only), then on. A plan only restricts.
+- **Failure:** any error gives the static behaviour; the injection check stays on unless there is no untrusted content or no tool-capable next step.
+- **Not covered:** which opt-in layers are on and the signals (the app passes them).
+
+## Ask clarification
+
+`new AskClarification(ports)` with `stageAndRespond(...)` and `resolvePending(...)`.
+
+- **Effects:** stores a batch under `ask-pending:<id>`, appends the user message, deletes the batch on a valid answer.
+- **Failure:** no answer or an answer that does not fit exactly the staged questions leaves the turn waiting; another session gets "not pending".
+- **Not covered:** the harness resume and result shapes (ports).
+
+## Process plan templates
+
+`conceptToPlanTemplate(concept)` and `conceptPlanTemplates(source)` make plan templates from process concepts read by their fields (`ProcessConceptLike`). Success criteria are appended as "Done when"; tools and strategy hint are dropped; not cached.
+
+## Turn stages
+
+`routeInterpretation`, `runTrivialStage`, `runDraftStage`, `runTasksStage`, `runHarnessStage`, `resolveLoopStop`, `runResume*Stage` and `deliverTurnResult` hold the order and conditions of a chat turn's stages; the tool loop, harness, model and result builders are ports. `TurnNotes` collects the harness's callbacks; `takeSteeringNotes` and `returnUnconsumedSteering` handle steering. Errors of a port go out unchanged; `runHarnessStage` always runs its cleanup last.
+
+## Session handlers
+
+The session state of a command-line chat (last trace, sources, answer claim, plan status, pending plan approval, usage, tool steps) and the handlers that change or read it: plan routing, the `/why` family, checkpoint, status, export, undo, undo-action, cost, memory, search, goals and doctor. The handlers return text or a typed request; the surface keeps readline, process and rendering. Trace, source, plan and usage types and the explainers are passed in as type parameters and ports.

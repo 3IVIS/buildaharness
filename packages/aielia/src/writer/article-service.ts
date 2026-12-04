@@ -31,7 +31,7 @@ import { verifyBatchWithTools, type LoopOptions, type LoopResult, type LoopStep 
 import { deriveStyle } from './article-style-derive.js'
 import { checkConsistency, type ConsistencyResult } from './article-consistency.js'
 import { looksLikeHtml } from '@buildaharness/runtime/web'
-import { changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted, type SettingsStore } from '@buildaharness/runtime'
+import { nextSectionId, titleFromSections, renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, isHttpAddress, clipText, clipLabel, nextNumberedId, writeInTurn, updateRecordParts, type TextStore, changedSectionIds as changedSectionIdsOf, dropLinksTo, dropStaleProposedLinks, editProposal, followQuotedRecords, wrapUntrusted } from '@buildaharness/runtime'
 import { acceptNewPassage, applyRecheck, createSource, excerptFor, renderSourcesForModel, pageToArticle, sourceKindForFile, parseRepoFileLink, sliceLines, type LineRange } from './article-sources.js'
 import { acceptSuggestion, refreshSuggestions, rejectSuggestion } from './article-suggestions.js'
 import { checkClaimSupport, needsAutoCheck, sourcesForClaim, type SupportCheck } from './article-support.js'
@@ -44,44 +44,11 @@ import { createEmptyWriterChatState, mergeChatRecords, type ChatRecords, type Ar
  * a port (the browser supplies IndexedDB, tests and the runner an in-memory store). The model clients are injected.
  */
 
-export interface ArticleStore extends SettingsStore {
-  list(): Promise<ArticleRef[]>
-  load(id: string): Promise<ArticleBundle | undefined>
-  save(id: string, bundle: ArticleBundle): Promise<void>
-  remove(id: string): Promise<void>
-  /** Deletes every article and every setting this store holds. Optional: a store that cannot do it leaves the host to remove the articles one by one. */
-  clearAll?(): Promise<void>
-}
+/** The article store: the shared text store over this app's bundle and reference types (list, load, save, remove, settings, and an optional clear-all). */
+export type ArticleStore = TextStore<ArticleBundle, ArticleRef>
 
 export function createMemoryArticleStore(): ArticleStore {
-  const bundles = new Map<string, ArticleBundle>()
-  const settings = new Map<string, unknown>()
-  return {
-    async list() {
-      return [...bundles.entries()].map(([id, b]) => ({ id, title: b.meta.title, name: b.meta.name }))
-    },
-    async load(id) {
-      const b = bundles.get(id)
-      return b ? structuredClone(b) : undefined
-    },
-    async save(id, bundle) {
-      bundles.set(id, structuredClone(bundle))
-    },
-    async remove(id) {
-      bundles.delete(id)
-    },
-    async clearAll() {
-      bundles.clear()
-      settings.clear()
-    },
-    async getSetting(key) {
-      return settings.get(key)
-    },
-    async setSetting(key, value) {
-      if (value === undefined) settings.delete(key)
-      else settings.set(key, value)
-    },
-  }
+  return createMemoryTextStore<ArticleBundle, ArticleRef>((id, b) => ({ id, title: b.meta.title, name: b.meta.name }))
 }
 
 /** The phases of a chat edit or draft after the version is saved: the model is asked, then the result is applied (with a short note of how much). */
@@ -120,16 +87,6 @@ export interface UpdateOutcome {
   consistency?: ConsistencyResult
 }
 
-/** True for an http or https address; anything else (file:, javascript:, a bare word) is never fetched. */
-function isHttpAddress(address: string): boolean {
-  try {
-    const { protocol } = new URL(address)
-    return protocol === 'http:' || protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
 /** A source whose text can be fetched: a web link, or a link to a repository file (stored as code). */
 function isReadableLink(s: Source): boolean {
   return (s.kind === 'web' || s.kind === 'code') && !!s.address && isHttpAddress(s.address)
@@ -141,11 +98,17 @@ const MAX_PAGE_HTML_CHARS = 3_000_000
 /** The most of a page kept as a source passage. */
 const MAX_SOURCE_CHARS = 30000
 
+/** The next free section id (`s1`, `s2`, ...), given the ids already taken. */
+const newSectionId = nextSectionId
+
+/** The next free link id (`lk1`, ...), counting from the number of links. */
+const nextLinkId = (links: readonly { id: string }[]): string => nextNumberedId(links.map((l) => l.id), (n) => `lk${n}`, links.length + 1)
+
 function sectionText(markdown: string, s: { span: { start: number; end: number } }): string {
   return markdown.slice(s.span.start, s.span.end)
 }
 
-const clip = (t: string, n = 400): string => (t.length > n ? `${t.slice(0, n)}…` : t)
+const clip = clipText
 
 export interface SourceCandidate {
   title: string
@@ -217,12 +180,8 @@ export class ArticleService {
   async create(title: string, markdown = ''): Promise<string> {
     const id = this.newId()
     const meta = createArticleMeta(id, title)
-    const sections = reconcileSections([], markdown, (taken) => {
-      let n = taken.size + 1
-      while (taken.has(`s${n}`)) n++
-      return `s${n}`
-    }).sections
-    const heading = sections.find((x) => x.level === 1 && x.heading.trim() !== '')?.heading.trim()
+    const sections = reconcileSections([], markdown, newSectionId).sections
+    const heading = titleFromSections(sections)
     await this.store.save(id, { markdown, meta: { ...meta, title: heading ?? title, name: title, sections }, snapshots: [] })
     return id
   }
@@ -242,16 +201,12 @@ export class ArticleService {
    */
   async updateText(id: string, markdown: string, options: { analyze?: boolean; model?: string } = {}): Promise<UpdateOutcome> {
     const before = await this.get(id)
-    const rec = reconcileSections(before.meta.sections, markdown, (taken) => {
-      let n = taken.size + 1
-      while (taken.has(`s${n}`)) n++
-      return `s${n}`
-    })
+    const rec = reconcileSections(before.meta.sections, markdown, newSectionId)
     const oldById = new Map(before.meta.sections.map((s) => [s.id, s]))
     const changedSectionIds = changedSectionIdsOf({ markdown: before.markdown, sections: before.meta.sections }, { markdown, sections: rec.sections })
 
     // The article's title is its first top-level heading, so the writer edits it in the text and nowhere else.
-    const heading = rec.sections.find((x) => x.level === 1 && x.heading.trim() !== '')?.heading.trim()
+    const heading = titleFromSections(rec.sections)
     let meta = refreshComments(refreshSuggestions({ ...before.meta, sections: rec.sections, title: heading ?? before.meta.title }, markdown), markdown)
     // A suggested link between sections carries a reason written about the text as it was; once either section changes, that reason may be false, so it goes and the resolver proposes it again if it still holds. Confirmed links stay.
     meta = { ...meta, links: dropStaleProposedLinks(meta.links, changedSectionIds, { originField: 'origin', proposed: 'proposed', sectionType: 'section' }) }
@@ -321,12 +276,11 @@ export class ArticleService {
 
   async addSource(id: string, input: { kind: Source['kind']; address?: string; passage?: string; note?: string; lines?: LineRange }): Promise<string> {
     const b = await this.get(id)
-    let n = b.meta.sources.length + 1
-    while (b.meta.sources.some((s) => s.id === `src${n}`)) n++
+    const sourceId = nextNumberedId(b.meta.sources.map((s) => s.id), (n) => `src${n}`, b.meta.sources.length + 1)
     const repo = input.address ? parseRepoFileLink(input.address) : undefined
     // A link to a repository file is a code source; the lines of its #L10-L20 fragment are the lines kept.
     const kind = repo && input.kind === 'web' ? 'code' : input.kind
-    const source = createSource({ id: `src${n}`, ...input, kind, lines: input.lines ?? repo?.lines, now: this.now() })
+    const source = createSource({ id: sourceId, ...input, kind, lines: input.lines ?? repo?.lines, now: this.now() })
     await this.store.save(id, { ...b, meta: { ...b.meta, sources: [...b.meta.sources, source] } })
     return source.id
   }
@@ -496,11 +450,10 @@ export class ArticleService {
     const claim = b.meta.claims.find((c) => c.id === claimId)
     if (!claim) return { status: 'failed', results: [], reason: `No claim ${claimId}.` }
     if (!this.opts.searchWeb) return { status: 'unavailable', results: [], reason: 'Web search is not set up here.' }
-    const query = claim.quote.replace(/[#*_`>[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)
+    const query = searchQueryFor(claim.quote)
     try {
       const have = new Set(b.meta.sources.map((s) => s.address).filter(Boolean))
-      const results = (await this.opts.searchWeb(query)).filter((r) => isHttpAddress(r.url) && !have.has(r.url)).slice(0, 5)
-      return { status: 'found', results: results.map((r) => ({ title: r.title.slice(0, 200), url: r.url, snippet: r.snippet.slice(0, 300) })) }
+      return { status: 'found', results: usableSearchResults(await this.opts.searchWeb(query), have) }
     } catch (e) {
       return { status: 'failed', results: [], reason: e instanceof Error ? e.message : String(e) }
     }
@@ -551,9 +504,7 @@ export class ArticleService {
     if (!b.meta.claims.some((c) => c.id === claimId)) throw new Error(`No claim ${claimId}.`)
     if (!b.meta.sources.some((s) => s.id === sourceId)) throw new Error(`No source ${sourceId}.`)
     if (b.meta.links.some((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === sourceId)) return
-    let n = b.meta.links.length + 1
-    while (b.meta.links.some((l) => l.id === `lk${n}`)) n++
-    const link: Link = { id: `lk${n}`, from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'drawn', at: this.now() }
+    const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'drawn', at: this.now() }
     const claims = b.meta.claims.map((c): Claim => (c.id === claimId && c.sourceStatus === 'none' ? { ...c, sourceStatus: 'attached' } : c))
     await this.store.save(id, { ...b, meta: { ...b.meta, claims, links: [...b.meta.links, link] } })
   }
@@ -730,9 +681,7 @@ export class ArticleService {
   /** A page found by search is tied to the claim by a proposed link, which the writer can confirm or dismiss like any other proposal. */
   private async attachProposed(id: string, claimId: string, sourceId: string, title: string): Promise<void> {
     const b = await this.get(id)
-    let n = b.meta.links.length + 1
-    while (b.meta.links.some((l) => l.id === `lk${n}`)) n++
-    const link: Link = { id: `lk${n}`, from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'proposed', reason: `Found by a search${title ? `: ${title.slice(0, 120)}` : ''}`, at: this.now() }
+    const link: Link = { id: nextLinkId(b.meta.links), from: { type: 'claim', id: claimId }, to: { type: 'source', id: sourceId }, kind: 'supported_by', origin: 'proposed', reason: `Found by a search${title ? `: ${title.slice(0, 120)}` : ''}`, at: this.now() }
     const claims = b.meta.claims.map((c): Claim => (c.id === claimId && c.sourceStatus === 'none' ? { ...c, sourceStatus: 'attached' } : c))
     await this.store.save(id, { ...b, meta: { ...b.meta, claims, links: [...b.meta.links, link] } })
   }
@@ -1079,10 +1028,8 @@ export class ArticleService {
   /** Adds a line to the end of the scratchpad (a chat answer worth keeping). */
   async appendToScratchpad(id: string, text: string): Promise<void> {
     const b = await this.get(id)
-    const add = text.trim()
-    if (!add) return
-    const have = (b.meta.scratchpad ?? '').trimEnd()
-    await this.store.save(id, { ...b, meta: { ...b.meta, scratchpad: have ? `${have}\n\n${add}` : add } })
+    if (!text.trim()) return
+    await this.store.save(id, { ...b, meta: { ...b.meta, scratchpad: appendBlock(b.meta.scratchpad, text) } })
   }
 
   async deleteIdea(id: string, ideaId: string): Promise<void> {
@@ -1142,13 +1089,9 @@ export class ArticleService {
     const b = await this.get(id)
     const sec = b.meta.sections.find((x) => x.id === sectionId)
     if (!sec) return { ok: false, reason: `No section ${sectionId}.` }
-    if (sec.level < 1) return { ok: false, reason: 'The opening has no heading to rename.' }
-    const clean = heading.split(/\s+/).filter(Boolean).join(' ')
-    if (!clean) return { ok: false, reason: 'A heading cannot be empty.' }
-    const lineEnd = b.markdown.indexOf('\n', sec.span.start)
-    const end = lineEnd === -1 ? b.markdown.length : lineEnd
-    const md = `${b.markdown.slice(0, sec.span.start)}${'#'.repeat(sec.level)} ${clean}${b.markdown.slice(end)}`
-    await this.updateText(id, md, { analyze: false })
+    const renamed = renameSectionHeading(b.markdown, sec, heading)
+    if (!renamed.ok) return { ok: false, reason: renamed.code === 'opening' ? 'The opening has no heading to rename.' : 'A heading cannot be empty.' }
+    await this.updateText(id, renamed.markdown, { analyze: false })
     return { ok: true }
   }
 
@@ -1367,25 +1310,15 @@ const PENDING_KEY = 'writer:pending-ops'
 
 /** Writes one article's comments and corrections. With `base` (what was read before the change), only the difference is applied to what is stored now. */
 async function writeChatRecords(store: ArticleStore, id: string, next: ChatRecords, base?: ChatRecords): Promise<void> {
-  const b = await store.load(id)
-  if (!b) return
-  const current: ChatRecords = { comments: b.meta.comments, corrections: b.meta.corrections }
-  const { comments, corrections } = base ? mergeChatRecords(current, base, next) : next
-  if (JSON.stringify(comments) === JSON.stringify(current.comments) && JSON.stringify(corrections) === JSON.stringify(current.corrections)) return
-  await store.save(id, { ...b, meta: { ...b.meta, comments, corrections } })
+  await updateRecordParts<ArticleBundle, ArticleRef, ChatRecords>(store, id, next, {
+    pick: (b) => ({ comments: b.meta.comments, corrections: b.meta.corrections }),
+    put: (b, r) => ({ ...b, meta: { ...b.meta, comments: r.comments, corrections: r.corrections } }),
+    merge: base ? (current, n) => { const m = mergeChatRecords(current, base, n); return { comments: m.comments, corrections: m.corrections } } : undefined,
+  })
 }
 
 /** Writes of chat records that are not routed through a queued service: one at a time per article and store, so two saves cannot both read the old record and the later one undo the earlier. */
-const chatWriteTails = new WeakMap<ArticleStore, Map<string, Promise<void>>>()
-function writeChatRecordsInTurn(store: ArticleStore, id: string, next: ChatRecords, base?: ChatRecords): Promise<void> {
-  let tails = chatWriteTails.get(store)
-  if (!tails) chatWriteTails.set(store, (tails = new Map()))
-  const run = (tails.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => writeChatRecords(store, id, next, base))
-  const tail = run.catch(() => undefined)
-  tails.set(id, tail)
-  void tail.then(() => { if (tails.get(id) === tail) tails.delete(id) })
-  return run
-}
+const writeChatRecordsInTurn = (store: ArticleStore, id: string, next: ChatRecords, base?: ChatRecords): Promise<void> => writeInTurn(store, id, () => writeChatRecords(store, id, next, base))
 
 /**
  * The chat-held state port backed by the article store: each article's comments and corrections live in its own
@@ -1490,9 +1423,4 @@ export interface OutlineEditResult {
   after?: string
   reason?: string
   change?: SectionChange
-}
-
-const clipLabel = (instruction: string): string => {
-  const t = instruction.replace(/\s+/g, ' ').trim()
-  return t.length > 60 ? `${t.slice(0, 60)}…` : t
 }

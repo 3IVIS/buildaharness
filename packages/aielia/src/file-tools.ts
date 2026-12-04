@@ -2,7 +2,8 @@ import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
 import { requireStringArg } from '@buildaharness/runtime/tool-args'
 // Share-or-keep: the workspace path guard is the shared part in `@buildaharness/runtime/approval`
 // (`workspace-path.ts`), which this file used to copy line for line. Shared; re-exported under the same names.
-import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
+import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, trustedStamp, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
+import { sharedApprovalFormatEnabled } from './approvals-shared-format-flag.js'
 import type { EmailMessage, SendEmail, SendEmailResult } from './email.js'
 import { checkOutgoingText } from './outgoing-text-check.js'
 import {
@@ -206,9 +207,13 @@ function pendingActionsDir(workspaceRoot: string): string {
   return `${workspaceRoot}/${PENDING_ACTIONS_DIR}`
 }
 
-function pendingStore(backend: FsBackend, workspaceRoot: string): PendingStore {
-  return fileStore(backend, pendingActionsDir(workspaceRoot), { ...chatCodec, claim: 'in_place' })
+function pendingStore(backend: FsBackend, workspaceRoot: string, codec: typeof chatCodec = chatCodec): PendingStore {
+  return fileStore(backend, pendingActionsDir(workspaceRoot), { ...codec, claim: 'in_place' })
 }
+
+// Feature `approvals-shared-format` (default off): new records are written as format version 2, a superset of version 1.
+// Reading never depends on it: the v1 codec decodes both, and `recordOf` hands back Chat's own keys either way.
+const chatCodecV2 = chatPendingCodec({ formatVersion: 2 })
 
 /** An id is only ever a UUID minted by stagePendingAction; reject anything that could climb out of `.pending-actions/` (e.g. "../../x") before it is used to read or delete a file. */
 function assertSafePendingId(id: string): void {
@@ -239,6 +244,12 @@ export async function stagePendingAction(
 ): Promise<{ id: string }> {
   const id = crypto.randomUUID()
   const { kind, ...rest } = payload
+  const stagedAt = new Date().toISOString()
+  if (sharedApprovalFormatEnabled()) {
+    // Approved by id after a yes in the conversation (`trusted_by_conversation`): the fingerprint is over the stored payload.
+    await pendingStore(backend, workspaceRoot, chatCodecV2).put({ id, kind, payload: rest, ...(await trustedStamp(kind, rest)), stagedAt })
+    return { id }
+  }
   await pendingStore(backend, workspaceRoot).put({
     id,
     kind,
@@ -246,7 +257,7 @@ export async function stagePendingAction(
     basis: null,
     shown: { summary: kind, reversible: false },
     fingerprint: '',
-    stagedAt: new Date().toISOString(),
+    stagedAt,
   })
   return { id }
 }

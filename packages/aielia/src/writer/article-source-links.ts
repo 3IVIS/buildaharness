@@ -1,6 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askJson } from './ask-json.js'
-import { textUnitAt, wrapUntrusted, type TextRange, type TextUnit } from '@buildaharness/runtime'
+import { askAndApply, nextNumberedId, sectionAt, textUnitAt, wrapUntrusted, type TextRange, type TextUnit } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Link } from './article-model.js'
 
 /**
@@ -18,17 +17,8 @@ export function claimsInRange(meta: ArticleMeta, range: TextRange): Claim[] {
   return meta.claims.filter((c) => c.kind === 'factual' && c.position < range.end && c.position + c.quote.length > range.start)
 }
 
-function nextLinkId(meta: ArticleMeta): string {
-  let n = meta.links.length + 1
-  while (meta.links.some((l) => l.id === `lk${n}`)) n++
-  return `lk${n}`
-}
-
-function nextClaimId(meta: ArticleMeta): string {
-  let n = meta.claims.length + 1
-  while (meta.claims.some((c) => c.id === `k${n}`)) n++
-  return `k${n}`
-}
+const nextLinkId = (meta: ArticleMeta): string => nextNumberedId(meta.links.map((l) => l.id), (n) => `lk${n}`, meta.links.length + 1)
+const nextClaimId = (meta: ArticleMeta): string => nextNumberedId(meta.claims.map((c) => c.id), (n) => `k${n}`, meta.claims.length + 1)
 
 export type AttachResult = { ok: true; meta: ArticleMeta; claimIds: string[]; createdClaim: boolean } | { ok: false; reason: string }
 
@@ -41,7 +31,7 @@ export function attachSourceToText(meta: ArticleMeta, markdown: string, range: T
   let targets = claimsInRange(next, unit)
   let created = false
   if (targets.length === 0) {
-    const section = [...next.sections].filter((s) => unit.start >= s.span.start && unit.start < s.span.end).sort((a, b) => b.span.start - a.span.start)[0]
+    const section = sectionAt(next.sections, unit.start)
     if (!section) return { ok: false, reason: 'That text is not inside a section.' }
     const claim: Claim = { id: nextClaimId(next), sectionId: section.id, quote: unit.quote, position: unit.start, kind: 'factual', author: 'writer', authorAt: now, confirmed: true, sourceStatus: 'attached' }
     next = { ...next, claims: [...next.claims, claim] }
@@ -94,30 +84,32 @@ export async function proposeSourceLinks(
   const factual = meta.claims.filter((c) => c.kind === 'factual')
   if (!source || !source.passage?.trim()) return { status: 'proposed', meta, added: [], skipped: [] }
   if (factual.length === 0) return { status: 'proposed', meta, added: [], skipped: [] }
-  let list: unknown
-  try {
-    const answer = await askJson(llmClient, 'source_links', { system: SYSTEM_PROMPT, input: { source: wrapUntrusted(source.passage), claims: factual.map((c) => ({ id: c.id, text: c.quote })) }, schema: SCHEMA, model, onUsage })
-    list = (answer as { claims?: unknown })?.claims
-  } catch {
-    return failed
-  }
-  if (!Array.isArray(list)) return failed
-  let next = meta
-  const added: Link[] = []
-  const skipped: string[] = []
-  for (const item of list as Record<string, unknown>[]) {
-    const claimId = typeof item?.claimId === 'string' ? item.claimId : ''
-    if (!factual.some((c) => c.id === claimId)) {
-      skipped.push(`claim "${claimId}" does not exist`)
-      continue
-    }
-    if (next.links.some((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === input.sourceId)) continue
-    const relation = typeof item.relation === 'string' ? item.relation : 'related'
-    const reason = typeof item.reason === 'string' ? item.reason : ''
-    const confidence = typeof item.confidence === 'number' ? Math.min(1, Math.max(0, item.confidence)) : undefined
-    const link: Link = { id: nextLinkId(next), from: { type: 'claim', id: claimId }, to: { type: 'source', id: input.sourceId }, kind: 'supported_by', origin: 'proposed', confidence, reason: `${relation}${reason ? `: ${reason}` : ''}`, at: now }
-    added.push(link)
-    next = { ...next, links: [...next.links, link] }
-  }
-  return { status: 'proposed', meta: next, added, skipped }
+  return askAndApply<Record<string, unknown>[], SourceLinkProposal>({
+    client: llmClient, callType: 'source_links', system: SYSTEM_PROMPT, input: { source: wrapUntrusted(source.passage), claims: factual.map((c) => ({ id: c.id, text: c.quote })) }, schema: SCHEMA, model, onUsage,
+    read: (answer) => {
+      const list = (answer as { claims?: unknown } | null)?.claims
+      return Array.isArray(list) ? (list as Record<string, unknown>[]) : undefined
+    },
+    failed: () => failed,
+    apply: (list) => {
+      let next = meta
+      const added: Link[] = []
+      const skipped: string[] = []
+      for (const item of list) {
+        const claimId = typeof item?.claimId === 'string' ? item.claimId : ''
+        if (!factual.some((c) => c.id === claimId)) {
+          skipped.push(`claim "${claimId}" does not exist`)
+          continue
+        }
+        if (next.links.some((l) => l.kind === 'supported_by' && l.from.id === claimId && l.to.id === input.sourceId)) continue
+        const relation = typeof item.relation === 'string' ? item.relation : 'related'
+        const reason = typeof item.reason === 'string' ? item.reason : ''
+        const confidence = typeof item.confidence === 'number' ? Math.min(1, Math.max(0, item.confidence)) : undefined
+        const link: Link = { id: nextLinkId(next), from: { type: 'claim', id: claimId }, to: { type: 'source', id: input.sourceId }, kind: 'supported_by', origin: 'proposed', confidence, reason: `${relation}${reason ? `: ${reason}` : ''}`, at: now }
+        added.push(link)
+        next = { ...next, links: [...next.links, link] }
+      }
+      return { status: 'proposed', meta: next, added, skipped }
+    },
+  })
 }

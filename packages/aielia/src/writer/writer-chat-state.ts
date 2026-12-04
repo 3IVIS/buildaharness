@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { addNewById, nextNumberedId } from '@buildaharness/runtime'
 
 /**
  * State the writer gives in chat (T13, plans/aielia_write_article_model_plan.html section 8): reviewer comments,
@@ -89,17 +90,13 @@ export interface ApplyResult {
  */
 export const commentIdOf = (articleId: string, n: number): string => `wc${n}@${articleId}`
 export function nextCommentId(articleId: string, existing: readonly { id: string }[]): string {
-  let n = existing.length + 1
-  while (existing.some((e) => e.id === commentIdOf(articleId, n))) n++
-  return commentIdOf(articleId, n)
+  return nextNumberedId(existing.map((e) => e.id), (n) => commentIdOf(articleId, n), existing.length + 1)
 }
 
 /** A correction id names its article too (`wx2@a-1a2b3c4d`); `migrateCorrectionIds` (article-model.ts) gives stored `wx2` ids that form. */
 export const correctionIdOf = (articleId: string, n: number): string => `wx${n}@${articleId}`
 export function nextCorrectionId(articleId: string, existing: readonly { id: string }[]): string {
-  let n = existing.length + 1
-  while (existing.some((e) => e.id === correctionIdOf(articleId, n))) n++
-  return correctionIdOf(articleId, n)
+  return nextNumberedId(existing.map((e) => e.id), (n) => correctionIdOf(articleId, n), existing.length + 1)
 }
 
 function findComment(comments: readonly WriterComment[], articleId: string, ref: string): WriterComment | undefined {
@@ -170,16 +167,9 @@ export type ChatRecords = Pick<WriterChatState, 'comments' | 'corrections'>
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
-/** Items of `next` that `base` does not have are added to `current`; an id taken in the meantime gets the next free one. */
+/** Items of `next` that `base` does not have are added to `current`; an id taken in the meantime gets the next free one (the shared `addNewById`). */
 function addNew<T extends { id: string; articleId: string }>(current: readonly T[], base: readonly T[], next: readonly T[], newId: (articleId: string, existing: readonly T[]) => string, renamed: Map<string, string>): T[] {
-  const old = new Set(base.map((x) => x.id))
-  const out = [...current]
-  for (const item of next.filter((x) => !old.has(x.id))) {
-    const id = out.some((x) => x.id === item.id) ? newId(item.articleId, [...out, ...next]) : item.id
-    if (id !== item.id) renamed.set(item.id, id)
-    out.push({ ...item, id })
-  }
-  return out
+  return addNewById(current, base, next, (item, taken) => newId(item.articleId, taken), renamed)
 }
 
 /**

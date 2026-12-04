@@ -42,6 +42,10 @@
       "import": "./dist/mail-testkit.js",
       "types": "./dist/mail-testkit.d.ts"
     },
+    "./plan-viewer/testkit": {
+      "import": "./dist/plan-viewer-testkit.js",
+      "types": "./dist/plan-viewer-testkit.d.ts"
+    },
     "./approval": {
       "import": "./dist/approval.js",
       "types": "./dist/approval.d.ts"

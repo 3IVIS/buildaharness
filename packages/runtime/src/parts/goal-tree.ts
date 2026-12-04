@@ -329,6 +329,76 @@ export function goalGraphView(record: GoalGraphBase | null | undefined): GoalGra
   return { activeThreadId: record.activeThreadId, threads: record.threads.map((t) => goalThreadView(t, record.activeThreadId)) }
 }
 
+// ---------------------------------------------------------------- from a plan record
+
+/** What a plan record must carry to become a goal thread: the fields of `PlanRecordBase` plus the ones a thread keeps. */
+export interface PlanForGoal {
+  templateName: string | null
+  successCriteria: string
+  rationale: string
+  tasks: { id: string; description: string; depends_on: string[]; status: GoalTaskStatus; riskLevel?: 'LOW' | 'MEDIUM' | 'HIGH'; cancelled?: boolean }[]
+  mode: GoalMode
+  reviewNotes?: string[]
+  verifiedAt?: string
+  executingOnPlan: boolean
+  trustApprovedSteps?: boolean
+  planApprovalId?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** The fields a thread made from a plan record has, in the order a stored thread lists them. */
+export interface GoalThreadFromPlan extends GoalThreadBase {
+  templateName: string | null
+  rationale: string
+  reviewNotes?: string[]
+  verifiedAt?: string
+  executingOnPlan: boolean
+  trustApprovedSteps?: boolean
+  planApprovalId?: string
+}
+
+/**
+ * The scheduler status of the single thread a plan record migrates into. `active` keeps the focus (ACTIVE); `drafting` and `awaiting_approval`
+ * become READY (a thread mid-drafting is never selectable, and there was no focus to keep); `done` and `abandoned` map across.
+ */
+export function goalStatusForPlanMode(mode: GoalMode): GoalStatus {
+  switch (mode) {
+    case 'active': return 'ACTIVE'
+    case 'done': return 'DONE'
+    case 'abandoned': return 'ABANDONED'
+    case 'drafting':
+    case 'awaiting_approval':
+      return 'READY'
+  }
+}
+
+/** A plan record as the one goal thread it becomes: nothing in the plan's own fields is dropped. */
+export function goalThreadFromPlan(plan: PlanForGoal, id: string = crypto.randomUUID()): GoalThreadFromPlan {
+  return {
+    id,
+    status: goalStatusForPlanMode(plan.mode),
+    templateName: plan.templateName,
+    successCriteria: plan.successCriteria,
+    rationale: plan.rationale,
+    tasks: plan.tasks.map((t) => ({ id: t.id, description: t.description, depends_on: t.depends_on, status: t.status, riskLevel: t.riskLevel, cancelled: t.cancelled })),
+    mode: plan.mode,
+    reviewNotes: plan.reviewNotes,
+    verifiedAt: plan.verifiedAt,
+    executingOnPlan: plan.executingOnPlan,
+    trustApprovedSteps: plan.trustApprovedSteps,
+    planApprovalId: plan.planApprovalId,
+    createdAt: plan.createdAt,
+    updatedAt: plan.updatedAt,
+  }
+}
+
+/** A single plan record wrapped into a one-thread goal graph: the migration path's output. The focus pointer is set only when the thread is ACTIVE. */
+export function goalGraphFromPlan(plan: PlanForGoal, now: () => string = nowIso): GoalGraphBase<GoalThreadFromPlan> {
+  const thread = goalThreadFromPlan(plan)
+  return { threads: [thread], activeThreadId: thread.status === 'ACTIVE' ? thread.id : null, createdAt: plan.createdAt, updatedAt: now() }
+}
+
 // ---------------------------------------------------------------- store
 
 export interface GoalTreeStoreOptions<R extends GoalGraphBase> {

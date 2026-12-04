@@ -15,6 +15,7 @@ import {
   createApprovals,
   fileStore,
   fileWriteKind,
+  trustedByConversation,
   resolveInWorkspace,
   type Approvals,
   type ChatMessage,
@@ -118,7 +119,7 @@ export function createChat(deps: ChatDeps) {
 
   // The held write: the shared approval, writing Chat's own `.pending-actions/<id>.json`.
   const approvals: Approvals = createApprovals({
-    kinds: { write: fileWriteKind(fs, workspace) },
+    kinds: { write: trustedByConversation(fileWriteKind(fs, workspace)) },
     store: fileStore(fs, `${workspace}/.pending-actions`, { ...chatPendingCodec(), claim: 'in_place' }),
   })
 

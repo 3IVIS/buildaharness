@@ -1,6 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askJson } from './ask-json.js'
-import { checkSupport } from '@buildaharness/runtime'
+import { askChecked, checkSupport } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Source, SourceStatus } from './article-model.js'
 
 /**
@@ -69,7 +68,12 @@ export async function checkClaimSupport(
 
   const result = await checkSupport(
     { claim: claim.quote, context: paragraphAround(input.markdown, claim.position), sources },
-    (question) => askJson(llmClient, 'support', { system: SYSTEM_PROMPT, input: question, schema: SCHEMA, model, onUsage }),
+    async (question) => {
+      // The shared check reads the verdict itself; a failed call or unreadable reply is its own not_checked.
+      const asked = await askChecked<{ parsed: unknown }>({ client: llmClient, callType: 'support', system: SYSTEM_PROMPT, input: question, schema: SCHEMA, model, onUsage, read: (parsed) => ({ parsed }) })
+      if (!asked.ok) throw new Error(asked.reason)
+      return asked.answer.parsed
+    },
   )
   if (result.status === 'not_checked') return { status: 'not_checked', meta, reason: result.reason }
   if (result.status === 'no_sources') return { status: 'no_sources', meta }

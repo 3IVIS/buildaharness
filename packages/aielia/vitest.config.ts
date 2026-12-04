@@ -9,6 +9,7 @@ export default defineConfig({
       '@buildaharness/app-node': resolve(__dirname, '../app-node/src/index.ts'),
       // the testkit first: the plain mail alias below also matches by prefix
       '@buildaharness/runtime/mail/testkit': resolve(__dirname, '../runtime/src/mail-testkit.ts'),
+      '@buildaharness/runtime/plan-viewer/testkit': resolve(__dirname, '../runtime/src/plan-viewer-testkit.ts'),
       '@buildaharness/runtime/mail': resolve(__dirname, '../runtime/src/mail.ts'),
       '@buildaharness/runtime/web': resolve(__dirname, '../runtime/src/web.ts'),
     },

@@ -75,6 +75,12 @@ export type { ProgressEvent, CountProgress, StageProgress, ProgressListener } fr
 export { parseModelJson } from './parts/model-json'
 export { askModel, ModelAnswerError } from './parts/ask-model'
 export type { AskModelRequest, OnUnusable, UnusableAnswer, TextModel, TextModelOptions } from './parts/ask-model'
+export { askAndApply, askChecked, ANSWER_UNREADABLE } from './parts/ask-and-apply'
+export type { AskAndApply, AskAndApplyQuestion, AskChecked } from './parts/ask-and-apply'
+export { readModelClaims, batchSections, reconcileModelClaims, dropLinksToMissing } from './parts/claim-reconcile'
+export type { ModelClaim, StoredClaim, ReconcileHooks, ReconcileResult } from './parts/claim-reconcile'
+export { removeLinkRule, confirmLinkRule, reviewTransition, findDanglingReferences } from './parts/record-rules'
+export type { Refusal, LinkRule, LinkRuleMessages, ReviewRule, Reference, Dangling } from './parts/record-rules'
 export { defineJudge, judgeMarkers } from './parts/judge'
 export type { Judge, JudgeCall, JudgeDefinition } from './parts/judge'
 export { UNTRUSTED_TAG, UNTRUSTED_CONTENT_PROMPT, wrapUntrusted, defangUntrustedTags, judgeInjection, detectInjectionEscalated, withInjectionWarning, buildModelInput } from './parts/untrusted'
@@ -92,6 +98,7 @@ export type { FileStoreOptions } from './parts/approval-file-store'
 export { chatPendingCodec } from './parts/approval-chat-format'
 export type { ChatPendingCodecOptions } from './parts/approval-chat-format'
 export { fileWriteKind, shellKind } from './parts/approval-kinds'
+export { trustedByConversation, trustedByConversationKind, trustedStamp, TRUSTED_BY_CONVERSATION, TRUSTED_BASIS, TRUSTED_SHOWN } from './parts/approval-trusted'
 export { formatWriteDiff, previewContent, renderDiffEntries, DIFF_INDENT } from './parts/write-preview'
 export type { DiffEntry } from './parts/write-preview'
 export type { FileWritePayload, FileWriteResult, ShellPayload, ShellExecutionResult } from './parts/approval-kinds'
@@ -241,6 +248,17 @@ export type { FirstRunProvider, FirstRunCopy, FirstRunOptions, FirstRunState, Fi
 // Command handlers as view data: /config, /layers, /memory routing, /model, /project, argv
 export { runConfigCommand, runLayersCommand, routeMemoryCommand, routeConsolidateCommand, parseModelCommand, parseProjectCommand, parseCliArgs } from './parts/command-handlers'
 export type { ConfigCommandPorts, LayersCommandPorts, MemoryRoute, ConsolidateRoute, ModelCommand, ProjectCommand, CliCommand } from './parts/command-handlers'
+// Session-state port and the session commands as view data: /why, /plan, /clear, /undo, /undo-action, /checkpoint, /status, /export, /cost, /memory, /search, /goals, /doctor
+export {
+  createSessionState, beginTurn, noteNoTrace, recordTurnResult, resetForNewSession, explainInputOf, explainBlock, planBlock, planApprovalBlock,
+  parsePlanEdits, PLAN_EDIT_QUESTIONS, planDecisionForKey, routePlanCommand, planSketchRequest, planSketchReply, resolvePlanCommand, beginPlanDecision, stagePlanApproval,
+  planGraphMissingText, planGraphUnavailableText, planGraphStaticView, narrowPlanNodes, runCheckpointCommand, runStatusCommand, exportPath, planTranscriptExport,
+  planMemoryExport, exportFailedText, runUndoCommand, runUndoActionCommand, runCostCommand, runMemoryShow, runSearchCommand, runGoalsCommand, runDoctorCommand,
+} from './parts/session-handlers'
+export type {
+  SessionToolStepLike, PendingPlanApproval, SessionState, TurnResultLike, ExplainInput, PlanSnapshotLike, ChoiceOption, PlanDecisionKey, PlanEditsPayload, PlanRoute,
+  PlanCommandOutcome, PlanGraphNodeLike, PlanRenderLike, CheckpointPorts, StatusPorts, FileExportRequest, UndoPorts, UndoActionPorts, UndoActionOutcome, CostPorts, MemoryShowPorts,
+} from './parts/session-handlers'
 export { hasConsented, recordConsent, runConsentGate, createStorageConsentStore } from './parts/consent-gate'
 export type { ConsentStore } from './parts/consent-gate'
 // Self-update over ports: release lookup, version order, hash verification, throttled check (queue item 26)
@@ -323,3 +341,80 @@ export { fillEmptyFields, readText, hasWords, shouldFillFrom } from './parts/fil
 export { contextBlock, clipWithNote, bulletLines } from './parts/turn-context'
 export { locateExcerpt, checkAnswers, verifyBatchWithTools, REPO_TOOLS } from './parts/repo-verify'
 export type { LoopVerdict, LoopEvidence, LoopResult, LoopStep, LoopOptions } from './parts/repo-verify'
+export { renameSectionHeading, appendBlock, searchQueryFor, usableSearchResults, createMemoryTextStore, createMemoryAdapterTextStore, nextNumberedId, isHttpAddress, clipText, clipLabel, writeInTurn, addNewById, updateRecordParts } from './parts/text-store'
+export type { TextStore, MemoryAdapterTextStoreOptions } from './parts/text-store'
+// proposal_lifecycle (queue item 38): propose, validate, admit and archive a suggested change; reusable procedures and their lifecycle
+export { DEFAULT_GATE_CONFIG, quantise, confidenceTerm, admit } from './parts/proposal-admission'
+export type { ArmVersions, ArmResults, ArmRecord, PartitionInput, GateConfig, GateInput, GateReasonCode, GateReason as AdmissionReason, PartitionSummary, GateResult } from './parts/proposal-admission'
+export { describeEvidence, fixBreakList } from './parts/proposal-evidence'
+export type { EvidenceSelection, EvidenceActivation, EvidenceAttribution, EvidenceImprovement, EvidenceMeasures, EvidenceAdoptedOff, SuggestionEvidence, EvidenceLine } from './parts/proposal-evidence'
+export { SuggestionArchive, DEFAULT_ARCHIVE_RETENTION_MS, DEFAULT_ARCHIVE_MAX_ENTRIES } from './parts/proposal-archive'
+export type { ArchiveEntry, NewArchiveEntry, ArchiveOptions } from './parts/proposal-archive'
+export { SUGGESTION_STATUSES, SUGGESTION_TIERS, suggestionFingerprint, suggestionFromJSON, isNoopSuggestion } from './parts/proposal-record'
+export type { SuggestionStatus, SuggestionTier, SuggestionChange, SuggestionValidity, SuggestionDecision, HarnessSuggestion, SurfaceClass as SuggestionSurfaceClass } from './parts/proposal-record'
+export { DEFAULT_EDIT_SIZE_CAP, validateSuggestionWith } from './parts/proposal-validator'
+export type { RejectionReason, ValidatorSurface, ValidatorLayerFacts, ValidatorPorts, ValidatorContext, ValidationResult } from './parts/proposal-validator'
+export { PROCEDURE_CLASSES, EVIDENCE_STATUSES, PROCEDURE_LIMITS, PROCEDURE_HINT_MAX_ENTRIES, PROCEDURE_HINT_MAX_CHARS, parseProcedureEntry, parseProcedureLibrary, matchProcedures, renderProcedureHint, withProcedureHint, procedureBody } from './parts/procedure-library'
+export type { ProcedureClass, ProcedureEvidenceStatus, ProcedureEntry, ProcedureParse } from './parts/procedure-library'
+export { DEFAULT_LIFECYCLE_CONFIG, emptyLifecycleState, loadedProcedures, addDraft, applyCuratorOp, promotableDrafts, curateDrafts, recordCarryEvent, recordRound, retireItems, driftFlags } from './parts/procedure-lifecycle'
+export type { LifecycleConfig, ProcedureDraft, ProcedureStats, ProcedureLifecycleState, CuratorOp, ProcedureCurator } from './parts/procedure-lifecycle'
+export {
+  createPlanViewer, VIZ_STATUSES, normalizePlanNodes, MAX_PLAN_NODES, MAX_PLAN_EDGES, BOX_HEIGHT, LABEL_FLOOR, layoutPlanWith, GLYPHS, ASCII_GLYPHS, toLines, renderPlanWith,
+  navModelFrom, planNavigator, incidentEdges, highlightCells, planToSnapshot, followSelection, scrollIndicators, cellWidth, displayWidth, toCells, toGrid, WIDE_TAIL,
+  sanitizeLabel, fitLabel, planDetailLines,
+} from './parts/plan-viewer/index'
+export type {
+  VizStatus, VizNode, Box, Edge, RenderResult, NormalizedNodes, GraphLayoutEngine, LayoutItem, EdgeChain, PlanLayout, LayoutFailure, PlanRender, PlanRenderOptions,
+  PlanRenderFailure, NavModel, NavState, Navigator, PlanSnapshot, PlanSnapshotResult, PlanSnapshotOptions, SnapshotNode, PlanTaskStatus as PlanViewTaskStatus, SourceTask, PlanSource,
+  GoalThreadSource, GoalGraphSource, Viewport,
+} from './parts/plan-viewer/index'
+export type { NavKey as PlanNavKey } from './parts/plan-viewer/index'
+export { defineTextFolder } from './parts/text-folder'
+export type { TextFolder, TextBundle, TextFolderLoad, TextFolderLayout, TextFolderFormat } from './parts/text-folder'
+export { cleanField, cleanBrief, cleanTerms, renderStyleGuide as renderStyleGuideLines, createProfileStore, DEFAULT_MAX_FIELD, DEFAULT_MAX_TERMS } from './parts/style-profile'
+export type { StyleTerm, StyleGuideLabels, ProfileStore } from './parts/style-profile'
+export {
+  formatStatus, formatMemoryPendingOutcome, formatMemorySummary, formatMemoryHistory, formatMemoryArchive, formatMemoryInjection, formatMemoryStatus, memoryStatusChecks, formatMemoryExport,
+  formatTranscriptSearchResults, formatNextSteps, formatGoalGraphState, formatUndoLogListing, formatTranscriptMarkdown, defaultExportFilename, defaultMemoryExportFilename, formatCostSummary,
+} from './parts/session-formatters'
+export type {
+  StatusInfo, CostSummaryInfo, FactView, PendingFactView, MemorySummaryView, MemoryPendingOutcomeView, AuditEntryView, MemoryInjectionView, MemoryStatusView, SearchHitView, UndoLogEntryView,
+} from './parts/session-formatters'
+export { rememberErrors, raceStop, readReferencePages, savedText } from './parts/call-support'
+export type { ReferencePages } from './parts/call-support'
+export {
+  nodeDisplayName, LAYER_ORDER, LAYER_DISPLAY_NAME, LAYER_SHORT_CODE, nodeToLayer, buildWhyChain, FAST_PATH_REASON, GENERIC_NO_TRACE_REASON, NO_SOURCES_TEXT, NO_STEPS_TEXT, NO_PLAN_TEXT,
+  NO_DRAFTED_PLAN_BUT_GOAL_TASKS_TEXT, EXPLAIN_COMMANDS, verificationHealthLabel, answerClaimLabel, batchBudgetSummaryLine, createTurnExplainer,
+} from './parts/turn-explain'
+export type {
+  LayerSlug, LayerActivityLike, WhyChainItem, TraceLike, AnswerClaimLike, SourceLike, TurnToolStepLike, PlanStatusLike, TurnExplainPorts, TurnExplainInput as TurnExplainInputOf, ExplainCommand,
+} from './parts/turn-explain'
+// Turn stage ports (W12-F): the execution mode, layer policy wiring, staged clarification, process concepts as plan templates, the stage bodies of a turn
+export { EXECUTION_MODE_GUARANTEES, classifyExecutionMode, classifyAndTraceExecutionMode } from './parts/execution-mode'
+export type { ExecutionMode, ExecutionModeInput } from './parts/execution-mode'
+export {
+  SEMANTIC_ESCALATIONS, ESCALATION_ENV, explicitEnvOverride, optInLayerEnabled, turnPolicyBudget, resolveEscalationPlan, resolveOptInPlanFrom, escalationEnabled, escalationHookWired,
+  harnessGatePolicy, decompositionReframeEnabled, injectionDetectionEnabled, decisionNote,
+} from './parts/layer-policy'
+export type { SemanticEscalation, EscalationPlan } from './parts/layer-policy'
+export { AskClarification, createAskClarification, OneShotAnswerChannel } from './parts/ask-clarification'
+export type { AskPendingState, AskPendingStore, AskHandOff, AskClarificationPorts } from './parts/ask-clarification'
+export { conceptToPlanTemplate, conceptPlanTemplates } from './parts/process-plan-templates'
+export type { ProcessConceptLike, ProcessStepLike, ProcessPlanTask, ProcessPlanTemplate, ProcessConceptSource } from './parts/process-plan-templates'
+export { goalStatusForPlanMode, goalThreadFromPlan, goalGraphFromPlan } from './parts/goal-tree'
+export type { PlanForGoal, GoalThreadFromPlan } from './parts/goal-tree'
+export { routeInterpretation, runTrivialStage, runDraftStage, TurnNotes, takeSteeringNotes, returnUnconsumedSteering, runTasksStage, runHarnessStage, deliverTurnResult, resolveLoopStop, runResumeActionStage, runResumeClarificationStage, runResumePlanApprovalStage } from './parts/turn-stages'
+export type {
+  ProposerKind as TurnProposerKind, StageTraceEvent as TurnStageTraceEvent, PlainStageTraceEvent as TurnPlainStageTraceEvent, StageLog as TurnStageLog, Interpretation as TurnInterpretation, InterpretationPorts as TurnInterpretationPorts,
+  ClassifyOutcome as TurnClassifyOutcome, LoopOutcome as TurnLoopOutcome, DraftLoopPort, DraftPlainPort, DraftStageInputs, DraftState, TurnNoteWording, LiveMessageChannel, SteeringPort,
+  TasksStageInputs, TasksStageResult, HarnessStageInputs, DeliverableResult, DeliveryAuditOutcome, DeliveryPorts, LoopStop, LoopStopPorts,
+} from './parts/turn-stages'
+export { LogViewBridge, TurnActivityTracker, PromptViewBridge, PlanPaneBridge } from './parts/terminal-view'
+export type { LogViewEvent, LogViewConfig, LogViewLine, LogViewState, PendingPrompt, PlanPaneView } from './parts/terminal-view'
+export { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, settingsPatch, withLayerChoice, layerIsOn, layerGroupState, usageTableView, healthRowsView } from './parts/settings-view'
+export type { LlmBackendId, UsageTableRow, UsageTableView, HealthRowView } from './parts/settings-view'
+export {
+  textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, NOTE_STATUS_LABEL, sectionUnderCursor, describeVersionChange, clipWithEllipsis, SOURCE_KIND_LABEL, SOURCE_FRESHNESS_LABEL,
+  sourceName, splitAddress, groupSources, codeLinesOf, commentsToText, commentChanges,
+} from './parts/write-view'
+export type { CommentChanges, SourceView, ClaimView, LinkView, SourceMapping, SourceGroup } from './parts/write-view'

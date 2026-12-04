@@ -157,19 +157,19 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
     code.block('const kinds = {', () => {
       if (write) {
         code.push(
-          'write: fileWriteKind(fs, workspace, {',
+          'write: trustedByConversation(fileWriteKind(fs, workspace, {',
           `  details: (_path, before, after) => ${(write.def.preview ?? 'diff') === 'diff' ? 'formatWriteDiff(before ?? undefined, after)' : 'previewContent(after)'},`,
           '  write: async (resolved, content) => {',
           '    const before = await fs.readTextFile(resolved)',
           '    await fs.writeTextFile(resolved, content)',
           '    ran.previous = before === undefined ? null : looksBinary(before) ? undefined : before',
           '  },',
-          '}),',
+          '})),',
         )
       }
       if (shell) {
         code.push(
-          'shell: shellKind(fs, workspace, async (command, cwd) => {',
+          'shell: trustedByConversation(shellKind(fs, workspace, async (command, cwd) => {',
           '  const before = await workspaceSnapshot(fs, workspace)',
           ...(shell.def.result?.duration ? ['  const startedAt = Date.now()', '  let execution: ShellExecutionResult', '  try {', `    execution = await ports.hooks.${shell.def.hook}(command, cwd)`, '  } finally {', '    ran.durationMs = Date.now() - startedAt', '  }'] : [`  const execution = await ports.hooks.${shell.def.hook}(command, cwd)`]),
           '  try {',
@@ -179,16 +179,16 @@ export function chatApprovalsFile(d: Pick<AppDesign, 'decisions' | 'tools'>, hea
           '    // bookkeeping must not leave the held action behind: a second yes would run the command again',
           '  }',
           '  return execution',
-          '}),',
+          '})),',
         )
       }
       if (email) {
         code.push(
-          'email: {',
+          'email: trustedByConversation({',
           "  parse: (raw) => { const r = raw as Record<string, unknown>; for (const k of ['to', 'subject', 'body']) if (typeof r?.[k] !== 'string') throw new Error(`\"${k}\" must be a string`); return r as unknown as ChatEmail },",
           "  preview: async (m) => ({ basis: null, shown: { summary: `Send an email to ${m.to}`, details: `To: ${m.to}\\nSubject: ${m.subject}\\n${previewContent(m.body)}`, reversible: false } }),",
           `  apply: async (m) => ports.hooks.${email.def.hook}(m),`,
-          '},',
+          '}),',
         )
       }
     }, '} satisfies Record<string, ActionKind<any, any>>')
@@ -321,7 +321,7 @@ function shellUndoRecord(command: string, before: WorkspaceSnapshot, after: Work
   }
   const typeNames = ['ActionKind', 'Approvals', 'FsBackend', 'LogRecord', 'ShellExecutionResult', 'WorkspaceSnapshot']
   return assemble(header, text, [
-    ...['assertRealPathInWorkspace', 'chatPendingCodec', 'chatUndoCodec', 'createApprovals', 'diffSnapshots', 'fileLogStore', 'fileStore', 'fileWriteKind', 'formatWriteDiff', 'looksBinary', 'previewContent', 'resolveInWorkspace', 'shellKind', 'workspaceSnapshot'].map((n) => value(RT, n)),
+    ...['assertRealPathInWorkspace', 'chatPendingCodec', 'chatUndoCodec', 'createApprovals', 'diffSnapshots', 'fileLogStore', 'fileStore', 'fileWriteKind', 'formatWriteDiff', 'looksBinary', 'previewContent', 'resolveInWorkspace', 'shellKind', 'trustedByConversation', 'workspaceSnapshot'].map((n) => value(RT, n)),
     ...typeNames.map((n) => type(RT, n)),
     type('./loops.js', 'StageCall'),
     value(RT, 'wrapUntrusted'), value(RT, 'withInjectionWarning'), type(RT, 'InjectionDetection'),

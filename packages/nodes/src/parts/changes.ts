@@ -47,10 +47,13 @@ export const changeParts = [
     description: 'Ready kinds of action for approval: write a file in a workspace, run a shell command in it.',
     kind: 'code',
     role: 'wiring',
-    implementation: { import: RUNTIME, exports: ['fileWriteKind', 'shellKind'], types: ['FileWritePayload', 'FileWriteResult', 'ShellPayload', 'ShellExecutionResult'] },
+    implementation: { import: RUNTIME, exports: ['fileWriteKind', 'shellKind', 'trustedByConversation', 'trustedByConversationKind', 'trustedStamp', 'TRUSTED_BY_CONVERSATION', 'TRUSTED_BASIS', 'TRUSTED_SHOWN'], types: ['FileWritePayload', 'FileWriteResult', 'ShellPayload', 'ShellExecutionResult'] },
     operations: [
       { export: 'fileWriteKind', description: 'The kind that writes a text file; payload {path, content}.', input: obj({ root: str }, ['root']), code: [code('fs', 'Files.', 'FsBackend'), optional('details', 'The preview text.'), optional('write', 'How the write is done.')], returns: 'ActionKind' },
       { export: 'shellKind', description: 'The kind that runs a command; payload {command, cwd}.', input: obj({ root: str, reversible: bool }, ['root']), code: [code('fs', 'Files.', 'FsBackend'), code('execute', 'The shell executor.')], returns: 'ActionKind' },
+      { export: 'trustedByConversation', description: 'Marks an existing kind as approved by id after a yes in the conversation: a legacy record (no stored fingerprint) of it is approved with the fingerprint computed over its stored payload. The kind keeps its own preview and apply.', input: obj(), code: [code('kind', 'The ActionKind to mark.', 'ActionKind')], returns: 'ActionKind' },
+      { export: 'trustedByConversationKind', description: 'A kind approved by id after a yes in the conversation: the preview holds no state, so the fingerprint is a hash over the stored payload and the shared approve works unchanged. A record decoded from a shape with no fingerprint (legacy) is never approved.', input: obj(), code: [code('parse', 'Returns the payload from a stored record, or throws.'), code('apply', 'Does the work: (payload, ctx) => result.'), optional('lockKey', 'Actions with the same key run one at a time.')], returns: 'ActionKind' },
+      { export: 'trustedStamp', description: 'Returns a promise of {basis, shown, fingerprint}: what a record staged under trusted_by_conversation stores beside its payload (format version 2).', input: obj({ kind: str, payload: anything }, ['kind', 'payload']), code: [optional('opts', 'origin and unknownOutcomes, when set.')], returns: 'Shown' },
     ],
     ports: [
       port('fs', 'FsBackend', 'The workspace files.', { nodePort: 'files' }),

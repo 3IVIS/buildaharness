@@ -28,6 +28,8 @@ export interface Pending<P = unknown> {
   chainedFrom?: boolean
   /** Attempts that may have taken effect. Above zero the preview warns, and earlier approvals no longer match. */
   unknownOutcomes?: number
+  /** Set by a codec for a record read from a shape with no fingerprint (Chat's version 1): it is listed and removable, never approvable. */
+  legacy?: boolean
   /** Set by the store: someone is applying it, or was when their process ended. It cannot be approved. */
   claimed?: boolean
 }
@@ -50,6 +52,8 @@ export interface ActionKind<P, R> {
   /** Actions with the same key are checked and applied one at a time, so the second sees what the first did. */
   lockKey?(payload: P): string
   maybeAppliedWarning?: string
+  /** Approved by id after a yes in the conversation: a legacy record (no stored fingerprint) of this kind is approvable. See `trustedByConversation`. */
+  trusted?: boolean
 }
 
 export class NotAppliedError extends Error {
@@ -197,6 +201,10 @@ export function createApprovals(o: {
     try {
       kind = kindOf(claimed.kind)
       key = kind.lockKey?.(parsePayload(kind, claimed.payload))
+      // A record decoded from a shape that carried no preview or fingerprint (Chat's version 1) was never shown anything to
+      // approve: only a kind approved by id after a yes in the conversation (`trusted`) may run it; its fingerprint is computed
+      // over the stored payload now. Any other kind never applies it, whatever fingerprint is offered.
+      if (claimed.legacy && !kind.trusted) throw new Error('This record has no fingerprint to approve.')
     } catch (e) {
       return { status: 'refused', reason: 'invalid', current: await view(await putBack(claimed)), error: message(e) }
     }

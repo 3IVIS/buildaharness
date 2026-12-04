@@ -1,6 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askJson } from './ask-json.js'
-import { wrapUntrusted } from '@buildaharness/runtime'
+import { askAndApply, nextNumberedId, wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Link } from './article-model.js'
 import { setSectionReview } from './article-rules.js'
 
@@ -70,9 +69,9 @@ export async function resolveChange(
   const linked = linkedSectionIds(meta, changed)
   const wholeArticle = markdown.length <= FULL_TEXT_BUDGET_CHARS
 
-  let parsed: { affected?: unknown; newLinks?: unknown }
-  try {
-    const answer = await askJson(llmClient, 'impact', { system: SYSTEM_PROMPT, input: {
+  return askAndApply<{ affected: unknown[]; newLinks?: unknown }, ResolveResult>({
+    client: llmClient, callType: 'impact', system: SYSTEM_PROMPT, schema: SCHEMA, model, onUsage,
+    input: {
       change: change.kind === 'text_edited' ? { kind: change.kind, summary: change.summary } : { kind: change.kind, note: change.note, supersedes: change.supersedes },
       changedSections: changed,
       sections: meta.sections.map((s) => {
@@ -80,55 +79,52 @@ export async function resolveChange(
         return { id: s.id, heading: s.heading, text: wrapUntrusted(wholeArticle || changed.includes(s.id) || linked.has(s.id) ? text : opening(text)) }
       }),
       links: meta.links.filter((l) => LINKED_KINDS.includes(l.kind)).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind, origin: l.origin })),
-    }, schema: SCHEMA, model, onUsage })
-    parsed = answer as { affected?: unknown; newLinks?: unknown }
-  } catch {
-    return failed
-  }
-  if (!parsed || !Array.isArray(parsed.affected)) return failed
+    },
+    read: (parsed) => (parsed && Array.isArray((parsed as { affected?: unknown }).affected) ? (parsed as { affected: unknown[]; newLinks?: unknown }) : undefined),
+    failed: () => failed,
+    apply: (parsed) => {
+      const sectionIds = new Set(meta.sections.map((s) => s.id))
+      const skipped: string[] = []
+      let next = meta
+      const flagged: ResolveResult['flagged'] = []
+      for (const a of parsed.affected as Record<string, unknown>[]) {
+        const id = typeof a?.sectionId === 'string' ? a.sectionId : ''
+        const reason = typeof a?.reason === 'string' && a.reason.trim() ? a.reason.trim() : 'Something it depends on changed.'
+        if (!sectionIds.has(id)) {
+          skipped.push(`affected section "${id}" does not exist`)
+          continue
+        }
+        if (changed.includes(id) || flagged.some((f) => f.sectionId === id)) continue
+        const r = setSectionReview(next, id, 'needs_review', reason, 'resolver', now)
+        if (!r.ok) {
+          skipped.push(r.reason)
+          continue
+        }
+        next = r.meta
+        flagged.push({ sectionId: id, reason })
+      }
 
-  const sectionIds = new Set(meta.sections.map((s) => s.id))
-  const skipped: string[] = []
-  let next = meta
-  const flagged: ResolveResult['flagged'] = []
-  for (const a of parsed.affected as Record<string, unknown>[]) {
-    const id = typeof a?.sectionId === 'string' ? a.sectionId : ''
-    const reason = typeof a?.reason === 'string' && a.reason.trim() ? a.reason.trim() : 'Something it depends on changed.'
-    if (!sectionIds.has(id)) {
-      skipped.push(`affected section "${id}" does not exist`)
-      continue
-    }
-    if (changed.includes(id) || flagged.some((f) => f.sectionId === id)) continue
-    const r = setSectionReview(next, id, 'needs_review', reason, 'resolver', now)
-    if (!r.ok) {
-      skipped.push(r.reason)
-      continue
-    }
-    next = r.meta
-    flagged.push({ sectionId: id, reason })
-  }
-
-  const proposedLinks: Link[] = []
-  const taken = new Set(next.links.map((l) => l.id))
-  for (const nl of Array.isArray(parsed.newLinks) ? (parsed.newLinks as Record<string, unknown>[]) : []) {
-    const from = typeof nl?.from === 'string' ? nl.from : ''
-    const to = typeof nl?.to === 'string' ? nl.to : ''
-    const kind = nl?.kind === 'repeats' ? 'repeats' : 'rests_on'
-    if (!sectionIds.has(from) || !sectionIds.has(to) || from === to) {
-      skipped.push(`link ${from} -> ${to} names a section that does not exist`)
-      continue
-    }
-    if (next.links.some((l) => l.kind === kind && l.from.id === from && l.to.id === to)) continue
-    let n = next.links.length + 1
-    while (taken.has(`lk${n}`)) n++
-    const id = `lk${n}`
-    taken.add(id)
-    const confidence = typeof nl.confidence === 'number' ? Math.min(1, Math.max(0, nl.confidence)) : undefined
-    const link: Link = { id, from: { type: 'section', id: from }, to: { type: 'section', id: to }, kind, origin: 'proposed', confidence, reason: typeof nl.reason === 'string' ? nl.reason : undefined, at: now }
-    proposedLinks.push(link)
-    next = { ...next, links: [...next.links, link] }
-  }
-  return { status: 'resolved', meta: next, flagged, proposedLinks, skipped }
+      const proposedLinks: Link[] = []
+      const taken = new Set(next.links.map((l) => l.id))
+      for (const nl of Array.isArray(parsed.newLinks) ? (parsed.newLinks as Record<string, unknown>[]) : []) {
+        const from = typeof nl?.from === 'string' ? nl.from : ''
+        const to = typeof nl?.to === 'string' ? nl.to : ''
+        const kind = nl?.kind === 'repeats' ? 'repeats' : 'rests_on'
+        if (!sectionIds.has(from) || !sectionIds.has(to) || from === to) {
+          skipped.push(`link ${from} -> ${to} names a section that does not exist`)
+          continue
+        }
+        if (next.links.some((l) => l.kind === kind && l.from.id === from && l.to.id === to)) continue
+        const id = nextNumberedId(taken, (n) => `lk${n}`, next.links.length + 1)
+        taken.add(id)
+        const confidence = typeof nl.confidence === 'number' ? Math.min(1, Math.max(0, nl.confidence)) : undefined
+        const link: Link = { id, from: { type: 'section', id: from }, to: { type: 'section', id: to }, kind, origin: 'proposed', confidence, reason: typeof nl.reason === 'string' ? nl.reason : undefined, at: now }
+        proposedLinks.push(link)
+        next = { ...next, links: [...next.links, link] }
+      }
+      return { status: 'resolved', meta: next, flagged, proposedLinks, skipped }
+    },
+  })
 }
 
 // ------------------------------------------------------------------ source changes (T6)
@@ -162,29 +158,27 @@ export async function assessSourceChange(
   const claims = meta.claims.filter((c) => claimIds.includes(c.id))
   const failed: SourceChangeResult = { status: 'not_assessed', meta, impacts: [] }
   if (claims.length === 0) return { status: 'assessed', meta, impacts: [] }
-  let parsed: { impacts?: unknown }
-  try {
-    const answer = await askJson(llmClient, 'source_change', { system: SOURCE_SYSTEM_PROMPT, input: { before: wrapUntrusted(input.before), after: wrapUntrusted(input.after), claims: claims.map((c) => ({ id: c.id, text: c.quote })) }, schema: { type: 'object', properties: { impacts: { type: 'array', items: { type: 'object' } } }, required: ['impacts'] }, model, onUsage })
-    parsed = answer as { impacts?: unknown }
-  } catch {
-    return failed
-  }
-  if (!parsed || !Array.isArray(parsed.impacts)) return failed
-
-  const impacts: SourceImpact[] = []
-  let next = meta
-  for (const i of parsed.impacts as Record<string, unknown>[]) {
-    const claim = claims.find((c) => c.id === i?.claimId)
-    const impact = i?.impact === 'recheck' || i?.impact === 'likely_wrong' || i?.impact === 'none' ? i.impact : undefined
-    if (!claim || !impact) continue
-    const reason = typeof i.reason === 'string' ? i.reason : ''
-    impacts.push({ claimId: claim.id, impact, reason })
-    if (impact === 'none') continue
-    next = { ...next, claims: next.claims.map((c) => (c.id === claim.id ? { ...c, needsRecheck: true } : c)) }
-    if (impact === 'likely_wrong') {
-      const r = setSectionReview(next, claim.sectionId, 'needs_review', `A source changed: ${reason || 'a claim here may no longer hold.'}`, 'resolver', input.now)
-      if (r.ok) next = r.meta
-    }
-  }
-  return { status: 'assessed', meta: next, impacts }
+  return askAndApply<{ impacts: unknown[] }, SourceChangeResult>({
+    client: llmClient, callType: 'source_change', system: SOURCE_SYSTEM_PROMPT, input: { before: wrapUntrusted(input.before), after: wrapUntrusted(input.after), claims: claims.map((c) => ({ id: c.id, text: c.quote })) }, schema: { type: 'object', properties: { impacts: { type: 'array', items: { type: 'object' } } }, required: ['impacts'] }, model, onUsage,
+    read: (parsed) => (parsed && Array.isArray((parsed as { impacts?: unknown }).impacts) ? (parsed as { impacts: unknown[] }) : undefined),
+    failed: () => failed,
+    apply: (parsed) => {
+      const impacts: SourceImpact[] = []
+      let next = meta
+      for (const i of parsed.impacts as Record<string, unknown>[]) {
+        const claim = claims.find((c) => c.id === i?.claimId)
+        const impact = i?.impact === 'recheck' || i?.impact === 'likely_wrong' || i?.impact === 'none' ? i.impact : undefined
+        if (!claim || !impact) continue
+        const reason = typeof i.reason === 'string' ? i.reason : ''
+        impacts.push({ claimId: claim.id, impact, reason })
+        if (impact === 'none') continue
+        next = { ...next, claims: next.claims.map((c) => (c.id === claim.id ? { ...c, needsRecheck: true } : c)) }
+        if (impact === 'likely_wrong') {
+          const r = setSectionReview(next, claim.sectionId, 'needs_review', `A source changed: ${reason || 'a claim here may no longer hold.'}`, 'resolver', input.now)
+          if (r.ok) next = r.meta
+        }
+      }
+      return { status: 'assessed', meta: next, impacts }
+    },
+  })
 }

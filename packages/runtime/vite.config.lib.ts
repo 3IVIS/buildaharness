@@ -35,6 +35,7 @@ export default defineConfig({
         web: resolve(__dirname, 'src/web.ts'),
         mail: resolve(__dirname, 'src/mail.ts'),
         'mail-testkit': resolve(__dirname, 'src/mail-testkit.ts'),
+        'plan-viewer-testkit': resolve(__dirname, 'src/plan-viewer-testkit.ts'),
         approval: resolve(__dirname, 'src/approval.ts'),
         changes: resolve(__dirname, 'src/changes.ts'),
         app: resolve(__dirname, 'src/app.ts'),

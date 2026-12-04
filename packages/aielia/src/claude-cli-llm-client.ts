@@ -15,6 +15,7 @@ import { ALREADY_STAGED_ACTION_TOOL, stagedActionInput } from './claude-cli-prom
 import { resolveMcpServerPath } from './mcp-server-asset.js'
 import { lexicalOffEnvValue } from './lexical/lexical-mode.js'
 import { recallToolEnabled } from './recall-tool.js'
+import { sharedApprovalFormatEnabled, APPROVALS_SHARED_FORMAT_CHILD_ENV } from './approvals-shared-format-flag.js'
 
 /*
  * The protocol, the process handling and the read-only tool gate (which fails open) are the runtime's `claude_cli_protocol` and
@@ -146,6 +147,8 @@ export class ClaudeCliLLMClient implements ILLMClient {
           ...(options.actionTools ? { ENABLE_EMAIL_TOOL: '1' } : {}),
           // M3: recall_memory is registered (gated, then served by the parent via onToolExecute) only under AUDIT_RECALL_TOOL.
           ...(recallToolEnabled() ? { ENABLE_RECALL_TOOL: '1' } : {}),
+          // Feature approvals-shared-format: only present when on, so the env block is unchanged otherwise.
+          ...(sharedApprovalFormatEnabled() ? { [APPROVALS_SHARED_FORMAT_CHILD_ENV]: '1' } : {}),
           // Always passed (even empty): the server reads an unset value as the default, every family off.
           ASSISTANT_LEXICAL_RESOLVED_OFF: lexicalOffEnvValue(),
           // Eval harness only: absent in the product, so the env block is unchanged.

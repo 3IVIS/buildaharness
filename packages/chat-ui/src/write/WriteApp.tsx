@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createJobRunner, TurnAbortedError, type Job } from '@buildaharness/runtime'
+import { createJobRunner, TurnAbortedError, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
-import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, outlineOf, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type Section, type WritePermissions, type ChatStageListener, type ChatTurn, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, type ChatStageListener, type ChatTurn, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { readFileText } from './file-text'
@@ -84,46 +84,15 @@ function topOfPosition(ta: HTMLTextAreaElement, at: number): number {
   return top
 }
 
-/** A fingerprint of a text, to tell later whether it has changed (not for security). */
-export const textFingerprint = (text: string): string => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0; return `${text.length}:${h}` }
-
-/** What the chat says when a model call fails: the reason, and what to try. Never an empty answer. */
-/** What one request used, for the small line after its last message. */
-export const usageText = (ms: number, d: { usd: number; inputTokens: number; outputTokens: number; calls: number; cachedTokens?: number; estimatedInputTokens?: number }): string => {
-  const time = ms < 1000 ? `${Math.max(0, Math.round(ms))} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`
-  if (d.calls === 0) return `no model call · ${time}`
-  const total = d.inputTokens + d.outputTokens
-  return `${d.estimatedInputTokens ? '~' : ''}${total.toLocaleString('en-US')} tokens (${d.estimatedInputTokens ? '~' : ''}${d.inputTokens.toLocaleString('en-US')} in${d.cachedTokens !== undefined && !d.estimatedInputTokens && d.inputTokens > 0 ? ` (${Math.round((100 * d.cachedTokens) / d.inputTokens)}% cached)` : ''}, ${d.outputTokens.toLocaleString('en-US')} out) · ${d.calls} call${d.calls === 1 ? '' : 's'} · ${time} · $${d.usd < 0.01 ? d.usd.toFixed(4) : d.usd.toFixed(2)}`
-}
-/** One lookup the repository search makes, in words. */
-export const stepText = (step: { tool: string; input: Record<string, unknown> }): string => {
-  const arg = (k: string): string => (typeof step.input[k] === 'string' ? (step.input[k] as string) : '')
-  const what = step.tool === 'search' ? `searching for “${arg('pattern') || arg('query')}”` : step.tool === 'read' ? `reading ${arg('path') || arg('file')}` : step.tool === 'list' ? 'listing files' : `using ${step.tool}`
-  return what
-}
-export const failureText = (what: string, err: unknown, backend?: string): string => backend === 'sample' ? `${what}: ${err instanceof Error ? err.message : String(err)}.` : `${what}: ${err instanceof Error ? err.message : String(err)}. ${modelFailureHint(backend)}`
+export { textFingerprint, usageText, stepText }
+export const failureText = (what: string, err: unknown, backend?: string): string => failureTextWith(modelFailureHint, what, err, backend)
 
 const isDesktop = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 960px)').matches === true
 const isWide = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 640px)').matches === true
 
-const STATUS_LABEL: Record<string, string> = {
-  none: 'no source',
-  attached: 'source attached, not checked',
-  supported: 'supported',
-  partly_supported: 'partly supported',
-  not_supported: 'not supported',
-  contradicted: 'contradicted',
-  stale: 'stale: the text or a source changed',
-  not_checked: 'not checked',
-}
+const STATUS_LABEL = CLAIM_STATUS_LABEL
 
-
-/** The saved section that holds the cursor, found through the headings of the text as it is now (so it is right while typing). */
-function sectionAt(sections: Section[], markdown: string, selection: { start: number } | null): Section | undefined {
-  if (!selection) return undefined
-  const heading = outlineOf(markdown).filter((e) => e.start <= selection.start).at(-1)
-  return heading ? sections.find((x) => x.heading === heading.heading && x.level === heading.level) : sections.find((x) => x.level === 0)
-}
+const sectionAt = sectionUnderCursor
 
 let lineId = 0
 

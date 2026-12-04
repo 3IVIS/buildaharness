@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   createKeyedRecordStore, createGoalTreeStore, getActiveThread as sharedGetActiveThread, tasksForGoal as sharedTasksForGoal, readyThreads as sharedReadyThreads,
   mintConcurrentReadyThread as sharedMint, abandonThread as sharedAbandon, addThreadSuggestions as sharedAddSuggestions,
+  goalThreadFromPlan, goalGraphFromPlan,
   type GoalTreeStore, type KeyedRecordStore, type MemoryAdapter, type NewGoalThreadInit,
 } from '@buildaharness/runtime'
 import { loadPlanRecord, type PlanFsPersistence, type PlanRecord } from './plan-store.js'
@@ -127,44 +128,11 @@ function goalGraphFileStore(fsPersistence: GoalGraphFsPersistence): KeyedRecordS
 }
 
 /**
- * Maps a `PlanRecord`'s `mode` to the new scheduler-facing `status` for the single thread it
- * migrates into. `active` keeps live continuity (`ACTIVE`, unchanged focus); `drafting`/
- * `awaiting_approval` become `READY` since a thread mid-Tier-2-drafting must never be
- * Scheduler-selectable (INV-40) and there's no Scheduler focus concept to preserve pre-migration
- * anyway; `done`/`abandoned` map straight across.
- */
-function statusForMigratedPlan(mode: PlanRecord['mode']): GoalThreadStatus {
-  switch (mode) {
-    case 'active': return 'ACTIVE'
-    case 'done': return 'DONE'
-    case 'abandoned': return 'ABANDONED'
-    case 'drafting':
-    case 'awaiting_approval':
-      return 'READY'
-  }
-}
-
-/**
  * Wraps an existing `PlanRecord` into the single `GoalThread` it becomes under Q1's "absorb, don't
- * duplicate" resolution — nothing in `plan`'s own fields is dropped.
+ * duplicate" resolution — nothing in `plan`'s own fields is dropped (shared part `goal_tree`: `goalThreadFromPlan`).
  */
 export function createGoalThreadFromPlanRecord(plan: PlanRecord, id: string = crypto.randomUUID()): GoalThread {
-  return {
-    id,
-    status: statusForMigratedPlan(plan.mode),
-    templateName: plan.templateName,
-    successCriteria: plan.successCriteria,
-    rationale: plan.rationale,
-    tasks: plan.tasks.map((t) => ({ id: t.id, description: t.description, depends_on: t.depends_on, status: t.status, riskLevel: t.riskLevel, cancelled: t.cancelled })),
-    mode: plan.mode,
-    reviewNotes: plan.reviewNotes,
-    verifiedAt: plan.verifiedAt,
-    executingOnPlan: plan.executingOnPlan,
-    trustApprovedSteps: plan.trustApprovedSteps,
-    planApprovalId: plan.planApprovalId,
-    createdAt: plan.createdAt,
-    updatedAt: plan.updatedAt,
-  }
+  return goalThreadFromPlan(plan, id)
 }
 
 /** A fresh, empty goal graph — no threads, nothing active. */
@@ -175,14 +143,7 @@ export function createEmptyGoalGraphRecord(): GoalGraphRecord {
 
 /** Wraps a single pre-existing `PlanRecord` into a one-thread `GoalGraphRecord` — the migration path's output shape. */
 export function createGoalGraphRecordFromPlanRecord(plan: PlanRecord): GoalGraphRecord {
-  const thread = createGoalThreadFromPlanRecord(plan)
-  const now = new Date().toISOString()
-  return {
-    threads: [thread],
-    activeThreadId: thread.status === 'ACTIVE' ? thread.id : null,
-    createdAt: plan.createdAt,
-    updatedAt: now,
-  }
+  return goalGraphFromPlan(plan) as GoalGraphRecord
 }
 
 /**

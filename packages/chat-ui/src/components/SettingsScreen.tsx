@@ -16,7 +16,7 @@ import {
   type MemorySummary,
   type DoctorCheck,
 } from '@buildaharness/aielia'
-import { ANTHROPIC_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL, DEEPSEEK_DEFAULT_MODEL, type TokenUsage } from '@buildaharness/runtime'
+import { LLM_BACKEND_LABEL, LLM_MODEL_PLACEHOLDER, DIRECT_API_BACKENDS, DEFAULT_SHELL_TIMEOUT_MS, isSettingPinned, settingsPatch, withLayerChoice, layerIsOn, layerGroupState, usageTableView, healthRowsView, type TokenUsage } from '@buildaharness/runtime'
 import { ENV_VAR_FOR_CONFIG_KEY } from '../browser-config'
 
 const LAYER_GROUPS: readonly [LayerGroup, string][] = [
@@ -26,30 +26,8 @@ const LAYER_GROUPS: readonly [LayerGroup, string][] = [
   ['floor', 'Safety floor'],
 ]
 
-const BACKEND_LABEL: Record<AssistantConfig['llmBackend'], string> = {
-  proxy: 'Self-hosted proxy',
-  'claude-cli': "Claude CLI (this device's claude session)",
-  anthropic: 'Claude API (direct)',
-  openai: 'OpenAI API (direct)',
-  openrouter: 'OpenRouter API (direct)',
-  deepseek: 'DeepSeek API (direct)',
-}
-
-/** Shown as the model input's placeholder, not written into the form — an empty field still falls through to each backend's own hardcoded default (LLMClient/AnthropicLLMClient/OpenAICompatibleLLMClient). */
-const MODEL_PLACEHOLDER: Record<AssistantConfig['llmBackend'], string> = {
-  proxy: ANTHROPIC_DEFAULT_MODEL,
-  'claude-cli': '(your Claude Code default)',
-  anthropic: ANTHROPIC_DEFAULT_MODEL,
-  openai: OPENAI_DEFAULT_MODEL,
-  openrouter: OPENROUTER_DEFAULT_MODEL,
-  deepseek: DEEPSEEK_DEFAULT_MODEL,
-}
-
-/** The three backends where the user pastes in their own provider key — see config.ts's AssistantConfig.apiKey doc comment for the trust-boundary tradeoff this implies. */
-const DIRECT_API_BACKENDS: ReadonlySet<AssistantConfig['llmBackend']> = new Set(['anthropic', 'openai', 'openrouter', 'deepseek'])
-
-/** Shell command timeout used when `shellTimeoutMs` is unset (matches the plan's documented 30 s default). */
-const DEFAULT_SHELL_TIMEOUT_MS = 30_000
+const BACKEND_LABEL = LLM_BACKEND_LABEL
+const MODEL_PLACEHOLDER = LLM_MODEL_PLACEHOLDER
 
 interface Props {
   config: AssistantConfig
@@ -90,7 +68,7 @@ interface Props {
 }
 
 function isPinned(overriddenKeys: ReadonlySet<keyof AssistantConfig>, key: keyof AssistantConfig): boolean {
-  return overriddenKeys.has(key)
+  return isSettingPinned(overriddenKeys, key)
 }
 
 /** A labelled row whose control is a button: a div, not a label, so the button keeps its own name. */
@@ -117,22 +95,10 @@ function FieldRow({ label, pinnedBy, hint, children }: { label: string; pinnedBy
 }
 
 
-function usageTokens(u: TokenUsage): string {
-  return `${u.inputTokens.toLocaleString()} in / ${u.outputTokens.toLocaleString()} out tokens`
-}
-
-function usageCost(u: TokenUsage): string {
-  return u.costUsd !== undefined ? `~$${u.costUsd.toFixed(4)}` : '—'
-}
-
-/** Usage as a small table (tokens + estimated cost per row); the footnote and empty-state wording match formatCostSummary's so Settings and /cost never disagree. */
+/** Usage as a small table (tokens + estimated cost per row); the model is the shared settings view's `usageTableView`. */
 function UsageTable({ lastTurn, session, backend }: { lastTurn?: TokenUsage; session: TokenUsage; backend: AssistantConfig['llmBackend'] }): React.JSX.Element {
-  if (!lastTurn && session.inputTokens === 0 && session.outputTokens === 0) {
-    return <div className="settings__diagnostics-block">No usage yet this session.</div>
-  }
-  const rows: Array<[string, TokenUsage]> = []
-  if (lastTurn) rows.push(['Last turn', lastTurn])
-  rows.push(['This session', session])
+  const view = usageTableView(lastTurn, session, backend)
+  if (view.empty) return <div className="settings__diagnostics-block">{view.text}</div>
   return (
     <>
       <table className="settings__usage-table">
@@ -140,22 +106,16 @@ function UsageTable({ lastTurn, session, backend }: { lastTurn?: TokenUsage; ses
           <tr><th scope="col">&nbsp;</th><th scope="col">Tokens</th><th scope="col">Cost</th></tr>
         </thead>
         <tbody>
-          {rows.map(([label, u]) => (
-            <tr key={label}>
-              <th scope="row">{label}</th>
-              <td>{usageTokens(u)}</td>
-              <td>{usageCost(u)}</td>
+          {view.rows.map((r) => (
+            <tr key={r.label}>
+              <th scope="row">{r.label}</th>
+              <td>{r.tokens}</td>
+              <td>{r.cost}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {(backend === 'claude-cli' || session.costUsd !== undefined) && (
-        <div className="settings__hint">
-          {backend === 'claude-cli'
-            ? 'Cost is real usage from your Claude Code session — may read $0 on a Pro/Max subscription.'
-            : 'Cost is an approximate estimate from a static pricing table, not real billing data.'}
-        </div>
-      )}
+      {view.footnote && <div className="settings__hint">{view.footnote}</div>}
     </>
   )
 }
@@ -164,10 +124,10 @@ function HealthList({ checks }: { checks: DoctorCheck[] | null }): React.JSX.Ele
   if (!checks) return <div className="settings__diagnostics-block">Checking…</div>
   return (
     <ul className="settings__health-list">
-      {checks.map((c) => (
+      {healthRowsView(checks).map((c) => (
         <li key={c.label} className={c.ok ? 'settings__health--ok' : 'settings__health--fail'}>
-          <span className="settings__health-icon" aria-label={c.ok ? 'OK' : 'Failed'}>{c.ok ? '✓' : '✗'}</span>
-          <span>{c.label}{!c.ok && c.detail ? ` — ${c.detail}` : ''}</span>
+          <span className="settings__health-icon" aria-label={c.ok ? 'OK' : 'Failed'}>{c.icon}</span>
+          <span>{c.text}</span>
         </li>
       ))}
     </ul>
@@ -213,12 +173,7 @@ export function SettingsScreen({
 
   /** Stores a layer choice only when it differs from the layer's default, so "default" stays default if the default later changes. */
   function setLayer(id: string, on: boolean, defaultOn: boolean): void {
-    setForm((prev) => {
-      const layers = { ...(prev.layers ?? {}) }
-      if (on === defaultOn) delete layers[id]
-      else layers[id] = on
-      return { ...prev, layers }
-    })
+    setForm((prev) => ({ ...prev, layers: withLayerChoice(prev.layers, id, on, defaultOn) }))
   }
 
   async function handleSave(): Promise<void> {
@@ -226,10 +181,7 @@ export function SettingsScreen({
 
     // Only the keys that actually changed — pinned fields render disabled inputs above, so
     // form[key] never diverges from config[key] for those; this patch can never touch them.
-    const patch: Partial<AssistantConfig> = {}
-    for (const key of CONFIG_KEYS) {
-      if (form[key] !== config[key]) Object.assign(patch, { [key]: form[key] })
-    }
+    const patch: Partial<AssistantConfig> = settingsPatch(form, config, CONFIG_KEYS)
 
     // Validate what the user changed, not what the build shipped with. The hosted /chat build turns web
     // search on by default but has no Brave key, so validating the untouched web fields blocked every
@@ -551,14 +503,12 @@ export function SettingsScreen({
           {LAYER_GROUPS.map(([group, title]) => {
             const layers = LAYER_SETTINGS.filter((l) => l.group === group && isToggleable(l))
             const layerEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {}
-            const isOn = (l: (typeof layers)[number]): boolean => form.layers?.[l.id] ?? l.defaultOn
-            const needsAttention = layers.some(
-              (l) => form.layers?.[l.id] !== undefined || layerPins.has(l.id) || unmetRequirements(l, form.layers, layerPins, layerEnv).length > 0,
-            )
+            const isOn = (l: (typeof layers)[number]): boolean => layerIsOn(form.layers, l)
+            const { needsAttention, on } = layerGroupState(layers, form.layers, layerPins, (l) => unmetRequirements(l, form.layers, layerPins, layerEnv).length)
             return (
               <details key={group} className="settings__layer-group" open={needsAttention || undefined}>
                 <summary>
-                  {title} <span className="settings__pinned">({layers.filter(isOn).length} of {layers.length} on)</span>
+                  {title} <span className="settings__pinned">({on} of {layers.length} on)</span>
                 </summary>
                 {layers.map((layer) => {
                   const isPinned = layerPins.has(layer.id)

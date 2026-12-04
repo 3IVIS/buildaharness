@@ -1,4 +1,4 @@
-import { claimReadiness, effectiveClaimStatus, freezeDeep } from '@buildaharness/runtime'
+import { claimReadiness, confirmLinkRule, effectiveClaimStatus, findDanglingReferences, freezeDeep, removeLinkRule, reviewTransition, type LinkRule, type ReviewRule } from '@buildaharness/runtime'
 import type { ArticleMeta, Claim, Link, Section, Source, SourceStatus } from './article-model.js'
 
 /**
@@ -29,34 +29,46 @@ export function editClaimText(claim: Claim, quote: string, by: 'model' | 'writer
 
 // ---------------------------------------------------------------- review state
 
+const REVIEW_RULE: ReviewRule<Section['review']['state']> = {
+  flagged: 'needs_review',
+  cleared: 'clean',
+  flaggers: ['resolver'],
+  owner: 'writer',
+  messages: {
+    flagNotAllowed: 'Only the resolver or the writer can mark a section as needing review.',
+    clearNotAllowed: 'Only the writer can mark a section clean.',
+    leaveFlaggedNotAllowed: 'Only the writer can clear needs review.',
+  },
+}
+
 /** The resolver may mark a section needs review; it cannot mark it clean. Only the writer clears it. */
 export function setSectionReview(meta: ArticleMeta, sectionId: string, state: Section['review']['state'], reason: string | undefined, by: Actor, now: string): { ok: true; meta: ArticleMeta } | Refusal {
   const section = meta.sections.find((s) => s.id === sectionId)
   if (!section) return { ok: false, reason: `No section ${sectionId}.` }
-  if (state === 'needs_review' && by !== 'resolver' && by !== 'writer') return { ok: false, reason: 'Only the resolver or the writer can mark a section as needing review.' }
-  if (state === 'clean' && by !== 'writer') return { ok: false, reason: 'Only the writer can mark a section clean.' }
-  if (section.review.state === 'needs_review' && state !== 'needs_review' && by !== 'writer') return { ok: false, reason: 'Only the writer can clear needs review.' }
+  const allowed = reviewTransition(section.review.state, state, by, REVIEW_RULE)
+  if (!allowed.ok) return allowed
   const sections = meta.sections.map((s) => (s.id === sectionId ? { ...s, review: { state, reason, setBy: by === 'assistant' ? ('editor' as const) : (by as 'resolver' | 'writer' | 'editor'), at: now } } : s))
   return { ok: true, meta: { ...meta, sections } }
 }
 
 // ---------------------------------------------------------------- links
 
-const PROTECTED: Link['origin'][] = ['confirmed', 'drawn']
+const LINK_RULE: LinkRule = {
+  protectedOrigins: ['confirmed', 'drawn'] satisfies Link['origin'][],
+  messages: {
+    missing: (id) => `No link ${id}.`,
+    protectedLink: 'Confirmed and hand-drawn links can only be removed by the writer; the assistant can propose the change.',
+    notOwner: 'Only the writer can confirm a link.',
+  },
+}
 
 /** Confirmed and hand-drawn links are never changed or removed by the assistant; it can only propose a change. */
 export function removeLink(meta: ArticleMeta, linkId: string, by: Actor): { ok: true; meta: ArticleMeta } | Refusal {
-  const link = meta.links.find((l) => l.id === linkId)
-  if (!link) return { ok: false, reason: `No link ${linkId}.` }
-  if (PROTECTED.includes(link.origin) && by !== 'writer') return { ok: false, reason: 'Confirmed and hand-drawn links can only be removed by the writer; the assistant can propose the change.' }
-  return { ok: true, meta: { ...meta, links: meta.links.filter((l) => l.id !== linkId) } }
+  return removeLinkRule(meta, linkId, by === 'writer', LINK_RULE)
 }
 
 export function confirmLink(meta: ArticleMeta, linkId: string, by: Actor): { ok: true; meta: ArticleMeta } | Refusal {
-  if (by !== 'writer') return { ok: false, reason: 'Only the writer can confirm a link.' }
-  const link = meta.links.find((l) => l.id === linkId)
-  if (!link) return { ok: false, reason: `No link ${linkId}.` }
-  return { ok: true, meta: { ...meta, links: meta.links.map((l) => (l.id === linkId ? { ...l, origin: 'confirmed' as const } : l)) } }
+  return confirmLinkRule(meta, linkId, by === 'writer', { ...LINK_RULE, confirmedOrigin: 'confirmed' satisfies Link['origin'] })
 }
 
 // ---------------------------------------------------------------- integrity
@@ -68,24 +80,29 @@ export interface Problem {
 
 /** Every id referenced by a link, comment, claim or suggestion must exist. Broken records are reported and kept, never deleted. */
 export function checkIntegrity(meta: ArticleMeta): Problem[] {
-  const ids = {
+  const known = {
     section: new Set(meta.sections.map((s) => s.id)),
     claim: new Set(meta.claims.map((c) => c.id)),
     source: new Set(meta.sources.map((s) => s.id)),
     comment: new Set(meta.comments.map((c) => c.id)),
+    suggestion: new Set(meta.suggestions.map((s) => s.id)),
   }
-  const problems: Problem[] = []
-  for (const l of meta.links) {
-    for (const end of [l.from, l.to]) if (!ids[end.type].has(end.id)) problems.push({ where: `link ${l.id}`, message: `refers to a ${end.type} ${end.id} that does not exist` })
-  }
-  for (const c of meta.claims) if (!ids.section.has(c.sectionId)) problems.push({ where: `claim ${c.id}`, message: `refers to a section ${c.sectionId} that does not exist` })
-  for (const c of meta.comments) {
-    if (c.anchor && !ids[c.anchor.type].has(c.anchor.id)) problems.push({ where: `comment ${c.id}`, message: `is anchored to a ${c.anchor.type} ${c.anchor.id} that does not exist` })
-    if (c.suggestionId && !meta.suggestions.some((s) => s.id === c.suggestionId)) problems.push({ where: `comment ${c.id}`, message: `refers to a suggestion ${c.suggestionId} that does not exist` })
-    for (const other of c.conflictsWith) if (!ids.comment.has(other)) problems.push({ where: `comment ${c.id}`, message: `conflicts with a comment ${other} that does not exist` })
-  }
-  for (const s of meta.sections) if (s.parentId && !ids.section.has(s.parentId)) problems.push({ where: `section ${s.id}`, message: `has a parent ${s.parentId} that does not exist` })
-  return problems
+  return findDanglingReferences(
+    [
+      ...meta.links.map((l) => ({ where: `link ${l.id}`, refs: [l.from, l.to].map((end) => ({ type: end.type, id: end.id, lead: 'refers to a' })) })),
+      ...meta.claims.map((c) => ({ where: `claim ${c.id}`, refs: [{ type: 'section', id: c.sectionId, lead: 'refers to a' }] })),
+      ...meta.comments.map((c) => ({
+        where: `comment ${c.id}`,
+        refs: [
+          ...(c.anchor ? [{ type: c.anchor.type, id: c.anchor.id, lead: 'is anchored to a' }] : []),
+          ...(c.suggestionId ? [{ type: 'suggestion', id: c.suggestionId, lead: 'refers to a' }] : []),
+          ...c.conflictsWith.map((other) => ({ type: 'comment', id: other, lead: 'conflicts with a' })),
+        ],
+      })),
+      ...meta.sections.map((s) => ({ where: `section ${s.id}`, refs: s.parentId ? [{ type: 'section', id: s.parentId, lead: 'has a', noun: 'parent' }] : [] })),
+    ],
+    known,
+  )
 }
 
 // ---------------------------------------------------------------- readiness and snapshots

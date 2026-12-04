@@ -1,6 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askJson } from './ask-json.js'
-import { wrapUntrusted } from '@buildaharness/runtime'
+import { askAndApply, wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Idea } from './article-model.js'
 import { renderStyleGuide } from './article-style.js'
 
@@ -75,30 +74,33 @@ export async function suggestIdeas(
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<IdeaSuggestion> {
   const failed: IdeaSuggestion = { status: 'failed', meta: input.meta, added: [] }
-  let list: unknown
-  try {
-    const answer = await askJson(llmClient, 'ideas', { system: SYSTEM_PROMPT, input: {
+  return askAndApply<Record<string, unknown>[], IdeaSuggestion>({
+    client: llmClient, callType: 'ideas', system: SYSTEM_PROMPT, schema: SCHEMA, model, onUsage,
+    input: {
       article: input.markdown,
       sections: input.meta.sections.map((s) => ({ id: s.id, heading: s.heading })),
       sources: input.meta.sources.filter((s) => s.passage?.trim()).map((s) => ({ name: s.address ?? s.kind, passage: wrapUntrusted((s.passage as string).slice(0, 2000)) })),
       ideas: (input.meta.ideas ?? []).filter((i) => i.state !== 'dropped').map((i) => i.text),
       request: input.request?.trim() ?? '',
       styleGuide: renderStyleGuide(input.meta) || undefined,
-    }, schema: SCHEMA, model, onUsage })
-    list = (answer as { ideas?: unknown })?.ideas
-  } catch {
-    return failed
-  }
-  if (!Array.isArray(list)) return failed
-  let meta = input.meta
-  const added: Idea[] = []
-  for (const item of (list as Record<string, unknown>[]).slice(0, MAX_NEW)) {
-    const text = typeof item?.text === 'string' ? item.text : ''
-    const sectionId = typeof item?.sectionId === 'string' && meta.sections.some((s) => s.id === item.sectionId) ? item.sectionId : undefined
-    const r = addIdea(meta, { text, origin: 'assistant', model: input.modelName ?? model, sectionId }, input.now)
-    if (!r.ok) continue
-    meta = r.meta
-    added.push(r.idea)
-  }
-  return { status: 'suggested', meta, added }
+    },
+    read: (answer) => {
+      const list = (answer as { ideas?: unknown } | null)?.ideas
+      return Array.isArray(list) ? (list as Record<string, unknown>[]) : undefined
+    },
+    failed: () => failed,
+    apply: (list) => {
+      let meta = input.meta
+      const added: Idea[] = []
+      for (const item of list.slice(0, MAX_NEW)) {
+        const text = typeof item?.text === 'string' ? item.text : ''
+        const sectionId = typeof item?.sectionId === 'string' && meta.sections.some((s) => s.id === item.sectionId) ? item.sectionId : undefined
+        const r = addIdea(meta, { text, origin: 'assistant', model: input.modelName ?? model, sectionId }, input.now)
+        if (!r.ok) continue
+        meta = r.meta
+        added.push(r.idea)
+      }
+      return { status: 'suggested', meta, added }
+    },
+  })
 }

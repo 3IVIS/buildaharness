@@ -1,6 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { askJson } from './ask-json.js'
-import { wrapUntrusted } from '@buildaharness/runtime'
+import { askAndApply, nextNumberedId, wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Link } from './article-model.js'
 
 /**
@@ -45,11 +44,7 @@ export function wouldCycle(meta: ArticleMeta, from: string, to: string): boolean
   return false
 }
 
-function nextLinkId(meta: ArticleMeta): string {
-  let n = meta.links.length + 1
-  while (meta.links.some((l) => l.id === `lk${n}`)) n++
-  return `lk${n}`
-}
+const nextLinkId = (meta: ArticleMeta): string => nextNumberedId(meta.links.map((l) => l.id), (n) => `lk${n}`, meta.links.length + 1)
 
 export type AddLinkResult = { ok: true; meta: ArticleMeta; link: Link } | { ok: false; reason: string }
 
@@ -104,45 +99,47 @@ export async function proposeDependencies(
   const { meta, markdown, now } = input
   const failed: DependencyProposal = { status: 'failed', meta, added: [], skipped: [] }
   if (meta.sections.length < 2) return { status: 'proposed', meta, added: [], skipped: [] }
-  let list: unknown
-  try {
-    const answer = await askJson(llmClient, 'links', { system: SYSTEM_PROMPT, input: {
+  return askAndApply<Record<string, unknown>[], DependencyProposal>({
+    client: llmClient, callType: 'links', system: SYSTEM_PROMPT, schema: SCHEMA, model, onUsage,
+    input: {
       sections: meta.sections.map((s) => {
         const text = markdown.slice(s.span.start, s.span.end).trim()
         return { id: s.id, heading: s.heading, text: wrapUntrusted(text.length > MAX_SECTION_CHARS ? `${text.slice(0, MAX_SECTION_CHARS)}…` : text) }
       }),
       links: meta.links.filter(isDependency).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind })),
-    }, schema: SCHEMA, model, onUsage })
-    list = (answer as { links?: unknown })?.links
-  } catch (e) {
-    return { ...failed, reason: e instanceof Error ? e.message : String(e) }
-  }
-  if (!Array.isArray(list)) return { ...failed, reason: 'The answer could not be read.' }
-
-  let next = meta
-  const added: Link[] = []
-  const skipped: string[] = []
-  for (const item of list as Record<string, unknown>[]) {
-    const from = typeof item?.from === 'string' ? item.from : ''
-    const to = typeof item?.to === 'string' ? item.to : ''
-    const kind: DependencyKind = item?.kind === 'repeats' ? 'repeats' : 'rests_on'
-    if (!next.sections.some((s) => s.id === from) || !next.sections.some((s) => s.id === to)) {
-      skipped.push(`${from} -> ${to}: names a section that does not exist`)
-      continue
-    }
-    if (from === to) {
-      skipped.push(`${from}: a section cannot depend on itself`)
-      continue
-    }
-    if (next.links.some((l) => l.kind === kind && l.from.id === from && l.to.id === to)) continue
-    if (kind === 'rests_on' && wouldCycle(next, from, to)) {
-      skipped.push(`${from} -> ${to}: would make a circle`)
-      continue
-    }
-    const confidence = typeof item.confidence === 'number' ? Math.min(1, Math.max(0, item.confidence)) : undefined
-    const link: Link = { id: nextLinkId(next), from: { type: 'section', id: from }, to: { type: 'section', id: to }, kind, origin: 'proposed', confidence, reason: typeof item.reason === 'string' ? item.reason : undefined, at: now }
-    added.push(link)
-    next = { ...next, links: [...next.links, link] }
-  }
-  return { status: 'proposed', meta: next, added, skipped }
+    },
+    read: (answer) => {
+      const list = (answer as { links?: unknown } | null)?.links
+      return Array.isArray(list) ? (list as Record<string, unknown>[]) : undefined
+    },
+    failed: (reason) => ({ ...failed, reason }),
+    apply: (list) => {
+      let next = meta
+      const added: Link[] = []
+      const skipped: string[] = []
+      for (const item of list) {
+        const from = typeof item?.from === 'string' ? item.from : ''
+        const to = typeof item?.to === 'string' ? item.to : ''
+        const kind: DependencyKind = item?.kind === 'repeats' ? 'repeats' : 'rests_on'
+        if (!next.sections.some((s) => s.id === from) || !next.sections.some((s) => s.id === to)) {
+          skipped.push(`${from} -> ${to}: names a section that does not exist`)
+          continue
+        }
+        if (from === to) {
+          skipped.push(`${from}: a section cannot depend on itself`)
+          continue
+        }
+        if (next.links.some((l) => l.kind === kind && l.from.id === from && l.to.id === to)) continue
+        if (kind === 'rests_on' && wouldCycle(next, from, to)) {
+          skipped.push(`${from} -> ${to}: would make a circle`)
+          continue
+        }
+        const confidence = typeof item.confidence === 'number' ? Math.min(1, Math.max(0, item.confidence)) : undefined
+        const link: Link = { id: nextLinkId(next), from: { type: 'section', id: from }, to: { type: 'section', id: to }, kind, origin: 'proposed', confidence, reason: typeof item.reason === 'string' ? item.reason : undefined, at: now }
+        added.push(link)
+        next = { ...next, links: [...next.links, link] }
+      }
+      return { status: 'proposed', meta: next, added, skipped }
+    },
+  })
 }

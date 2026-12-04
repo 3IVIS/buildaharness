@@ -1,4 +1,5 @@
 import type { FsBackend } from '@buildaharness/runtime'
+import { sharedApprovalFormatEnabled } from './approvals-shared-format-flag.js'
 import {
   looksBinary,
   workspaceSnapshot,
@@ -110,9 +111,11 @@ function undoLogDir(workspaceRoot: string): string {
 }
 
 const undoCodec = chatUndoCodec()
+// Feature `approvals-shared-format` (default off): new entries get `formatVersion: 2` after `id`; nothing else changes.
+const undoCodecV2 = chatUndoCodec({ formatVersion: 2 })
 
-function undoStore(backend: FsBackend, workspaceRoot: string): ChangeLogStore {
-  return fileLogStore(backend, undoLogDir(workspaceRoot), { retain: UNDO_LOG_MAX_ENTRIES, ...undoCodec })
+function undoStore(backend: FsBackend, workspaceRoot: string, codec: typeof undoCodec = undoCodec): ChangeLogStore {
+  return fileLogStore(backend, undoLogDir(workspaceRoot), { retain: UNDO_LOG_MAX_ENTRIES, ...codec })
 }
 
 /** The entry as stored: the codec's encoding of the shared record is the flat entry shape. */
@@ -132,7 +135,7 @@ export async function recordUndoLogEntry(backend: FsBackend, workspaceRoot: stri
   if (!isSafeUndoLogId(entry.id)) throw new Error(`Invalid undo-log entry id "${entry.id}"`)
   const record = undoCodec.decode(entry)
   if (!record) throw new Error(`Undo-log entry "${entry.id}" has no stored shape`)
-  await undoStore(backend, workspaceRoot).put(record)
+  await undoStore(backend, workspaceRoot, sharedApprovalFormatEnabled() ? undoCodecV2 : undoCodec).put(record)
 }
 
 export async function loadUndoLogEntry(backend: FsBackend, workspaceRoot: string, id: string): Promise<UndoLogEntry | undefined> {

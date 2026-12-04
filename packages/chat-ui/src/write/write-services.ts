@@ -26,7 +26,7 @@ import {
   type WritePermissions,
   type WriterChatPort,
 } from '@buildaharness/aielia'
-import { createActivityLog, IndexedDBAdapter, type ILLMClient } from '@buildaharness/runtime'
+import { createActivityLog, IndexedDBAdapter, rememberErrors, raceStop, readReferencePages, savedText, type ILLMClient } from '@buildaharness/runtime'
 import { getAssistantTestHooks } from '../assistant-test-hooks'
 import { createProxyWebTools, pageReader } from '../web-context'
 import { browserFolderPicker } from './folder-access'
@@ -97,19 +97,6 @@ const CHAT_MODEL_KEY = 'writer:model-chat'
 const AUTO_MODEL_KEY = 'writer:model-auto'
 const GITHUB_TOKEN_KEY = 'writer:github-token'
 
-/** The model client, remembering the message of the last error it raised: a failed chat turn is told to the person with that message. */
-function rememberErrors(inner: ILLMClient, remember: (message: string) => void): ILLMClient {
-  const note = (e: unknown): never => { remember(e instanceof Error ? e.message : String(e)); throw e }
-  return {
-    ...(inner.nativeToolCalls === false ? { nativeToolCalls: false as const } : {}),
-    async *callChat(messages, options) {
-      try { yield* inner.callChat(messages, options) } catch (e) { note(e) }
-    },
-    callChatSync: (messages, options) => inner.callChatSync(messages, options).catch(note),
-    callChatStructured: (messages, tools, options) => inner.callChatStructured(messages, tools, options).catch(note),
-  }
-}
-
 export async function assembleWriteServices(parts: {
   store: ArticleStore
   llm: ILLMClient
@@ -132,12 +119,8 @@ export async function assembleWriteServices(parts: {
   const { store } = parts
   const backend = parts.backend ?? 'anthropic'
   const defaults = defaultWriteModels(backend, parts.configuredModel)
-  const saved = async (key: string, fallback: string): Promise<string> => {
-    const v = await store.getSetting(key)
-    return typeof v === 'string' && v.trim() ? v : fallback
-  }
-  let chatModel = await saved(CHAT_MODEL_KEY, defaults.chat)
-  let autoModel = await saved(AUTO_MODEL_KEY, defaults.auto)
+  let chatModel = await savedText(store, CHAT_MODEL_KEY, defaults.chat)
+  let autoModel = await savedText(store, AUTO_MODEL_KEY, defaults.auto)
 
   let githubToken = parts.githubToken
   if (parts.keepGithubToken) {
@@ -182,10 +165,7 @@ export async function assembleWriteServices(parts: {
       seen.callChatStructured = async (...args: Parameters<typeof llm.callChatStructured>) => { const r = await llm.callChatStructured(...args); mirrorPost('capture', 'raw', { chars: r.content.length, head: r.content.slice(0, 500) }); return r }
       const work = recordWriterMessage({ message, port }, seen, chatModel)
       // A stop is honoured at once; the call itself finishes in the background and keeps what the writer said, which is harmless.
-      const signal = live?.signal
-      const outcome = signal
-        ? await Promise.race([work, new Promise<'stopped'>((resolve) => { if (signal.aborted) resolve('stopped'); else signal.addEventListener('abort', () => resolve('stopped'), { once: true }) })])
-        : await work
+      const outcome = await raceStop(work, live?.signal)
       if (outcome === 'stopped') return { model: used, recorded: false, stopped: true }
       return { model: used, recorded: outcome.status === 'captured' || outcome.status === 'off' }
     },
@@ -196,18 +176,7 @@ export async function assembleWriteServices(parts: {
       return read
     },
     async readReferences(urls) {
-      const failed: { url: string; reason: string }[] = []
-      const pages: { url: string; text: string }[] = []
-      for (const url of urls) {
-        if (!parts.fetchWeb) { failed.push({ url, reason: 'no web proxy is set up for reading pages (Settings, Connection)' }); continue }
-        try {
-          const text = (await parts.fetchWeb(url)).trim()
-          if (text) pages.push({ url, text: text.slice(0, MAX_REFERENCE_CHARS) })
-          else failed.push({ url, reason: 'the page had no text' })
-        } catch (e) {
-          failed.push({ url, reason: e instanceof Error ? e.message : String(e) })
-        }
-      }
+      const { pages, failed } = await readReferencePages(urls, { fetchPage: parts.fetchWeb, maxChars: MAX_REFERENCE_CHARS, noReader: 'no web proxy is set up for reading pages (Settings, Connection)', noText: 'the page had no text' })
       mirrorPost('references', 'read', { urls, readChars: pages.map((p) => p.text.length), failed })
       return { block: pages.length ? ArticleService.referencePagesBlock(pages) : '', failed }
     },
