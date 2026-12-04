@@ -7,7 +7,7 @@ describe('runVerification', () => {
   it('verifies claim by claim and honours a stop between claims', async () => {
     const done: string[] = []
     let stop = false
-    const r = await runVerification(['a', 'b', 'c'], 2, { shouldStop: () => stop, onEntry: (e) => done.push(e.claimId) }, {
+    const r = await runVerification<VerifyFlowEntry>(['a', 'b', 'c'], 2, { shouldStop: () => stop, onEntry: (e) => done.push(e.claimId) }, {
       hasRepos: () => false, searchRepos: async () => [], canSearchWeb: () => true,
       verifyOne: async (id) => { if (id === 'a') stop = true; return entry(id, 'supported') },
     })
@@ -17,13 +17,13 @@ describe('runVerification', () => {
 
   it('passes the repoOnly flag to the single-claim step', async () => {
     const seen: boolean[] = []
-    await runVerification(['a'], 0, { repoOnly: true }, { hasRepos: () => false, searchRepos: async () => [], canSearchWeb: () => true, verifyOne: async (id, r) => { seen.push(r); return entry(id, 'x') } })
+    await runVerification<VerifyFlowEntry>(['a'], 0, { repoOnly: true }, { hasRepos: () => false, searchRepos: async () => [], canSearchWeb: () => true, verifyOne: async (id, r) => { seen.push(r); return entry(id, 'x') } })
     expect(seen).toEqual([true])
   })
 
   it('sends a claim the repository does not settle on to the web', async () => {
     const web: string[] = []
-    const r = await runVerification(['a', 'b'], 0, {}, {
+    const r = await runVerification<VerifyFlowEntry>(['a', 'b'], 0, {}, {
       hasRepos: () => true, canSearchWeb: () => true,
       searchRepos: async () => [entry('a', 'no_source_found'), entry('b', 'supported')],
       verifyOne: async (id, repoOnly) => { web.push(`${id}:${repoOnly}`); return entry(id, 'supported') },
