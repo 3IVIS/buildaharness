@@ -150,6 +150,17 @@ for (const app of [...apps, 'All']) {
   const smA = sumL(sm, (r) => r.appLines)
   out.push(`| ${app} | ${tot} | ${shL} (${pct(shL, tot)}) | ${smL} (${pct(smL, tot)}) | ${smA} (${pct(smA, tot)}) | ${bd} (${pct(bd, tot)}) | ${ap} (${pct(ap, tot)}) |`)
 }
+{
+  // The figures of the completion criterion (plan "Completion criterion", owner 2026-12-02), as shares of all lines.
+  const all = rowsOf('All')
+  const tot = sumL(all, (r) => r.lines)
+  const shared = sumL(all.filter((r) => r.kind === 'shared'), (r) => r.lines) + sumL(all.filter((r) => r.kind === 'shim'), (r) => r.lines - r.appLines)
+  const shimApp = sumL(all.filter((r) => r.kind === 'shim'), (r) => r.appLines)
+  const build = sumL(all.filter((r) => r.kind === 'build'), (r) => r.buildLines)
+  const stay = (reason) => sumL(all.filter((r) => r.kind === 'app' && r.appReason === reason), (r) => r.lines) + sumL(all.filter((r) => r.kind === 'build' && r.appReason === reason), (r) => r.appLines)
+  out.push('', '## Completion criterion figures (share of all lines)', '', '| Figure | Lines | Share |', '|---|---|---|')
+  out.push(`| Shared (shared part + shim lines) | ${shared} | ${pct(shared, tot)} |`, `| App code inside shim files | ${shimApp} | ${pct(shimApp, tot)} |`, `| Accepted app-only (a: ${stay('a')}, b: ${stay('b')}, c: ${stay('c')}, d: ${stay('d')}) | ${stay('a') + stay('b') + stay('c') + stay('d')} | ${pct(stay('a') + stay('b') + stay('c') + stay('d'), tot)} |`, `| Still to build | ${build} | ${pct(build, tot)} |`)
+}
 out.push('', '## To build: part built (switch over) or part still to build', '', '| App | Part built: modules | lines | Part still to build: modules | lines |', '|---|---|---|---|---|')
 for (const app of [...apps, 'All']) {
   const rs = rowsOf(app).filter((r) => r.kind === 'build')
