@@ -17,11 +17,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from harness.control_state import ControlState
-from harness.diagnostics import Diagnostics
 from harness.evidence import Evidence, EvidenceStore
 from harness.hypothesis import Hypothesis, HypothesisSet
-from harness.recovery import StrategyState
 from harness.task_graph import Task, TaskGraph
 from harness.world_model import Belief, Observation, WorldModel
 
@@ -146,26 +143,6 @@ def test_t02_world_model_invalid_display_mode_rejected():
     assert "display_mode" in exc_info.value.detail
 
 
-def test_t03_compile_world_model_node_snapshot():
-    """T03 · compile_world_model_node() emits code producing generation_id and belief/obs/contradiction counts."""
-    from harness.node_compilers import compile_world_model_node
-
-    node = {"harness_config": {"max_beliefs_shown": 5}}
-    code = compile_world_model_node(node, "world_model", output_var="snapshot")
-
-    wm = _make_world_model()
-    ns: dict = {"world_model": wm}
-    exec(code, ns)
-
-    snapshot = ns["snapshot"]
-    assert isinstance(snapshot, dict)
-    assert snapshot["generation_id"] == wm.generation_id
-    assert snapshot["belief_count"] == len(wm.beliefs)
-    assert snapshot["observation_count"] == len(wm.observations)
-    assert snapshot["contradiction_count"] == len(wm.contradictions)
-    assert len(snapshot["beliefs"]) <= 5
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # P10.2 — Hypothesis Set node (T04–T06)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -198,32 +175,6 @@ def test_t05_hypothesis_set_max_zero_rejected():
         validate_spec(_make_harness_spec(node))
     assert exc_info.value.status_code == 400
     assert "max_hypotheses_shown" in exc_info.value.detail
-
-
-def test_t06_compile_hypothesis_set_node():
-    """T06 · compile_hypothesis_set_node() emits code that calls generate_hypotheses() and populates result."""
-    from harness.node_compilers import compile_hypothesis_set_node
-
-    node = {"harness_config": {"max_hypotheses_shown": 3}}
-    code = compile_hypothesis_set_node(
-        node,
-        "world_model",
-        "evidence_store",
-        hypothesis_set_var="hypothesis_set",
-        output_var="hs_result",
-    )
-
-    wm = _make_world_model()
-    store = _make_evidence_store()
-    ns: dict = {"world_model": wm, "evidence_store": store, "hypothesis_set": None}
-    exec(code, ns)
-
-    hs_result = ns["hs_result"]
-    assert isinstance(hs_result, dict)
-    assert "active_count" in hs_result
-    assert "diversity_score" in hs_result
-    assert isinstance(hs_result["active_count"], int)
-    assert len(hs_result["top_hypotheses"]) <= 3
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -267,24 +218,6 @@ def test_t08_control_state_rejected_without_harness_enabled():
     assert "harness_meta.enabled" in exc_info.value.detail
 
 
-def test_t09_compile_control_state_node():
-    """T09 · compile_control_state_node() emits code that calls resolve_control_state()."""
-    from harness.node_compilers import compile_control_state_node
-
-    node = {}
-    code = compile_control_state_node(node, "diagnostics", "world_model", control_state_var="control_state")
-
-    wm = _make_world_model()
-    diag = Diagnostics()
-    ns: dict = {"diagnostics": diag, "world_model": wm, "control_state": None}
-    exec(code, ns)
-
-    cs = ns["control_state"]
-    assert isinstance(cs, ControlState)
-    assert cs.permission in {"ALLOW", "DENY"}
-    assert cs.execution_mode in {"NORMAL", "CAUTIOUS", "RECOVERY"}
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # P10.4 — Task Graph node (T10–T12)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -317,24 +250,6 @@ def test_t11_task_graph_max_zero_rejected():
         validate_spec(_make_harness_spec(node))
     assert exc_info.value.status_code == 400
     assert "max_tasks_shown" in exc_info.value.detail
-
-
-def test_t12_compile_task_graph_node():
-    """T12 · compile_task_graph_node() emits code that calls validate_task_graph() and select_unblocked_leaf()."""
-    from harness.node_compilers import compile_task_graph_node
-
-    node = {}
-    code = compile_task_graph_node(node, "task_graph", output_var="tg_result")
-
-    tg = _make_task_graph()
-    ns: dict = {"task_graph": tg}
-    exec(code, ns)
-
-    tg_result = ns["tg_result"]
-    assert isinstance(tg_result, dict)
-    assert "validation_errors" in tg_result
-    assert "next_task" in tg_result
-    assert isinstance(tg_result["validation_errors"], list)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -371,38 +286,6 @@ def test_t14_verification_gate_valid_layers_accepted():
     validate_spec(_make_harness_spec(node))
 
 
-def test_t15_compile_verification_gate_filters_enabled_layers():
-    """T15 · compile_verification_gate_node() with enabled_layers=["syntax","unit"]
-    produces VerificationResult with only those layers."""
-    from harness.node_compilers import compile_verification_gate_node
-    from harness.verification import VerificationResult
-
-    node = {"harness_config": {"enabled_layers": ["syntax", "unit"]}}
-    code = compile_verification_gate_node(
-        node,
-        "result",
-        "tool_manifest",
-        success_criteria_var="success_criteria",
-        assumptions_var="assumptions",
-        task_risk_var="task_risk",
-        output_var="verify_result",
-    )
-
-    ns: dict = {
-        "result": None,
-        "tool_manifest": None,
-        "success_criteria": None,
-        "assumptions": None,
-        "task_risk": "LOW",
-    }
-    exec(code, ns)
-
-    vr = ns["verify_result"]
-    assert isinstance(vr, VerificationResult)
-    layers_in_result = {lr.layer for lr in vr.layer_results}
-    assert layers_in_result == {"syntax", "unit"}
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # P10.6 — Recovery node (T16–T18)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -435,22 +318,6 @@ def test_t17_recovery_node_unknown_strategy_rejected():
         validate_spec(_make_harness_spec(node))
     assert exc_info.value.status_code == 400
     assert "NOT_A_STRATEGY" in exc_info.value.detail
-
-
-def test_t18_compile_recovery_node_strategy_override():
-    """T18 · compile_recovery_node() with strategy_order_override=["MINIMAL_FIX","DIRECT_EDIT","ESCALATE"]
-    initialises StrategyState with MINIMAL_FIX."""
-    from harness.node_compilers import compile_recovery_node
-
-    node = {"harness_config": {"strategy_order_override": ["MINIMAL_FIX", "DIRECT_EDIT", "ESCALATE"]}}
-    code = compile_recovery_node(node, strategy_state_var="strategy_state")
-
-    ns: dict = {"strategy_state": None, "state": {}}
-    exec(code, ns)
-
-    ss = ns["strategy_state"]
-    assert isinstance(ss, StrategyState)
-    assert ss.current_strategy == "MINIMAL_FIX"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -487,22 +354,6 @@ def test_t20_evidence_store_max_zero_rejected():
     assert "max_evidence_shown" in exc_info.value.detail
 
 
-def test_t21_compile_evidence_store_node_initialises():
-    """T21 · compile_evidence_store_node() emits code that initialises EvidenceStore when None."""
-    from harness.node_compilers import compile_evidence_store_node
-
-    node = {}
-    code = compile_evidence_store_node(node, "evidence_store", "tool_manifest")
-
-    ns: dict = {"evidence_store": None, "tool_manifest": None}
-    exec(code, ns)
-
-    from harness.evidence import EvidenceStore
-
-    assert isinstance(ns["evidence_store"], EvidenceStore)
-    assert ns["tool_manifest"] is not None
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # P10.8 — Experience Store node (T22–T24)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -518,34 +369,6 @@ def test_t22_experience_store_node_validates():
         "position": {"x": 150, "y": 0},
     }
     validate_spec(_make_harness_spec(node))
-
-
-def test_t23_compile_experience_store_inv10_guard_present():
-    """T23 · compile_experience_store_node() emits code with an INV-10 availability guard."""
-    from harness.node_compilers import compile_experience_store_node
-
-    node = {}
-    code = compile_experience_store_node(node, "experience_store", "strategy_state")
-
-    assert "available" in code, "compiled code must include an availability check (INV-10)"
-    assert "WarmStartResult" in code or "warm_start" in code
-
-
-def test_t24_compile_experience_store_unavailable_noop():
-    """T24 · Compiled experience_store code runs without error when experience_store.available=False (INV-10)."""
-    from harness.experience_store import ExperienceStore, WarmStartResult
-    from harness.node_compilers import compile_experience_store_node
-
-    node = {}
-    code = compile_experience_store_node(node, "experience_store", "strategy_state", warm_start_output_var="ws_result")
-
-    exp_store = ExperienceStore(db_session_factory=None)  # available=False when factory is None
-    ns: dict = {"experience_store": exp_store, "strategy_state": None}
-    exec(code, ns)  # must not raise
-
-    ws_result = ns["ws_result"]
-    assert isinstance(ws_result, WarmStartResult)
-    assert ws_result.loaded is False
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -565,64 +388,9 @@ def test_t25_reviewer_pass_node_validates():
     validate_spec(_make_harness_spec(node))
 
 
-def test_t26_compile_reviewer_pass_emits_reviewer_pass_call():
-    """T26 · compile_reviewer_pass_node() emits code that references reviewer_pass()."""
-    from harness.node_compilers import compile_reviewer_pass_node
-
-    node = {}
-    code = compile_reviewer_pass_node(node)
-
-    assert "reviewer_pass" in code
-    assert "world_model" in code
-    assert "task_graph" in code
-
-
-def test_t27_compile_reviewer_pass_runs_in_namespace():
-    """T27 · Compiled reviewer_pass code runs successfully with a minimal fixture and returns ReviewPassResult."""
-    from harness.node_compilers import compile_reviewer_pass_node
-    from harness.reviewer import ReviewPassResult
-
-    node = {}
-    code = compile_reviewer_pass_node(node, "world_model", "task_graph", "hypothesis_set", output_var="rev_result")
-
-    wm = _make_world_model()
-    tg = _make_task_graph()
-    hs = _make_hypothesis_set()
-    ns: dict = {"world_model": wm, "task_graph": tg, "hypothesis_set": hs}
-    exec(code, ns)
-
-    rev_result = ns["rev_result"]
-    assert isinstance(rev_result, ReviewPassResult)
-
-
 # ══════════════════════════════════════════════════════════════════════════════
 # P10.10 — Integration / dispatch table (T28–T30)
 # ══════════════════════════════════════════════════════════════════════════════
-
-
-def test_t28_harness_node_compilers_has_all_p10_keys():
-    """T28 · HARNESS_NODE_COMPILERS dispatch table contains all 13 expected keys (3 P1 + 9 P10 + 1 PC)."""
-    from harness.node_compilers import HARNESS_NODE_COMPILERS
-
-    expected = {
-        # Phase 1
-        "gather_evidence",
-        "apply_tool_reliability",
-        "update_world_model",
-        # Phase 10
-        "world_model",
-        "hypothesis_set",
-        "control_state",
-        "task_graph_node",
-        "verification_gate",
-        "recovery_node",
-        "evidence_store_node",
-        "experience_store_node",
-        "reviewer_pass",
-        # Process concept (PC)
-        "process_concept",
-    }
-    assert set(HARNESS_NODE_COMPILERS.keys()) == expected
 
 
 def test_t29_all_p10_validators_accept_valid_configs():

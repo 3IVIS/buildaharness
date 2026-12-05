@@ -256,7 +256,7 @@ Eight further invariants (INV-11 through INV-18) were added by the harness-conso
 
 ### Harness canvas nodes (13 types)
 
-The 13 harness node types in `HARNESS_NODE_COMPILERS` (`adapter/harness/node_compilers.py`) match the `HarnessNode` union in `spec/schema.ts`. Three were added in Phase 1 alongside the core reasoning layers:
+The 13 harness node types compiled by `packages/compiler/src/harness-nodes.ts` match the `HarnessNode` union in `spec/schema.ts`. Three were added in Phase 1 alongside the core reasoning layers:
 
 | Node type | Backend compiler |
 |---|---|

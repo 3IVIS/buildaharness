@@ -461,7 +461,7 @@ def verify(
     FAIL. HIGH risk → adversarial pass (sets adversarial_passed field).
 
     target_path/workspace_root are new (Phase 2) and optional — omitting them (as every
-    existing caller, including node_compilers.py's codegen, does today) keeps syntax/unit
+    existing caller, including the compiled harness nodes' generated code, does today) keeps syntax/unit
     honestly SKIPPED exactly where they used to fake a PASS; this can only turn a false PASS
     into an honest SKIPPED for existing callers, never introduce a new FAIL that wasn't
     already possible, since a caller that never passed target_path never reaches the new

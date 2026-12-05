@@ -5,7 +5,7 @@ packages/aielia/src/contradiction-checker.ts's checkForContradictions and
 failure-mode-matcher.ts's checkSemanticFailureMatch — same "one call for whatever's new, never
 per-pair, fall back to the free check's own verdict on any parse failure or LLM error" shape,
 using the litellm.acompletion pattern already established (synchronously) in
-adapter/harness/taxonomy_classifier.py.
+packages/harness/src/primitives/taxonomy-classifier.ts (the Python original was removed).
 
 Not wired into loop.py's run_one_iteration() itself — that function is deliberately kept
 synchronous (see loop.py's module doc comment). The caller is whichever outer async driver

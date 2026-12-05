@@ -188,13 +188,11 @@ Touches these places:
 
 ### Adding a harness node type
 
-Harness nodes (those inside `src/canvas/nodes/harness/`) need two additional steps:
+Harness nodes (those inside `src/canvas/nodes/harness/`) need one additional step:
 
-9. **`adapter/harness/node_compilers.py`** — add a `compile_<type>_node(node)` function and register it in `HARNESS_NODE_COMPILERS`
-10. **`adapter/harness/__init__.py`** — export the new compile function and update `HARNESS_NODE_COMPILERS`
-
-The Python targets share the code in `packages/compiler/src/harness-nodes.ts`; add the new type there too, kept equal
-to `node_compilers.py` by `adapter/tests/test_harness_node_golden.py`.
+9. **`packages/compiler/src/harness-nodes.ts`** — add the node type's code generator and a case to
+   `packages/compiler/fixtures/golden/harness-nodes.json` (checked by `harness-nodes.test.ts`). The Python
+   `node_compilers.py` that used to generate the golden was removed on 2026-12-05; the golden is now maintained by hand.
 
 ---
 
@@ -373,7 +371,7 @@ pytest adapter/tests/test_maf_adapter.py -v    # MAF suite
 pytest adapter/tests/test_sso.py -v            # SSO/OIDC + SCIM suite
 
 # Harness suite (all infrastructure-free, uses --noconftest)
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py adapter/tests/test_harness_process_concepts.py adapter/tests/test_harness_primitives.py -v --noconftest
+PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py adapter/tests/test_harness_process_concepts.py -v --noconftest
 
 # Harness integration + E2E + invariants
 PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_integration_*.py adapter/tests/test_harness_e2e.py adapter/tests/test_harness_invariants.py -v --noconftest

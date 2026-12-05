@@ -1,6 +1,6 @@
-// The Python code each harness node type compiles to, shared by the Python-target compilers. Generated once from
-// adapter/harness/node_compilers.py with placeholder values; harness-nodes.test.ts checks the output stays equal to
-// what that module produces.
+// The Python code each harness node type compiles to, shared by the Python-target compilers. Ported from the removed
+// Python node_compilers.py (2026-12-05); harness-nodes.test.ts checks the output stays equal to
+// fixtures/golden/harness-nodes.json, which is now maintained by hand.
 import { SpecError } from './check-shape.js'
 import { get, repr, str, truthy } from './python.js'
 

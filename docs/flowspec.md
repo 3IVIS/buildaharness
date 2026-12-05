@@ -748,7 +748,7 @@ Enables the 11-layer reasoning and control harness. See [architecture.md](./arch
 
 ## Harness node types (13 types)
 
-These nodes are only valid when `harness_meta.enabled: true` (the adapter rejects them otherwise). They are compiled by the harness node compiler dispatch table (`adapter/harness/node_compilers.py`); live sub-dimension diagnostics for a run are shown in the canvas `DiagnosticsPanel`.
+These nodes are only valid when `harness_meta.enabled: true` (the adapter rejects them otherwise). They are compiled by the harness node generators in `packages/compiler/src/harness-nodes.ts`; live sub-dimension diagnostics for a run are shown in the canvas `DiagnosticsPanel`.
 
 All harness nodes share the base fields (`id`, `type`, `label`, `description`, `position`) and accept an optional `harness_config` object.
 
