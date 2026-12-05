@@ -59,6 +59,9 @@ jobs:
           npm run build --workspace=spec
           npm run build --workspace=packages/harness
           npm run build --workspace=packages/runtime
+          npm run build --workspace=packages/nodes
+          npm run build --workspace=packages/app-node
+          npm run build --workspace=packages/compiler
 
       # parts.json is a copy of packages/nodes/parts.json; a stale copy would generate from an old catalogue.
       - name: Check parts.json is in sync with the nodes package
