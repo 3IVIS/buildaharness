@@ -25,7 +25,7 @@ const compilers: Record<string, (node: Record<string, unknown>, ...args: string[
   process_concept: h.processConcept,
 }
 
-describe('harness node code equals the Python compilers', () => {
+describe('harness node code equals the golden file', () => {
   it.each(cases.map((c, i) => ({ ...c, name: `${c.type} #${i}` })))('$name', ({ type, config, args, model, code }) => {
     const extra = model ? [model] : []
     expect(compilers[type]!({ harness_config: config }, ...args, ...extra)).toBe(code)

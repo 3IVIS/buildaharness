@@ -21,8 +21,8 @@ mode. Read at call time, never at import time. Names shared with the TS twin mea
   - criterion-proximity              reviewer.py — adversarial seeding: criterion text inside a belief statement
   - criterion-scope                  constraint_propagation.py / caller_state.py — criterion/task/belief overlap
   - constraint-negation              output_contract.py — the lexical caller-constraint check
-  - preference-patterns              preference_extractor.py — phrase lists
-  - source-dedupe                    multi_source_reducer.py — word-overlap near-duplicate detection
+  - preference-patterns              primitives/preference-extractor.ts (TS) — phrase lists
+  - source-dedupe                    primitives/multi-source-reducer.ts (TS) — word-overlap near-duplicate
 
 Not covered, on purpose (they match identifiers, not prose): output_contract.py's `required:` DSL and the
 reviewer pass's task-id-in-finding check.
