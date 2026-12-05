@@ -1,16 +1,11 @@
-import type { ChatMessage } from '@buildaharness/runtime'
+import { callTypeByOpening, type CallType, type ChatMessage } from '@buildaharness/runtime'
 
 /**
- * What a model call was for, so the page can show where the writer's money went. The call type is read from the opening words of the
- * call's system prompt (each step of the article service has its own); a call with none of these is the chat answering the writer.
- * A test runs every step and fails if one is not recognised here, so a reworded prompt cannot silently move its cost to "chat".
+ * What a model call was for, so the page can show where the writer's money went. Each step names its own type when it calls
+ * (`withCallType`); the marker (the opening words of the step's system prompt) places a call that carries no name, and a call
+ * with neither is the chat answering the writer. A test runs every step and fails if a prompt no longer matches its marker.
  */
-export interface CallType {
-  id: string
-  label: string
-  /** The start of the step's system prompt. */
-  marker: string
-}
+export type { CallType } from '@buildaharness/runtime'
 
 export const CALL_TYPES: readonly CallType[] = [
   { id: 'claims', label: 'Finding claims', marker: 'You read parts of an article and list the claims' },
@@ -22,6 +17,7 @@ export const CALL_TYPES: readonly CallType[] = [
   { id: 'source_change', label: 'Judging a changed source', marker: 'A source an article relies on was read again' },
   { id: 'source_links', label: 'Placing a new source', marker: 'A writer added a source to an article' },
   { id: 'links', label: 'Finding links between sections', marker: 'You map how the sections' },
+  { id: 'draft', label: 'Writing a draft', marker: 'You write the first draft of an article' },
   { id: 'edits', label: 'Suggesting edits', marker: 'You propose edits to an article' },
   { id: 'outline', label: 'Reworking the outline', marker: 'You rework the outline of an article' },
   { id: 'ideas', label: 'Suggesting ideas', marker: 'You help a writer collect ideas' },
@@ -32,9 +28,7 @@ export const CALL_TYPES: readonly CallType[] = [
 export const CHAT_CALL: CallType = { id: 'chat', label: 'Chat', marker: '' }
 
 export function classifyCall(messages: readonly ChatMessage[]): CallType {
-  const system = messages.find((m) => m.role === 'system')
-  const text = system?.content ?? ''
-  return CALL_TYPES.find((t) => text.startsWith(t.marker)) ?? CHAT_CALL
+  return callTypeByOpening(messages, CALL_TYPES) ?? CHAT_CALL
 }
 
 export function callTypeLabel(id: string): string {

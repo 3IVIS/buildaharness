@@ -76,6 +76,9 @@ No running stack is required for any of the above. The adapter tests use an in-m
 | `test_maf_adapter.py` | 42 | MS Agent Framework adapter — all node types (14 execution + 13 harness), `agent_debate → AgentGroupChat`, `agent_role → ChatCompletionAgent`, `hitl_breakpoint → _HitlPause`, `parallel_fork/join → asyncio.gather`, condition routing, `POST /compile?runtime=microsoft_agent_framework`, HITL resume, `NODE_SUPPORT_MATRIX` |
 | `test_mastra_runner.py` | 11 | Mastra sidecar integration — `/runtimes` reports mastra executable, `POST /run?runtime=mastra` creates a job, background task drives job to `done`/`error`, sidecar-unreachable error path |
 
+| `test_export_golden.py` | 181 | The code each adapter generates for every baseline flow, saved as golden files |
+| `test_export_support.py` | 100 | Runs the exported code in all four frameworks against a scripted model and compares with `spec/support.json` (set `EXPORT_BASELINE=1`) |
+
 ### Example flow end-to-end tests
 
 These tests compile each reference flow spec through all four adapters, then execute the generated code with mocked LLMs — no real API keys or running services needed.
@@ -210,7 +213,6 @@ All run scripts accept `BASE_URL` (default `http://localhost:8000`) and `POLL_IN
 
 | Script | What it checks |
 |---|---|
-| `check-schema-sync.mjs` | The canvas copy of the schema exports the same names as the canonical `spec/schema.ts` (and the runtime package copy matches the canvas package copy) |
 | `check-memory-core-sync.mjs` | `spec/memory-core.json` generated files are fresh and the TS contract test passes |
 | `check-lexical-patterns-sync.mjs` | Lexical pattern JSON files that exist in two copies stay identical |
 | `check-lexical-gates.mjs` / `lexical-gate-scan.mjs` | Scans shipped source for natural-language regex/keyword decisions not registered in `lexical-gates.json` |

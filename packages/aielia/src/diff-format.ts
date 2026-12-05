@@ -1,4 +1,5 @@
 import { structuredPatch } from 'diff'
+import { DIFF_INDENT, previewContent, renderDiffEntries, type DiffEntry } from '@buildaharness/runtime'
 
 const DEFAULT_MAX_LINES = 20
 // Visually separates diff content from the surrounding chat prose (the "Wrote X." / "Proposes
@@ -8,7 +9,7 @@ const DEFAULT_MAX_LINES = 20
 // Ink `<Text color>` props (see that file) rather than embedded ANSI, which risks colliding with
 // Ink's own dimColor/reset handling. Exported so markdown-line.tsx's diff-line recognition can't
 // drift from the indent this file actually emits.
-export const DIFF_INDENT = '  '
+export { DIFF_INDENT }
 
 /**
  * Renders a unified diff of a proposed write against what's already on disk, for both the
@@ -28,7 +29,7 @@ export function formatWriteDiff(oldContent: string | undefined, newContent: stri
   // line number, gutter-style, the way Claude Code's own file-change display does — rather
   // than one "@@ -a,b +c,d @@" hunk header up top the reader has to do the arithmetic from.
   const hunks = structuredPatch('before', 'after', oldContent, newContent, '', '', { context: 3 }).hunks
-  const entries: { lineNumber: number; sign: ' ' | '+' | '-'; content: string }[] = []
+  const entries: DiffEntry[] = []
   for (const hunk of hunks) {
     let oldLine = hunk.oldStart
     let newLine = hunk.newStart
@@ -53,20 +54,7 @@ export function formatWriteDiff(oldContent: string | undefined, newContent: stri
       }
     }
   }
-  if (entries.length === 0) return '(no changes)'
-
-  const gutterWidth = Math.max(...entries.map((e) => String(e.lineNumber).length))
-  const diffLines = entries.map((e) => `${DIFF_INDENT}${String(e.lineNumber).padStart(gutterWidth, ' ')} ${e.sign}${e.content}`)
-  return previewLines(diffLines, maxLines)
+  return renderDiffEntries(entries, maxLines)
 }
 
-/** Truncated preview of non-diffable content (a new file's content, an email body) — shared so
- * every "here's what's about to happen" preview in the package truncates the same way. */
-export function previewContent(content: string, maxLines = DEFAULT_MAX_LINES): string {
-  return previewLines(content.split('\n'), maxLines)
-}
-
-function previewLines(lines: string[], maxLines: number): string {
-  if (lines.length <= maxLines) return lines.join('\n')
-  return `${lines.slice(0, maxLines).join('\n')}\n… (truncated)`
-}
+export { previewContent }

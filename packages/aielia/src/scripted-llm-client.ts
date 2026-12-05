@@ -1,10 +1,4 @@
-import type {
-  ChatMessage,
-  ChatOptions,
-  ILLMClient,
-  LLMStructuredResponse,
-  ToolDefinition,
-} from '@buildaharness/runtime'
+import { createScriptedClient, type ChatMessage, type ILLMClient, type LLMStructuredResponse } from '@buildaharness/runtime'
 import { classifyRiskLexical } from './risk-classifier.js'
 
 /**
@@ -60,7 +54,7 @@ export interface ScriptedLLMClientScript {
 /**
  * Known auxiliary semantic-escalation system prompts and their safe, inert default answer — see
  * ScriptedLLMClientScript's doc comment. Kept in sync by hand with each check's own system prompt
- * (review-checker.ts, failure-mode-matcher.ts, trust-tagging.ts, grounding-check.ts, task-completion-check.ts, constraint-check.ts, semantic-compaction.ts, source-reliability.ts, semantic-hypotheses.ts, episodic-digest.ts, memory-consolidation.ts, memory-reviewer.ts, writer/writer-chat-capture.ts, email/triage.ts, email/mail-tools.ts, email/voice.ts) since there's no shared constant
+ * (review-checker.ts, failure-mode-matcher.ts, runtime's parts/untrusted.ts, grounding-check.ts, task-completion-check.ts, constraint-check.ts, semantic-compaction.ts, source-reliability.ts, semantic-hypotheses.ts, episodic-digest.ts, memory-consolidation.ts, memory-reviewer.ts, writer/writer-chat-capture.ts, email/triage.ts, email/mail-tools.ts, email/voice.ts) since there's no shared constant
  * to import without a circular dependency back into this package's own public surface.
  */
 export const SIDE_CALL_MARKERS: Array<[string, string]> = [
@@ -125,51 +119,19 @@ function deriveTurnIntentJSON(messages: ChatMessage[], override?: Record<string,
   return JSON.stringify({ ...base, ...override })
 }
 
-class ScriptedLLMClient implements ILLMClient {
-  /** Non-classifier `callChatStructured` calls made so far — the index into `responses`. */
-  toolCalls = 0
-  private responseIndex = 0
-
-  constructor(private readonly script: ScriptedLLMClientScript) {}
-
-  private get streamChunks(): string[] {
-    return this.script.streamChunks && this.script.streamChunks.length > 0 ? this.script.streamChunks : ['']
-  }
-
-  async *callChat(_messages: ChatMessage[], _options?: ChatOptions): AsyncIterable<string> {
-    for (const chunk of this.streamChunks) yield chunk
-  }
-
-  async callChatSync(messages: ChatMessage[], options?: ChatOptions): Promise<string> {
-    const chunks: string[] = []
-    for await (const chunk of this.callChat(messages, options)) chunks.push(chunk)
-    return chunks.join('')
-  }
-
-  async callChatStructured(messages: ChatMessage[], _tools?: ToolDefinition[], _options?: ChatOptions): Promise<LLMStructuredResponse> {
-    if (isTurnIntentRequest(messages)) {
-      const userContent = messages.find((m) => m.role === 'user')?.content ?? ''
-      return { content: deriveTurnIntentJSON(messages, this.script.classify?.(userContent)) }
-    }
-    const system = messages.find((m) => m.role === 'system')?.content ?? ''
-    const side = [...(this.script.sideResponses ?? []), ...SIDE_CALL_MARKERS].find(([marker]) => system.includes(marker))
-    if (side) return { content: side[1] }
-    this.toolCalls++
-    const responses = this.script.responses ?? []
-    if (this.responseIndex >= responses.length) {
-      throw new Error(
-        `createScriptedLLMClient: no scripted response for tool-loop call #${this.responseIndex + 1} (scripted ${responses.length})`,
-      )
-    }
-    const next = responses[this.responseIndex++]
-    return typeof next === 'string' ? { content: next } : next
-  }
-}
-
 /**
  * Builds a scripted {@link ILLMClient}. See {@link ScriptedLLMClientScript}. The returned value
- * is a plain `ILLMClient` — pass it straight to `PersonalAssistant.create({ llmClient })`.
+ * is a plain `ILLMClient` — pass it straight to `PersonalAssistant.create({ llmClient })`. The client itself is the shared
+ * scripted_client part; the classifier answer, the side-call markers and the error name are this app's.
  */
 export function createScriptedLLMClient(script: ScriptedLLMClientScript = {}): ILLMClient {
-  return new ScriptedLLMClient(script)
+  return createScriptedClient(script, {
+    sideCalls: SIDE_CALL_MARKERS,
+    name: 'createScriptedLLMClient',
+    intercept: (messages) => {
+      if (!isTurnIntentRequest(messages)) return undefined
+      const userContent = messages.find((m) => m.role === 'user')?.content ?? ''
+      return deriveTurnIntentJSON(messages, script.classify?.(userContent))
+    },
+  })
 }

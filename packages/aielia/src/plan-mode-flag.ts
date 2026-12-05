@@ -18,9 +18,20 @@
  * production caller today independent of P3 (see `enterPlanMode`'s own doc comment) — there is
  * nothing for 'legacy' to preserve byte-identically there. 'gated' lets P3's auto-trigger run.
  */
+import { modeReaders } from '@buildaharness/runtime'
+import { MODE_FEATURES } from './mode-switch-table.js'
+
 export type PlanRolloutMode = 'gated' | 'legacy'
 
-export const DEFAULT_PLAN_MODE: PlanRolloutMode = 'legacy'
+const READERS = modeReaders<PlanRolloutMode>(MODE_FEATURES.planMode)
+
+export const DEFAULT_PLAN_MODE: PlanRolloutMode = READERS.default
+
+/** What the choice means, in plain words: shown by the CLI's /config and the apps' Settings screen. */
+export const PLAN_MODE_HELP =
+  'Durable plans are off by default ("legacy"): requests are handled directly and no new plan is saved. ' +
+  'With "gated", a request that needs several steps is first drafted as a plan; nothing in it runs until you approve it, ' +
+  'and its progress is saved. A plan you already have carries on either way.'
 
 /**
  * Value-level resolver, shared by every surface: `resolvePlanMode` (CLI, reads
@@ -32,13 +43,6 @@ export const DEFAULT_PLAN_MODE: PlanRolloutMode = 'legacy'
  * safety-relevant (it decides whether real turns can auto-enter a durable, approval-gated
  * planning loop at all).
  */
-export function normalizePlanMode(raw: string | undefined, varName = 'ASSISTANT_PLAN_MODE'): PlanRolloutMode {
-  if (raw === undefined || raw === '') return DEFAULT_PLAN_MODE
-  if (raw === 'gated' || raw === 'legacy') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "gated" or "legacy" — using the default (${DEFAULT_PLAN_MODE}).`)
-  return DEFAULT_PLAN_MODE
-}
+export const normalizePlanMode = READERS.normalize
 
-export function resolvePlanMode(env: NodeJS.ProcessEnv): PlanRolloutMode {
-  return normalizePlanMode(env.ASSISTANT_PLAN_MODE)
-}
+export const resolvePlanMode = READERS.resolve

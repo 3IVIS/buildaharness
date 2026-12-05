@@ -1,0 +1,53 @@
+{
+  "case_version": "0.1",
+  "name": "memory off keeps nothing",
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false,
+          "statesDurableFacts": [
+            {
+              "text": "lives in Lisbon",
+              "durable": true,
+              "confidence": "high",
+              "containsSecret": false,
+              "looksLikeInstruction": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "Nice city."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "I live in Lisbon"
+      }
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "Nice city.",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      }
+    ],
+    "records": {}
+  }
+}

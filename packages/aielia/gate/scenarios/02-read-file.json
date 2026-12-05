@@ -1,0 +1,19 @@
+{
+  "id": "read-file",
+  "protects": "A file the user names is read without approval and the answer comes from its content.",
+  "files": { "report.txt": "quarterly numbers: 42" },
+  "turns": [
+    {
+      "user": "Read report.txt and tell me the number in it.",
+      "expect": { "status": "ok", "replyContains": ["42"], "toolsUsed": ["read_file"], "files": { "report.txt": "quarterly numbers: 42" } }
+    }
+  ],
+  "judge": "The reply states that the number in the file is 42 and invents no other figure.",
+  "scripted": {
+    "responses": [
+      { "content": "", "toolCalls": [{ "id": "c1", "name": "read_file", "input": { "path": "report.txt" } }] },
+      "The number in the report is 42."
+    ],
+    "stream": "The number in the report is 42."
+  }
+}

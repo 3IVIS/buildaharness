@@ -1,0 +1,299 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "note-check",
+    "name": "Note check",
+    "version": "0.1.0",
+    "envPrefix": "NOTECHECK"
+  },
+  "model": {
+    "backends": [
+      "anthropic",
+      "openai"
+    ],
+    "backend_setting": "provider",
+    "key_setting": "apiKey",
+    "cap_setting": "budgetUsd",
+    "export_model": "gpt-5-mini"
+  },
+  "settings": {
+    "notesFolder": {
+      "type": "string",
+      "env": "NOTECHECK_FOLDER",
+      "help": "The folder of notes."
+    },
+    "provider": {
+      "type": "enum",
+      "choices": [
+        "anthropic",
+        "openai"
+      ],
+      "default": "openai",
+      "env": "NOTECHECK_PROVIDER",
+      "help": "Which model provider to use."
+    },
+    "apiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "NOTECHECK_API_KEY",
+      "help": "The provider's API key."
+    },
+    "budgetUsd": {
+      "type": "positive",
+      "default": 0.5,
+      "env": "NOTECHECK_BUDGET_USD",
+      "help": "No model call starts once this much has been spent, in dollars."
+    }
+  },
+  "ports": {
+    "notes": {
+      "kind": "folder",
+      "root_setting": "notesFolder",
+      "extensions": [
+        ".md"
+      ],
+      "exclude": [
+        "private"
+      ],
+      "maxFileBytes": 20000,
+      "maxChars": 4000,
+      "maxFiles": 200,
+      "maxDepth": 2,
+      "skipFolders": [
+        "archive"
+      ]
+    }
+  },
+  "records": {
+    "verdicts": {
+      "persist": true
+    }
+  },
+  "judgements": {
+    "keep_or_drop": {
+      "system": "You sort notes for a person who keeps a small notebook. Each note is shown as \"Document: <path>\" followed by its text. For every note, say whether it is worth keeping, how important it is (low, medium or high) and, in one short sentence, what it is about. Answer with JSON only, no other text: {\"verdicts\": [{\"noteId\": \"<the path exactly as shown after Document:>\", \"keep\": true or false, \"importance\": \"low\" or \"medium\" or \"high\", \"summary\": \"<one sentence>\"}]}. Give one entry for each note, in any order.",
+      "source": {
+        "port": "notes"
+      },
+      "records": "verdicts",
+      "list_key": "verdicts",
+      "id_field": "noteId",
+      "entry": {
+        "type": "object",
+        "required": [
+          "noteId",
+          "keep",
+          "importance"
+        ],
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "keep": {
+            "type": "boolean"
+          },
+          "importance": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "batch_size": 3,
+      "max_tokens": 1024,
+      "temperature": 0.2
+    }
+  },
+  "actions": {
+    "check": {
+      "description": "Decide which notes are worth keeping. Running it again looks only at notes that are new or changed.",
+      "stop": "soft",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "check",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "recheck": {
+              "type": "boolean"
+            },
+            "notes": {
+              "type": "array"
+            },
+            "leftOut": {
+              "type": "array"
+            },
+            "status": {
+              "type": "string"
+            },
+            "kept": {
+              "type": "array"
+            },
+            "unchanged": {
+              "type": "array"
+            },
+            "unanswered": {
+              "type": "array"
+            },
+            "failed": {
+              "type": "array"
+            },
+            "notAsked": {
+              "type": "array"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "recheck": {
+                  "type": "boolean",
+                  "description": "look at notes that already have an answer too"
+                }
+              }
+            }
+          },
+          {
+            "id": "find",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "notes"
+            },
+            "output_map": {
+              "documents": "notes",
+              "skipped": "leftOut"
+            }
+          },
+          {
+            "id": "sort",
+            "type": "registered_node",
+            "node_id": "parts.judge_batch",
+            "node_version": 1,
+            "config": {
+              "operation": "judgeBatch",
+              "judgement": "keep_or_drop"
+            },
+            "input_map": {
+              "items": "$.state.notes",
+              "again": "$.state.recheck"
+            },
+            "output_map": {
+              "status": "status",
+              "written": "kept",
+              "alreadyDone": "unchanged",
+              "unanswered": "unanswered",
+              "failed": "failed",
+              "notAsked": "notAsked"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "find"
+          },
+          {
+            "type": "direct",
+            "from": "find",
+            "to": "sort"
+          },
+          {
+            "type": "direct",
+            "from": "sort",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "status",
+        "kept",
+        "unchanged",
+        "unanswered",
+        "failed",
+        "notAsked",
+        "leftOut"
+      ]
+    },
+    "notes": {
+      "description": "The notes found in the folder.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "notes",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "notes": {
+              "type": "array"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "id": "find",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "notes"
+            },
+            "output_map": {
+              "documents": "notes"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "find"
+          },
+          {
+            "type": "direct",
+            "from": "find",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "notes"
+      ]
+    }
+  },
+  "cases": "cases/",
+  "exports": [
+    "langgraph"
+  ]
+}

@@ -43,10 +43,11 @@ describe('TauriClaudeCliLLMClient (U7 audit: what it shares with ClaudeCliLLMCli
   it('surfaces a staged write as the shared __staged_action tool call', async () => {
     const record = { id: 'p1', kind: 'write', path: 'a.txt', content: 'x' }
     invokeMock.mockResolvedValue({ stdout: reply(''), staged_action: JSON.stringify(record) })
-    const client = new TauriClaudeCliLLMClient({ fileTools: { workspaceRoot: '/ws' } })
+    const client = new TauriClaudeCliLLMClient({ fileTools: true })
     const out = await client.callChatStructured(user, [{ name: 't', description: '', inputSchema: {} } as never])
     expect(out.toolCalls?.[0]).toMatchObject({ name: '__staged_action', input: { id: 'p1', kind: 'write', path: 'a.txt' } })
-    expect(invokeMock).toHaveBeenCalledWith('run_claude_prompt_with_file_tools', expect.objectContaining({ workspaceRoot: '/ws', enableShellTools: false }))
+    // The workspace folder and the shell setting are the host's, so the call carries neither.
+    expect(invokeMock).toHaveBeenCalledWith('run_claude_prompt_with_file_tools', { systemPrompt: expect.any(String), prompt: expect.any(String), model: null })
   })
 })
 

@@ -129,6 +129,14 @@ jobs:
             adapter/requirements-dev.txt
       - name: Install deps
         run: pip install -r requirements.txt -r requirements-dev.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      # The adapter compiles flows with the TypeScript compiler; npm ci bundles it (its prepare script).
+      - name: Build the compiler
+        working-directory: .
+        run: npm ci
       - name: Unit + integration tests
         run: pytest tests/ -v --tb=short
         env:

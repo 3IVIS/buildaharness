@@ -3,6 +3,7 @@ import { getFactMarkerPatterns, testAny, splitOnAny } from './lexical/patterns.j
 import { lexicalActive } from './lexical/lexical-mode.js'
 import type { FactConfidence, FactCategory } from './turn-intent-classifier.js'
 import { TIER_RULES as CONTRACT_TIER_RULES } from './_memory-core-generated.js'
+import { certaintyLabel as coreCertaintyLabel, factStatusLabel as coreFactStatusLabel, migrateFact as coreMigrateFact, withoutBlankKey as coreWithoutBlankKey, landingTier as coreLandingTier, factReliability as coreFactReliability } from '@buildaharness/runtime'
 
 const factPatterns = getFactMarkerPatterns()
 
@@ -113,30 +114,15 @@ export interface CandidateJudgement {
   looksLikeInstruction?: boolean
 }
 
-/** Every fact has a certainty for `/memory` display purposes, even one with no `confidence` gradient (user_asserted/observed/externally_verified) — those are exactly as certain as a stated fact gets, so they display as 'high' rather than blank. Never used for promotion/tier logic, which still reads `fact.confidence` directly and treats undefined as "no LLM confidence signal" (see that field's own doc comment) — this is purely a rendering convenience. */
-export function certaintyLabel(fact: UserFact): FactConfidence {
-  return fact.confidence ?? 'high'
-}
+/** Display certainty and the note beside a fact that is not stored: the shared structural rules (`@buildaharness/runtime`, fact-memory-core). */
+export const certaintyLabel: (fact: UserFact) => FactConfidence = coreCertaintyLabel
+export const factStatusLabel: (fact: Pick<UserFact, 'text' | 'durable'>, pending?: readonly { text: string }[]) => string | undefined = coreFactStatusLabel
 
-/** What to say next to a remembered fact that is not stored: held for confirmation in Pending, or kept for this conversation only. A stored (durable) fact needs no note, so this returns undefined. One rule for the CLI's /memory and the apps' Memory panel, so "Facts I know" never reads as stored when the assistant has said it was not. */
-export function factStatusLabel(fact: Pick<UserFact, 'text' | 'durable'>, pending: readonly { text: string }[] = []): string | undefined {
-  if (pending.some((p) => p.text === fact.text)) return 'not saved yet: waiting in Pending confirmation'
-  if (!fact.durable) return 'this conversation only, not saved'
-  return undefined
-}
+// A fact read back from disk: a blank key dropped, a pre-Phase-5 fact (no `source`) read as user_asserted without demoting an already durable one. The rule is the shared `migrateFact`; the Dexie `entries` rows carry the value as an opaque payload, so such a fact reads back with `source: undefined` rather than failing.
+export const migrateFact: (fact: UserFact) => UserFact = coreMigrateFact
 
-// Old, pre-Phase-5 on-disk facts (Dexie `entries` table, keys `facts:<sessionId>`/
-// `facts:durable`) predate the `source` field entirely — Dexie treats `value` as an opaque
-// payload (see packages/runtime/src/memory/indexeddb.ts's `.version(2)` passthrough comment), so
-// a fact captured before this phase shipped reads back with `source: undefined`, not a crash or
-// a dropped record. Applied wherever a UserFact[] is read from `this.memory` (assistant.ts) —
-// defaults to USER_ASSERTED, the sensible choice since every fact captured before this phase
-// existed came from either the lexical pass or the old auto-trusted LLM path, and a fact that's
-// already `durable: true` on disk should stay promoted rather than being silently demoted by a
-// migration that merely adds a label.
-export function migrateFact(fact: UserFact): UserFact {
-  return fact.source ? fact : { ...fact, source: 'user_asserted' }
-}
+/** A key of only whitespace names no attribute (the shared rule). */
+export const withoutBlankKey: <T extends UserFact>(fact: T) => T = coreWithoutBlankKey
 
 /**
  * The six-tier taxonomy (Phase E of the harness consolidation plan, criticism001 #8 /
@@ -204,23 +190,9 @@ const PREFERENCE_TIER_PATTERN = /\b(i (?:like|love|enjoy|prefer|hate|dislike)|my
  * `procedural`/`commitment` are never returned (see `TIER_RULES`'s doc comment).
  */
 export function tierForFact(fact: UserFact): MemoryTier {
-  // M2 (extended INV-16): a non-user origin populates the episodic tier only.
-  if (fact.origin !== undefined && fact.origin !== 'user') return 'episodic'
-  if (fact.source === 'observed') return 'episodic'
-  if (fact.source === 'model_inferred' && !(fact.durable && fact.confidence === 'high')) return 'episodic'
-  if (fact.durable) {
-    // M8: the structural rule (shared with the Python twin, see spec/memory-core.json tier_rules)
-    // decides on the classifier's `category`. The two regexes below are only a fallback for a fact
-    // that carries no category (the lexical pass), so their behaviour is unchanged there.
-    if (fact.category !== undefined) {
-      if (fact.category === 'identity') return 'identity'
-      if (fact.category === 'preference') return 'preference'
-      return 'semantic'
-    }
-    if (IDENTITY_TIER_PATTERN.test(fact.text)) return 'identity'
-    if (PREFERENCE_TIER_PATTERN.test(fact.text)) return 'preference'
-  }
-  return 'semantic'
+  // The structural rule (shared with the Python twin, see spec/memory-core.json tier_rules) decides on the classifier's
+  // `category`. The two regexes are only a fallback for a fact that carries no category (the lexical pass).
+  return coreLandingTier(fact, (text) => (IDENTITY_TIER_PATTERN.test(text) ? 'identity' : PREFERENCE_TIER_PATTERN.test(text) ? 'preference' : undefined))
 }
 
 /**
@@ -230,10 +202,7 @@ export function tierForFact(fact: UserFact): MemoryTier {
  * cleared the same durable + high-confidence bar `tierForFact` uses to treat it as Knowledge;
  * everything else stays 'MEDIUM' (0.5), so an unconfirmed guess never reads as an established fact.
  */
-export function factReliability(fact: UserFact): 'HIGH' | 'MEDIUM' {
-  if (fact.source === 'model_inferred') return fact.durable && fact.confidence === 'high' ? 'HIGH' : 'MEDIUM'
-  return fact.source === 'user_asserted' || fact.source === 'externally_verified' ? 'HIGH' : 'MEDIUM'
-}
+export const factReliability: (fact: UserFact) => 'HIGH' | 'MEDIUM' = coreFactReliability
 
 /** Whether `tier` counts as the Knowledge tier for contradiction-detection purposes — see harness-bridge.ts's factExtractor and TIER_RULES.*.contradictionChecked. */
 export function isKnowledgeTier(tier: MemoryTier): boolean {

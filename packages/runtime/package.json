@@ -1,7 +1,7 @@
 {
   "name": "@buildaharness/runtime",
-  "version": "0.3.4",
-  "description": "Framework-agnostic client-side FlowSpec executor for Build A Harness — storage adapters (in-memory, IndexedDB/Dexie), experience store, and LLM clients (proxy, Anthropic, OpenAI-compatible).",
+  "version": "0.4.0",
+  "description": "Framework-agnostic client-side FlowSpec executor for Build A Harness \u2014 storage adapters (in-memory, IndexedDB/Dexie), experience store, and LLM clients (proxy, Anthropic, OpenAI-compatible).",
   "license": "Apache-2.0",
   "homepage": "https://buildaharness.com",
   "repository": {
@@ -25,6 +25,46 @@
     ".": {
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
+    },
+    "./tool-args": {
+      "import": "./dist/tool-args.js",
+      "types": "./dist/tool-args.d.ts"
+    },
+    "./web": {
+      "import": "./dist/web.js",
+      "types": "./dist/web.d.ts"
+    },
+    "./mail": {
+      "import": "./dist/mail.js",
+      "types": "./dist/mail.d.ts"
+    },
+    "./mail/testkit": {
+      "import": "./dist/mail-testkit.js",
+      "types": "./dist/mail-testkit.d.ts"
+    },
+    "./plan-viewer/testkit": {
+      "import": "./dist/plan-viewer-testkit.js",
+      "types": "./dist/plan-viewer-testkit.d.ts"
+    },
+    "./approval": {
+      "import": "./dist/approval.js",
+      "types": "./dist/approval.d.ts"
+    },
+    "./changes": {
+      "import": "./dist/changes.js",
+      "types": "./dist/changes.d.ts"
+    },
+    "./tool-server": {
+      "import": "./dist/tool-server.js",
+      "types": "./dist/tool-server.d.ts"
+    },
+    "./app": {
+      "import": "./dist/app.js",
+      "types": "./dist/app.d.ts"
+    },
+    "./testkit": {
+      "import": "./dist/testkit.js",
+      "types": "./dist/testkit.d.ts"
     }
   },
   "publishConfig": {
@@ -38,7 +78,8 @@
   "dependencies": {
     "@buildaharness/harness": "^0.3.3",
     "dexie": "^4.4.4",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "@buildaharness/flow-spec": "^1.2.0"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

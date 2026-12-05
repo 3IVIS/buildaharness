@@ -1,0 +1,52 @@
+{
+  "case_version": "0.1",
+  "name": "operator pin overrides the user's choice",
+  "files": {},
+  "config": {
+    "features": {
+      "write-tools": "on"
+    },
+    "env": {
+      "DESKHELPER_FEATURE_WRITE_TOOLS": "off"
+    }
+  },
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "Read only."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "hello"
+      }
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "Read only.",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      }
+    ]
+  }
+}

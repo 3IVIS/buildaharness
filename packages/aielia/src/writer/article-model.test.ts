@@ -22,6 +22,43 @@ function metaWith(over: Partial<ArticleMeta>): ArticleMeta {
   return { ...createArticleMeta('a1', 'Title'), ...over }
 }
 
+describe('comment ids of stored articles (migration)', () => {
+  const legacy = () => {
+    const m = createArticleMeta('a-7', 'T')
+    return {
+      ...m,
+      comments: [
+        { id: 'wc1', articleId: 'a-7', text: 'a', state: 'open', conflictsWith: ['wc2'], origin: 'reviewer', capturedAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'wc2', articleId: 'a-7', text: 'b', state: 'open', conflictsWith: ['wc1'], origin: 'reviewer', capturedAt: '2026-01-01T00:00:00.000Z' },
+      ],
+      suggestions: [{ id: 'sg1', span: { start: 0, end: 1, quote: 'x' }, replacement: 'y', reason: 'r', proposedBy: 'assistant', state: 'pending', createdAt: '2026-01-01T00:00:00.000Z', commentIds: ['wc1', 'ghost'] }],
+    }
+  }
+  it('names the article in an old comment id and follows every reference to it', () => {
+    const r = parseArticleMeta(legacy())
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.meta.comments.map((c) => c.id)).toEqual(['wc1@a-7', 'wc2@a-7'])
+    expect(r.meta.comments[0]!.conflictsWith).toEqual(['wc2@a-7'])
+    expect(r.meta.suggestions[0]!.commentIds).toEqual(['wc1@a-7', 'ghost'])
+  })
+  it('names the article in an old correction id; two articles no longer share one; idempotent', () => {
+    const corr = (id: string) => ({ ...legacy(), id, corrections: [{ id: 'wx1', articleId: id, kind: 'say_so', trust: 'lower', note: 'n', capturedAt: '2026-01-01T00:00:00.000Z' }] })
+    const a = parseArticleMeta(corr('a-7')), b = parseArticleMeta(corr('a-8'))
+    if (!a.ok || !b.ok) throw new Error('setup')
+    expect(a.meta.corrections[0]!.id).toBe('wx1@a-7')
+    expect(a.meta.corrections[0]!.id).not.toBe(b.meta.corrections[0]!.id)
+    const again = parseArticleMeta(JSON.parse(JSON.stringify(a.meta)))
+    expect(again.ok && again.meta).toEqual(a.meta)
+  })
+  it('two stored articles that both had wc1 no longer share an id, and loading again changes nothing more', () => {
+    const a = parseArticleMeta(legacy()), b = parseArticleMeta({ ...legacy(), id: 'a-8' })
+    if (!a.ok || !b.ok) throw new Error('setup')
+    expect(a.meta.comments[0]!.id).not.toBe(b.meta.comments[0]!.id)
+    const again = parseArticleMeta(JSON.parse(JSON.stringify(a.meta)))
+    expect(again.ok && again.meta).toEqual(a.meta)
+  })
+})
+
 describe('parseArticleMeta', () => {
   it('round-trips a valid file', () => {
     const m = metaWith({ claims: [claim()], sources: [source()] })

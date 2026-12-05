@@ -1,0 +1,31 @@
+{
+ "case_version": "0.1",
+ "name": "undo with nothing earlier says so",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "run": "undo",
+   "input": {
+    "meeting": "m-7"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "version": "0"
+   }
+  ],
+  "texts": {
+   "m-7": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+  }
+ }
+}

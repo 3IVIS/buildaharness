@@ -1,0 +1,1574 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`command table pins > dispatch keys per surface 1`] = `
+{
+  "cli": [
+    "/help",
+    "/exit",
+    "/quit",
+    "/clear",
+    "/new",
+    "/status",
+    "/export",
+    "/undo",
+    "/undo-action",
+    "/memory",
+    "/search",
+    "/model",
+    "/email",
+    "/project",
+    "/cost",
+    "/doctor",
+    "/why",
+    "/layers",
+    "/sources",
+    "/steps",
+    "/plan",
+    "/goals",
+    "/config",
+    "/checkpoint",
+  ],
+  "gui": [
+    "/undo-action",
+    "/email",
+    "/project",
+    "/why",
+    "/layers",
+    "/sources",
+    "/steps",
+    "/plan",
+  ],
+}
+`;
+
+exports[`command table pins > help text 1`] = `
+"  /help                                                     Show this list
+  /exit (/quit, exit, quit)                                 End the session
+  /clear (/new)                                             Start a fresh conversation
+  /status                                                   Show current model, backend, workspace, and enabled capabilities
+  /export [file]                                            Save this session's transcript to a markdown file
+  /undo                                                     Remove the last exchange from conversation history — never reverses a real write_file/run_shell_command effect (see /undo-action)
+  /undo-action [id]                                         List revertible filesystem effects from approved actions, or stage a revert of one for approval
+  /memory                                                   Show learned facts, reminders, pending-confirmation guesses, and experience-store content
+  /memory export [file]                                     Save the full, unbounded learned-experience contents (plus facts/reminders/pending) to a JSON file
+  /memory confirm <n|category>                              Promote a pending-confirmation guess (or a whole category of them) to durable memory
+  /memory reject <n|category>                               Discard a pending-confirmation guess (or a whole category of them)
+  /memory forget <n> [erase]                                Remove an already-learned fact by its number in the "Facts I know" listing; \`erase\` also scrubs its text from the audit log (otherwise /memory undo can restore it)
+  /memory forget digest [id]                                Erase one stored session digest (or, with no id, all of them)
+  /memory history [events [fact]]                           Show recent memory changes (needs AUDIT_MEMORY_AUDIT_LOG), with the number /memory undo takes; \`events\` shows each transition with its reason and sources
+  /memory undo <seq>                                        Restore the pre-image of one memory change (a whole consolidation at once)
+  /memory status                                            Memory store size vs budget, pending count, write mode, last consolidation
+  /memory archive [restore <n> | forget <n>]                List facts set aside (staged forgetting) or replaced by a newer statement; "restore" brings a set-aside one back, "forget" erases one for good
+  /memory consolidate [accept|dismiss <n>]                  Propose merging/tightening overlapping facts and retiring stale ones (staged: nothing changes until you accept); needs AUDIT_MEMORY_CONSOLIDATION
+  /memory off | on                                          Stop (or resume) all memory writes for this install; existing facts stay readable and removable
+  /search <query>                                           Search past messages by content — ranked, not just exact-match
+  /model [name]                                             Show or switch the active model
+  /email <review|catchup|spam|todo|reply|file|rules|undo>   Work with your mail: review new mail, show the to-do list, draft a reply, propose filing, show rules, undo a change
+  /project [name]                                           Show or switch which project new project-scoped facts are tagged with (/project clear reverts to the workspace default)
+  /cost                                                     Show token usage for the last turn and this session
+  /doctor                                                   Check proxy/claude-cli/workspace/data-dir health
+  /why                                                      Explain the last turn: how confident it was, whether it was checked against what was read, and which layers fired
+  /layers                                                   Show all 11 harness layers — fired/skipped and why, for the last turn
+  /sources                                                  List files/URLs the last turn actually consulted
+  /steps                                                    List the tool calls the last turn made, in order
+  /plan                                                     Show the active structured plan's task status
+  /plan graph [thread-id]                                   Draw the active plan as a dependency graph (needs planGraphMode enabled)
+  /plan sketch <request>                                    One-shot, advisory plan sketch — no PlanRecord, nothing staged, cannot execute
+  /goals                                                    Review every known goal thread this session — status, tasks, and visibility (freshly computed / carried over / done / suggested)
+  /config ...                                               View or change persisted settings
+  /layers settings                                          List reasoning layers with cost/evidence; /layers on|off|reset <id> to change
+  /checkpoint [clear]                                       Inspect, or clear, a stuck in-progress harness checkpoint"
+`;
+
+exports[`command table pins > registry rows and keys 1`] = `
+[
+  [
+    "/help",
+    "/help",
+    "cli-only",
+    "the apps have no command list yet",
+    null,
+  ],
+  [
+    "/exit",
+    "/exit",
+    "cli-only",
+    "an app window is closed, not exited",
+    [
+      "/quit",
+    ],
+  ],
+  [
+    "/clear",
+    "/clear",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (New chat)",
+    [
+      "/new",
+    ],
+  ],
+  [
+    "/status",
+    "/status",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Settings)",
+    null,
+  ],
+  [
+    "/export",
+    "/export",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (transcript export)",
+    null,
+  ],
+  [
+    "/undo",
+    "/undo",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Undo)",
+    null,
+  ],
+  [
+    "/undo-action",
+    "/undo-action",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/memory",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory export",
+    "/memory",
+    "cli-only",
+    "apps export from the Memory panel",
+    null,
+  ],
+  [
+    "/memory confirm",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory reject",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory forget",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory forget digest",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory history",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory undo",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory status",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory archive",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory consolidate",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Memory panel)",
+    null,
+  ],
+  [
+    "/memory off",
+    "/memory",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Settings)",
+    null,
+  ],
+  [
+    "/search",
+    "/search",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (search box)",
+    null,
+  ],
+  [
+    "/model",
+    "/model",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Settings)",
+    null,
+  ],
+  [
+    "/email",
+    "/email",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/project",
+    "/project",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/cost",
+    "/cost",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (cost line under each reply)",
+    null,
+  ],
+  [
+    "/doctor",
+    "/doctor",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Settings diagnostics)",
+    null,
+  ],
+  [
+    "/why",
+    "/why",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/layers",
+    "/layers",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/sources",
+    "/sources",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/steps",
+    "/steps",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/plan",
+    "/plan",
+    "both",
+    null,
+    null,
+  ],
+  [
+    "/plan graph",
+    "/plan",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (plan graph panel)",
+    null,
+  ],
+  [
+    "/plan sketch",
+    "/plan",
+    "cli-only",
+    "the apps have no plan-sketch entry point yet",
+    null,
+  ],
+  [
+    "/goals",
+    "/goals",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Goals panel)",
+    null,
+  ],
+  [
+    "/config",
+    "/config",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Settings)",
+    null,
+  ],
+  [
+    "/layers settings",
+    "/layers",
+    "cli-only",
+    "the apps use a UI control instead of a composer command (Settings)",
+    null,
+  ],
+  [
+    "/checkpoint",
+    "/checkpoint",
+    "cli-only",
+    "the apps have no checkpoint inspector yet",
+    null,
+  ],
+]
+`;
+
+exports[`first-run pins > every provider saves a good key 1`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect OpenRouter, you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to openrouter.ai and sign up (Google, GitHub or email all work).",
+    "LOG   2. Add a few dollars of credit at openrouter.ai/settings/credits. $5 goes a long way. Credits are prepaid, so you can’t spend more than you add — leave “auto top-up” off unless you want it.",
+    "LOG   3. Open openrouter.ai/keys, click “+ New key”, name it “Aielia”, choose an expiration, and copy the key right away.",
+    "LOG ",
+    "LOG   Set a spending limit (recommended, 2 minutes):",
+    "LOG      1. Open the Guardrails page and click “New Guardrail”.",
+    "LOG      2. Set a spending cap in dollars — for example $5 per month. Requests are refused once it is reached, so a runaway task can’t surprise you.",
+    "LOG      3. Optional: under model or provider allowlists, pick only the models you’re happy to use (leave empty to allow all).",
+    "LOG      4. Save it, then assign it to the key you just created.",
+    "LOG      (openrouter.ai/workspaces/default/guardrails)",
+    "LOG ",
+    "LOG   Want every step spelled out, with the spending limit? See the step-by-step guide: myaielia.com/setup-openrouter",
+    "LOG ",
+    "LOG The key starts with "sk-or-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG ",
+    "LOG ✓ You’re all set — using OpenRouter. Say hello!",
+    "LOG   Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json",
+    "LOG   (plain text, like a .env file) — don’t share that file.",
+    "LOG ",
+  ],
+  "result": {
+    "apiKey": "sk-or-v1-abcdefghijklmnopqrstuvwxyz0123",
+    "llmBackend": "openrouter",
+  },
+  "saved": [
+    {
+      "apiKey": "sk-or-v1-abcdefghijklmnopqrstuvwxyz0123",
+      "llmBackend": "openrouter",
+    },
+  ],
+}
+`;
+
+exports[`first-run pins > every provider saves a good key 2`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect Anthropic (Claude), you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to console.anthropic.com and sign up or sign in.",
+    "LOG   2. Add a few dollars of credit under Billing (the API is billed separately from a Claude chat subscription).",
+    "LOG   3. Open console.anthropic.com/settings/keys, click “Create Key”, and copy it right away.",
+    "LOG ",
+    "LOG The key starts with "sk-ant-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG ",
+    "LOG ✓ You’re all set — using Anthropic (Claude). Say hello!",
+    "LOG   Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json",
+    "LOG   (plain text, like a .env file) — don’t share that file.",
+    "LOG ",
+  ],
+  "result": {
+    "apiKey": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+    "llmBackend": "anthropic",
+  },
+  "saved": [
+    {
+      "apiKey": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+      "llmBackend": "anthropic",
+    },
+  ],
+}
+`;
+
+exports[`first-run pins > every provider saves a good key 3`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect OpenAI (ChatGPT models), you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to platform.openai.com and sign up or sign in.",
+    "LOG   2. Add a few dollars of credit under Billing (the API is billed separately from a ChatGPT subscription).",
+    "LOG   3. Open platform.openai.com/api-keys, click “Create new secret key”, and copy it right away.",
+    "LOG ",
+    "LOG The key starts with "sk-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG ",
+    "LOG ✓ You’re all set — using OpenAI (ChatGPT models). Say hello!",
+    "LOG   Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json",
+    "LOG   (plain text, like a .env file) — don’t share that file.",
+    "LOG ",
+  ],
+  "result": {
+    "apiKey": "sk-proj-abcdefghijklmnopqrstuvwxyz",
+    "llmBackend": "openai",
+  },
+  "saved": [
+    {
+      "apiKey": "sk-proj-abcdefghijklmnopqrstuvwxyz",
+      "llmBackend": "openai",
+    },
+  ],
+}
+`;
+
+exports[`first-run pins > every provider saves a good key 4`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect DeepSeek, you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to platform.deepseek.com and sign up or sign in.",
+    "LOG   2. Top up a few dollars of balance under Top up (usage is deducted from it).",
+    "LOG   3. Open platform.deepseek.com/api_keys, click “Create new API key”, and copy it right away.",
+    "LOG ",
+    "LOG The key starts with "sk-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG ",
+    "LOG ✓ You’re all set — using DeepSeek. Say hello!",
+    "LOG   Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json",
+    "LOG   (plain text, like a .env file) — don’t share that file.",
+    "LOG ",
+  ],
+  "result": {
+    "apiKey": "sk-proj-abcdefghijklmnopqrstuvwxyz",
+    "llmBackend": "deepseek",
+  },
+  "saved": [
+    {
+      "apiKey": "sk-proj-abcdefghijklmnopqrstuvwxyz",
+      "llmBackend": "deepseek",
+    },
+  ],
+}
+`;
+
+exports[`first-run pins > format failure then success 1`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect Anthropic (Claude), you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to console.anthropic.com and sign up or sign in.",
+    "LOG   2. Add a few dollars of credit under Billing (the API is billed separately from a Claude chat subscription).",
+    "LOG   3. Open console.anthropic.com/settings/keys, click “Create Key”, and copy it right away.",
+    "LOG ",
+    "LOG The key starts with "sk-ant-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   ✗ That looks like an OpenRouter key, not an Anthropic one. Go back and pick OpenRouter, or paste an Anthropic key (starts with sk-ant-).",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG ",
+    "LOG ✓ You’re all set — using Anthropic (Claude). Say hello!",
+    "LOG   Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json",
+    "LOG   (plain text, like a .env file) — don’t share that file.",
+    "LOG ",
+  ],
+  "result": {
+    "apiKey": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+    "llmBackend": "anthropic",
+  },
+  "saved": [
+    {
+      "apiKey": "sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+      "llmBackend": "anthropic",
+    },
+  ],
+}
+`;
+
+exports[`first-run pins > format failures then three attempts exhausted 1`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect Anthropic (Claude), you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to console.anthropic.com and sign up or sign in.",
+    "LOG   2. Add a few dollars of credit under Billing (the API is billed separately from a Claude chat subscription).",
+    "LOG   3. Open console.anthropic.com/settings/keys, click “Create Key”, and copy it right away.",
+    "LOG ",
+    "LOG The key starts with "sk-ant-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   ✗ Anthropic keys start with sk-ant-. Double-check you copied the right one.",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   ✗ That looks like an OpenRouter key, not an Anthropic one. Go back and pick OpenRouter, or paste an Anthropic key (starts with sk-ant-).",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   ✗ That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    "LOG ",
+    "LOG No working key entered, so nothing was saved. Run Aielia again to retry, or use",
+    "LOG /config set llmBackend anthropic  then  /config set apiKey <key>",
+    "LOG ",
+  ],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > key test invalid, unverified, valid 1`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect OpenRouter, you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to openrouter.ai and sign up (Google, GitHub or email all work).",
+    "LOG   2. Add a few dollars of credit at openrouter.ai/settings/credits. $5 goes a long way. Credits are prepaid, so you can’t spend more than you add — leave “auto top-up” off unless you want it.",
+    "LOG   3. Open openrouter.ai/keys, click “+ New key”, name it “Aielia”, choose an expiration, and copy the key right away.",
+    "LOG ",
+    "LOG   Set a spending limit (recommended, 2 minutes):",
+    "LOG      1. Open the Guardrails page and click “New Guardrail”.",
+    "LOG      2. Set a spending cap in dollars — for example $5 per month. Requests are refused once it is reached, so a runaway task can’t surprise you.",
+    "LOG      3. Optional: under model or provider allowlists, pick only the models you’re happy to use (leave empty to allow all).",
+    "LOG      4. Save it, then assign it to the key you just created.",
+    "LOG      (openrouter.ai/workspaces/default/guardrails)",
+    "LOG ",
+    "LOG   Want every step spelled out, with the spending limit? See the step-by-step guide: myaielia.com/setup-openrouter",
+    "LOG ",
+    "LOG The key starts with "sk-or-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   Checking your key…",
+    "LOG   ✗ nope",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   Checking your key…",
+    "LOG   ! maybe",
+    "LOG ",
+    "LOG ✓ You’re all set — using OpenRouter. Say hello!",
+    "LOG   Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json",
+    "LOG   (plain text, like a .env file) — don’t share that file.",
+    "LOG ",
+  ],
+  "result": {
+    "apiKey": "sk-or-v1-abcdefghijklmnopqrstuvwxyz0123",
+    "llmBackend": "openrouter",
+  },
+  "saved": [
+    {
+      "apiKey": "sk-or-v1-abcdefghijklmnopqrstuvwxyz0123",
+      "llmBackend": "openrouter",
+    },
+  ],
+}
+`;
+
+exports[`first-run pins > key test invalid, unverified, valid 2`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect OpenRouter, you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to openrouter.ai and sign up (Google, GitHub or email all work).",
+    "LOG   2. Add a few dollars of credit at openrouter.ai/settings/credits. $5 goes a long way. Credits are prepaid, so you can’t spend more than you add — leave “auto top-up” off unless you want it.",
+    "LOG   3. Open openrouter.ai/keys, click “+ New key”, name it “Aielia”, choose an expiration, and copy the key right away.",
+    "LOG ",
+    "LOG   Set a spending limit (recommended, 2 minutes):",
+    "LOG      1. Open the Guardrails page and click “New Guardrail”.",
+    "LOG      2. Set a spending cap in dollars — for example $5 per month. Requests are refused once it is reached, so a runaway task can’t surprise you.",
+    "LOG      3. Optional: under model or provider allowlists, pick only the models you’re happy to use (leave empty to allow all).",
+    "LOG      4. Save it, then assign it to the key you just created.",
+    "LOG      (openrouter.ai/workspaces/default/guardrails)",
+    "LOG ",
+    "LOG   Want every step spelled out, with the spending limit? See the step-by-step guide: myaielia.com/setup-openrouter",
+    "LOG ",
+    "LOG The key starts with "sk-or-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   Checking your key…",
+    "LOG ",
+    "LOG ✓ You’re all set — using OpenRouter. Say hello!",
+    "LOG   Your key is saved on this computer in ~/.buildaharness/personal-assistant/config.json",
+    "LOG   (plain text, like a .env file) — don’t share that file.",
+    "LOG ",
+  ],
+  "result": {
+    "apiKey": "sk-or-v1-abcdefghijklmnopqrstuvwxyz0123",
+    "llmBackend": "openrouter",
+  },
+  "saved": [
+    {
+      "apiKey": "sk-or-v1-abcdefghijklmnopqrstuvwxyz0123",
+      "llmBackend": "openrouter",
+    },
+  ],
+}
+`;
+
+exports[`first-run pins > key test invalid, unverified, valid 3`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect OpenRouter, you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to openrouter.ai and sign up (Google, GitHub or email all work).",
+    "LOG   2. Add a few dollars of credit at openrouter.ai/settings/credits. $5 goes a long way. Credits are prepaid, so you can’t spend more than you add — leave “auto top-up” off unless you want it.",
+    "LOG   3. Open openrouter.ai/keys, click “+ New key”, name it “Aielia”, choose an expiration, and copy the key right away.",
+    "LOG ",
+    "LOG   Set a spending limit (recommended, 2 minutes):",
+    "LOG      1. Open the Guardrails page and click “New Guardrail”.",
+    "LOG      2. Set a spending cap in dollars — for example $5 per month. Requests are refused once it is reached, so a runaway task can’t surprise you.",
+    "LOG      3. Optional: under model or provider allowlists, pick only the models you’re happy to use (leave empty to allow all).",
+    "LOG      4. Save it, then assign it to the key you just created.",
+    "LOG      (openrouter.ai/workspaces/default/guardrails)",
+    "LOG ",
+    "LOG   Want every step spelled out, with the spending limit? See the step-by-step guide: myaielia.com/setup-openrouter",
+    "LOG ",
+    "LOG The key starts with "sk-or-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   Checking your key…",
+    "LOG   ✗ bad",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   Checking your key…",
+    "LOG   ✗ bad",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG   Checking your key…",
+    "LOG   ✗ bad",
+    "LOG ",
+    "LOG No working key entered, so nothing was saved. Run Aielia again to retry, or use",
+    "LOG /config set llmBackend openrouter  then  /config set apiKey <key>",
+    "LOG ",
+  ],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skip choice and bad choices 1`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG Skipped. Until you set a provider, Aielia will try the "proxy" backend (needs",
+    "LOG @buildaharness/proxy running on :8787). To set one up later, run:",
+    "LOG   /config set llmBackend <anthropic|openai|openrouter|deepseek>",
+    "LOG   /config set apiKey <your key>",
+    "LOG ",
+  ],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skip choice and bad choices 2`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG Skipped. Until you set a provider, Aielia will try the "proxy" backend (needs",
+    "LOG @buildaharness/proxy running on :8787). To set one up later, run:",
+    "LOG   /config set llmBackend <anthropic|openai|openrouter|deepseek>",
+    "LOG   /config set apiKey <your key>",
+    "LOG ",
+  ],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skip choice and bad choices 3`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG Skipped. Until you set a provider, Aielia will try the "proxy" backend (needs",
+    "LOG @buildaharness/proxy running on :8787). To set one up later, run:",
+    "LOG   /config set llmBackend <anthropic|openai|openrouter|deepseek>",
+    "LOG   /config set apiKey <your key>",
+    "LOG ",
+  ],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skips at the key prompt 1`] = `
+{
+  "events": [
+    "LOG ",
+    "LOG Welcome to Aielia! 👋  Let’s get you set up — it takes about a minute.",
+    "LOG ",
+    "LOG Aielia needs an AI model to think with. Pick where that comes from below.",
+    "LOG (You can change this any time with /config, or press Ctrl+C to skip.)",
+    "LOG ",
+    "LOG Which AI provider do you have (or want to use)?",
+    "LOG ",
+    "LOG   1) OpenRouter",
+    "LOG      Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "LOG   2) Anthropic (Claude)",
+    "LOG      Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "LOG   3) OpenAI (ChatGPT models)",
+    "LOG      Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "LOG   4) DeepSeek",
+    "LOG      DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "LOG ",
+    "ASK Type 1-4 and press Enter (or just Enter to skip): ",
+    "LOG ",
+    "LOG To connect OpenRouter, you need an “API key” — a password-like code that lets Aielia use your account.",
+    "LOG Here’s how to get one:",
+    "LOG ",
+    "LOG   1. Go to openrouter.ai and sign up (Google, GitHub or email all work).",
+    "LOG   2. Add a few dollars of credit at openrouter.ai/settings/credits. $5 goes a long way. Credits are prepaid, so you can’t spend more than you add — leave “auto top-up” off unless you want it.",
+    "LOG   3. Open openrouter.ai/keys, click “+ New key”, name it “Aielia”, choose an expiration, and copy the key right away.",
+    "LOG ",
+    "LOG   Set a spending limit (recommended, 2 minutes):",
+    "LOG      1. Open the Guardrails page and click “New Guardrail”.",
+    "LOG      2. Set a spending cap in dollars — for example $5 per month. Requests are refused once it is reached, so a runaway task can’t surprise you.",
+    "LOG      3. Optional: under model or provider allowlists, pick only the models you’re happy to use (leave empty to allow all).",
+    "LOG      4. Save it, then assign it to the key you just created.",
+    "LOG      (openrouter.ai/workspaces/default/guardrails)",
+    "LOG ",
+    "LOG   Want every step spelled out, with the spending limit? See the step-by-step guide: myaielia.com/setup-openrouter",
+    "LOG ",
+    "LOG The key starts with "sk-or-". Paste it below when you have it.",
+    "LOG ",
+    "ASK Paste your API key (or just Enter to skip): ",
+    "LOG ",
+    "LOG No working key entered, so nothing was saved. Run Aielia again to retry, or use",
+    "LOG /config set llmBackend openrouter  then  /config set apiKey <key>",
+    "LOG ",
+  ],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skips: persisted, pinned, non-interactive 1`] = `
+{
+  "events": [],
+  "result": {
+    "llmBackend": "openai",
+  },
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skips: persisted, pinned, non-interactive 2`] = `
+{
+  "events": [],
+  "result": {
+    "authToken": "t",
+  },
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skips: persisted, pinned, non-interactive 3`] = `
+{
+  "events": [],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`first-run pins > skips: persisted, pinned, non-interactive 4`] = `
+{
+  "events": [],
+  "result": {},
+  "saved": [],
+}
+`;
+
+exports[`provider setup pins > catalogue 1`] = `
+[
+  {
+    "backend": "openrouter",
+    "blurb": "Best if you’re new to this: one account for many AI models, prepaid credits, and spending limits you control.",
+    "guide": {
+      "label": "myaielia.com/setup-openrouter",
+      "url": "https://myaielia.com/setup-openrouter",
+    },
+    "keyPrefix": "sk-or-",
+    "keyUrl": "https://openrouter.ai/keys",
+    "keyUrlLabel": "openrouter.ai/keys",
+    "name": "OpenRouter",
+    "safety": {
+      "steps": [
+        "Open the Guardrails page and click “New Guardrail”.",
+        "Set a spending cap in dollars — for example $5 per month. Requests are refused once it is reached, so a runaway task can’t surprise you.",
+        "Optional: under model or provider allowlists, pick only the models you’re happy to use (leave empty to allow all).",
+        "Save it, then assign it to the key you just created.",
+      ],
+      "title": "Set a spending limit (recommended, 2 minutes)",
+      "url": "https://openrouter.ai/workspaces/default/guardrails",
+      "urlLabel": "openrouter.ai/workspaces/default/guardrails",
+    },
+    "steps": [
+      "Go to openrouter.ai and sign up (Google, GitHub or email all work).",
+      "Add a few dollars of credit at openrouter.ai/settings/credits. $5 goes a long way. Credits are prepaid, so you can’t spend more than you add — leave “auto top-up” off unless you want it.",
+      "Open openrouter.ai/keys, click “+ New key”, name it “Aielia”, choose an expiration, and copy the key right away.",
+    ],
+  },
+  {
+    "backend": "anthropic",
+    "blurb": "Direct from the makers of Claude. Pay-as-you-go with prepaid credit.",
+    "keyPrefix": "sk-ant-",
+    "keyUrl": "https://console.anthropic.com/settings/keys",
+    "keyUrlLabel": "console.anthropic.com/settings/keys",
+    "name": "Anthropic (Claude)",
+    "steps": [
+      "Go to console.anthropic.com and sign up or sign in.",
+      "Add a few dollars of credit under Billing (the API is billed separately from a Claude chat subscription).",
+      "Open console.anthropic.com/settings/keys, click “Create Key”, and copy it right away.",
+    ],
+  },
+  {
+    "backend": "openai",
+    "blurb": "Pay-as-you-go. Needs billing enabled on your OpenAI account.",
+    "keyPrefix": "sk-",
+    "keyUrl": "https://platform.openai.com/api-keys",
+    "keyUrlLabel": "platform.openai.com/api-keys",
+    "name": "OpenAI (ChatGPT models)",
+    "steps": [
+      "Go to platform.openai.com and sign up or sign in.",
+      "Add a few dollars of credit under Billing (the API is billed separately from a ChatGPT subscription).",
+      "Open platform.openai.com/api-keys, click “Create new secret key”, and copy it right away.",
+    ],
+  },
+  {
+    "backend": "deepseek",
+    "blurb": "DeepSeek’s own API: very low prices and a long context. Pay-as-you-go with prepaid balance.",
+    "keyPrefix": "sk-",
+    "keyUrl": "https://platform.deepseek.com/api_keys",
+    "keyUrlLabel": "platform.deepseek.com/api_keys",
+    "name": "DeepSeek",
+    "steps": [
+      "Go to platform.deepseek.com and sign up or sign in.",
+      "Top up a few dollars of balance under Top up (usage is deducted from it).",
+      "Open platform.deepseek.com/api_keys, click “Create new API key”, and copy it right away.",
+    ],
+  },
+]
+`;
+
+exports[`provider setup pins > cleaning 1`] = `
+[
+  "k",
+  "k",
+  "k",
+  "k",
+  "k",
+]
+`;
+
+exports[`provider setup pins > key format messages for every backend and key 1`] = `
+{
+  "anthropic": {
+    "" "": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    """": "Nothing was pasted. Copy the key from the provider’s website and paste it here.",
+    ""a b"": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    ""short"": "Anthropic keys start with sk-ant-. Double-check you copied the right one.",
+    ""sk-"": "Anthropic keys start with sk-ant-. Double-check you copied the right one.",
+    ""sk-ant-api03-abcdefghijklmnopqrstuvwxyz"": null,
+    ""sk-ant-x"": "That looks too short to be a full API key. Make sure you copied the whole thing.",
+    ""sk-or-v1-abcdefghijklmnopqrstuvwxyz"": "That looks like an OpenRouter key, not an Anthropic one. Go back and pick OpenRouter, or paste an Anthropic key (starts with sk-ant-).",
+    ""sk-proj-abcdefghijklmnopqrstuvwxyz"": "Anthropic keys start with sk-ant-. Double-check you copied the right one.",
+    ""xx-abcdefghijklmnopqrstuvwxyz"": "Anthropic keys start with sk-ant-. Double-check you copied the right one.",
+  },
+  "deepseek": {
+    "" "": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    """": "Nothing was pasted. Copy the key from the provider’s website and paste it here.",
+    ""a b"": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    ""short"": "DeepSeek keys start with sk-. Double-check you copied the right one.",
+    ""sk-"": "That looks too short to be a full API key. Make sure you copied the whole thing.",
+    ""sk-ant-api03-abcdefghijklmnopqrstuvwxyz"": "That looks like an Anthropic key, not a DeepSeek one. Go back and pick Anthropic, or paste a DeepSeek key (starts with sk-).",
+    ""sk-ant-x"": "That looks like an Anthropic key, not a DeepSeek one. Go back and pick Anthropic, or paste a DeepSeek key (starts with sk-).",
+    ""sk-or-v1-abcdefghijklmnopqrstuvwxyz"": "That looks like an OpenRouter key, not a DeepSeek one. Go back and pick OpenRouter, or paste a DeepSeek key (starts with sk-).",
+    ""sk-proj-abcdefghijklmnopqrstuvwxyz"": null,
+    ""xx-abcdefghijklmnopqrstuvwxyz"": "DeepSeek keys start with sk-. Double-check you copied the right one.",
+  },
+  "openai": {
+    "" "": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    """": "Nothing was pasted. Copy the key from the provider’s website and paste it here.",
+    ""a b"": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    ""short"": "OpenAI keys start with sk-. Double-check you copied the right one.",
+    ""sk-"": "That looks too short to be a full API key. Make sure you copied the whole thing.",
+    ""sk-ant-api03-abcdefghijklmnopqrstuvwxyz"": "That looks like an Anthropic key, not an OpenAI one. Go back and pick Anthropic, or paste an OpenAI key (starts with sk-).",
+    ""sk-ant-x"": "That looks like an Anthropic key, not an OpenAI one. Go back and pick Anthropic, or paste an OpenAI key (starts with sk-).",
+    ""sk-or-v1-abcdefghijklmnopqrstuvwxyz"": "OpenAI keys start with sk-. Double-check you copied the right one.",
+    ""sk-proj-abcdefghijklmnopqrstuvwxyz"": null,
+    ""xx-abcdefghijklmnopqrstuvwxyz"": "OpenAI keys start with sk-. Double-check you copied the right one.",
+  },
+  "openrouter": {
+    "" "": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    """": "Nothing was pasted. Copy the key from the provider’s website and paste it here.",
+    ""a b"": "That contains spaces — an API key is a single unbroken string. Make sure you copied only the key.",
+    ""short"": "OpenRouter keys start with sk-or-. Double-check you copied the right one.",
+    ""sk-"": "OpenRouter keys start with sk-or-. Double-check you copied the right one.",
+    ""sk-ant-api03-abcdefghijklmnopqrstuvwxyz"": "OpenRouter keys start with sk-or-. Double-check you copied the right one.",
+    ""sk-ant-x"": "OpenRouter keys start with sk-or-. Double-check you copied the right one.",
+    ""sk-or-v1-abcdefghijklmnopqrstuvwxyz"": null,
+    ""sk-proj-abcdefghijklmnopqrstuvwxyz"": "OpenRouter keys start with sk-or-. Double-check you copied the right one.",
+    ""xx-abcdefghijklmnopqrstuvwxyz"": "OpenRouter keys start with sk-or-. Double-check you copied the right one.",
+  },
+}
+`;
+
+exports[`provider setup pins > key test requests and outcomes 1`] = `
+[
+  [
+    "openrouter",
+    200,
+    {
+      "status": "valid",
+    },
+    [
+      [
+        "https://openrouter.ai/api/v1/key",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openrouter",
+    401,
+    {
+      "message": "OpenRouter didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://openrouter.ai/api/v1/key",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openrouter",
+    403,
+    {
+      "message": "OpenRouter didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://openrouter.ai/api/v1/key",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openrouter",
+    500,
+    {
+      "message": "OpenRouter answered with an unexpected error (HTTP 500), so the key couldn’t be checked. You can continue anyway.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://openrouter.ai/api/v1/key",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openrouter",
+    "throw",
+    {
+      "message": "Couldn’t reach OpenRouter to check the key — are you online? You can continue anyway and it will be tried on your first message.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://openrouter.ai/api/v1/key",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "anthropic",
+    200,
+    {
+      "status": "valid",
+    },
+    [
+      [
+        "https://api.anthropic.com/v1/models?limit=1",
+        {
+          "headers": {
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": "2023-06-01",
+            "x-api-key": "KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "anthropic",
+    401,
+    {
+      "message": "Anthropic (Claude) didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://api.anthropic.com/v1/models?limit=1",
+        {
+          "headers": {
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": "2023-06-01",
+            "x-api-key": "KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "anthropic",
+    403,
+    {
+      "message": "Anthropic (Claude) didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://api.anthropic.com/v1/models?limit=1",
+        {
+          "headers": {
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": "2023-06-01",
+            "x-api-key": "KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "anthropic",
+    500,
+    {
+      "message": "Anthropic (Claude) answered with an unexpected error (HTTP 500), so the key couldn’t be checked. You can continue anyway.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://api.anthropic.com/v1/models?limit=1",
+        {
+          "headers": {
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": "2023-06-01",
+            "x-api-key": "KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "anthropic",
+    "throw",
+    {
+      "message": "Couldn’t reach Anthropic (Claude) to check the key — are you online? You can continue anyway and it will be tried on your first message.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://api.anthropic.com/v1/models?limit=1",
+        {
+          "headers": {
+            "anthropic-dangerous-direct-browser-access": "true",
+            "anthropic-version": "2023-06-01",
+            "x-api-key": "KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openai",
+    200,
+    {
+      "status": "valid",
+    },
+    [
+      [
+        "https://api.openai.com/v1/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openai",
+    401,
+    {
+      "message": "OpenAI (ChatGPT models) didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://api.openai.com/v1/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openai",
+    403,
+    {
+      "message": "OpenAI (ChatGPT models) didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://api.openai.com/v1/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openai",
+    500,
+    {
+      "message": "OpenAI (ChatGPT models) answered with an unexpected error (HTTP 500), so the key couldn’t be checked. You can continue anyway.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://api.openai.com/v1/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "openai",
+    "throw",
+    {
+      "message": "Couldn’t reach OpenAI (ChatGPT models) to check the key — are you online? You can continue anyway and it will be tried on your first message.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://api.openai.com/v1/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "deepseek",
+    200,
+    {
+      "status": "valid",
+    },
+    [
+      [
+        "https://api.deepseek.com/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "deepseek",
+    401,
+    {
+      "message": "DeepSeek didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://api.deepseek.com/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "deepseek",
+    403,
+    {
+      "message": "DeepSeek didn’t accept that key. Check that you copied all of it and that it hasn’t been deleted.",
+      "status": "invalid",
+    },
+    [
+      [
+        "https://api.deepseek.com/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "deepseek",
+    500,
+    {
+      "message": "DeepSeek answered with an unexpected error (HTTP 500), so the key couldn’t be checked. You can continue anyway.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://api.deepseek.com/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+  [
+    "deepseek",
+    "throw",
+    {
+      "message": "Couldn’t reach DeepSeek to check the key — are you online? You can continue anyway and it will be tried on your first message.",
+      "status": "unverified",
+    },
+    [
+      [
+        "https://api.deepseek.com/models",
+        {
+          "headers": {
+            "Authorization": "Bearer KEY",
+          },
+          "method": "GET",
+        },
+      ],
+    ],
+  ],
+]
+`;
+
+exports[`terms notice pins > shows, records, and does not repeat 1`] = `
+{
+  "accepted": true,
+  "events": [
+    "LOG ",
+    "LOG Before you start",
+    "LOG   You are talking to an AI assistant, not a person. It can make mistakes, so verify anything important.",
+    "LOG   Aielia runs on your computer. Your conversations and files stay here, except what is sent to the",
+    "LOG   AI provider you choose (using your own API key).",
+    "LOG   Aielia also checks myaielia.com once a day for a new version (a plain request; no account, no",
+    "LOG   identifiers). Turn it off any time: /config set updateCheck disabled",
+    "LOG   Terms:   https://myaielia.com/terms.html",
+    "LOG   Privacy: https://myaielia.com/privacy.html",
+    "LOG ",
+    "ASK Press Enter to accept the Terms and continue, or Ctrl+C to quit. ",
+  ],
+  "file": "{"version":"2026-11-02","acceptedAt":"2026-11-01T00:00:00.000Z"}",
+  "first": true,
+  "second": false,
+}
+`;

@@ -22,6 +22,9 @@ export const BudgetSchema = z.object({
   costUsed: z.number().nonnegative(),
   timeUsed: z.number().nonnegative(),
   parallelismUsed: z.number().nonnegative(),
+  /** Model tokens. Optional, and written only when it is limited or used, so budgets saved without it still load. */
+  maxTokens: z.number().nonnegative().optional(),
+  tokensUsed: z.number().nonnegative().optional(),
 })
 export type BudgetData = z.infer<typeof BudgetSchema>
 
@@ -30,6 +33,7 @@ export interface BudgetConsumption {
   cost?: number
   time?: number
   parallelism?: number
+  tokens?: number
 }
 
 export class Budget {
@@ -41,6 +45,8 @@ export class Budget {
   readonly costUsed: number
   readonly timeUsed: number
   readonly parallelismUsed: number
+  readonly maxTokens: number
+  readonly tokensUsed: number
 
   constructor(data?: Partial<BudgetData>) {
     this.maxCalls = data?.maxCalls ?? Infinity
@@ -51,6 +57,8 @@ export class Budget {
     this.costUsed = data?.costUsed ?? 0
     this.timeUsed = data?.timeUsed ?? 0
     this.parallelismUsed = data?.parallelismUsed ?? 0
+    this.maxTokens = data?.maxTokens ?? Infinity
+    this.tokensUsed = data?.tokensUsed ?? 0
   }
 
   /** Any single exhausted dimension exhausts the whole budget — same OR-of-thresholds rule
@@ -61,12 +69,13 @@ export class Budget {
       this.callsUsed >= this.maxCalls ||
       this.costUsed >= this.maxCost ||
       this.timeUsed >= this.maxTime ||
-      this.parallelismUsed >= this.maxParallelism
+      this.parallelismUsed >= this.maxParallelism ||
+      this.tokensUsed >= this.maxTokens
     )
   }
 
   /** Remaining room on one dimension, floored at 0 (never negative). */
-  remaining(dimension: 'calls' | 'cost' | 'time' | 'parallelism'): number {
+  remaining(dimension: 'calls' | 'cost' | 'time' | 'parallelism' | 'tokens'): number {
     switch (dimension) {
       case 'calls':
         return Math.max(0, this.maxCalls - this.callsUsed)
@@ -76,6 +85,8 @@ export class Budget {
         return Math.max(0, this.maxTime - this.timeUsed)
       case 'parallelism':
         return Math.max(0, this.maxParallelism - this.parallelismUsed)
+      case 'tokens':
+        return Math.max(0, this.maxTokens - this.tokensUsed)
     }
   }
 
@@ -91,6 +102,8 @@ export class Budget {
       costUsed: this.costUsed + (delta.cost ?? 0),
       timeUsed: this.timeUsed + (delta.time ?? 0),
       parallelismUsed: this.parallelismUsed + (delta.parallelism ?? 0),
+      maxTokens: this.maxTokens,
+      tokensUsed: this.tokensUsed + (delta.tokens ?? 0),
     })
   }
 
@@ -104,10 +117,23 @@ export class Budget {
       costUsed: this.costUsed,
       timeUsed: this.timeUsed,
       parallelismUsed: this.parallelismUsed,
+      ...(this.maxTokens !== Infinity ? { maxTokens: this.maxTokens } : {}),
+      ...(this.tokensUsed > 0 ? { tokensUsed: this.tokensUsed } : {}),
     }
   }
 
   static fromJSON(json: Partial<BudgetData>): Budget {
     return new Budget(json)
   }
+}
+
+/**
+ * The recovery budget (`HarnessRunOptions.recoveryBudget`): how much re-planning one run may spend getting unstuck. On a
+ * Budget, `calls` counts recovery plan revisions — the one thing the run itself consumes, as in the Python runtime. The
+ * limits are RecoveryBudget's defaults (adapter/harness/recovery.py): 3 plan revisions, 2.0 cost, 300 seconds. Cost and
+ * time are never consumed by the run; they only matter for a budget handed in already spent. (RecoveryBudget's
+ * max_tool_calls has no counterpart: nothing in either runtime consumes it.)
+ */
+export function makeRecoveryBudget(limits?: Partial<BudgetData>): Budget {
+  return new Budget({ maxCalls: 3, maxCost: 2, maxTime: 300, ...limits })
 }

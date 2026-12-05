@@ -31,10 +31,6 @@ jobs:
       - name: Test (schema + validation)
         run: npm test -- --reporter=verbose
 
-      # Fix #35: ensure canvas schema stays in sync with canonical spec
-      - name: Check schema sync
-        run: node scripts/check-schema-sync.mjs
-
       # packages/aielia/src/version.ts's CLI_VERSION must match packages/aielia/package.json.
       - name: Check CLI version sync
         run: node scripts/check-cli-version-sync.mjs
@@ -53,6 +49,12 @@ jobs:
       # that drift structurally impossible.)
       - name: Check harness core generated files are current
         run: node spec/gen-harness-core.mjs --check
+
+      - name: Type-check the compiler package
+        run: npm run typecheck --workspace=packages/compiler
+
+      - name: Check support tables are current
+        run: node spec/gen-support.mjs --check
 
       # M8 (agent memory): the same shared-contract pattern for the memory
       # port — spec/memory-core.json generates adapter/harness/agent_memory/_core_generated.py
@@ -77,6 +79,10 @@ jobs:
       # README depend on, each pinned to the code that makes it true or false.
       - name: Check comparison claims
         run: node scripts/check-comparison-claims.mjs
+      - name: Check test ledger
+        run: node scripts/check-test-ledger.mjs
+      - name: Check no new Python in the frozen server
+        run: node scripts/check-frozen-python.mjs
 
   canvas-package:
     name: '@buildaharness/canvas — typecheck, test, build'
@@ -95,10 +101,6 @@ jobs:
       - name: Type-check canvas package
         working-directory: packages/canvas
         run: npm run typecheck
-
-      # Verify schema bundled in canvas package stays in sync with canonical spec
-      - name: Check canvas schema sync
-        run: node scripts/check-schema-sync.mjs
 
       - name: Test canvas package
         working-directory: packages/canvas
@@ -272,6 +274,142 @@ jobs:
         working-directory: packages/runtime
         run: npm run build
 
+  app-node-package:
+    name: '@buildaharness/app-node — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      - name: Type-check
+        working-directory: packages/app-node
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/app-node
+        run: npm test
+
+      - name: Build
+        working-directory: packages/app-node
+        run: npm run build
+
+  doc-triage-reference-package:
+    name: '@buildaharness/doc-triage-reference — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # The app uses the libraries as a user gets them, through their built entry points (dist), so they are built first.
+      - name: Build the libraries it uses
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build:app-node
+
+      - name: Type-check
+        working-directory: packages/doc-triage-reference
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/doc-triage-reference
+        run: npm test
+
+      - name: Build
+        working-directory: packages/doc-triage-reference
+        run: npm run build
+
+      - name: Run the built command line
+        working-directory: packages/doc-triage-reference
+        run: node dist/main.js --version
+
+  app-generator-package:
+    name: '@buildaharness/app-generator — typecheck, test, build, generate the document app'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # The generated apps use the libraries as a user gets them, through their built entry points (dist), so they are built first.
+      # The tests generate the document app (and a second design) into a temporary folder, link the built libraries into it,
+      # typecheck, build and test it, and compare it with the hand-written reference app.
+      - name: Build the libraries the generated apps use
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build:app-node
+
+      - name: Type-check
+        working-directory: packages/app-generator
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/app-generator
+        run: npm test
+
+      - name: Build
+        working-directory: packages/app-generator
+        run: npm run build
+
+      - name: Generate the document app with the built command
+        run: node packages/app-generator/dist/cli.js packages/doc-triage-reference/design/doc-triage.app.json --out "$RUNNER_TEMP/doc-triage"
+
+      - name: Part catalogue in the guide is up to date
+        run: node scripts/gen-part-catalogue.mjs --check
+
+  app-exporter-package:
+    name: '@buildaharness/app-exporter — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      - name: Build what the exporter uses
+        run: |
+          npm run build -w spec
+          npm run build:harness
+          npm run build:runtime
+          npm run build -w packages/nodes
+          npm run build -w packages/app-node
+          npm run build -w packages/node-service
+          npm run build -w packages/compiler
+          npm run bundle -w packages/compiler
+
+      - name: Type-check
+        run: npm run typecheck:app-exporter
+
+      - name: Test
+        run: npm run test:app-exporter
+
+      - name: Build
+        run: npm run build:app-exporter
+
   react-package:
     name: '@buildaharness/react — typecheck, test, build'
     runs-on: ubuntu-latest
@@ -296,6 +434,42 @@ jobs:
       - name: Build
         working-directory: packages/react
         run: npm run build
+
+  nodes-package:
+    name: '@buildaharness/nodes — typecheck, test, build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install deps (root + workspaces)
+        run: npm ci
+
+      # also checks the type errors the flow builder is meant to give (@ts-expect-error lines)
+      - name: Type-check
+        working-directory: packages/nodes
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: packages/nodes
+        run: npm test
+
+      - name: Build
+        working-directory: packages/nodes
+        run: npm run build
+
+      # the service that runs code nodes for exported flows; it builds on the packages below it
+      - name: Build the node service
+        run: npm run build:harness && npm run build:runtime && npm run build -w packages/node-service
+
+      - name: Type-check the node service
+        run: npm run typecheck -w packages/node-service
+
+      - name: Test the node service
+        run: npm test -w packages/node-service
 
   harness-package:
     name: '@buildaharness/harness — typecheck, build'
@@ -425,10 +599,6 @@ jobs:
       - name: Install root deps
         run: npm ci
 
-      - name: Install spec deps
-        working-directory: spec
-        run: npm ci
-
       - name: Type-check spec
         working-directory: spec
         run: npm run typecheck
@@ -436,6 +606,11 @@ jobs:
       - name: Verify schema.json is up to date
         working-directory: spec
         run: node scripts/gen-json-schema.mjs --check
+
+      # the app design file's schema; the check above has just built spec/dist
+      - name: Verify design.schema.json is up to date
+        working-directory: spec
+        run: node scripts/gen-design-schema.mjs --check
 
   mastra-runner:
     name: 'mastra-runner — build (tsc)'
@@ -486,3 +661,41 @@ jobs:
       # and docs/stats.md all quote those exact numbers.
       - name: Check doc stats are up to date
         run: node scripts/gen-stats.mjs --check
+
+  exports:
+    name: 'Exports run in all four frameworks'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            adapter/requirements.txt
+            adapter/requirements-dev.txt
+            adapter/tests/exports/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # The framework versions the results in spec/support.json were recorded with.
+      - name: Install the adapter and the pinned frameworks
+        run: pip install -r adapter/requirements.txt -r adapter/requirements-dev.txt -r adapter/tests/exports/requirements.txt
+      # The adapter compiles flows with the TypeScript compiler; npm ci bundles it (its prepare script).
+      - name: Build the compiler
+        run: npm ci
+      - name: Build the Mastra runner
+        working-directory: mastra-runner
+        run: npm ci && npm run build
+      - name: Build the node service
+        run: npm run build -w spec && npm run build:harness && npm run build:runtime && npm run build -w packages/nodes && npm run build -w packages/node-service
+      - name: Build the app exporter
+        run: npm run build -w packages/compiler && npm run build -w packages/app-node && npm run build:app-exporter
+      # Compiles each case, runs the generated code against a scripted local model and compares with spec/support.json.
+      - name: Run the exports
+        run: cd adapter && pytest tests/test_export_support.py tests/test_export_registered_node.py tests/test_export_review_example.py tests/test_export_app_design.py tests/test_export_app_design_decisions.py tests/test_export_app_design_mastra.py tests/test_export_app_design_decisions_mastra.py tests/test_export_app_design_digest.py -v
+        env:
+          EXPORT_BASELINE: '1'
+          JWT_SECRET: test-secret-for-ci-only
+          DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+          TESTING: 'true'

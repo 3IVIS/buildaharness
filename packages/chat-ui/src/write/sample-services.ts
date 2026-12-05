@@ -1,4 +1,4 @@
-import type { ILLMClient } from '@buildaharness/runtime'
+import { createSampleMode, type ILLMClient } from '@buildaharness/runtime'
 import { PersonalAssistant, WEB_FEATURES, buildAssistantOptions, createMemoryArticleStore } from '@buildaharness/aielia'
 import { toAssistantConfig } from './write-config'
 import { assembleWriteServices, type WriteServices } from './write-services'
@@ -11,15 +11,11 @@ export const SAMPLE_BACKEND = 'sample'
 /** What the page says wherever a model would have answered. */
 export const SAMPLE_MESSAGE = 'This is only a sample, so Aielia is not answering here. Add your AI key to try this on your own article'
 
+/** The shared sample mode (the switch, the refusing client and the instant answer) with Write's backend name and wording. */
+const sample = createSampleMode({ backend: SAMPLE_BACKEND, message: SAMPLE_MESSAGE })
+
 /** A model client that never reaches a model: every call refuses with the sample message. Nothing leaves the browser. */
-export function sampleLlm(): ILLMClient {
-  const refuse = (): never => { throw new Error(SAMPLE_MESSAGE) }
-  return {
-    async *callChat() { refuse() },
-    callChatSync: async () => refuse(),
-    callChatStructured: async () => refuse(),
-  }
-}
+export const sampleLlm = (): ILLMClient => sample.llm()
 
 /**
  * Write with no key: the real editor on a recorded sample article held in memory only (nothing is written to this browser), where hand edits work and
@@ -40,7 +36,7 @@ export async function createSampleServices(): Promise<WriteServices> {
   return {
     ...base,
     // A chat message is answered at once with the sample message, and nothing the writer says is recorded.
-    chat: async () => ({ reply: `${SAMPLE_MESSAGE}.`, model: SAMPLE_BACKEND }),
+    chat: async () => sample.answer(),
     record: async () => ({ model: SAMPLE_BACKEND, recorded: false }),
   }
 }

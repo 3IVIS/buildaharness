@@ -1,6 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askAndApply, drawLink, listAnswer, proposedLink, wouldCycle as linksWouldCycle, wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Link } from './article-model.js'
 
 /**
@@ -30,43 +29,21 @@ export function dependenciesOf(meta: ArticleMeta, sectionId: string): SectionDep
 }
 
 /** True when adding "from rests on to" would make a circle of "rests on" links (A rests on B rests on A). */
-export function wouldCycle(meta: ArticleMeta, from: string, to: string): boolean {
-  const next = new Map<string, string[]>()
-  for (const l of meta.links) if (l.kind === 'rests_on' && l.from.type === 'section' && l.to.type === 'section') next.set(l.from.id, [...(next.get(l.from.id) ?? []), l.to.id])
-  const seen = new Set<string>()
-  const stack = [to]
-  while (stack.length > 0) {
-    const cur = stack.pop() as string
-    if (cur === from) return true
-    if (seen.has(cur)) continue
-    seen.add(cur)
-    stack.push(...(next.get(cur) ?? []))
-  }
-  return false
-}
-
-function nextLinkId(meta: ArticleMeta): string {
-  let n = meta.links.length + 1
-  while (meta.links.some((l) => l.id === `lk${n}`)) n++
-  return `lk${n}`
-}
+export const wouldCycle = (meta: ArticleMeta, from: string, to: string): boolean => linksWouldCycle(meta.links, 'rests_on', 'section', from, to)
 
 export type AddLinkResult = { ok: true; meta: ArticleMeta; link: Link } | { ok: false; reason: string }
 
-/** The writer draws a link by hand. It is origin "drawn", so the assistant can never remove or change it. */
+const DRAW_MESSAGES = {
+  self: 'A section cannot depend on itself.',
+  ends: 'Both ends must be sections of this article.',
+  exists: 'That link already exists.',
+  cycle: 'That would make a circle: the other section already rests on this one, directly or through others.',
+}
+
+/** The writer draws a link by hand. It is origin "drawn", so the assistant can never remove or change it. Drawing a link Aielia only suggested confirms it. */
 export function addDrawnLink(meta: ArticleMeta, from: string, to: string, kind: DependencyKind, now: string): AddLinkResult {
-  if (from === to) return { ok: false, reason: 'A section cannot depend on itself.' }
-  if (!meta.sections.some((s) => s.id === from) || !meta.sections.some((s) => s.id === to)) return { ok: false, reason: 'Both ends must be sections of this article.' }
-  const same = meta.links.find((l) => l.kind === kind && l.from.id === from && l.to.id === to)
-  // Drawing a link Aielia only suggested is the writer agreeing with it: the suggestion becomes a confirmed link.
-  if (same?.origin === 'proposed') {
-    const link: Link = { ...same, origin: 'confirmed', at: now }
-    return { ok: true, link, meta: { ...meta, links: meta.links.map((l) => (l.id === same.id ? link : l)) } }
-  }
-  if (same) return { ok: false, reason: 'That link already exists.' }
-  if (kind === 'rests_on' && wouldCycle(meta, from, to)) return { ok: false, reason: 'That would make a circle: the other section already rests on this one, directly or through others.' }
-  const link: Link = { id: nextLinkId(meta), from: { type: 'section', id: from }, to: { type: 'section', id: to }, kind, origin: 'drawn', at: now }
-  return { ok: true, link, meta: { ...meta, links: [...meta.links, link] } }
+  const r = drawLink<Link>(meta.links, { from, to, kind, type: 'section', now, exists: (id) => meta.sections.some((s) => s.id === id), acyclic: 'rests_on', messages: DRAW_MESSAGES, make: (base) => base as Link })
+  return r.ok ? { ok: true, link: r.link, meta: { ...meta, links: r.links } } : r
 }
 
 export interface DependencyProposal {
@@ -104,55 +81,43 @@ export async function proposeDependencies(
   const { meta, markdown, now } = input
   const failed: DependencyProposal = { status: 'failed', meta, added: [], skipped: [] }
   if (meta.sections.length < 2) return { status: 'proposed', meta, added: [], skipped: [] }
-  let list: unknown
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            sections: meta.sections.map((s) => {
-              const text = markdown.slice(s.span.start, s.span.end).trim()
-              return { id: s.id, heading: s.heading, text: wrapUntrusted(text.length > MAX_SECTION_CHARS ? `${text.slice(0, MAX_SECTION_CHARS)}…` : text) }
-            }),
-            links: meta.links.filter(isDependency).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind })),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    list = (parseModelJson(response.content) as { links?: unknown })?.links
-  } catch (e) {
-    return { ...failed, reason: e instanceof Error ? e.message : String(e) }
-  }
-  if (!Array.isArray(list)) return { ...failed, reason: 'The answer could not be read.' }
-
-  let next = meta
-  const added: Link[] = []
-  const skipped: string[] = []
-  for (const item of list as Record<string, unknown>[]) {
-    const from = typeof item?.from === 'string' ? item.from : ''
-    const to = typeof item?.to === 'string' ? item.to : ''
-    const kind: DependencyKind = item?.kind === 'repeats' ? 'repeats' : 'rests_on'
-    if (!next.sections.some((s) => s.id === from) || !next.sections.some((s) => s.id === to)) {
-      skipped.push(`${from} -> ${to}: names a section that does not exist`)
-      continue
-    }
-    if (from === to) {
-      skipped.push(`${from}: a section cannot depend on itself`)
-      continue
-    }
-    if (next.links.some((l) => l.kind === kind && l.from.id === from && l.to.id === to)) continue
-    if (kind === 'rests_on' && wouldCycle(next, from, to)) {
-      skipped.push(`${from} -> ${to}: would make a circle`)
-      continue
-    }
-    const confidence = typeof item.confidence === 'number' ? Math.min(1, Math.max(0, item.confidence)) : undefined
-    const link: Link = { id: nextLinkId(next), from: { type: 'section', id: from }, to: { type: 'section', id: to }, kind, origin: 'proposed', confidence, reason: typeof item.reason === 'string' ? item.reason : undefined, at: now }
-    added.push(link)
-    next = { ...next, links: [...next.links, link] }
-  }
-  return { status: 'proposed', meta: next, added, skipped }
+  return askAndApply<Record<string, unknown>[], DependencyProposal>({
+    client: llmClient, callType: 'links', system: SYSTEM_PROMPT, schema: SCHEMA, model, onUsage,
+    input: {
+      sections: meta.sections.map((s) => {
+        const text = markdown.slice(s.span.start, s.span.end).trim()
+        return { id: s.id, heading: s.heading, text: wrapUntrusted(text.length > MAX_SECTION_CHARS ? `${text.slice(0, MAX_SECTION_CHARS)}…` : text) }
+      }),
+      links: meta.links.filter(isDependency).map((l) => ({ from: l.from.id, to: l.to.id, kind: l.kind })),
+    },
+    read: listAnswer<Record<string, unknown>>('links'),
+    failed: (reason) => ({ ...failed, reason }),
+    apply: (list) => {
+      let next = meta
+      const added: Link[] = []
+      const skipped: string[] = []
+      for (const item of list) {
+        const from = typeof item?.from === 'string' ? item.from : ''
+        const to = typeof item?.to === 'string' ? item.to : ''
+        const kind: DependencyKind = item?.kind === 'repeats' ? 'repeats' : 'rests_on'
+        if (!next.sections.some((s) => s.id === from) || !next.sections.some((s) => s.id === to)) {
+          skipped.push(`${from} -> ${to}: names a section that does not exist`)
+          continue
+        }
+        if (from === to) {
+          skipped.push(`${from}: a section cannot depend on itself`)
+          continue
+        }
+        if (next.links.some((l) => l.kind === kind && l.from.id === from && l.to.id === to)) continue
+        if (kind === 'rests_on' && wouldCycle(next, from, to)) {
+          skipped.push(`${from} -> ${to}: would make a circle`)
+          continue
+        }
+        const link = proposedLink<Link>(next.links, { from: { type: 'section', id: from }, to: { type: 'section', id: to }, kind, confidence: item.confidence, reason: typeof item.reason === 'string' ? item.reason : undefined, now, make: (base) => base as Link })
+        added.push(link)
+        next = { ...next, links: [...next.links, link] }
+      }
+      return { status: 'proposed', meta: next, added, skipped }
+    },
+  })
 }

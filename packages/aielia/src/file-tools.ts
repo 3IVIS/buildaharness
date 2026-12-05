@@ -1,5 +1,12 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
+import { requireStringArg } from '@buildaharness/runtime/tool-args'
+import { declaredToolDefinition } from './tool-declarations.js'
+// Share-or-keep: the workspace path guard is the shared part in `@buildaharness/runtime/approval`
+// (`workspace-path.ts`), which this file used to copy line for line. Shared; re-exported under the same names.
+import { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace, fileStore, chatPendingCodec, trustedStamp, createApprovals, trustedByConversationKind, NotAppliedError, type Pending, type PendingStore } from '@buildaharness/runtime/approval'
+import { sharedApprovalFormatEnabled } from './approvals-shared-format-flag.js'
 import type { EmailMessage, SendEmail, SendEmailResult } from './email.js'
+import { checkOutgoingText } from './outgoing-text-check.js'
 import {
   snapshotBeforeWrite,
   snapshotWorkspaceTree,
@@ -9,101 +16,7 @@ import {
   type UndoLogEntry,
 } from './action-snapshot.js'
 
-/**
- * Thrown by resolveInWorkspace/assertRealPathInWorkspace instead of returning
- * a falsy value, so callers can't accidentally proceed past a rejected path.
- */
-export class PathOutsideWorkspaceError extends Error {
-  constructor(public readonly requestedPath: string) {
-    super(`Path "${requestedPath}" resolves outside the workspace root.`)
-    this.name = 'PathOutsideWorkspaceError'
-  }
-}
-
-/**
- * Splits on both `/` and `\`, and recognizes a Windows drive-letter prefix (`C:\` / `C:/`) as
- * absolute alongside a leading `/` — a real Windows desktop deployment can hand this a
- * backslash-style workspaceRoot/requestedPath. This isn't cosmetic: the original `/`-only split
- * treated an entire backslash-joined string (e.g. `..\..\..\Windows\System32`) as one opaque,
- * un-poppable segment, so a Windows-style `..` traversal was never recognized as `..` here even
- * though the real OS-aware fs backend downstream *would* resolve it — resolveInWorkspace's
- * startsWith(root + '/') containment check passed on a request that actually landed far outside
- * workspaceRoot. Output is always forward-slash-joined (a bare drive-letter prefix kept as-is);
- * every fs backend in use here (Node's, and Tauri's std::fs) accepts '/' as a separator on
- * Windows too, so there's no need to preserve '\' past this point.
- */
-function normalizePath(path: string): string {
-  const driveMatch = /^([A-Za-z]:)[\\/]/.exec(path)
-  const absolute = driveMatch !== null || path.startsWith('/') || path.startsWith('\\')
-  const prefix = driveMatch ? driveMatch[1] : ''
-  const rest = driveMatch ? path.slice(driveMatch[0].length) : path
-  const segments: string[] = []
-  for (const part of rest.split(/[\\/]/)) {
-    if (part === '' || part === '.') continue
-    if (part === '..') {
-      if (segments.length > 0 && segments[segments.length - 1] !== '..') segments.pop()
-      else if (!absolute) segments.push('..')
-      // else: '..' past an absolute root is a no-op, matching real filesystem semantics
-    } else {
-      segments.push(part)
-    }
-  }
-  return prefix + (absolute ? '/' : '') + segments.join('/')
-}
-
-/**
- * Resolves `requestedPath` against `workspaceRoot` and rejects anything that
- * escapes it (`../` traversal, or an absolute path outside the root). Purely
- * string-based — no real filesystem access, no node:path — so this module has
- * no environment-specific dependency and stays safe to import from assistant.ts,
- * which is bundled into both the Node CLI and the browser (chat-ui) builds.
- *
- * This alone cannot catch a symlink *inside* the workspace that points outside
- * it; see assertRealPathInWorkspace for that (needs real I/O via FsBackend).
- */
-export function resolveInWorkspace(workspaceRoot: string, requestedPath: string): string {
-  const root = normalizePath(workspaceRoot)
-  // A Windows-style absolute requestedPath (drive-letter or leading '\') must also be treated as
-  // absolute here, not silently nested under root as a literal segment — same reasoning as
-  // normalizePath's own absolute detection just above.
-  const requestedIsAbsolute = /^[A-Za-z]:[\\/]/.test(requestedPath) || requestedPath.startsWith('/') || requestedPath.startsWith('\\')
-  const combined = requestedIsAbsolute ? requestedPath : `${root}/${requestedPath}`
-  const resolved = normalizePath(combined)
-  if (resolved !== root && !resolved.startsWith(`${root}/`)) {
-    throw new PathOutsideWorkspaceError(requestedPath)
-  }
-  return resolved
-}
-
-async function realpathOfNearestExistingAncestor(backend: FsBackend, path: string): Promise<string> {
-  if (!backend.realpath) return path
-  try {
-    return await backend.realpath(path)
-  } catch {
-    const parent = path.slice(0, path.lastIndexOf('/')) || '/'
-    if (parent === path) return path
-    const realParent = await realpathOfNearestExistingAncestor(backend, parent)
-    return `${realParent}${path.slice(parent.length)}`
-  }
-}
-
-/**
- * Defense in depth beyond resolveInWorkspace's string-prefix check: resolves
- * symlinks (via the injected backend's optional `realpath`) on the nearest
- * existing ancestor of `resolvedPath` and re-verifies it's still under the
- * workspace root's real path. A no-op (best-effort only) if the backend
- * doesn't implement `realpath`.
- */
-export async function assertRealPathInWorkspace(backend: FsBackend, workspaceRoot: string, resolvedPath: string): Promise<void> {
-  if (!backend.realpath) return
-
-  const realRoot = await backend.realpath(workspaceRoot).catch(() => workspaceRoot)
-  const realTarget = await realpathOfNearestExistingAncestor(backend, resolvedPath)
-
-  if (realTarget !== realRoot && !realTarget.startsWith(`${realRoot}/`)) {
-    throw new PathOutsideWorkspaceError(resolvedPath)
-  }
-}
+export { PathOutsideWorkspaceError, resolveInWorkspace, assertRealPathInWorkspace }
 
 async function resolveAndVerify(ctx: FileToolsContext, requestedPath: string): Promise<string> {
   const resolved = resolveInWorkspace(ctx.workspaceRoot, requestedPath)
@@ -130,49 +43,11 @@ export function workspaceRelative(workspaceRoot: string, requestedPath: string):
   return p.replace(/^(\.\/|\/)+/, '').replace(/\/{2,}/g, '/')
 }
 
-export const READ_FILE_TOOL: ToolDefinition = {
-  name: 'read_file',
-  description:
-    'Read a text file inside the sandboxed workspace directory. `path` is relative to the workspace root ' +
-    '(or an absolute path that is still inside it) — any path outside the workspace is rejected.',
-  input_schema: {
-    type: 'object',
-    properties: { path: { type: 'string', description: 'File path to read.' } },
-    required: ['path'],
-  },
-}
+export const READ_FILE_TOOL: ToolDefinition = declaredToolDefinition('read_file')
 
-export const LIST_DIRECTORY_TOOL: ToolDefinition = {
-  name: 'list_directory',
-  description:
-    'List file and directory names inside a directory in the sandboxed workspace, non-recursive. ' +
-    '`path` is relative to the workspace root — any path outside the workspace is rejected.',
-  input_schema: {
-    type: 'object',
-    properties: { path: { type: 'string', description: 'Directory path to list.' } },
-    required: ['path'],
-  },
-}
+export const LIST_DIRECTORY_TOOL: ToolDefinition = declaredToolDefinition('list_directory')
 
-export const WRITE_FILE_TOOL: ToolDefinition = {
-  name: 'write_file',
-  description:
-    'Propose writing text content to a file inside the sandboxed workspace. This never writes immediately — ' +
-    'it stages the proposal for the user to explicitly approve or decline before anything touches disk. ' +
-    '`path` outside the workspace is rejected immediately, before anything is staged. Do NOT call this to check ' +
-    'or verify what a file currently contains — that is a read, not a write, and re-proposing the same write ' +
-    'just to answer a question about existing content forces a pointless second approval prompt. Use read_file ' +
-    'for that instead (or answer directly if you already know the content from a write earlier in this ' +
-    'conversation).',
-  input_schema: {
-    type: 'object',
-    properties: {
-      path: { type: 'string', description: 'File path to write.' },
-      content: { type: 'string', description: 'Full text content to write to the file.' },
-    },
-    required: ['path', 'content'],
-  },
-}
+export const WRITE_FILE_TOOL: ToolDefinition = declaredToolDefinition('write_file')
 
 export const FILE_TOOLS: ToolDefinition[] = [READ_FILE_TOOL, LIST_DIRECTORY_TOOL, WRITE_FILE_TOOL]
 
@@ -185,11 +60,7 @@ export type FileToolResult =
   | { kind: 'text'; text: string }
   | { kind: 'staged_write'; id: string; path: string; content: string }
 
-export function requireStringArg(input: Record<string, unknown>, key: string): string {
-  const value = input[key]
-  if (typeof value !== 'string') throw new Error(`"${key}" argument must be a string`)
-  return value
-}
+export { requireStringArg }
 
 /** A read that worked and found nothing there — an answer ("no such file"), not a tool fault. Typed so the turn's control plane can tell a probe from a broken tool without matching message text. */
 export class ToolNotFoundError extends Error {
@@ -232,6 +103,15 @@ export async function executeFileTool(ctx: FileToolsContext, toolName: string, i
 }
 
 // ── Pending-action staging (generalized from pending-write staging, T2 of the file-tools plan) ──
+
+/*
+ * Share-or-keep (W10-C, rollout R1-R2 of plans/approvals_migration_plan.md): the staging store is now the shared
+ * `fileStore` (`@buildaharness/runtime/approval`) with `chatPendingCodec()` and `claim: 'in_place'`, so Chat's
+ * `{id, stagedAt, kind, ...payload}` files are read and written by the shared part, byte for byte, with no `.claimed`
+ * or temp files (pinned by `stored-formats.test.ts`). KEPT in Chat until R3 (owner's yes): approval by id after the
+ * person said yes in the conversation (the shared fingerprint flow would change what approval means), and the format
+ * version (no `formatVersion` is written). `file-tools-mcp-server.mjs` writes and chains the same files itself.
+ */
 
 export type PendingActionPayload =
   | { kind: 'write'; path: string; content: string }
@@ -284,16 +164,36 @@ export type ApplyPendingActionResult =
 
 const PENDING_ACTIONS_DIR = '.pending-actions'
 
+const chatCodec = chatPendingCodec()
+
 function pendingActionsDir(workspaceRoot: string): string {
   return `${workspaceRoot}/${PENDING_ACTIONS_DIR}`
 }
 
-function pendingActionPath(workspaceRoot: string, id: string): string {
-  // An id is only ever a UUID minted by stagePendingAction; reject anything that could climb out of
-  // `.pending-actions/` (e.g. "../../x") before it is used to read or delete a file.
-  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid pending action id "${id}"`)
-  return `${pendingActionsDir(workspaceRoot)}/${id}.json`
+function pendingStore(backend: FsBackend, workspaceRoot: string, codec: typeof chatCodec = chatCodec): PendingStore {
+  return fileStore(backend, pendingActionsDir(workspaceRoot), { ...codec, claim: 'in_place' })
 }
+
+// Feature `approvals-shared-format` (default off): new records are written as format version 2, a superset of version 1.
+// Reading never depends on it: the v1 codec decodes both, and `recordOf` hands back Chat's own keys either way.
+const chatCodecV2 = chatPendingCodec({ formatVersion: 2 })
+
+const APPLIABLE_KINDS: readonly string[] = ['write', 'shell', 'email', 'revert']
+
+/** The codec of the approve step's store: it reads both versions; a record it must put back keeps v2 when it is v2 and the feature is on, otherwise it is written as v1 (readable by every version). */
+function approvalCodec(): { decode(raw: unknown): Pending | undefined; encode(p: Pending): unknown } {
+  return {
+    decode: (raw) => chatCodec.decode(raw),
+    encode: (p) => (sharedApprovalFormatEnabled() && !p.legacy ? chatCodecV2 : chatCodec).encode(p),
+  }
+}
+
+/** An id is only ever a UUID minted by stagePendingAction; reject anything that could climb out of `.pending-actions/` (e.g. "../../x") before it is used to read or delete a file. */
+function assertSafePendingId(id: string): void {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid pending action id "${id}"`)
+}
+
+const recordOf = (p: Pending): PendingActionRecord => chatCodec.encode(p) as PendingActionRecord
 
 /**
  * Stages an action for later approval. `id` is a random UUID, not derived from the session — see
@@ -316,15 +216,29 @@ export async function stagePendingAction(
   payload: PendingActionPayload,
 ): Promise<{ id: string }> {
   const id = crypto.randomUUID()
-  const record: PendingActionRecord = { id, stagedAt: new Date().toISOString(), ...payload }
-  await backend.mkdir(pendingActionsDir(workspaceRoot))
-  await backend.writeTextFile(pendingActionPath(workspaceRoot, id), JSON.stringify(record))
+  const { kind, ...rest } = payload
+  const stagedAt = new Date().toISOString()
+  if (sharedApprovalFormatEnabled()) {
+    // Approved by id after a yes in the conversation (`trusted_by_conversation`): the fingerprint is over the stored payload.
+    await pendingStore(backend, workspaceRoot, chatCodecV2).put({ id, kind, payload: rest, ...(await trustedStamp(kind, rest)), stagedAt })
+    return { id }
+  }
+  await pendingStore(backend, workspaceRoot).put({
+    id,
+    kind,
+    payload: rest,
+    basis: null,
+    shown: { summary: kind, reversible: false },
+    fingerprint: '',
+    stagedAt,
+  })
   return { id }
 }
 
 export async function loadPendingAction(backend: FsBackend, workspaceRoot: string, id: string): Promise<PendingActionRecord | undefined> {
-  const raw = await backend.readTextFile(pendingActionPath(workspaceRoot, id))
-  return raw === undefined ? undefined : (JSON.parse(raw) as PendingActionRecord)
+  assertSafePendingId(id)
+  const pending = await pendingStore(backend, workspaceRoot).get(id)
+  return pending && recordOf(pending)
 }
 
 /**
@@ -346,7 +260,50 @@ export async function applyPendingAction(
 ): Promise<ApplyPendingActionResult> {
   const record = await loadPendingAction(backend, workspaceRoot, id)
   if (!record) throw new Error(`No pending action staged with id "${id}"`)
+  // Only a record of a kind this module stages is ever handed to the shared approve; anything else is not a pending action.
+  if (!APPLIABLE_KINDS.includes(record.kind)) throw new Error(`Staged action "${id}" is not a valid pending action`)
 
+  // R5 (plans/approvals_migration_plan.md, section 11): the approve-by-id flow is the shared `approve` over a
+  // `trusted_by_conversation` kind. The caller reaches this only after the person's yes in the conversation; a v2 record is
+  // approved with the fingerprint stored when it was staged (an edited payload no longer matches and is refused), a v1 record
+  // (no stored fingerprint) with the one computed over its stored payload now. Anything the apply throws keeps the record in
+  // place and reaches the caller unchanged, as before (`NotAppliedError` is only the way back to the store).
+  let failure: { error: unknown } | undefined
+  const kind = trustedByConversationKind<Record<string, unknown>, ApplyPendingActionResult>({
+    parse: (raw) => (typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}),
+    async apply(payload) {
+      try {
+        return await applyStagedRecord(backend, workspaceRoot, id, { ...record, ...payload } as PendingActionRecord, options)
+      } catch (error) {
+        failure = { error }
+        throw new NotAppliedError(error instanceof Error ? error.message : String(error))
+      }
+    },
+  })
+  const store = fileStore(backend, pendingActionsDir(workspaceRoot), { ...approvalCodec(), claim: 'in_place' })
+  const approvals = createApprovals({ kinds: { write: kind, shell: kind, email: kind, revert: kind }, store })
+  const stored = await store.get(id)
+  const fingerprint = stored && !stored.legacy ? stored.fingerprint : ((await approvals.get(id))?.fingerprint ?? '')
+  const outcome = await approvals.approve(id, fingerprint)
+  if (outcome.status === 'applied') return outcome.result as ApplyPendingActionResult
+  if (outcome.status === 'not_applied') throw failure ? failure.error : new Error(outcome.error)
+  if (outcome.status === 'outcome_unknown') throw new Error(outcome.error)
+  if (outcome.reason === 'unknown') throw new Error(`No pending action staged with id "${id}"`)
+  if (outcome.reason === 'in_progress') throw new Error(`Pending action "${id}" is already being applied`)
+  if (outcome.reason === 'changed') throw new Error(`Staged action "${id}" changed after it was staged; it was not applied`)
+  throw new Error(`Staged action "${id}" is not a valid pending action${outcome.error ? ` (${outcome.error})` : ''}`)
+}
+
+async function applyStagedRecord(
+  backend: FsBackend,
+  workspaceRoot: string,
+  id: string,
+  record: PendingActionRecord,
+  options: {
+    executeShell?: (command: string, cwd: string) => Promise<ShellExecutionResult>
+    sendEmail?: SendEmail
+  },
+): Promise<ApplyPendingActionResult> {
   if (record.kind === 'revert') {
     // Deliberately does NOT call snapshotBeforeWrite/snapshotWorkspaceTree the way the write/shell
     // branches below do — a revert is one-shot and must never itself produce a new undo-log entry
@@ -363,7 +320,6 @@ export async function applyPendingAction(
       await backend.removeFile(resolved)
     }
     await deleteUndoLogEntry(backend, workspaceRoot, record.revertedEntryId)
-    await backend.removeFile(pendingActionPath(workspaceRoot, id))
     return record as ApplyPendingActionResult
   }
 
@@ -399,7 +355,6 @@ export async function applyPendingAction(
     } catch (err) {
       console.error('[undo-log] could not record the undo entry for an applied write:', err)
     }
-    await backend.removeFile(pendingActionPath(workspaceRoot, id))
     // `snapshot.previousContent` is `string | null` when undoable (null meaning "new file, no
     // prior content"); collapsed to `undefined` here since both that case and !undoable (binary,
     // couldn't capture) mean the same thing to a diff: nothing to diff against.
@@ -418,11 +373,13 @@ export async function applyPendingAction(
     if (!options.sendEmail) {
       throw new Error(`Cannot apply a staged email action ("${id}") — no sendEmail transport was provided`)
     }
+    // The same check as at staging, here too: a record can be staged by a path that never ran it (the claude-cli server).
+    const problem = checkOutgoingText(record.subject, record.body)
+    if (problem) throw new Error(problem.message)
     const message: EmailMessage = { to: record.to, subject: record.subject, body: record.body }
     if (record.cc) message.cc = record.cc
     if (record.bcc) message.bcc = record.bcc
     const delivery = await options.sendEmail(message)
-    await backend.removeFile(pendingActionPath(workspaceRoot, id))
     return { ...record, delivery }
   }
 
@@ -451,13 +408,13 @@ export async function applyPendingAction(
   } catch (err) {
     console.error('[undo-log] could not record the undo entry for an applied shell command:', err)
   }
-  await backend.removeFile(pendingActionPath(workspaceRoot, id))
   return { ...record, execution }
 }
 
 /** Deletes a staged action without applying it. Used when the user declines. No-op if `id` isn't staged. */
 export async function discardPendingAction(backend: FsBackend, workspaceRoot: string, id: string): Promise<void> {
-  await backend.removeFile(pendingActionPath(workspaceRoot, id))
+  assertSafePendingId(id)
+  await pendingStore(backend, workspaceRoot).remove(id)
 }
 
 /**
@@ -481,23 +438,12 @@ export async function sweepAbandonedPendingActions(
   workspaceRoot: string,
   now: number = Date.now(),
 ): Promise<{ swept: string[] }> {
-  const dir = pendingActionsDir(workspaceRoot)
-  const names = await backend.readDir(dir)
+  const store = pendingStore(backend, workspaceRoot)
   const swept: string[] = []
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue
-    const path = `${dir}/${name}`
-    const raw = await backend.readTextFile(path)
-    if (raw === undefined) continue
-    let record: PendingActionRecord
-    try {
-      record = JSON.parse(raw) as PendingActionRecord
-    } catch {
-      continue
-    }
-    if (now - new Date(record.stagedAt).getTime() > PENDING_ACTION_MAX_AGE_MS) {
-      await backend.removeFile(path)
-      swept.push(record.id)
+  for (const pending of await store.list()) {
+    if (now - new Date(pending.stagedAt).getTime() > PENDING_ACTION_MAX_AGE_MS) {
+      await store.remove(pending.id)
+      swept.push(pending.id)
     }
   }
   return { swept }

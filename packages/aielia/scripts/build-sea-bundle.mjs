@@ -23,6 +23,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
+import { bundleMcpServer } from './bundle-mcp-server.mjs'
 
 const pkgDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
@@ -80,14 +81,7 @@ async function main() {
     define: { 'process.env.NODE_ENV': '"production"' },
   })
   await build({ ...common, entryPoints: [join(pkgDir, 'src/bin-sea-bootstrap.ts')], outfile: bootstrap, format: 'cjs' })
-  await build({
-    ...common,
-    entryPoints: [join(pkgDir, 'src/file-tools-mcp-server.mjs')],
-    outfile: mcpServer,
-    format: 'esm',
-    // Not esmCompatBanner: the server declares its own top-level `__dirname`, which would collide.
-    banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
-  })
+  await bundleMcpServer(join(pkgDir, 'src/file-tools-mcp-server.mjs'), mcpServer)
 
   // Asset keys — must match what bin-sea-bootstrap.ts / mcp-server-asset.ts ask sea.getRawAsset() for.
   const assets = { 'app-bundle': appBundle, 'file-tools-mcp-server.mjs': mcpServer }

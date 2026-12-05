@@ -1,0 +1,24 @@
+{
+  "exporter": "0.1.0",
+  "runtime": "mastra",
+  "app": "note-check",
+  "designSha256": "029368fe8a95d898f92e9d683240f30cc3a4b331b8eb7cd1c54005d5cb75d59c",
+  "flows": [
+    {
+      "name": "check",
+      "action": "check",
+      "role": "action",
+      "file": "mastra/check.mjs"
+    },
+    {
+      "name": "notes",
+      "action": "notes",
+      "role": "action",
+      "file": "mastra/notes.mjs"
+    }
+  ],
+  "leftOut": [],
+  "warnings": [
+    "The design lists exports [\"langgraph\"], which does not include mastra."
+  ]
+}

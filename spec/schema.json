@@ -750,6 +750,44 @@
                         ],
                         "additionalProperties": false,
                         "description": "Post-execution output validation. Runs after node completes, before state is updated."
+                      },
+                      "fail_branch": {
+                        "type": "object",
+                        "properties": {
+                          "target": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9-_]*$"
+                          },
+                          "retry": {
+                            "type": "object",
+                            "properties": {
+                              "max_attempts": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10,
+                                "default": 3
+                              },
+                              "backoff": {
+                                "type": "string",
+                                "enum": [
+                                  "fixed",
+                                  "exponential"
+                                ],
+                                "default": "exponential"
+                              },
+                              "delay_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "default": 1000
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "target"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "required": [
@@ -1921,6 +1959,248 @@
                     ],
                     "additionalProperties": false,
                     "description": "Multi-agent conversation loop. MS: native GroupChat/AgentGroupChat. LG/CR/MA: synthesised by adapter. Canvas shows warning for non-MS adapters."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-_]*$"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                      },
+                      "runtime_support": {
+                        "type": "object",
+                        "properties": {
+                          "langgraph": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "crewai": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "mastra": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "microsoft_agent_framework": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "registered_node"
+                      },
+                      "node_id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "node_version": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0
+                      },
+                      "config": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      },
+                      "input_map": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "Maps node input fields to state references ($.state.<key>)."
+                      },
+                      "output_map": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "Maps node output fields to state keys. Without it the whole output is stored under the flow node id."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type",
+                      "node_id",
+                      "node_version"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-_]*$"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "additionalProperties": false,
+                        "description": "Canvas layout coordinates. Non-semantic — adapters MUST ignore this field."
+                      },
+                      "runtime_support": {
+                        "type": "object",
+                        "properties": {
+                          "langgraph": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "crewai": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "mastra": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          },
+                          "microsoft_agent_framework": {
+                            "type": "string",
+                            "enum": [
+                              "full",
+                              "partial",
+                              "missing"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "type": {
+                        "type": "string",
+                        "const": "map_nodes"
+                      },
+                      "over": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A state reference to the list, e.g. $.state.batches."
+                      },
+                      "steps": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "node_id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "node_version": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0
+                            },
+                            "config": {
+                              "type": "object",
+                              "additionalProperties": {}
+                            },
+                            "input_map": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "description": "Maps node input fields to $.item…, $.steps.<earlier step id>… or $.state.<key>."
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "node_id",
+                            "node_version"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1
+                      },
+                      "concurrency": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      },
+                      "output_key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Receives, in item order, {status:\"ok\", outputs:{<step id>: …}} or {status:\"error\", error}."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "type",
+                      "over",
+                      "steps",
+                      "output_key"
+                    ],
+                    "additionalProperties": false
                   }
                 ]
               },
@@ -2703,6 +2983,9 @@
                       "harness_config": {
                         "type": "object",
                         "properties": {
+                          "result_key": {
+                            "type": "string"
+                          },
                           "enabled_layers": {
                             "type": "array",
                             "items": {

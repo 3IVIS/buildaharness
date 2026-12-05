@@ -197,6 +197,11 @@ describe('audit log and render robustness', () => {
 })
 
 describe('S1 storage seam', () => {
+  it('memory-service writes fact lists only through a transaction, never straight to the repository', () => {
+    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'memory-service.ts'), 'utf8')
+    expect(src.match(/this\.repo\.(put|remove|apply|appendEvents)\b/g)).toBeNull()
+  })
+
   it('memory-service reads and writes fact lists only through the repository (the two object keys excepted)', () => {
     const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'memory-service.ts'), 'utf8')
     const direct = src.split('\n').filter((l) => /this\.memory\.(get|set|delete)\(/.test(l) && !l.trim().startsWith('*'))

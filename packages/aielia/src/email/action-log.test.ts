@@ -83,7 +83,7 @@ describe('action log', () => {
     const [m] = (await c.queryMessages({ folderId: 'fld-inbox' }, ALL)).items
     const res = await applyChange(ctx, { type: 'read', read: m!.flags.read }, [m!.id])
     expect(res).toBeUndefined()
-    expect(ctx.log.list()).toHaveLength(0)
+    expect(await ctx.log.list()).toHaveLength(0)
   })
 
   it('enforces the ceiling, even when confirmed', async () => {

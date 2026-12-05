@@ -1,7 +1,7 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { getEnumerationPatterns, testAny } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
-import { parseModelJson } from './model-json.js'
+import { defineJudge } from '@buildaharness/runtime'
 
 const enumeration = getEnumerationPatterns()
 
@@ -177,6 +177,19 @@ const REFRAME_SYSTEM_PROMPT =
   'beliefs share matching vocabulary. Preserve the original meaning exactly — do not add, drop, or ' +
   'invent information. Respond with JSON only: {"description": string}.'
 
+const reframeJudge = defineJudge<string, string | null>({
+  marker: "Restate the user's message as a single task description",
+  system: REFRAME_SYSTEM_PROMPT,
+  schema: REFRAME_SCHEMA,
+  input: (message) => message,
+  read: (parsed) => {
+    const { description } = parsed as { description?: unknown }
+    if (typeof description !== 'string' || !description.trim()) return undefined
+    return description.trim()
+  },
+  unusable: { failOpen: () => null },
+})
+
 /**
  * Reframes a single-task turn's description to lead with its subject — the same phrasing
  * classifyTurnIntent's own decomposedTasks and buildPlanFromTemplate (plan-builder.ts) already
@@ -197,19 +210,5 @@ export async function reframeTaskDescriptionWithLLM(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<string | null> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: REFRAME_SYSTEM_PROMPT },
-        { role: 'user', content: message },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: REFRAME_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { description?: unknown }
-    if (typeof parsed.description !== 'string' || !parsed.description.trim()) return null
-    return parsed.description.trim()
-  } catch {
-    return null
-  }
+  return reframeJudge(message, { client: llmClient, model, onUsage })
 }

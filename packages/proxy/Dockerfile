@@ -1,21 +1,17 @@
-FROM node:20-alpine AS base
+# Build from the repository root (the server bundles the runtime's safe web access from source):
+#   docker build -f packages/proxy/Dockerfile -t buildaharness-proxy .
+FROM node:20-alpine AS build
+WORKDIR /app/packages/proxy
+COPY packages/proxy/package.json ./
+RUN npm install --omit=dev && npm install --no-save esbuild
+COPY packages/proxy/tsconfig.json ./
+COPY packages/proxy/src ./src
+COPY packages/runtime/src/web*.ts ../runtime/src/
+RUN npx esbuild src/server.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist/server.js
+
+FROM node:20-alpine
 WORKDIR /app
-
-# Install dependencies as root, then drop privileges
-COPY package.json ./
-RUN npm install --omit=dev
-
-COPY tsconfig.json ./
-COPY src ./src
-
-# Build TypeScript to JS
-RUN npm install --save-dev typescript && \
-    npx tsc --outDir dist --module commonjs --target ES2022 \
-      --moduleResolution node --esModuleInterop true \
-      --skipLibCheck true src/index.ts || true
-
-# Copy pre-built dist if present (CI may build before docker build)
-COPY dist* ./dist/
+COPY --from=build /app/packages/proxy/dist ./dist
 
 # Run as non-root
 RUN addgroup -S proxy && adduser -S proxy -G proxy
@@ -27,6 +23,5 @@ EXPOSE 8787
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://localhost:8787/health || exit 1
 
-# Start the Node.js server via the compiled entry point.
-# Hono's node adapter is used in src/server.ts (Node.js-specific entry point).
+# Start the Node.js server (src/server.ts, the Node-specific entry point).
 CMD ["node", "dist/server.js"]

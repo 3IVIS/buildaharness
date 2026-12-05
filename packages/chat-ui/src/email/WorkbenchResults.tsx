@@ -71,6 +71,10 @@ export function DraftResult({ subject, draft, refused }: { subject: string; draf
     <div>
       <p className="wb__lead">Draft reply to “{subject}”:</p>
       <pre className="wb__draft">{draft.body}</pre>
+      {draft.gaps.length > 0 && <p className="wb__muted">To fill in before it can be sent: {draft.gaps.map((g) => g.question).join('; ')}</p>}
+      <p className="wb__muted">{draft.facts.state === 'checked'
+        ? `Facts checked against the thread: ${draft.flags.length ? `${draft.flags.length} not backed by it, marked in the text.` : 'nothing unbacked found.'}`
+        : draft.facts.state === 'skipped' ? `Facts not checked: ${draft.facts.reason ?? ''}` : `Facts could NOT be checked: ${draft.facts.reason ?? ''}`}</p>
       <p className="wb__muted">Shown here only. It is not saved to Mail and not sent.</p>
     </div>
   )

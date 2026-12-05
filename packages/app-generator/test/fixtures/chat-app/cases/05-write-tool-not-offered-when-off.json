@@ -1,0 +1,45 @@
+{
+  "case_version": "0.1",
+  "name": "write tool not offered when the switch is off",
+  "files": {},
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "I can only read notes."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "write x.md saying hello"
+      }
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "I can only read notes.",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      }
+    ],
+    "files": {}
+  }
+}

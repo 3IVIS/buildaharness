@@ -393,9 +393,9 @@ describe('the chat is stored as shown', () => {
     await userEvent.click(rail('History'))
     await userEvent.click(await within(panel('History')).findByRole('button', { name: /Save version/i }))
     await answerDialog('mine')
-    await waitFor(async () => expect(await s.store.getSetting('chat-pending')).toBe(''))
+    await waitFor(async () => expect(await s.store.getSetting('chat-pending')).toEqual({}))
     expect((((await s.store.getSetting('chat-lines')) as { text: string }[] | undefined) ?? []).map((l) => l.text)).not.toContain('Saving the version')
-    expect(await s.store.getSetting('chat-pending')).toBe('')
+    expect(await s.store.getSetting('chat-pending')).toEqual({})
   })
 })
 

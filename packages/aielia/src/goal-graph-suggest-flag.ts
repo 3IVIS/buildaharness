@@ -21,27 +21,23 @@
  * Default OFF ('disabled'): `next-step-proposer.ts`'s `proposeNextSteps()` returns `[]` without
  * making any LLM call, so a flag-off session sees zero behavior change (INV-43).
  */
+import { modeReaders } from '@buildaharness/runtime'
+import { MODE_FEATURES } from './mode-switch-table.js'
+
 export type GoalGraphSuggestMode = 'enabled' | 'disabled'
 
-export const DEFAULT_GOAL_GRAPH_SUGGEST_MODE: GoalGraphSuggestMode = 'enabled'
+const READERS = modeReaders<GoalGraphSuggestMode>(MODE_FEATURES.goalGraphSuggestMode)
+
+export const DEFAULT_GOAL_GRAPH_SUGGEST_MODE: GoalGraphSuggestMode = READERS.default
 
 /** See isGoalGraphEnabled (goal-graph-flag.ts) — same undefined-means-package-default rule. */
-export function isGoalGraphSuggestEnabled(mode: GoalGraphSuggestMode | undefined): boolean {
-  return (mode ?? DEFAULT_GOAL_GRAPH_SUGGEST_MODE) === 'enabled'
-}
+export const isGoalGraphSuggestEnabled = READERS.enabled
 
 /**
  * Same signature/typo-tolerance-with-a-warning convention as `normalizeGoalGraphMode`: an unset or
  * empty value falls back to the default silently, an unrecognized non-empty value falls back with
  * a startup warning naming `varName`.
  */
-export function normalizeGoalGraphSuggestMode(raw: string | undefined, varName = 'ASSISTANT_GOAL_GRAPH_SUGGEST'): GoalGraphSuggestMode {
-  if (raw === undefined || raw === '') return DEFAULT_GOAL_GRAPH_SUGGEST_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_GOAL_GRAPH_SUGGEST_MODE}).`)
-  return DEFAULT_GOAL_GRAPH_SUGGEST_MODE
-}
+export const normalizeGoalGraphSuggestMode = READERS.normalize
 
-export function resolveGoalGraphSuggestMode(env: NodeJS.ProcessEnv): GoalGraphSuggestMode {
-  return normalizeGoalGraphSuggestMode(env.ASSISTANT_GOAL_GRAPH_SUGGEST)
-}
+export const resolveGoalGraphSuggestMode = READERS.resolve

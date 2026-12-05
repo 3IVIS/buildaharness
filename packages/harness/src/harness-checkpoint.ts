@@ -1,4 +1,5 @@
 import type { HarnessRunStateData } from './harness-run-state.js'
+import type { BudgetData } from './state/budget.js'
 import type { DepGraphBudgetData } from './state/world-model.js'
 import type { ReviewerVerdict } from './nodes/reviewer-pass.js'
 
@@ -50,6 +51,9 @@ export interface HarnessRunProgressData {
   /** Trajectory Supervisor ASK_USER (S3) — per-run count of ASK_USER escalations, so the
    *  per-run cap survives a pause/resume. Optional: a pre-S3 checkpoint deserializes as 0. */
   supervisorAskUserCount?: number
+  /** HarnessRunOptions.recoveryBudget as spent so far; absent when the run has none (and on a Python-written checkpoint,
+   *  which also ignores it). */
+  recoveryBudget?: BudgetData
 }
 
 /**

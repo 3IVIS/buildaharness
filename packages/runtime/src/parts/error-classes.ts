@@ -1,0 +1,74 @@
+// What a thrown turn error means to a person: the words to show and whether trying again is worth offering. Patterns are ordered most
+// specific first and the first match wins. The app says which backends are direct API backends (their own key) and gives the wording that
+// names its proxy and its missing command; the shapes of the errors (a spawn failure, a runtime FlowExecutionError, a failed fetch) are here.
+
+export interface ErrorClassification {
+  message: string
+  retryable: boolean
+}
+
+export interface ErrorClassifierOptions {
+  /** Backends where the person's own API key is used, so a 401 or 403 is a wrong key, not a wrong proxy token. */
+  directApiBackends: readonly string[]
+  /** The words of a failure to start the command that talks to the model (a spawn ENOENT). */
+  missingCommand: string
+  /** The words when the proxy answers 401 or 403. */
+  proxyRejected: string
+  /** The words when the proxy answers 5xx. */
+  proxyUnavailable: string
+  /** The words when the proxy answers another error. */
+  proxyError: string
+  /** The words when the proxy cannot be reached at all. */
+  proxyUnreachable: string
+}
+
+/** The longest underlying message folded into the generic fallback; a failed command's stderr is unbounded. */
+export const MAX_FALLBACK_DETAIL_CHARS = 300
+
+export type ErrorClassifier = (err: unknown, backend?: string) => ErrorClassification
+
+const hasCode = (err: unknown, code: string): boolean => typeof err === 'object' && err !== null && (err as { code?: unknown }).code === code
+
+// A filesystem ENOENT (open/stat/scandir on a memory or checkpoint file) carries a non-spawn `syscall` and is not a missing command.
+const isNonSpawnSyscall = (err: unknown): boolean => {
+  const syscall = (err as { syscall?: unknown }).syscall
+  return typeof syscall === 'string' && !syscall.startsWith('spawn')
+}
+
+const hasName = (err: unknown, name: string): boolean => err instanceof Error && err.name === name
+
+const messageIncludes = (err: unknown, needle: string): boolean => err instanceof Error && err.message.toLowerCase().includes(needle)
+
+function fallbackDetail(err: unknown): string {
+  if (!(err instanceof Error) || !err.message) return ''
+  const detail = err.message.length > MAX_FALLBACK_DETAIL_CHARS ? `${err.message.slice(0, MAX_FALLBACK_DETAIL_CHARS)}…` : err.message
+  return ` (${detail})`
+}
+
+/**
+ * A classifier for one app. Anything not recognised is a retryable "Something went wrong" with the underlying message (cut) folded in, so
+ * the one piece of information that might explain a failure is not hidden. `backend` tells apart errors whose shape is the same on every
+ * backend but whose remedy is not; omit it where no backend context exists (a local file-write error).
+ */
+export function createErrorClassifier(options: ErrorClassifierOptions): ErrorClassifier {
+  const isDirect = (backend: string | undefined): boolean => backend !== undefined && options.directApiBackends.includes(backend)
+  return (err, backend) => {
+    if (hasCode(err, 'ENOENT') && !isNonSpawnSyscall(err)) return { message: options.missingCommand, retryable: false }
+    if (hasName(err, 'FlowExecutionError') && typeof (err as { cause?: unknown }).cause === 'object') {
+      const status = (err as { cause?: { status?: number } }).cause?.status
+      const direct = isDirect(backend)
+      if (status === 401 || status === 403) {
+        return direct ? { message: `The ${backend} API rejected the request — check your apiKey.`, retryable: false } : { message: options.proxyRejected, retryable: false }
+      }
+      if (typeof status === 'number' && status >= 500) {
+        return direct ? { message: `The ${backend} API is temporarily unavailable. Try again in a moment.`, retryable: true } : { message: options.proxyUnavailable, retryable: true }
+      }
+      return direct ? { message: `The ${backend} API returned an error. Try again in a moment.`, retryable: true } : { message: options.proxyError, retryable: true }
+    }
+    // Node's undici and a browser's fetch both throw a generic TypeError when the host is not reachable at all.
+    if (messageIncludes(err, 'fetch failed') || messageIncludes(err, 'failed to fetch') || messageIncludes(err, 'networkerror')) {
+      return isDirect(backend) ? { message: `Couldn't reach the ${backend} API. Check your network and try again.`, retryable: true } : { message: options.proxyUnreachable, retryable: true }
+    }
+    return { message: `Something went wrong${fallbackDetail(err)}. Try again in a moment.`, retryable: true }
+  }
+}

@@ -1,0 +1,30 @@
+{
+ "case_version": "0.1",
+ "name": "undo with nothing earlier says so",
+ "model": [],
+ "steps": [
+  {
+   "run": "new-article",
+   "input": {
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "undo",
+   "input": {
+    "article": "a-1"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "a-1"
+   },
+   {
+    "version": "0"
+   }
+  ]
+ }
+}

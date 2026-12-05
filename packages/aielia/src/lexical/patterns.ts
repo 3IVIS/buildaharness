@@ -21,6 +21,12 @@ import planModeMarkersData from './patterns/plan-mode-markers.json'
 import batchListMarkersData from './patterns/batch-list-markers.json'
 import toolYieldMarkersData from './patterns/tool-yield-markers.json'
 import templateKeywordsData from './patterns/template-keywords.json'
+import { compileField, compileJoinedSource, compileSourceLists, compileStringLists, mergeKeywordTables, mergeWordSets, splitOnAny, testAny } from '@buildaharness/runtime'
+import type { CompiledPattern, PatternSource } from '@buildaharness/runtime'
+
+// Compiling a language-keyed table, testing it and splitting on it are the runtime parts `pattern_tables` (the compile functions, testAny, splitOnAny);
+// what stays here is the data's shape (the JSON files' types) and one getter per family.
+export { testAny, splitOnAny }
 
 interface FactMarkersPerLang {
   factMarkers: string
@@ -43,15 +49,13 @@ export interface FactMarkerPatterns {
 }
 
 function compileAcrossLanguages(data: FactMarkersJson): FactMarkerPatterns {
-  const compiled: FactMarkerPatterns = { factMarkers: [], healthOrDietaryMarkers: [], durableNameOrPreferenceMarkers: [], nonClaimMarkers: [], clauseBoundary: [] }
-  for (const lang of Object.values(data)) {
-    compiled.factMarkers.push(new RegExp(lang.factMarkers, 'i'))
-    compiled.healthOrDietaryMarkers.push(new RegExp(lang.healthOrDietaryMarkers, 'i'))
-    compiled.durableNameOrPreferenceMarkers.push(new RegExp(lang.durableNameOrPreferenceMarkers, 'i'))
-    compiled.nonClaimMarkers.push(new RegExp(lang.nonClaimMarkers, 'i'))
-    compiled.clauseBoundary.push(new RegExp(lang.clauseBoundary, 'i'))
+  return {
+    factMarkers: compileField(data, 'factMarkers'),
+    healthOrDietaryMarkers: compileField(data, 'healthOrDietaryMarkers'),
+    durableNameOrPreferenceMarkers: compileField(data, 'durableNameOrPreferenceMarkers'),
+    nonClaimMarkers: compileField(data, 'nonClaimMarkers'),
+    clauseBoundary: compileField(data, 'clauseBoundary'),
   }
-  return compiled
 }
 
 const factMarkerPatterns = compileAcrossLanguages(factMarkersData as FactMarkersJson)
@@ -61,31 +65,11 @@ export function getFactMarkerPatterns(): FactMarkerPatterns {
   return factMarkerPatterns
 }
 
-/** True if `text` matches any of `patterns` — the "try every language, gate on either matching" rule (Decision 3). */
-export function testAny(patterns: RegExp[], text: string): boolean {
-  return patterns.some((p) => p.test(text))
-}
-
-/** Splits `text` on the first pattern (by language) that isn't empty-matching — clause boundaries don't need multi-language OR-ing the way a match test does, since splitting on any one language's boundary set is enough to separate clauses regardless of which language the boundary word came from. Currently just "en"; see splitClausesAcrossLanguages if a future language needs a genuinely different boundary shape combined in the same split. */
-export function splitOnAny(patterns: RegExp[], text: string): string[] {
-  let pieces = [text]
-  for (const pattern of patterns) {
-    pieces = pieces.flatMap((piece) => piece.split(pattern))
-  }
-  return pieces.map((s) => s.trim()).filter(Boolean)
-}
-
 // ─── risk-classifier.ts's patterns ──────────────────────────────────────────────────────────
 
-export interface CompiledRiskPattern {
-  pattern: RegExp
-  reason: string
-}
+export type CompiledRiskPattern = CompiledPattern
 
-interface RiskPatternSource {
-  source: string
-  reason: string
-}
+type RiskPatternSource = PatternSource
 
 interface RiskPatternsPerLang {
   highRiskPatterns: RiskPatternSource[]
@@ -115,28 +99,19 @@ export interface RiskPatterns {
   riskClauseBoundary: RegExp[]
 }
 
-function compileRiskPattern(source: RiskPatternSource): CompiledRiskPattern {
-  return { pattern: new RegExp(source.source, 'i'), reason: source.reason }
-}
-
 function compileRiskPatternsAcrossLanguages(data: RiskPatternsJson): RiskPatterns {
-  const languages = Object.values(data)
-  const first = languages[0]
-  if (!first) throw new Error('risk-patterns.json has no languages defined')
+  if (!Object.values(data)[0]) throw new Error('risk-patterns.json has no languages defined')
   return {
-    highRiskPatterns: languages.flatMap((lang) => lang.highRiskPatterns.map(compileRiskPattern)),
-    mediumRiskPatterns: languages.flatMap((lang) => lang.mediumRiskPatterns.map(compileRiskPattern)),
-    // Reason text stays whichever language declared it first (today: "en") — the assistant's own
-    // output isn't translated by this change, only its ability to understand non-English input;
-    // see the internal plan's Phase 4 for that separate,
-    // later concern.
-    reminderPattern: { pattern: new RegExp(languages.map((lang) => lang.reminderPattern.source).join('|'), 'i'), reason: first.reminderPattern.reason },
-    reminderRecallQuestion: languages.map((lang) => new RegExp(lang.reminderRecallQuestion, 'i')),
-    bulkReminderReason: first.bulkReminderReason,
-    pastTenseQuestion: languages.map((lang) => new RegExp(lang.pastTenseQuestion, 'i')),
-    firstPersonPastNarrative: languages.map((lang) => new RegExp(lang.firstPersonPastNarrative, 'i')),
-    reportedThirdPartySpeech: languages.map((lang) => new RegExp(lang.reportedThirdPartySpeech, 'i')),
-    riskClauseBoundary: languages.map((lang) => new RegExp(lang.riskClauseBoundary, 'i')),
+    highRiskPatterns: compileSourceLists(data, 'highRiskPatterns'),
+    mediumRiskPatterns: compileSourceLists(data, 'mediumRiskPatterns'),
+    // Reason text stays whichever language declared it first (today: "en"): the assistant's own output is not translated, only its ability to understand non-English input.
+    reminderPattern: compileJoinedSource(data, 'reminderPattern'),
+    reminderRecallQuestion: compileField(data, 'reminderRecallQuestion'),
+    bulkReminderReason: Object.values(data)[0]!.bulkReminderReason,
+    pastTenseQuestion: compileField(data, 'pastTenseQuestion'),
+    firstPersonPastNarrative: compileField(data, 'firstPersonPastNarrative'),
+    reportedThirdPartySpeech: compileField(data, 'reportedThirdPartySpeech'),
+    riskClauseBoundary: compileField(data, 'riskClauseBoundary'),
   }
 }
 
@@ -165,9 +140,7 @@ interface InjectionPatternsJson {
   [lang: string]: InjectionPatternsPerLang
 }
 
-const injectionPatterns: CompiledRiskPattern[] = Object.values(injectionPatternsData as InjectionPatternsJson).flatMap((lang) =>
-  lang.injectionPatterns.map(compileRiskPattern),
-)
+const injectionPatterns: CompiledRiskPattern[] = compileSourceLists(injectionPatternsData as InjectionPatternsJson, 'injectionPatterns')
 
 /** Matches trust-tagging.ts's INJECTION_PATTERNS. */
 export function getInjectionPatterns(): CompiledRiskPattern[] {
@@ -184,9 +157,7 @@ interface CodingFactMarkersJson {
   [lang: string]: CodingFactMarkersPerLang
 }
 
-const codingFactMarkerPatterns: RegExp[] = Object.values(codingFactMarkersData as CodingFactMarkersJson).map(
-  (lang) => new RegExp(lang.codingFactMarkers, 'i'),
-)
+const codingFactMarkerPatterns: RegExp[] = compileField(codingFactMarkersData as CodingFactMarkersJson, 'codingFactMarkers')
 
 /** Matches contradiction-checker.ts's CODING_FACT_MARKERS. */
 export function getCodingFactMarkerPatterns(): RegExp[] {
@@ -220,15 +191,14 @@ export interface EnumerationPatterns {
 }
 
 function compileEnumerationAcrossLanguages(data: EnumerationMarkersJson): EnumerationPatterns {
-  const languages = Object.values(data)
   return {
-    sequencingMarkers: languages.map((lang) => new RegExp(lang.sequencingMarkers, 'i')),
-    oneCommaListMarker: languages.map((lang) => new RegExp(lang.oneCommaListMarker, 'i')),
-    twoCommaListMarker: languages.map((lang) => new RegExp(lang.twoCommaListMarker, 'i')),
-    semicolonListMarker: languages.map((lang) => new RegExp(lang.semicolonListMarker, 'i')),
-    numberedListItem: languages.map((lang) => new RegExp(lang.numberedListItem, 'g')),
-    factThenSingleReminder: languages.map((lang) => new RegExp(lang.factThenSingleReminder, 'i')),
-    remindWord: languages.map((lang) => new RegExp(lang.remindWord, 'gi')),
+    sequencingMarkers: compileField(data, 'sequencingMarkers'),
+    oneCommaListMarker: compileField(data, 'oneCommaListMarker'),
+    twoCommaListMarker: compileField(data, 'twoCommaListMarker'),
+    semicolonListMarker: compileField(data, 'semicolonListMarker'),
+    numberedListItem: compileField(data, 'numberedListItem', 'g'),
+    factThenSingleReminder: compileField(data, 'factThenSingleReminder'),
+    remindWord: compileField(data, 'remindWord', 'gi'),
   }
 }
 
@@ -258,14 +228,7 @@ export interface TaskCancelPatterns {
 }
 
 function compileTaskCancelAcrossLanguages(data: TaskCancelMarkersJson): TaskCancelPatterns {
-  const languages = Object.values(data)
-  const stopwords = new Set<string>()
-  for (const lang of languages) for (const w of lang.cancelMatchStopwords) stopwords.add(w)
-  return {
-    taskCancelVerbs: languages.map((lang) => new RegExp(lang.taskCancelVerbs, 'i')),
-    taskReferenceMarker: languages.map((lang) => new RegExp(lang.taskReferenceMarker, 'i')),
-    cancelMatchStopwords: stopwords,
-  }
+  return { taskCancelVerbs: compileField(data, 'taskCancelVerbs'), taskReferenceMarker: compileField(data, 'taskReferenceMarker'), cancelMatchStopwords: mergeWordSets(data, 'cancelMatchStopwords') }
 }
 
 const taskCancelPatterns = compileTaskCancelAcrossLanguages(taskCancelMarkersData as TaskCancelMarkersJson)
@@ -292,11 +255,7 @@ export interface PlanModeCancelPatterns {
 }
 
 function compilePlanModeAcrossLanguages(data: PlanModeMarkersJson): PlanModeCancelPatterns {
-  const languages = Object.values(data)
-  return {
-    cancelVerbs: languages.map((lang) => new RegExp(lang.cancelVerbs, 'i')),
-    planningReferenceMarker: languages.map((lang) => new RegExp(lang.planningReferenceMarker, 'i')),
-  }
+  return { cancelVerbs: compileField(data, 'cancelVerbs'), planningReferenceMarker: compileField(data, 'planningReferenceMarker') }
 }
 
 const planModeCancelPatterns = compilePlanModeAcrossLanguages(planModeMarkersData as PlanModeMarkersJson)
@@ -316,9 +275,7 @@ interface BatchListMarkersJson {
   [lang: string]: BatchListMarkersPerLang
 }
 
-const connectorWords: ReadonlySet<string> = new Set(
-  Object.values(batchListMarkersData as BatchListMarkersJson).flatMap((lang) => lang.connectorWords),
-)
+const connectorWords: ReadonlySet<string> = mergeWordSets(batchListMarkersData as BatchListMarkersJson, 'connectorWords')
 
 /** Matches batch-list-detector.ts's CONNECTOR_WORDS. */
 export function getConnectorWords(): ReadonlySet<string> {
@@ -335,9 +292,7 @@ interface ToolYieldMarkersJson {
   [lang: string]: ToolYieldMarkersPerLang
 }
 
-const deadEndMarkers: RegExp[] = Object.values(toolYieldMarkersData as ToolYieldMarkersJson).flatMap((lang) =>
-  lang.deadEndMarkers.map((source) => new RegExp(source, 'i')),
-)
+const deadEndMarkers: RegExp[] = compileStringLists(toolYieldMarkersData as ToolYieldMarkersJson, 'deadEndMarkers')
 
 /** Matches tool-yield-classifier.ts's DEAD_END_MARKERS. */
 export function getDeadEndMarkers(): RegExp[] {
@@ -350,23 +305,8 @@ interface TemplateKeywordsJson {
   [lang: string]: Record<string, string[]>
 }
 
-/**
- * Merges each template name's keyword list across every language present, preserving key
- * insertion order from the first language (today: "en") — pickTemplateForTask/
- * matchTemplateIfConfident's tie-breaking depends on that order (first-encountered max), and
- * with only one language today this is a no-op reshuffle.
- */
-function mergeTemplateKeywordsAcrossLanguages(data: TemplateKeywordsJson): Record<string, string[]> {
-  const merged: Record<string, string[]> = {}
-  for (const lang of Object.values(data)) {
-    for (const [name, keywords] of Object.entries(lang)) {
-      merged[name] = [...(merged[name] ?? []), ...keywords]
-    }
-  }
-  return merged
-}
-
-const templateKeywords = mergeTemplateKeywordsAcrossLanguages(templateKeywordsData as TemplateKeywordsJson)
+// pickTemplateForTask/matchTemplateIfConfident's tie-breaking depends on key insertion order from the first language.
+const templateKeywords = mergeKeywordTables(templateKeywordsData as TemplateKeywordsJson)
 
 /** Matches plan-templates/index.ts's TEMPLATE_KEYWORDS. */
 export function getTemplateKeywords(): Record<string, string[]> {

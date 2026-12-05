@@ -158,15 +158,32 @@ describe('App — webBackend "proxy"', () => {
     expect(calls.some((c) => c.path === '/web/fetch')).toBe(false)
   })
 
-  it('webBackend "direct" (default) is unaffected — no proxy calls for web tools', async () => {
+  it('webBackend "direct" (default) is unaffected: the proxy is never called, and neither tool touches the real network (both are intercepted here)', async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ llmBackend: 'proxy', oneLoopMode: 'disabled', enableWeb: true, proxyUrl: PROXY_URL, authToken: AUTH_TOKEN }))
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no network in tests')))
+    // The search goes through the global fetch (Brave); this stub refuses it, so a failed web_search is a tool error, not a crash.
+    const fetched = vi.fn().mockRejectedValue(new Error('no network in tests'))
+    vi.stubGlobal('fetch', fetched)
+    // fetch_url does not use the global fetch in Node: it connects through the pinned transport of node:https after a DNS check. Both are
+    // intercepted, so the test never reaches the real host, and what it asks for is recorded.
+    const builtin = (id: string): any => (process as unknown as { getBuiltinModule: (id: string) => unknown }).getBuiltinModule(id)
+    const connects: string[] = []
+    const refuse = (kind: string) => (...args: unknown[]): never => {
+      const first = args[0] as { hostname?: string; host?: string } | string | URL
+      connects.push(`${kind} ${typeof first === 'string' ? first : first instanceof URL ? first.hostname : (first.hostname ?? first.host ?? '')}`)
+      throw new Error('no network in tests')
+    }
+    vi.spyOn(builtin('node:https'), 'request').mockImplementation(refuse('https') as never)
+    vi.spyOn(builtin('node:http'), 'request').mockImplementation(refuse('http') as never)
+    vi.spyOn(builtin('node:dns/promises'), 'lookup').mockResolvedValue([{ address: '93.184.216.34', family: 4 }] as never)
     installSeam()
 
-    // The direct backend calls Brave straight from the browser, which the stub above always
-    // rejects — the point here is just that it never reaches this test's proxy mock at all, so a
-    // failed web_search surfaces as a tool error rather than a crash (same degradation as today).
     const reply = await sendAndReadReply('search for buildaharness and read the top result')
     expect(reply.length).toBeGreaterThan(0)
+
+    // the only global fetch is the direct search to Brave, never the proxy
+    expect(fetched.mock.calls.map((c) => String(c[0]))).toEqual(['https://api.search.brave.com/res/v1/web/search?q=buildaharness&count=5'])
+    // fetch_url asked the real host through the pinned transport, which was intercepted: no byte left the machine, and no proxy path was used
+    expect(connects.every((c) => c === 'https example.com')).toBe(true)
+    expect(connects.length).toBeGreaterThan(0)
   })
 })

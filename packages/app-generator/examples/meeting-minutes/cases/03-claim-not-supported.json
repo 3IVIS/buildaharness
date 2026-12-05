@@ -1,0 +1,47 @@
+{
+ "case_version": "0.1",
+ "name": "a decision not supported",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n",
+    "claims": [
+     {
+      "text": "We will ship on Friday.",
+      "passage": "Ben: let us talk about shipping next week."
+     }
+    ]
+   }
+  ]
+ },
+ "model": [
+  {
+   "when": {
+    "system": "You check a decision of a meeting"
+   },
+   "reply": {
+    "json": {
+     "verdict": "not_supported",
+     "why": "The passage does not decide a date."
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "claim-check",
+   "input": {
+    "meeting": "m-7"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "lines": "c1 not_supported: The passage does not decide a date."
+   }
+  ]
+ }
+}

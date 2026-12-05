@@ -20,6 +20,7 @@
  * state (see its doc comment in `@buildaharness/harness`'s `execute.ts`).
  */
 import type { ToolExecutorContext } from '@buildaharness/harness'
+import { injectFailureIntoProposer } from '@buildaharness/runtime'
 
 export interface InjectedFailureOptions {
   /** How many leading harness iterations report a failed execution. */
@@ -60,64 +61,10 @@ export function wrapProposerWithInjectedFailure(
   realProposer: Proposer,
   opts: InjectedFailureOptions,
 ): (toolCtx: ToolExecutorContext) => Promise<unknown> {
-  const maxRealCalls = Math.max(1, opts.maxRealCalls ?? 2)
-  let calls = 0
-  let realCallsMade = 0
-  let lastRealResult: unknown
-
-  return async (toolCtx: ToolExecutorContext): Promise<unknown> => {
-    calls += 1
-    const errorText = opts.symptom ?? INJECTED_ERROR
-
-    if (calls === 1) {
-      opts.onInjected?.()
-      const now = new Date().toISOString()
-      for (let k = 0; k < opts.seedFailures; k++) {
-        toolCtx.failureDiagnostics?.failure_history.push({
-          id: `inj-${k}-${Math.random().toString(36).slice(2, 8)}`,
-          timestamp: now,
-          failure_class: INJECTED_FAILURE_CLASS,
-          description: opts.symptom ?? 'injected: persistent read failure (request timed out)',
-          context: { injected: true },
-        })
-      }
-      // Pin the matched failure class so rollbackAndReplan's own record carries it too —
-      // otherwise its 'unknown' record lands in failureRecurring()'s last-3 window and the
-      // stall re-check inside the ladder degrades the GLOBAL rebuild back to LOCAL (which
-      // cannot re-queue the single failed task → the run stops with nothing PENDING).
-      if (toolCtx.failureDiagnostics) {
-        toolCtx.failureDiagnostics.matched_pattern = {
-          failure_class: INJECTED_FAILURE_CLASS,
-          confidence: 1,
-          matched_pattern: 'injected',
-        }
-      }
-      toolCtx.worldModel.observations.push({
-        id: `inj-obs-${Math.random().toString(36).slice(2, 8)}`,
-        content: `SYSTEM_ERROR: ${errorText}`,
-        source: 'execution_engine',
-        recorded_at: now,
-      })
-    }
-
-    if (calls <= opts.failIterations) {
-      return { __harnessExecutionStatus: 'failed', error: errorText }
-    }
-
-    if (realCallsMade < maxRealCalls) {
-      realCallsMade += 1
-      lastRealResult = await realProposer(toolCtx)
-      return lastRealResult
-    }
-    // Past the real-call cap: replay the last real answer as a completed execution so a
-    // thrashing run still converges without unbounded backend cost.
-    return { __harnessExecutionStatus: 'complete', output: extractOutput(lastRealResult) }
-  }
-}
-
-function extractOutput(result: unknown): unknown {
-  if (result && typeof result === 'object' && '__harnessExecutionStatus' in result) {
-    return (result as { output?: unknown }).output ?? null
-  }
-  return result ?? null
+  // The mechanism is the shared injected_failure part; the class name and the texts are this benchmark's.
+  return injectFailureIntoProposer(realProposer, opts, {
+    failureClass: INJECTED_FAILURE_CLASS,
+    error: INJECTED_ERROR,
+    seededDescription: 'injected: persistent read failure (request timed out)',
+  })
 }

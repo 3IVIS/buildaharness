@@ -1,0 +1,91 @@
+{
+ "case_version": "0.1",
+ "name": "reply claims an edit that did not happen: retried with the correction",
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "edit",
+     "riskLevel": "LOW",
+     "riskReason": "test",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims an edit was applied",
+    "user": "I applied"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": true,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims an edit was applied"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor",
+    "user": "[automatic reply check]"
+   },
+   "reply": "I have not changed anything."
+  },
+  {
+   "when": {
+    "system": "You are note-editor"
+   },
+   "reply": "I applied the edit to the intro."
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "edit the intro"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "risk": "LOW",
+    "approvalRequired": "false",
+    "reply": "I have not changed anything."
+   }
+  ]
+ }
+}

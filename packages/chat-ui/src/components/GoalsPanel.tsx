@@ -1,4 +1,5 @@
-import type { GoalGraphState, GoalThreadView, GoalThreadVisibility } from '@buildaharness/aielia'
+import type { GoalGraphState, GoalThreadView } from '@buildaharness/aielia'
+import { taskSummaryText, goalThreadRow, goalsPanelState } from '@buildaharness/runtime'
 import { formatTimestamp } from '../format-timestamp'
 
 interface Props {
@@ -7,36 +8,20 @@ interface Props {
   onCancel: () => void
 }
 
-/** Empty label = not shown: 'done' repeats the DONE status badge and 'freshly_computed' is the unremarkable default. */
-const VISIBILITY_LABEL: Record<GoalThreadVisibility, string> = {
-  suggested_not_committed: 'Suggested, not committed',
-  done: '',
-  freshly_computed: '',
-  carried_over: 'Carried over',
-}
-
 function TaskSummary({ tasks }: { tasks: GoalThreadView['tasks'] }): React.JSX.Element {
-  if (tasks.total === 0) return <span className="goals-panel__tasks">No tasks yet</span>
-  return (
-    <span className="goals-panel__tasks">
-      {tasks.complete}/{tasks.total} complete
-      {tasks.failed > 0 ? `, ${tasks.failed} failed` : ''}
-      {tasks.pending > 0 ? `, ${tasks.pending} pending` : ''}
-    </span>
-  )
+  return <span className="goals-panel__tasks">{taskSummaryText(tasks)}</span>
 }
 
 function ThreadRow({ thread }: { thread: GoalThreadView }): React.JSX.Element {
+  const { badge, visibility, siblings } = goalThreadRow(thread)
   return (
     <li className="goals-panel__thread">
       <div className="goals-panel__thread-header">
         {/* One status badge: ACTIVE for the active thread (else its own status), so the same word never shows twice. */}
-        {thread.isActive
-          ? <span className="goals-panel__active-badge">ACTIVE</span>
-          : <span className="goals-panel__status" data-status={thread.status}>{thread.status}</span>}
-        {VISIBILITY_LABEL[thread.visibility] && (
-          <span className="goals-panel__visibility" data-visibility={thread.visibility}>{VISIBILITY_LABEL[thread.visibility]}</span>
-        )}
+        {badge.active
+          ? <span className="goals-panel__active-badge">{badge.text}</span>
+          : <span className="goals-panel__status" data-status={thread.status}>{badge.text}</span>}
+        {visibility && <span className="goals-panel__visibility" data-visibility={thread.visibility}>{visibility}</span>}
       </div>
       <div className="goals-panel__success-criteria">{thread.successCriteria}</div>
       {thread.suggestions && thread.suggestions.length > 0 && (
@@ -50,11 +35,7 @@ function ThreadRow({ thread }: { thread: GoalThreadView }): React.JSX.Element {
       )}
       <div className="goals-panel__thread-footer">
         <TaskSummary tasks={thread.tasks} />
-        {thread.relationToSiblings && (
-          <span className="goals-panel__siblings">
-            {thread.relationToSiblings} sibling{thread.siblingIds && thread.siblingIds.length > 1 ? 's' : ''}
-          </span>
-        )}
+        {siblings && <span className="goals-panel__siblings">{siblings}</span>}
         <span className="goals-panel__updated-at">updated {formatTimestamp(thread.updatedAt)}</span>
       </div>
     </li>
@@ -78,11 +59,11 @@ export function GoalsPanel({ state, onCancel }: Props): React.JSX.Element {
       </div>
 
       <div className="goals-panel__body">
-        {state === null && <div className="goals-panel__empty">Loading…</div>}
-        {state !== null && state.threads.length === 0 && (
+        {goalsPanelState(state) === 'loading' && <div className="goals-panel__empty">Loading…</div>}
+        {goalsPanelState(state) === 'empty' && (
           <div className="goals-panel__empty">No goal threads yet.</div>
         )}
-        {state !== null && state.threads.length > 0 && (
+        {state !== null && goalsPanelState(state) === 'threads' && (
           <ul className="goals-panel__threads">
             {state.threads.map((thread) => (
               <ThreadRow key={thread.id} thread={thread} />

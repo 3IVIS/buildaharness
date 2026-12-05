@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { SemanticHypothesisProposal } from '@buildaharness/harness'
-import { parseModelJson } from './model-json.js'
+import { defineJudge, flagDefaultOff } from '@buildaharness/runtime'
 
 /** Marks a proposer-facing note that carries competing explanations (see AgentLoop.createHarnessProposer). */
 export const HYPOTHESIS_NOTE_PREFIX = '[hypotheses] '
@@ -66,33 +66,21 @@ const JUDGE_PROMPT =
  * ships off until a benchmark shows it helps. Read at one site: harness-bridge.ts.
  */
 export function semanticHypothesesEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_SEMANTIC_HYPOTHESES ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_SEMANTIC_HYPOTHESES', env)
 }
 
 const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()) : [])
 
-/** One bounded LLM call: 2-4 competing explanations, or none. Fails open — any error or unusable answer is null. */
-export async function proposeCompetingExplanations(
-  input: { request: string; observations: string[]; beliefs: string[] },
-  llmClient: ILLMClient,
-  model?: string,
-  onUsage?: (usage: TokenUsage) => void,
-): Promise<SemanticHypothesisProposal[] | null> {
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: PROPOSE_PROMPT },
-        { role: 'user', content: JSON.stringify({ request: input.request, observations: input.observations.slice(-12), beliefs: input.beliefs.slice(-12) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: PROPOSE_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { hypotheses?: unknown }
-    if (!Array.isArray(parsed.hypotheses)) return null
+const proposeJudge = defineJudge<{ request: string; observations: string[]; beliefs: string[] }, SemanticHypothesisProposal[] | null>({
+  marker: 'You propose competing explanations for an underdetermined request',
+  system: PROPOSE_PROMPT,
+  schema: PROPOSE_SCHEMA,
+  input: (input) => ({ request: input.request, observations: input.observations.slice(-12), beliefs: input.beliefs.slice(-12) }),
+  read: (parsed) => {
+    const { hypotheses } = parsed as { hypotheses?: unknown }
+    if (!Array.isArray(hypotheses)) return undefined
     const out: SemanticHypothesisProposal[] = []
-    for (const h of parsed.hypotheses as Array<Record<string, unknown>>) {
+    for (const h of hypotheses as Array<Record<string, unknown>>) {
       if (typeof h?.explanation !== 'string' || !h.explanation.trim()) continue
       out.push({
         explanation: h.explanation.trim(),
@@ -103,10 +91,41 @@ export async function proposeCompetingExplanations(
       if (out.length === MAX_HYPOTHESES) break
     }
     // One explanation is not a competition.
-    return out.length >= 2 ? out : null
-  } catch {
-    return null
-  }
+    return out.length >= 2 ? out : undefined
+  },
+  unusable: { failOpen: () => null },
+})
+
+const evidenceJudge = defineJudge<
+  { hypotheses: Array<{ id: string; explanation: string; predicted_observations: string[] }>; observations: string[] },
+  { contradicted: Array<{ id: string; reason?: string }> } | null
+>({
+  marker: 'You decide which explanations a set of new observations rules out',
+  system: JUDGE_PROMPT,
+  schema: JUDGE_SCHEMA,
+  input: (input) => ({ hypotheses: input.hypotheses, observations: input.observations.slice(-12) }),
+  read: (parsed, input) => {
+    const answer = parsed as { contradicted?: unknown }
+    if (!Array.isArray(answer.contradicted)) return undefined
+    const known = new Set(input.hypotheses.map((h) => h.id))
+    const contradicted: Array<{ id: string; reason?: string }> = []
+    for (const c of answer.contradicted as Array<Record<string, unknown>>) {
+      if (typeof c?.id !== 'string' || !known.has(c.id)) continue
+      contradicted.push({ id: c.id, ...(typeof c.reason === 'string' && c.reason.trim() ? { reason: c.reason.trim() } : {}) })
+    }
+    return { contradicted }
+  },
+  unusable: { failOpen: () => null },
+})
+
+/** One bounded LLM call: 2-4 competing explanations, or none. Fails open — any error or unusable answer is null. */
+export async function proposeCompetingExplanations(
+  input: { request: string; observations: string[]; beliefs: string[] },
+  llmClient: ILLMClient,
+  model?: string,
+  onUsage?: (usage: TokenUsage) => void,
+): Promise<SemanticHypothesisProposal[] | null> {
+  return proposeJudge(input, { client: llmClient, model, onUsage })
 }
 
 /** One bounded LLM call: which of the explanations do these observations rule out? Fails open — null. */
@@ -117,27 +136,7 @@ export async function judgeHypothesesAgainstEvidence(
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<{ contradicted: Array<{ id: string; reason?: string }> } | null> {
   if (input.hypotheses.length === 0 || input.observations.length === 0) return null
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: JUDGE_PROMPT },
-        { role: 'user', content: JSON.stringify({ hypotheses: input.hypotheses, observations: input.observations.slice(-12) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: JUDGE_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { contradicted?: unknown }
-    if (!Array.isArray(parsed.contradicted)) return null
-    const known = new Set(input.hypotheses.map((h) => h.id))
-    const contradicted: Array<{ id: string; reason?: string }> = []
-    for (const c of parsed.contradicted as Array<Record<string, unknown>>) {
-      if (typeof c?.id !== 'string' || !known.has(c.id)) continue
-      contradicted.push({ id: c.id, ...(typeof c.reason === 'string' && c.reason.trim() ? { reason: c.reason.trim() } : {}) })
-    }
-    return { contradicted }
-  } catch {
-    return null
-  }
+  return evidenceJudge(input, { client: llmClient, model, onUsage })
 }
 
 /** The proposer-facing note: the competing explanations and what would tell them apart. */

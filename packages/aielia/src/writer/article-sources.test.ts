@@ -27,7 +27,7 @@ describe('renderSourcesForModel', () => {
   it('gives each source with text its address and passage, skips the ones without, and cuts a long one to its share', () => {
     expect(renderSourcesForModel({ sources: [{ kind: 'say_so' }] })).toBe('')
     const out = renderSourcesForModel({ sources: [{ kind: 'upload', address: 'a.pdf', passage: 'Alpha.' }, { kind: 'code', address: 'b.ts', passage: 'x'.repeat(5000) }, { kind: 'web' }] }, 3000)
-    expect(out).toContain('Source 1 (upload: a.pdf):\nAlpha.')
+    expect(out).toContain('Source 1 (upload: a.pdf):\n<untrusted_external_content>\nAlpha.')
     expect(out).toContain('Source 2 (code: b.ts)')
     expect(out).toContain('the rest of this source is not shown')
     expect(out.length).toBeLessThan(3500)

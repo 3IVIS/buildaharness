@@ -1,6 +1,16 @@
 # Fix #44: install pip deps at image-build time, not on every container start.
-# Usage: docker build -f Dockerfile.adapter -t buildaharness-adapter ./adapter
+# Usage: docker build -f Dockerfile.adapter -t buildaharness-adapter .
 #        docker compose up  (uses this image via docker-compose.yml build: context)
+
+# The FlowSpec compilers are TypeScript (packages/compiler), bundled here into one script with no dependencies.
+FROM node:22-bookworm-slim AS compiler
+WORKDIR /build
+RUN npm install -g esbuild@0.21.5
+COPY packages/compiler/package.json packages/compiler/tsconfig.json ./
+COPY packages/compiler/src ./src
+# the compiler knows the shipped registered nodes from their manifest
+COPY packages/nodes/package.json packages/nodes/manifest.json ./node_modules/@buildaharness/nodes/
+RUN npm run bundle
 
 FROM python:3.12-slim
 
@@ -9,6 +19,11 @@ WORKDIR /app
 # Install deps first (cached layer — only invalidated when requirements.txt changes)
 COPY adapter/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+# Node runs the compiler bundle; npm and the rest of the Node image are not needed.
+COPY --from=compiler /usr/local/bin/node /usr/local/bin/node
+COPY --from=compiler /build/dist/buildaharness-compile.mjs /opt/buildaharness/compile.mjs
+ENV BUILDAHARNESS_COMPILER=/opt/buildaharness/compile.mjs
 
 # Copy source after deps so code changes don't bust the pip cache layer
 COPY adapter/ .

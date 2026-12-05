@@ -2,36 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { lookupNote, claimsInRange, commentsInRange, effectiveSourceStatus, matchFolderFiles, sourcesForClaim, textUnitAt, type ArticleMeta } from '@buildaharness/aielia'
 import { ICON_PATHS, Icon, IconButton } from './icons'
 import { Splitter } from './Splitter'
+import { NOTE_STATUS_LABEL, commentsToText, commentChanges, type CommentChanges } from '@buildaharness/runtime'
 
-const STATUS_LABEL: Record<string, string> = {
-  none: 'no source',
-  attached: 'attached, not checked',
-  supported: 'supported',
-  partly_supported: 'partly supported',
-  not_supported: 'not supported',
-  contradicted: 'contradicted',
-  stale: 'stale',
-  not_checked: 'not checked',
-}
+const STATUS_LABEL = NOTE_STATUS_LABEL
 
 export type NoteKind = 'comment' | 'source'
 
-export interface CommentChanges {
-  edit: { id: string; text: string }[]
-  add: string[]
-  remove: string[]
-}
-
-/** The comments as free text: one per paragraph, separated by a blank line. */
-export const commentsToText = (texts: string[]): string => texts.join('\n\n')
-
-/** What changed between the open comments and the text the writer left: paragraphs pair up with the comments in order. */
-export function commentChanges(open: { id: string; text: string }[], value: string): CommentChanges {
-  const paragraphs = value.split(/\n[ \t]*\n/).map((t) => t.trim()).filter(Boolean)
-  const edit: CommentChanges['edit'] = []
-  for (let i = 0; i < Math.min(open.length, paragraphs.length); i++) if (open[i].text.trim() !== paragraphs[i]) edit.push({ id: open[i].id, text: paragraphs[i] })
-  return { edit, add: paragraphs.slice(open.length), remove: open.slice(paragraphs.length).map((c) => c.id) }
-}
+export { commentsToText, commentChanges }
+export type { CommentChanges }
 
 export type DockPane = 'comments' | 'sources' | 'issues' | 'links' | 'history'
 

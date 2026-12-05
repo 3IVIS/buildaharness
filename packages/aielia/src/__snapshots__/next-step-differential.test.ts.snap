@@ -1,0 +1,1271 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`next steps differential: context > summaries 1`] = `
+{
+  "built": {
+    "conversation": [
+      {
+        "content": "Please fix the login page",
+        "role": "user",
+      },
+      {
+        "content": "Done, the form works.",
+        "role": "assistant",
+      },
+    ],
+    "goals": [
+      {
+        "focus": true,
+        "goal": "Active goal",
+        "status": "ACTIVE",
+        "tasks": [
+          {
+            "description": "implement login form",
+            "status": "COMPLETE",
+          },
+        ],
+      },
+      {
+        "focus": false,
+        "goal": "Paused",
+        "status": "PAUSED",
+        "tasks": [
+          {
+            "description": "live",
+            "status": "READY",
+          },
+        ],
+      },
+      {
+        "focus": false,
+        "goal": "Done goal",
+        "openSuggestions": [
+          "follow up one",
+          "two",
+          "three",
+        ],
+        "status": "DONE",
+        "tasks": [
+          {
+            "description": "implement login form",
+            "status": "COMPLETE",
+          },
+        ],
+      },
+    ],
+    "stepsThisTurn": [
+      "read_file f0.ts",
+      "read_file f1.ts",
+      "read_file f2.ts",
+      "read_file f3.ts",
+      "read_file f4.ts",
+      "read_file f5.ts",
+      "read_file f6.ts",
+      "read_file f7.ts",
+      "read_file f8.ts",
+      "read_file f9.ts",
+      "read_file f10.ts",
+      "read_file f11.ts",
+    ],
+  },
+  "builtEmpty": {},
+  "conv": [
+    {
+      "content": "Please fix the login page",
+      "role": "user",
+    },
+    {
+      "content": "Done, the form works.",
+      "role": "assistant",
+    },
+    {
+      "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+      "role": "user",
+    },
+    {
+      "content": "ok",
+      "role": "assistant",
+    },
+  ],
+  "convDropsCurrent": [
+    {
+      "content": "Please fix the login page",
+      "role": "user",
+    },
+    {
+      "content": "Done, the form works.",
+      "role": "assistant",
+    },
+    {
+      "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+      "role": "user",
+    },
+    {
+      "content": "ok",
+      "role": "assistant",
+    },
+  ],
+  "convKeepsWhenNoMatch": [
+    {
+      "content": "a",
+      "role": "user",
+    },
+    {
+      "content": "b",
+      "role": "assistant",
+    },
+  ],
+  "goals": [
+    {
+      "focus": true,
+      "goal": "Done goal",
+      "status": "DONE",
+      "tasks": [
+        {
+          "description": "implement login form",
+          "status": "COMPLETE",
+        },
+      ],
+    },
+    {
+      "focus": false,
+      "goal": "Active goal",
+      "status": "ACTIVE",
+      "tasks": [
+        {
+          "description": "implement login form",
+          "status": "COMPLETE",
+        },
+      ],
+    },
+    {
+      "focus": false,
+      "goal": "Paused",
+      "status": "PAUSED",
+      "tasks": [
+        {
+          "description": "live",
+          "status": "READY",
+        },
+      ],
+    },
+  ],
+  "goalsNoFocus": [
+    {
+      "focus": false,
+      "goal": "Active goal",
+      "status": "ACTIVE",
+      "tasks": [
+        {
+          "description": "implement login form",
+          "status": "COMPLETE",
+        },
+      ],
+    },
+    {
+      "focus": false,
+      "goal": "Paused",
+      "status": "PAUSED",
+      "tasks": [
+        {
+          "description": "live",
+          "status": "READY",
+        },
+      ],
+    },
+    {
+      "focus": false,
+      "goal": "Done goal",
+      "openSuggestions": [
+        "follow up one",
+        "two",
+        "three",
+      ],
+      "status": "DONE",
+      "tasks": [
+        {
+          "description": "implement login form",
+          "status": "COMPLETE",
+        },
+      ],
+    },
+  ],
+  "goalsNone": [],
+  "steps": [
+    "read_file f0.ts",
+    "read_file f1.ts",
+    "read_file f2.ts",
+    "read_file f3.ts",
+    "read_file f4.ts",
+    "read_file f5.ts",
+    "read_file f6.ts",
+    "read_file f7.ts",
+    "read_file f8.ts",
+    "read_file f9.ts",
+    "read_file f10.ts",
+    "read_file f11.ts",
+  ],
+  "stepsNone": [],
+}
+`;
+
+exports[`next steps differential: thread suggestions > garbage 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A goal the user was working on with a personal assistant has just completed. Given the goal's stated success criteria, rationale, and its finished tasks, propose 0-3 concrete, actionable next steps a reasonable person would plausibly want to do next as a direct continuation of this specific completed work — not generic advice applicable to any project. Return an empty list if nothing concrete and specific follows from this particular goal. The input may also carry the bigger picture: \`earlierConversation\` (what was discussed before), \`stepsTaken\` (files read or searches made) and \`goalGraph\` (every goal the session tracks, with task statuses; the entry marked \`focus\` is the one just finished; a goal's \`openSuggestions\` are next steps proposed for it when it finished, which the earlier conversation may or may not show as done). Use it: prefer a next step that follows from something raised earlier or from a goal that is still open, and do not propose work that an earlier turn or a finished goal already covers; when the user has moved on to something unrelated, an earlier goal's still-relevant \`openSuggestions\` are a good thing to offer going back to. For each suggestion, judge \`confidence\` against an observable criterion, not a vague guess: \`high\` if the next step was explicitly mentioned or clearly implied as follow-up work by the user or the goal's own success criteria/rationale (e.g. tests were named as pending, a stated multi-part request's remaining part); \`medium\` if it is a reasonable, common-practice extension of the completed work but was never stated or implied by the user (e.g. suggesting tests when none were mentioned at all); \`low\` if it is speculative or only loosely tied to the specific completed work (e.g. generic "consider refactoring" advice). \`rationale\` states in one sentence why this step follows from the completed goal. Write \`description\` and \`rationale\` in the language named in \`writeIn\`. Respond with JSON only: {"suggestions": [{"description": string, "confidence": "high"|"medium"|"low", "rationale": string}]}",
+          "role": "system",
+        },
+        {
+          "content": "{"writeIn":"English","successCriteria":"The login page works end to end","rationale":"The user asked for a working login flow","tasks":["implement login form"]}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "suggestions": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low",
+                      ],
+                      "type": "string",
+                    },
+                    "description": {
+                      "type": "string",
+                    },
+                    "rationale": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "confidence",
+                    "rationale",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+            },
+            "required": [
+              "suggestions",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": [],
+  "usage": [],
+}
+`;
+
+exports[`next steps differential: thread suggestions > gates: flag off and not DONE make no call 1`] = `
+{
+  "a": [],
+  "b": [],
+  "calls": 0,
+}
+`;
+
+exports[`next steps differential: thread suggestions > invalid dropped 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A goal the user was working on with a personal assistant has just completed. Given the goal's stated success criteria, rationale, and its finished tasks, propose 0-3 concrete, actionable next steps a reasonable person would plausibly want to do next as a direct continuation of this specific completed work — not generic advice applicable to any project. Return an empty list if nothing concrete and specific follows from this particular goal. The input may also carry the bigger picture: \`earlierConversation\` (what was discussed before), \`stepsTaken\` (files read or searches made) and \`goalGraph\` (every goal the session tracks, with task statuses; the entry marked \`focus\` is the one just finished; a goal's \`openSuggestions\` are next steps proposed for it when it finished, which the earlier conversation may or may not show as done). Use it: prefer a next step that follows from something raised earlier or from a goal that is still open, and do not propose work that an earlier turn or a finished goal already covers; when the user has moved on to something unrelated, an earlier goal's still-relevant \`openSuggestions\` are a good thing to offer going back to. For each suggestion, judge \`confidence\` against an observable criterion, not a vague guess: \`high\` if the next step was explicitly mentioned or clearly implied as follow-up work by the user or the goal's own success criteria/rationale (e.g. tests were named as pending, a stated multi-part request's remaining part); \`medium\` if it is a reasonable, common-practice extension of the completed work but was never stated or implied by the user (e.g. suggesting tests when none were mentioned at all); \`low\` if it is speculative or only loosely tied to the specific completed work (e.g. generic "consider refactoring" advice). \`rationale\` states in one sentence why this step follows from the completed goal. Write \`description\` and \`rationale\` in the language named in \`writeIn\`. Respond with JSON only: {"suggestions": [{"description": string, "confidence": "high"|"medium"|"low", "rationale": string}]}",
+          "role": "system",
+        },
+        {
+          "content": "{"writeIn":"English","successCriteria":"The login page works end to end","rationale":"The user asked for a working login flow","tasks":["implement login form"]}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "suggestions": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low",
+                      ],
+                      "type": "string",
+                    },
+                    "description": {
+                      "type": "string",
+                    },
+                    "rationale": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "confidence",
+                    "rationale",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+            },
+            "required": [
+              "suggestions",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": [
+    {
+      "confidence": "high",
+      "createdAt": "2026-04-10T12:00:00.000Z",
+      "description": "add tests",
+      "goalThreadId": "th-1",
+      "id": "id-1",
+      "promotion": "auto",
+      "rationale": "named pending",
+    },
+  ],
+  "usage": [],
+}
+`;
+
+exports[`next steps differential: thread suggestions > not an array 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A goal the user was working on with a personal assistant has just completed. Given the goal's stated success criteria, rationale, and its finished tasks, propose 0-3 concrete, actionable next steps a reasonable person would plausibly want to do next as a direct continuation of this specific completed work — not generic advice applicable to any project. Return an empty list if nothing concrete and specific follows from this particular goal. The input may also carry the bigger picture: \`earlierConversation\` (what was discussed before), \`stepsTaken\` (files read or searches made) and \`goalGraph\` (every goal the session tracks, with task statuses; the entry marked \`focus\` is the one just finished; a goal's \`openSuggestions\` are next steps proposed for it when it finished, which the earlier conversation may or may not show as done). Use it: prefer a next step that follows from something raised earlier or from a goal that is still open, and do not propose work that an earlier turn or a finished goal already covers; when the user has moved on to something unrelated, an earlier goal's still-relevant \`openSuggestions\` are a good thing to offer going back to. For each suggestion, judge \`confidence\` against an observable criterion, not a vague guess: \`high\` if the next step was explicitly mentioned or clearly implied as follow-up work by the user or the goal's own success criteria/rationale (e.g. tests were named as pending, a stated multi-part request's remaining part); \`medium\` if it is a reasonable, common-practice extension of the completed work but was never stated or implied by the user (e.g. suggesting tests when none were mentioned at all); \`low\` if it is speculative or only loosely tied to the specific completed work (e.g. generic "consider refactoring" advice). \`rationale\` states in one sentence why this step follows from the completed goal. Write \`description\` and \`rationale\` in the language named in \`writeIn\`. Respond with JSON only: {"suggestions": [{"description": string, "confidence": "high"|"medium"|"low", "rationale": string}]}",
+          "role": "system",
+        },
+        {
+          "content": "{"writeIn":"English","successCriteria":"The login page works end to end","rationale":"The user asked for a working login flow","tasks":["implement login form"]}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "suggestions": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low",
+                      ],
+                      "type": "string",
+                    },
+                    "description": {
+                      "type": "string",
+                    },
+                    "rationale": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "confidence",
+                    "rationale",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+            },
+            "required": [
+              "suggestions",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": [],
+  "usage": [],
+}
+`;
+
+exports[`next steps differential: thread suggestions > three kept with promotion 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A goal the user was working on with a personal assistant has just completed. Given the goal's stated success criteria, rationale, and its finished tasks, propose 0-3 concrete, actionable next steps a reasonable person would plausibly want to do next as a direct continuation of this specific completed work — not generic advice applicable to any project. Return an empty list if nothing concrete and specific follows from this particular goal. The input may also carry the bigger picture: \`earlierConversation\` (what was discussed before), \`stepsTaken\` (files read or searches made) and \`goalGraph\` (every goal the session tracks, with task statuses; the entry marked \`focus\` is the one just finished; a goal's \`openSuggestions\` are next steps proposed for it when it finished, which the earlier conversation may or may not show as done). Use it: prefer a next step that follows from something raised earlier or from a goal that is still open, and do not propose work that an earlier turn or a finished goal already covers; when the user has moved on to something unrelated, an earlier goal's still-relevant \`openSuggestions\` are a good thing to offer going back to. For each suggestion, judge \`confidence\` against an observable criterion, not a vague guess: \`high\` if the next step was explicitly mentioned or clearly implied as follow-up work by the user or the goal's own success criteria/rationale (e.g. tests were named as pending, a stated multi-part request's remaining part); \`medium\` if it is a reasonable, common-practice extension of the completed work but was never stated or implied by the user (e.g. suggesting tests when none were mentioned at all); \`low\` if it is speculative or only loosely tied to the specific completed work (e.g. generic "consider refactoring" advice). \`rationale\` states in one sentence why this step follows from the completed goal. Write \`description\` and \`rationale\` in the language named in \`writeIn\`. Respond with JSON only: {"suggestions": [{"description": string, "confidence": "high"|"medium"|"low", "rationale": string}]}",
+          "role": "system",
+        },
+        {
+          "content": "{"writeIn":"English","successCriteria":"The login page works end to end","rationale":"The user asked for a working login flow","tasks":["implement login form"]}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "suggestions": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low",
+                      ],
+                      "type": "string",
+                    },
+                    "description": {
+                      "type": "string",
+                    },
+                    "rationale": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "confidence",
+                    "rationale",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+            },
+            "required": [
+              "suggestions",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": [
+    {
+      "confidence": "high",
+      "createdAt": "2026-04-10T12:00:00.000Z",
+      "description": "add tests",
+      "goalThreadId": "th-1",
+      "id": "id-1",
+      "promotion": "auto",
+      "rationale": "named pending",
+    },
+    {
+      "confidence": "medium",
+      "createdAt": "2026-04-10T12:00:00.000Z",
+      "description": "m",
+      "goalThreadId": "th-1",
+      "id": "id-2",
+      "promotion": "pending_confirm",
+      "rationale": "named pending",
+    },
+    {
+      "confidence": "low",
+      "createdAt": "2026-04-10T12:00:00.000Z",
+      "description": "l",
+      "goalThreadId": "th-1",
+      "id": "id-3",
+      "promotion": "session_only",
+      "rationale": "named pending",
+    },
+  ],
+  "usage": [],
+}
+`;
+
+exports[`next steps differential: thread suggestions > throws 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A goal the user was working on with a personal assistant has just completed. Given the goal's stated success criteria, rationale, and its finished tasks, propose 0-3 concrete, actionable next steps a reasonable person would plausibly want to do next as a direct continuation of this specific completed work — not generic advice applicable to any project. Return an empty list if nothing concrete and specific follows from this particular goal. The input may also carry the bigger picture: \`earlierConversation\` (what was discussed before), \`stepsTaken\` (files read or searches made) and \`goalGraph\` (every goal the session tracks, with task statuses; the entry marked \`focus\` is the one just finished; a goal's \`openSuggestions\` are next steps proposed for it when it finished, which the earlier conversation may or may not show as done). Use it: prefer a next step that follows from something raised earlier or from a goal that is still open, and do not propose work that an earlier turn or a finished goal already covers; when the user has moved on to something unrelated, an earlier goal's still-relevant \`openSuggestions\` are a good thing to offer going back to. For each suggestion, judge \`confidence\` against an observable criterion, not a vague guess: \`high\` if the next step was explicitly mentioned or clearly implied as follow-up work by the user or the goal's own success criteria/rationale (e.g. tests were named as pending, a stated multi-part request's remaining part); \`medium\` if it is a reasonable, common-practice extension of the completed work but was never stated or implied by the user (e.g. suggesting tests when none were mentioned at all); \`low\` if it is speculative or only loosely tied to the specific completed work (e.g. generic "consider refactoring" advice). \`rationale\` states in one sentence why this step follows from the completed goal. Write \`description\` and \`rationale\` in the language named in \`writeIn\`. Respond with JSON only: {"suggestions": [{"description": string, "confidence": "high"|"medium"|"low", "rationale": string}]}",
+          "role": "system",
+        },
+        {
+          "content": "{"writeIn":"English","successCriteria":"The login page works end to end","rationale":"The user asked for a working login flow","tasks":["implement login form"]}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "suggestions": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low",
+                      ],
+                      "type": "string",
+                    },
+                    "description": {
+                      "type": "string",
+                    },
+                    "rationale": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "confidence",
+                    "rationale",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+            },
+            "required": [
+              "suggestions",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": [],
+  "usage": [],
+}
+`;
+
+exports[`next steps differential: thread suggestions > with big picture 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A goal the user was working on with a personal assistant has just completed. Given the goal's stated success criteria, rationale, and its finished tasks, propose 0-3 concrete, actionable next steps a reasonable person would plausibly want to do next as a direct continuation of this specific completed work — not generic advice applicable to any project. Return an empty list if nothing concrete and specific follows from this particular goal. The input may also carry the bigger picture: \`earlierConversation\` (what was discussed before), \`stepsTaken\` (files read or searches made) and \`goalGraph\` (every goal the session tracks, with task statuses; the entry marked \`focus\` is the one just finished; a goal's \`openSuggestions\` are next steps proposed for it when it finished, which the earlier conversation may or may not show as done). Use it: prefer a next step that follows from something raised earlier or from a goal that is still open, and do not propose work that an earlier turn or a finished goal already covers; when the user has moved on to something unrelated, an earlier goal's still-relevant \`openSuggestions\` are a good thing to offer going back to. For each suggestion, judge \`confidence\` against an observable criterion, not a vague guess: \`high\` if the next step was explicitly mentioned or clearly implied as follow-up work by the user or the goal's own success criteria/rationale (e.g. tests were named as pending, a stated multi-part request's remaining part); \`medium\` if it is a reasonable, common-practice extension of the completed work but was never stated or implied by the user (e.g. suggesting tests when none were mentioned at all); \`low\` if it is speculative or only loosely tied to the specific completed work (e.g. generic "consider refactoring" advice). \`rationale\` states in one sentence why this step follows from the completed goal. Write \`description\` and \`rationale\` in the language named in \`writeIn\`. Respond with JSON only: {"suggestions": [{"description": string, "confidence": "high"|"medium"|"low", "rationale": string}]}",
+          "role": "system",
+        },
+        {
+          "content": "{"writeIn":"English","successCriteria":"The login page works end to end","rationale":"The user asked for a working login flow","tasks":["implement login form"],"earlierConversation":[{"role":"user","content":"Please fix the login page"},{"role":"assistant","content":"Done, the form works."},{"role":"user","content":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"},{"role":"assistant","content":"ok"}],"stepsTaken":["read_file a.ts"],"goalGraph":[{"goal":"Active goal","status":"ACTIVE","focus":true,"tasks":[{"description":"implement login form","status":"COMPLETE"}]},{"goal":"Paused","status":"PAUSED","focus":false,"tasks":[{"description":"live","status":"READY"}]},{"goal":"Done goal","status":"DONE","focus":false,"tasks":[{"description":"implement login form","status":"COMPLETE"}],"openSuggestions":["follow up one","two","three"]}]}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "suggestions": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low",
+                      ],
+                      "type": "string",
+                    },
+                    "description": {
+                      "type": "string",
+                    },
+                    "rationale": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "confidence",
+                    "rationale",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+            },
+            "required": [
+              "suggestions",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": [
+    {
+      "confidence": "high",
+      "createdAt": "2026-04-10T12:00:00.000Z",
+      "description": "add tests",
+      "goalThreadId": "th-1",
+      "id": "id-1",
+      "promotion": "auto",
+      "rationale": "named pending",
+    },
+  ],
+  "usage": [],
+}
+`;
+
+exports[`next steps differential: turn-end options > gates 1`] = `
+{
+  "calls": 0,
+  "out": [
+    [],
+    [],
+    [],
+  ],
+}
+`;
+
+exports[`next steps differential: turn-end options > promotion and language 1`] = `
+{
+  "en": "English",
+  "none": "the language of the user's own messages",
+  "one": "the language of the user's own messages",
+  "other": "the language of the user's own messages",
+  "p": [
+    "auto",
+    "pending_confirm",
+    "session_only",
+  ],
+}
+`;
+
+exports[`next steps differential: turn-end options > sorted, capped, turn-end addendum, reply clipped 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A goal the user was working on with a personal assistant has just completed. Given the goal's stated success criteria, rationale, and its finished tasks, propose 0-3 concrete, actionable next steps a reasonable person would plausibly want to do next as a direct continuation of this specific completed work — not generic advice applicable to any project. Return an empty list if nothing concrete and specific follows from this particular goal. The input may also carry the bigger picture: \`earlierConversation\` (what was discussed before), \`stepsTaken\` (files read or searches made) and \`goalGraph\` (every goal the session tracks, with task statuses; the entry marked \`focus\` is the one just finished; a goal's \`openSuggestions\` are next steps proposed for it when it finished, which the earlier conversation may or may not show as done). Use it: prefer a next step that follows from something raised earlier or from a goal that is still open, and do not propose work that an earlier turn or a finished goal already covers; when the user has moved on to something unrelated, an earlier goal's still-relevant \`openSuggestions\` are a good thing to offer going back to. For each suggestion, judge \`confidence\` against an observable criterion, not a vague guess: \`high\` if the next step was explicitly mentioned or clearly implied as follow-up work by the user or the goal's own success criteria/rationale (e.g. tests were named as pending, a stated multi-part request's remaining part); \`medium\` if it is a reasonable, common-practice extension of the completed work but was never stated or implied by the user (e.g. suggesting tests when none were mentioned at all); \`low\` if it is speculative or only loosely tied to the specific completed work (e.g. generic "consider refactoring" advice). \`rationale\` states in one sentence why this step follows from the completed goal. Write \`description\` and \`rationale\` in the language named in \`writeIn\`. Respond with JSON only: {"suggestions": [{"description": string, "confidence": "high"|"medium"|"low", "rationale": string}]} These are shown as clickable options under the assistant's latest reply, and picking one puts its \`description\` in the user's message box. So write each \`description\` as the message the user would send, in first person or as a direct request (e.g. "Compare the second and third options"), never an instruction about what to say ("Reply to the assistant with...") and never advice for the user. If the latest reply ends by asking the user to choose among enumerated options or angles, return those options (one per suggestion, \`high\` confidence) instead of anything else. Base the options on the latest reply: do not repeat a goal's earlier \`openSuggestions\` unless this reply makes them relevant again.",
+          "role": "system",
+        },
+        {
+          "content": "{"writeIn":"English","successCriteria":"Please compare the options","rationale":"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr","tasks":[],"earlierConversation":[{"role":"user","content":"Please fix the login page"},{"role":"assistant","content":"Done, the form works."},{"role":"user","content":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"},{"role":"assistant","content":"ok"}]}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "onUsage": "undefined",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "suggestions": {
+                "items": {
+                  "properties": {
+                    "confidence": {
+                      "enum": [
+                        "high",
+                        "medium",
+                        "low",
+                      ],
+                      "type": "string",
+                    },
+                    "description": {
+                      "type": "string",
+                    },
+                    "rationale": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "description",
+                    "confidence",
+                    "rationale",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
+              },
+            },
+            "required": [
+              "suggestions",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": [
+    {
+      "confidence": "high",
+      "description": "h1",
+      "rationale": "named pending",
+    },
+    {
+      "confidence": "high",
+      "description": "h2",
+      "rationale": "named pending",
+    },
+    {
+      "confidence": "high",
+      "description": "h3",
+      "rationale": "named pending",
+    },
+  ],
+}
+`;
+
+exports[`scope and urgency differential > cancel immediate 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "CANCEL_CURRENT",
+    "urgency": "IMMEDIATE",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > fenced 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "NEW_GOAL",
+    "urgency": "IMMEDIATE",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > garbage 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "SAME_GOAL_NEW_TASK",
+    "urgency": "DEFERRED",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > missing urgency 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "SAME_GOAL_NEW_TASK",
+    "urgency": "DEFERRED",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > new goal deferred 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "NEW_GOAL",
+    "urgency": "DEFERRED",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > new task immediate 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "SAME_GOAL_NEW_TASK",
+    "urgency": "IMMEDIATE",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > null goal and the fail-safe constant 1`] = `
+{
+  "failSafe": {
+    "scopeRelation": "SAME_GOAL_NEW_TASK",
+    "urgency": "DEFERRED",
+  },
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"hi","currentGoal":null}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "onUsage": "undefined",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "NEW_GOAL",
+    "urgency": "DEFERRED",
+  },
+}
+`;
+
+exports[`scope and urgency differential > same task collapses to immediate 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "SAME_TASK",
+    "urgency": "IMMEDIATE",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > throws 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "SAME_GOAL_NEW_TASK",
+    "urgency": "DEFERRED",
+  },
+  "usage": [],
+}
+`;
+
+exports[`scope and urgency differential > unknown enum 1`] = `
+{
+  "requests": [
+    {
+      "messages": [
+        {
+          "content": "A task is currently executing for a user and a new message just arrived mid-task. Classify the new message along two independent axes. You are given "message" (the new text) and "currentGoal" (a short description of the goal currently being worked on, or null if none is known). scopeRelation — one of: "SAME_TASK" (corrects or refines the task currently in flight — e.g. adds a constraint to what's already being done), "SAME_GOAL_NEW_TASK" (a new step under the same overall goal that does not touch the task currently in flight), "NEW_GOAL" (unrelated to the current goal entirely — a different objective), "CANCEL_CURRENT" (an explicit signal to abandon/stop the current task or goal, e.g. "never mind", "stop", "forget that"). urgency — one of: "IMMEDIATE" (should be acted on right away) or "DEFERRED" (can wait until the current task finishes). On genuine uncertainty, prefer "SAME_GOAL_NEW_TASK" and "DEFERRED" — do not guess a more disruptive classification without clear evidence in the message. Respond with JSON only: {"scopeRelation": one of the four values above, "urgency": one of the two values above}.",
+          "role": "system",
+        },
+        {
+          "content": "{"message":"also add a footer","currentGoal":"Build the page"}",
+          "role": "user",
+        },
+      ],
+      "options": {
+        "model": "m-1",
+        "onUsage": "function",
+        "structuredOutput": {
+          "schema": {
+            "properties": {
+              "scopeRelation": {
+                "enum": [
+                  "SAME_TASK",
+                  "SAME_GOAL_NEW_TASK",
+                  "NEW_GOAL",
+                  "CANCEL_CURRENT",
+                ],
+              },
+              "urgency": {
+                "enum": [
+                  "IMMEDIATE",
+                  "DEFERRED",
+                ],
+              },
+            },
+            "required": [
+              "scopeRelation",
+              "urgency",
+            ],
+            "type": "object",
+          },
+        },
+      },
+    },
+  ],
+  "result": {
+    "scopeRelation": "SAME_GOAL_NEW_TASK",
+    "urgency": "DEFERRED",
+  },
+  "usage": [],
+}
+`;

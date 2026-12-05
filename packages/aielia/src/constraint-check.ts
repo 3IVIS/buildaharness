@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from './model-json.js'
+import { defineJudge } from '@buildaharness/runtime'
 import { shortenForCheck } from './task-completion-check.js'
 
 export interface ConstraintViolation {
@@ -75,6 +75,25 @@ export function mergeStandingConstraints(existing: readonly string[], incoming: 
   return merged.slice(-MAX_STANDING_CONSTRAINTS)
 }
 
+const constraintJudge = defineJudge<{ constraints: string[]; reply: string }, { violated: ConstraintViolation[] }>({
+  marker: "You judge whether an assistant's reply violates constraints",
+  system: SYSTEM_PROMPT,
+  schema: CONSTRAINT_SCHEMA,
+  input: (input) => ({ constraints: input.constraints, reply: shortenForCheck(input.reply) }),
+  read: (parsed, input) => {
+    const { violations } = parsed as { violations?: unknown }
+    if (!Array.isArray(violations)) return undefined
+    const known = new Set(input.constraints)
+    const violated: ConstraintViolation[] = []
+    for (const v of violations as Array<{ constraint?: unknown; reason?: unknown }>) {
+      if (typeof v?.constraint !== 'string' || !known.has(v.constraint)) continue
+      violated.push({ constraint: v.constraint, reason: typeof v.reason === 'string' ? v.reason : undefined })
+    }
+    return { violated }
+  },
+  unusable: { failOpen: () => ({ violated: [] }) },
+})
+
 /**
  * One bounded LLM call: does this reply break any of these constraints? Fails open — an error, an empty reply or an
  * unparseable answer is "no violations", so a broken check can never fail a turn that would have passed. Only
@@ -87,25 +106,5 @@ export async function checkConstraints(
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<{ violated: ConstraintViolation[] }> {
   if (input.constraints.length === 0 || !input.reply.trim()) return { violated: [] }
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ constraints: input.constraints, reply: shortenForCheck(input.reply) }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: CONSTRAINT_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { violations?: unknown }
-    if (!Array.isArray(parsed.violations)) return { violated: [] }
-    const known = new Set(input.constraints)
-    const violated: ConstraintViolation[] = []
-    for (const v of parsed.violations as Array<{ constraint?: unknown; reason?: unknown }>) {
-      if (typeof v?.constraint !== 'string' || !known.has(v.constraint)) continue
-      violated.push({ constraint: v.constraint, reason: typeof v.reason === 'string' ? v.reason : undefined })
-    }
-    return { violated }
-  } catch {
-    return { violated: [] }
-  }
+  return constraintJudge(input, { client: llmClient, model, onUsage })
 }

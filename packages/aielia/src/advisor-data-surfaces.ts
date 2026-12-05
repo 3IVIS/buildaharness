@@ -5,13 +5,14 @@
  * pass on a real model (decision D17); the permission logic of tools, the memory write gate and the floor layers stay
  * kernel and have no entry.
  */
+import { checkCapabilityGrant as sharedCheckCapabilityGrant, checkSurfaceValue as sharedCheckSurfaceValue, isCoreKeyAllowed, type GrantCheck } from '@buildaharness/runtime'
 import { SURFACE_REGISTRY, isKernelPath, type SurfaceSpec } from './harness-surfaces.js'
 
 /** Keys of `spec/harness-core.json` surface A may touch. Every other key is frozen. */
 export const HARNESS_CORE_ALLOWLIST: readonly string[] = ['execution_ratio_min_attempts']
 
 export function isHarnessCoreKeyAllowed(key: string): boolean {
-  return HARNESS_CORE_ALLOWLIST.includes(key)
+  return isCoreKeyAllowed(HARNESS_CORE_ALLOWLIST, key)
 }
 
 /** Preset names among which surface G may choose; no runtime mounting of unknown code. */
@@ -48,26 +49,16 @@ export const ADVISOR_SURFACE_REGISTRY: readonly SurfaceSpec[] = [...SURFACE_REGI
 /** Surface ids that must never be registered (E1 until D17, and kernel-owned logic). */
 export const UNREGISTERED_SURFACE_IDS: readonly string[] = ['reviewer_lens_prompt', 'semantic_hypothesis_prompt', 'tool_permission', 'memory_write_gate']
 
-export type GrantCheck = { ok: true } | { ok: false; reason: string }
+export type { GrantCheck }
 
-/** A change may only use the scopes its surface declares; a need beyond that is rejected. */
+/** A change may only use the scopes its surface declares; a need beyond that is rejected (shared check). */
 export function checkCapabilityGrant(surface: SurfaceSpec, needed: readonly string[]): GrantCheck {
-  const extra = needed.filter((n) => !surface.scope.includes(n))
-  return extra.length === 0 ? { ok: true } : { ok: false, reason: `capability beyond grant for ${surface.id}: ${extra.join(', ')}` }
+  return sharedCheckCapabilityGrant(surface, needed)
 }
 
-/** Validate a value against a surface's value schema. */
+/** Validate a value against a surface's value schema (shared check). */
 export function checkSurfaceValue(surface: SurfaceSpec, value: unknown): GrantCheck {
-  const s = surface.valueSchema
-  if (s.kind === 'boolean') return typeof value === 'boolean' ? { ok: true } : { ok: false, reason: 'expected boolean' }
-  if (s.kind === 'number') {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return { ok: false, reason: 'expected finite number' }
-    if (s.min !== undefined && value < s.min) return { ok: false, reason: `below minimum ${s.min}` }
-    if (s.max !== undefined && value > s.max) return { ok: false, reason: `above maximum ${s.max}` }
-    return { ok: true }
-  }
-  if (s.kind === 'enum') return typeof value === 'string' && (s.values ?? []).includes(value) ? { ok: true } : { ok: false, reason: 'not an allowed value' }
-  return typeof value === 'string' ? { ok: true } : { ok: false, reason: 'expected string' }
+  return sharedCheckSurfaceValue(surface, value)
 }
 
 /** Registered data surfaces whose path is a kernel path (the test expects none). */

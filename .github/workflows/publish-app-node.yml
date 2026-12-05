@@ -1,0 +1,80 @@
+name: Publish @buildaharness/app-node
+
+# Triggers on tags matching app-node-v* pushed to the repo.
+#
+#   git tag app-node-v0.1.0 && git push origin app-node-v0.1.0
+#
+# Depends on @buildaharness/runtime (and, through it, flow-spec and harness): those must already be on the registry at
+# the range named in packages/app-node/package.json. The runtime build is re-run here so CI is self-contained.
+
+on:
+  push:
+    tags:
+      - 'app-node-v*'
+
+jobs:
+  publish:
+    name: Build, test, and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # required for npm provenance attestation
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          scope: '@buildaharness'
+
+      - name: Install root deps
+        run: npm ci
+
+      # Workspace dependencies must be built before app-node's own typecheck/build.
+      - name: Build workspace dependencies
+        run: |
+          npm run build --workspace=spec
+          npm run build --workspace=packages/harness
+          npm run build --workspace=packages/runtime
+
+      - name: Type-check
+        run: npm run typecheck --workspace=packages/app-node
+
+      - name: Unit tests
+        run: npm run test --workspace=packages/app-node
+
+      - name: Build lib
+        run: npm run build --workspace=packages/app-node
+
+      - name: Check dist artefacts
+        working-directory: packages/app-node
+        run: |
+          for f in dist/index.js dist/index.d.ts; do
+            if [ ! -f "$f" ]; then
+              echo "❌  Missing expected dist file: $f"
+              exit 1
+            fi
+          done
+          echo "✅  All dist artefacts present"
+
+      - name: Check version matches tag
+        working-directory: packages/app-node
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#app-node-v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "❌  packages/app-node/package.json version ($PKG_VERSION) does not match tag ($TAG_VERSION)"
+            exit 1
+          fi
+          echo "✅  Version $PKG_VERSION matches tag"
+
+      # Publishing before the runtime is on npm would ship a package nobody can install.
+      - name: Check the runtime package is published
+        run: npm view "@buildaharness/runtime@$(node -p "require('./packages/app-node/package.json').dependencies['@buildaharness/runtime']")" version | grep .
+
+      - name: Publish to npm
+        run: npm publish --workspace=packages/app-node --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

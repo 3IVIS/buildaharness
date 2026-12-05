@@ -1,0 +1,37 @@
+{
+ "case_version": "0.1",
+ "name": "classifier failure gives UNKNOWN risk and holds the turn",
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "fail": "classifier down"
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor"
+   },
+   "reply": "Hello."
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "hi"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "needs_approval",
+    "risk": "UNKNOWN",
+    "approvalRequired": "true"
+   }
+  ]
+ }
+}

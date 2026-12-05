@@ -1,0 +1,61 @@
+{
+  "case_version": "0.1",
+  "name": "the report file is not listed as a note, so a model never reads it",
+  "files": {
+    "mon.md": "Standup."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You list the action items"
+      },
+      "reply": {
+        "json": {
+          "notes": [
+            {
+              "noteId": "mon.md",
+              "summary": "Standup",
+              "items": [
+                {
+                  "what": "fix the login bug",
+                  "owner": "Ann",
+                  "due": "Friday"
+                },
+                {
+                  "what": "order the cables",
+                  "owner": "Bob"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "extract"
+    },
+    {
+      "run": "digest"
+    },
+    {
+      "run": "extract"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "mon.md": "written"
+      },
+      {},
+      {
+        "mon.md": "alreadyDone",
+        "digest.md": "skipped:excluded"
+      }
+    ],
+    "calls": [
+      {}
+    ]
+  }
+}

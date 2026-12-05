@@ -1,7 +1,8 @@
-import type { FsBackend, MemoryAdapter } from '@buildaharness/runtime'
-import { containsCJK, tokenize, type TaskStatus } from '@buildaharness/harness'
+import { createPlanStore, matchTaskCancel, newActivePlanRecord, migrateLegacyPlanRecord, newDraftPlanRecord, renderPlanFileMarkdown, formatPlanProgress as formatPlanProgressPart, hasPlanTasks, nextPendingTask as nextPendingTaskPart, planCompletionPct as planCompletionPctPart, computePlanPosition as computePlanPositionPart, updatePlanFromRun as updatePlanFromRunPart, type FsBackend, type MemoryAdapter, type PlanStore } from '@buildaharness/runtime'
+import type { TaskStatus } from '@buildaharness/harness'
+import type { LegacyPlanRecordShape as LegacyPlanRecordShapeOf } from '@buildaharness/runtime'
 import type { Plan } from './plan-builder.js'
-import { getTaskCancelPatterns, testAny } from './lexical/patterns.js'
+import { getTaskCancelPatterns } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
 
 // Storage-taxonomy note (Phase 5b): this is the personal-assistant's State tier ("what's true
@@ -85,42 +86,14 @@ export interface PlanRecord {
 }
 
 /** Pre-P0 persisted shape: `status` instead of `mode`, no `rationale`/`executingOnPlan`. */
-interface LegacyPlanRecordShape {
-  templateName: string
-  successCriteria: string
-  tasks: PlanTaskRecord[]
-  status: 'active' | 'done' | 'abandoned'
-  createdAt: string
-  updatedAt: string
-}
-
-function isLegacyShape(record: PlanRecord | LegacyPlanRecordShape): record is LegacyPlanRecordShape {
-  return !('mode' in record) && 'status' in record
-}
+type LegacyPlanRecordShape = LegacyPlanRecordShapeOf<PlanTaskRecord>
 
 /**
- * Maps a persisted record — old 3-value `status` shape or the current 5-value `mode` shape — to
- * the current PlanRecord shape, same "default pre-existing records without demoting a real value"
- * convention fact-extraction.ts's migrateFact already uses elsewhere in this package. A migrated
- * `active` plan gets `executingOnPlan: true` so an in-flight plan from before this change keeps
- * progressing rather than silently stalling.
+ * Maps a persisted record — old 3-value `status` shape or the current 5-value `mode` shape — to the current PlanRecord shape
+ * (shared `plans` part). A migrated `active` plan gets `executingOnPlan: true` so an in-flight plan keeps progressing.
  */
 export function migratePlanRecord(record: PlanRecord | LegacyPlanRecordShape): PlanRecord {
-  if (!isLegacyShape(record)) return record
-  return {
-    templateName: record.templateName,
-    successCriteria: record.successCriteria,
-    rationale: '',
-    tasks: record.tasks,
-    mode: record.status,
-    executingOnPlan: record.status === 'active',
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-  }
-}
-
-function planKey(sessionId: string): string {
-  return `plan:${sessionId}`
+  return migrateLegacyPlanRecord<PlanTaskRecord, PlanRecord>(record)
 }
 
 /**
@@ -138,77 +111,33 @@ export interface PlanFsPersistence {
   workspaceRoot: string
 }
 
-function planFilePaths(workspaceRoot: string, sessionId: string): { dir: string; json: string; md: string } {
-  // sessionId is an API-level identifier, not sandboxed user input the way write_file's `path`
-  // arg is — but it still flows into a filesystem path, so strip anything that could traverse
-  // out of the plans directory rather than trusting it's always a plain slug.
-  let safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  // Sanitising is lossy ("a/b" and "a_b" both give "a_b"), which made two sessions share one plan file,
-  // and the file wins over the per-session record on load. An id that needed rewriting gets a hash of
-  // the original appended (same scheme as goal-graph-store.ts); already-safe ids keep their file name.
-  if (safeId !== sessionId) {
-    let h = 0x811c9dc5
-    for (let i = 0; i < sessionId.length; i++) h = Math.imul(h ^ sessionId.charCodeAt(i), 0x01000193) >>> 0
-    safeId = `${safeId}-${h.toString(16)}`
-  }
-  const dir = `${workspaceRoot}/.buildaharness/plans`
-  return { dir, json: `${dir}/${safeId}.plan.json`, md: `${dir}/${safeId}.plan.md` }
+/** The shared plans part over `memory`, with the file mirror when a filesystem is available. The record type is this app's own PlanRecord. */
+export function planStore(memory: MemoryAdapter, fsPersistence?: PlanFsPersistence): PlanStore<PlanRecord> {
+  return createPlanStore<PlanRecord>({
+    memory,
+    keyPrefix: 'plan:',
+    mirror: fsPersistence
+      ? {
+          backend: fsPersistence.backend,
+          // sessionId is an API-level identifier, but it still flows into a filesystem path: the part's file names go through
+          // safeFileStem (strips anything that could traverse out of the plans directory, hash appended when it had to rewrite).
+          dir: `${fsPersistence.workspaceRoot}/.buildaharness/plans`,
+          jsonSuffix: '.plan.json',
+          view: { suffix: '.plan.md', render: renderPlanFileMarkdown },
+        }
+      : undefined,
+    validate: hasPlanShape,
+    upgrade: (value) => migratePlanRecord(value as PlanRecord | LegacyPlanRecordShape),
+    label: 'plan-store',
+  })
 }
 
-/**
- * Writes `contents` to `path` via write-tmp-then-rename when the backend supports `rename`
- * (real disk backends — see FsBackend.rename's doc comment), mirroring
- * adapter/harness/plan_store.py's `tmp.write_text(...); os.replace(tmp, final)` reference
- * design. Falls back to a plain (non-atomic) write when the backend can't rename.
- */
-async function atomicWriteFile(backend: FsBackend, path: string, contents: string): Promise<void> {
-  if (!backend.rename) {
-    await backend.writeTextFile(path, contents)
-    return
-  }
-  const tmp = `${path}.tmp-${crypto.randomUUID()}`
-  await backend.writeTextFile(tmp, contents)
-  await backend.rename(tmp, path)
-}
-
-/**
- * Human-readable file view alongside the JSON — reuses formatPlanProgress's exact task-status
- * rendering rather than re-deriving it, and appends the fields formatPlanProgress doesn't cover
- * (rationale, review notes, verification timestamp). Purely generated: explicitly not parsed
- * back in if hand-edited (the plan document's own non-goal) — the JSON file next to it is the
- * one editable-and-reloadable artifact.
- */
-function formatPlanFileMarkdown(plan: PlanRecord): string {
-  const lines = [
-    `# Plan: ${plan.templateName ?? '(custom)'}`,
-    '',
-    `_Mode: ${plan.mode} — generated ${plan.updatedAt}. This file is a generated view, not re-parsed if hand-edited; edit the sibling .plan.json instead._`,
-    '',
-    '```',
-    formatPlanProgress(plan),
-    '```',
-  ]
-  if (plan.rationale) lines.push('', '## Rationale', plan.rationale)
-  if (plan.reviewNotes && plan.reviewNotes.length > 0) lines.push('', '## Review notes', ...plan.reviewNotes.map((n) => `- ${n}`))
-  if (plan.verifiedAt) lines.push('', `_Verified at: ${plan.verifiedAt}_`)
-  return `${lines.join('\n')}\n`
-}
-
-/**
- * Best-effort dual-write side channel — never throws (matches plan_store.py's "save errors are
- * swallowed and logged" convention) since a filesystem hiccup here must never lose the plan,
- * which the Dexie/State-tier write (the caller's other half of the dual write) still holds.
- */
-async function writePlanFiles(fsPersistence: PlanFsPersistence, sessionId: string, plan: PlanRecord): Promise<void> {
-  try {
-    const { backend, workspaceRoot } = fsPersistence
-    const { dir, json, md } = planFilePaths(workspaceRoot, sessionId)
-    await backend.mkdir(dir)
-    await atomicWriteFile(backend, json, JSON.stringify(plan, null, 2))
-    await atomicWriteFile(backend, md, formatPlanFileMarkdown(plan))
-  } catch (err) {
-    console.error(`plan-store: writing plan files for session ${sessionId} failed:`, err)
-  }
+/** A memory that holds nothing: the file operations of the store never touch it. */
+const NO_MEMORY: MemoryAdapter = {
+  async get() { return undefined },
+  async set() {},
+  async search() { return [] },
+  async delete() {},
 }
 
 /**
@@ -216,51 +145,11 @@ async function writePlanFiles(fsPersistence: PlanFsPersistence, sessionId: strin
  * so deleting only the memory record (`/new`) let the old plan come straight back. Never throws.
  */
 export async function deletePlanFiles(fsPersistence: PlanFsPersistence, sessionId: string): Promise<void> {
-  try {
-    const { json, md } = planFilePaths(fsPersistence.workspaceRoot, sessionId)
-    await fsPersistence.backend.removeFile(json)
-    await fsPersistence.backend.removeFile(md)
-  } catch (err) {
-    console.error(`plan-store: removing plan files for session ${sessionId} failed:`, err)
-  }
+  await planStore(NO_MEMORY, fsPersistence).deleteFiles(sessionId)
 }
 
 function hasPlanShape(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false
-  const v = value as Record<string, unknown>
-  if (!Array.isArray(v.tasks)) return false
-  return v.tasks.every((t) => {
-    if (typeof t !== 'object' || t === null) return false
-    const task = t as Record<string, unknown>
-    return typeof task.id === 'string' && typeof task.description === 'string' && Array.isArray(task.depends_on) && typeof task.status === 'string'
-  })
-}
-
-/**
- * Reads back the fs-persisted plan JSON, if any. Returns `undefined` (not `null`) when there's
- * nothing to prefer over Dexie — no fs configured, no file yet (a session that predates P5 or
- * has never run on a filesystem surface), or a read/parse error — so callers can tell "fall back
- * to Dexie" apart from "the fs file legitimately holds no active plan".
- */
-async function readPlanFile(fsPersistence: PlanFsPersistence | undefined, sessionId: string): Promise<PlanRecord | undefined> {
-  if (!fsPersistence) return undefined
-  try {
-    const { json } = planFilePaths(fsPersistence.workspaceRoot, sessionId)
-    const raw = await fsPersistence.backend.readTextFile(json)
-    if (raw === undefined) return undefined
-    const parsed: unknown = JSON.parse(raw)
-    // The file is hand-editable, so a syntactically valid but wrong-shaped document ({}, a list of
-    // strings, tasks without ids) must fall back to the Dexie record rather than crash every later
-    // `plan.tasks.map(...)`.
-    if (!hasPlanShape(parsed)) {
-      console.error(`plan-store: plan file for session ${sessionId} has an invalid shape; ignoring it`)
-      return undefined
-    }
-    return migratePlanRecord(parsed as PlanRecord | LegacyPlanRecordShape)
-  } catch (err) {
-    console.error(`plan-store: reading plan file for session ${sessionId} failed:`, err)
-    return undefined
-  }
+  return hasPlanTasks(value)
 }
 
 /**
@@ -276,21 +165,12 @@ async function readPlanFile(fsPersistence: PlanFsPersistence | undefined, sessio
  * self-consistent and Dexie catches back up to it, rather than the two staying silently split).
  */
 export async function loadPlanRecord(memory: MemoryAdapter, sessionId: string, fsPersistence?: PlanFsPersistence): Promise<PlanRecord | null> {
-  const fromFile = await readPlanFile(fsPersistence, sessionId)
-  if (fromFile !== undefined) {
-    await memory.set(planKey(sessionId), fromFile)
-    return fromFile
-  }
-  const stored = (await memory.get(planKey(sessionId))) as PlanRecord | LegacyPlanRecordShape | undefined
-  if (!stored) return null
-  return migratePlanRecord(stored)
+  return planStore(memory, fsPersistence).load(sessionId)
 }
 
 /** Returns null when no plan exists for this session, or the stored plan is already done/abandoned — a finished plan never auto-resumes. */
 export async function loadActivePlan(memory: MemoryAdapter, sessionId: string, fsPersistence?: PlanFsPersistence): Promise<PlanRecord | null> {
-  const record = await loadPlanRecord(memory, sessionId, fsPersistence)
-  if (!record || record.mode !== 'active') return null
-  return record
+  return planStore(memory, fsPersistence).loadActive(sessionId)
 }
 
 /**
@@ -307,17 +187,7 @@ export async function loadActivePlan(memory: MemoryAdapter, sessionId: string, f
  * rather than something classification wires up automatically.
  */
 export function createPlanRecord(plan: Plan): PlanRecord {
-  const now = new Date().toISOString()
-  return {
-    templateName: plan.templateName,
-    successCriteria: plan.successCriteria,
-    rationale: plan.rationale ?? '',
-    tasks: plan.tasks.map((t): PlanTaskRecord => ({ id: t.id, description: t.description, depends_on: t.depends_on, status: 'PENDING', riskLevel: t.riskLevel })),
-    mode: 'active',
-    executingOnPlan: true,
-    createdAt: now,
-    updatedAt: now,
-  }
+  return newActivePlanRecord(plan)
 }
 
 /**
@@ -329,8 +199,7 @@ export function createPlanRecord(plan: Plan): PlanRecord {
  * of a silently split pair.
  */
 export async function savePlan(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, fsPersistence?: PlanFsPersistence): Promise<void> {
-  if (fsPersistence) await writePlanFiles(fsPersistence, sessionId, plan)
-  await memory.set(planKey(sessionId), plan)
+  await planStore(memory, fsPersistence).save(sessionId, plan)
 }
 
 /**
@@ -340,21 +209,11 @@ export async function savePlan(memory: MemoryAdapter, sessionId: string, plan: P
  * once P2 approval flips the record to `active`) and `mode` starts `'drafting'`, not `'active'`.
  */
 export function createDraftPlanRecord(templateName: string | null): PlanRecord {
-  const now = new Date().toISOString()
-  return {
-    templateName,
-    successCriteria: '',
-    rationale: '',
-    tasks: [],
-    mode: 'drafting',
-    executingOnPlan: false,
-    createdAt: now,
-    updatedAt: now,
-  }
+  return newDraftPlanRecord(templateName)
 }
 
 export async function abandonPlan(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, fsPersistence?: PlanFsPersistence): Promise<void> {
-  await savePlan(memory, sessionId, { ...plan, mode: 'abandoned', executingOnPlan: false, updatedAt: new Date().toISOString() }, fsPersistence)
+  await planStore(memory, fsPersistence).abandon(sessionId, plan)
 }
 
 /**
@@ -364,9 +223,7 @@ export async function abandonPlan(memory: MemoryAdapter, sessionId: string, plan
  * second, re-derived one (see PlanRecord.planApprovalId's doc comment).
  */
 export async function stagePlanForApproval(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, fsPersistence?: PlanFsPersistence): Promise<PlanRecord> {
-  const updated: PlanRecord = { ...plan, mode: 'awaiting_approval', planApprovalId: crypto.randomUUID(), updatedAt: new Date().toISOString() }
-  await savePlan(memory, sessionId, updated, fsPersistence)
-  return updated
+  return planStore(memory, fsPersistence).stage(sessionId, plan)
 }
 
 /**
@@ -378,9 +235,7 @@ export async function stagePlanForApproval(memory: MemoryAdapter, sessionId: str
  * activated.
  */
 export async function activatePlanRecord(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, fsPersistence?: PlanFsPersistence): Promise<PlanRecord> {
-  const updated: PlanRecord = { ...plan, mode: 'active', executingOnPlan: true, planApprovalId: undefined, updatedAt: new Date().toISOString() }
-  await savePlan(memory, sessionId, updated, fsPersistence)
-  return updated
+  return planStore(memory, fsPersistence).activate(sessionId, plan)
 }
 
 export interface TaskCancelMatch {
@@ -428,26 +283,7 @@ const { taskCancelVerbs: TASK_CANCEL_VERBS, taskReferenceMarker: TASK_REFERENCE_
  */
 export function matchTaskCancelAttempt(message: string, plan: PlanRecord): TaskCancelMatch | null {
   if (!lexicalActive('task-cancel')) return null // lexicalMode: see lexical/lexical-mode.ts
-  if (!testAny(TASK_CANCEL_VERBS, message)) return null
-  if (!testAny(TASK_REFERENCE_MARKER, message)) return null
-  const lower = message.toLowerCase()
-  for (const task of plan.tasks) {
-    if (task.status === 'COMPLETE' || task.cancelled) continue
-    // tokenize (not a bare `.split(/[^a-z0-9]+/)`) so this works on non-Latin scripts too — that
-    // ASCII-only split produced an empty word list for any CJK task description, silently
-    // disabling this feature entirely rather than just matching less precisely. The "4+ letters"
-    // distinctiveness filter is an English-specific heuristic (a short word is usually a stopword,
-    // a longer one usually isn't) that doesn't transfer to CJK, where tokenize splits per
-    // character and even a single character is often already distinctive — so that length
-    // threshold only applies to non-CJK tokens; a CJK token just needs to not be a stopword.
-    const words = tokenize(`${task.id} ${task.description}`.toLowerCase()).filter(
-      (w) => !CANCEL_MATCH_STOPWORDS.has(w) && (containsCJK(w) || w.length >= 4),
-    )
-    if (words.some((w) => lower.includes(w))) {
-      return { taskId: task.id, taskDescription: task.description }
-    }
-  }
-  return null
+  return matchTaskCancel(message, plan, { verbs: TASK_CANCEL_VERBS, reference: TASK_REFERENCE_MARKER, stopwords: CANCEL_MATCH_STOPWORDS })
 }
 
 /**
@@ -456,10 +292,7 @@ export function matchTaskCancelAttempt(message: string, plan: PlanRecord): TaskC
  * itself stays 'active' so the remaining tasks continue normally.
  */
 export async function cancelPlanTask(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, taskId: string, fsPersistence?: PlanFsPersistence): Promise<PlanRecord> {
-  const tasks = plan.tasks.map((t): PlanTaskRecord => (t.id === taskId ? { ...t, status: 'COMPLETE', cancelled: true } : t))
-  const updated: PlanRecord = { ...plan, tasks, updatedAt: new Date().toISOString() }
-  await savePlan(memory, sessionId, updated, fsPersistence)
-  return updated
+  return planStore(memory, fsPersistence).cancelTask(sessionId, plan, taskId)
 }
 
 /**
@@ -468,10 +301,7 @@ export async function cancelPlanTask(memory: MemoryAdapter, sessionId: string, p
  * without dropping it entirely, which cancelPlanTask's "mark COMPLETE + cancelled" would do).
  */
 export async function editPlanTask(memory: MemoryAdapter, sessionId: string, plan: PlanRecord, taskId: string, newDescription: string, fsPersistence?: PlanFsPersistence): Promise<PlanRecord> {
-  const tasks = plan.tasks.map((t): PlanTaskRecord => (t.id === taskId ? { ...t, description: newDescription } : t))
-  const updated: PlanRecord = { ...plan, tasks, updatedAt: new Date().toISOString() }
-  await savePlan(memory, sessionId, updated, fsPersistence)
-  return updated
+  return planStore(memory, fsPersistence).editTask(sessionId, plan, taskId, newDescription)
 }
 
 /**
@@ -485,34 +315,7 @@ export async function editPlanTask(memory: MemoryAdapter, sessionId: string, pla
  * needs_approval/needs_clarification interrupt, a harness error) leaves it untouched.
  */
 export function updatePlanFromRun(plan: PlanRecord, taskGraphTasks: { id: string; status: TaskStatus }[], taskNotes?: Record<string, string>): PlanRecord {
-  const statusById = new Map(taskGraphTasks.map((t) => [t.id, normalizeRestingStatus(t.status)]))
-  const tasks = plan.tasks.map((t): PlanTaskRecord => {
-    const status = statusById.get(t.id) ?? t.status
-    // A fresh note wins; an old one survives only while the task stays FAILED — completing (or being
-    // retried from scratch) makes it stale.
-    const note = taskNotes?.[t.id] ?? (status === 'FAILED' ? t.statusNote : undefined)
-    const { statusNote: _drop, ...rest } = t
-    return note ? { ...rest, status, statusNote: note } : { ...rest, status }
-  })
-  const allComplete = tasks.length > 0 && tasks.every((t) => t.status === 'COMPLETE')
-  return {
-    ...plan,
-    tasks,
-    mode: allComplete ? 'done' : plan.mode,
-    executingOnPlan: allComplete ? false : plan.executingOnPlan,
-    updatedAt: new Date().toISOString(),
-  }
-}
-
-/**
- * RUNNING is a mid-run status only. A task the harness didn't finish before this
- * turn's run() returned (e.g. the step cap was hit mid-task) is not "in progress"
- * across turns — it just needs a fresh attempt next time. Persisting RUNNING as-is
- * would strand it forever: TaskGraph.selectUnblockedLeaf only reselects PENDING
- * tasks, and a dependent only unblocks once its dependency is COMPLETE.
- */
-function normalizeRestingStatus(status: TaskStatus): TaskStatus {
-  return status === 'RUNNING' ? 'PENDING' : status
+  return updatePlanFromRunPart(plan, taskGraphTasks, taskNotes)
 }
 
 /** Cancelled tasks are excluded from both sides of the ratio — they're neither remaining work nor
@@ -520,10 +323,7 @@ function normalizeRestingStatus(status: TaskStatus): TaskStatus {
  * A plan with no tasks at all is 0% (unchanged); a plan whose remaining tasks were all cancelled
  * is 100% (nothing left to do) — two different situations, not the same "empty" case. */
 export function planCompletionPct(plan: PlanRecord): number {
-  if (plan.tasks.length === 0) return 0
-  const relevant = plan.tasks.filter((t) => !t.cancelled)
-  if (relevant.length === 0) return 100
-  return (relevant.filter((t) => t.status === 'COMPLETE').length / relevant.length) * 100
+  return planCompletionPctPart(plan)
 }
 
 /**
@@ -541,50 +341,15 @@ export interface PlanPosition {
 
 /** Computes live plan position from a live (possibly mid-run) task-status list — `plan.tasks`' own order is authoritative; `taskGraphTasks` only supplies current status per id. */
 export function computePlanPosition(plan: PlanRecord, taskGraphTasks: { id: string; status: TaskStatus }[]): PlanPosition | null {
-  if (plan.tasks.length === 0) return null
-  const statusById = new Map(taskGraphTasks.map((t) => [t.id, t.status]))
-
-  let idx = plan.tasks.findIndex((t) => statusById.get(t.id) === 'RUNNING')
-  if (idx === -1) {
-    for (let i = plan.tasks.length - 1; i >= 0; i--) {
-      if (statusById.get(plan.tasks[i].id) === 'COMPLETE') { idx = i; break }
-    }
-  }
-  if (idx === -1) idx = 0
-
-  const completedCount = plan.tasks.filter((t) => statusById.get(t.id) === 'COMPLETE').length
-  return {
-    templateName: plan.templateName,
-    stepIndex: idx + 1,
-    stepCount: plan.tasks.length,
-    currentTaskDescription: plan.tasks[idx].description,
-    completionPct: (completedCount / plan.tasks.length) * 100,
-  }
+  return computePlanPositionPart(plan, taskGraphTasks)
 }
 
 /** The next not-yet-COMPLETE task in plan order — used to phrase a pause/resume prompt ("Ready to continue with: <description>?"). Returns null once every task is COMPLETE. */
 export function nextPendingTask(plan: PlanRecord): PlanTaskRecord | null {
-  return plan.tasks.find((t) => t.status !== 'COMPLETE') ?? null
-}
-
-const STATUS_ICON: Record<TaskStatus, string> = {
-  PENDING: '○',
-  RUNNING: '▶',
-  COMPLETE: '✓',
-  FAILED: '✗',
-  BLOCKED: '✗',
-  HUMAN_REQUIRED: '~',
+  return nextPendingTaskPart(plan)
 }
 
 /** Human-readable plan status — mirrors the Python planner agent's format_plan_progress, for callers (the CLI) that want text instead of the structured planStatus field. */
 export function formatPlanProgress(plan: PlanRecord): string {
-  const lines = [
-    `Plan: ${plan.templateName} (${planCompletionPct(plan).toFixed(1)}% complete)`,
-    '',
-    'Task statuses:',
-    ...plan.tasks.map((t) => `  ${t.cancelled ? '⊘' : STATUS_ICON[t.status]} [${t.cancelled ? 'CANCELLED' : t.status}] ${t.id} — ${t.description}`),
-    '',
-    `Success criteria: ${plan.successCriteria}`,
-  ]
-  return lines.join('\n')
+  return formatPlanProgressPart(plan)
 }

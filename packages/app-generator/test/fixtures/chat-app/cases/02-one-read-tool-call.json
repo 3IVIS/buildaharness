@@ -1,0 +1,74 @@
+{
+  "case_version": "0.1",
+  "name": "one read tool call",
+  "files": {
+    "shopping.md": "buy milk"
+  },
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper",
+        "afterTool": false
+      },
+      "reply": {
+        "toolCalls": [
+          {
+            "id": "t1",
+            "name": "read_note",
+            "input": {
+              "name": "shopping.md"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "The note says: buy milk."
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "what is in shopping.md?"
+      }
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "The note says: buy milk.",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      }
+    ],
+    "calls": [
+      {},
+      {},
+      {}
+    ],
+    "files": {
+      "shopping.md": "buy milk"
+    },
+    "toolResults": [
+      "buy milk"
+    ]
+  }
+}

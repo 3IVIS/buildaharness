@@ -105,8 +105,15 @@ describe('mail_list_folders', () => {
   it('lists folders and does not call them mail text', async () => {
     const r = await runMailReadTool('mail_list_folders', {}, await setup({ excludedFolders: ['Projects'] }))
     expect(r.text).toContain('Inbox')
-    expect(r.text).toContain('(excluded from Aielia)')
+    expect(r.text).toContain('excluded from Aielia, not listed')
     expect(r.readMail).toBe(false)
+  })
+  it('keeps an excluded folder name and id out of the text', async () => {
+    const deps = await setup({ excludedFolders: ['Projects'] })
+    const hidden = mb.folders.filter((f) => f.name.toLowerCase() === 'projects')
+    const r = await runMailReadTool('mail_list_folders', {}, deps)
+    for (const f of hidden) { expect(r.text).not.toContain(f.name); expect(r.text).not.toContain(f.id) }
+    expect(r.text).toContain('Inbox')
   })
 })
 

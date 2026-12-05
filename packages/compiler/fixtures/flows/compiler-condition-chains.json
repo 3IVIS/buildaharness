@@ -1,0 +1,213 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-condition-chains",
+  "name": "compiler-condition-chains",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      },
+      "other": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "first",
+      "type": "condition",
+      "branches": [
+        {
+          "condition": {
+            "type": "expr",
+            "expr": "$.state.message == 'a'"
+          },
+          "target": "a"
+        }
+      ],
+      "default_target": "second",
+      "label": "first",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "second",
+      "type": "condition",
+      "branches": [
+        {
+          "condition": {
+            "type": "expr",
+            "expr": "$.state.message == 'b'"
+          },
+          "target": "b"
+        },
+        {
+          "condition": {
+            "type": "expr",
+            "expr": "$.state.message == 'c'"
+          },
+          "target": "c"
+        }
+      ],
+      "default_target": "d",
+      "label": "second",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "a",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "A",
+      "output_key": "answer",
+      "label": "a",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "b",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "B",
+      "output_key": "answer",
+      "label": "b",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    },
+    {
+      "id": "c",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "C",
+      "output_key": "answer",
+      "label": "c",
+      "position": {
+        "x": 1280,
+        "y": 200
+      }
+    },
+    {
+      "id": "d",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "D",
+      "output_key": "answer",
+      "label": "d",
+      "position": {
+        "x": 1520,
+        "y": 200
+      }
+    },
+    {
+      "id": "tail",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "TAIL",
+      "output_key": "answer",
+      "label": "tail",
+      "position": {
+        "x": 1760,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 2000,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "first"
+    },
+    {
+      "type": "direct",
+      "from": "first",
+      "to": "a"
+    },
+    {
+      "type": "direct",
+      "from": "first",
+      "to": "second"
+    },
+    {
+      "type": "direct",
+      "from": "second",
+      "to": "b"
+    },
+    {
+      "type": "direct",
+      "from": "second",
+      "to": "c"
+    },
+    {
+      "type": "direct",
+      "from": "second",
+      "to": "d"
+    },
+    {
+      "type": "direct",
+      "from": "a",
+      "to": "tail"
+    },
+    {
+      "type": "direct",
+      "from": "b",
+      "to": "tail"
+    },
+    {
+      "type": "direct",
+      "from": "c",
+      "to": "tail"
+    },
+    {
+      "type": "direct",
+      "from": "d",
+      "to": "tail"
+    },
+    {
+      "type": "direct",
+      "from": "tail",
+      "to": "done"
+    }
+  ]
+}

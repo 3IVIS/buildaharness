@@ -81,6 +81,14 @@ describe('applyCaptureOps', () => {
     const r = applyCaptureOps(createEmptyWriterChatState(), 'bakery', [{ op: 'add_correction', note: 'p99 latency is 41 ms after a re-run', supersedes: '18 ms in rate_limiter_bench.txt' }], NOW)
     expect(r.state.corrections[0]).toMatchObject({ kind: 'say_so', trust: 'lower', supersedes: '18 ms in rate_limiter_bench.txt' })
   })
+
+  it('correction ids name their article, so two articles never share one', () => {
+    const op = [{ op: 'add_correction' as const, note: 'a fix' }]
+    const a = applyCaptureOps(createEmptyWriterChatState(), 'bakery', op, NOW).state
+    const b = applyCaptureOps(createEmptyWriterChatState(), 'garden', op, NOW).state
+    expect(a.corrections[0]!.id).toBe('wx1@bakery')
+    expect(b.corrections[0]!.id).toBe('wx1@garden')
+  })
 })
 
 describe('renderWriterChatBlock', () => {
@@ -125,7 +133,7 @@ describe('captureChatState', () => {
     await captureChatState({ message: 'Fix C1.', state: s1, articles: ARTICLES, now: NOW }, client('{"articleId":"bakery","ops":[]}', seen))
     const user = JSON.parse(seen.messages!.find((m) => m.role === 'user')!.content)
     expect(user.message).toBe('Fix C1.')
-    expect(user.comments[0]).toMatchObject({ id: 'wc1', label: 'C1' })
+    expect(user.comments[0]).toMatchObject({ id: 'wc1@bakery', label: 'C1' })
   })
 
   it('defaults to the only article when there is just one', async () => {

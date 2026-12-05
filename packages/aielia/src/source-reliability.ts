@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
-import { parseModelJson } from './model-json.js'
+import { defineJudge, flagDefaultOff } from '@buildaharness/runtime'
 
 export type SourceReliability = 'HIGH' | 'MEDIUM' | 'LOW'
 
@@ -69,9 +69,7 @@ const SYSTEM_PROMPT =
  * helps. Read at one site: `AgentLoop.createHarnessProposer`.
  */
 export function sourceReliabilityEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_SEMANTIC_SOURCE_RELIABILITY ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_SEMANTIC_SOURCE_RELIABILITY', env)
 }
 
 const WEIGHABLE_TOOLS = new Set(['read_file', 'fetch_url', 'web_search'])
@@ -92,6 +90,33 @@ export function distinctSources(sources: AssistantSource[]): AssistantSource[] {
 
 const RELIABILITIES: ReadonlySet<string> = new Set(['HIGH', 'MEDIUM', 'LOW'])
 
+const weighingJudge = defineJudge<{ question: string; sources: AssistantSource[]; reply: string }, SourceWeighing | null>({
+  marker: 'You weigh the reliability of the sources an assistant read',
+  system: SYSTEM_PROMPT,
+  schema: WEIGHING_SCHEMA,
+  input: (input) => ({
+    question: input.question,
+    sources: input.sources.map((s) => ({ path: s.path, tool: s.tool, excerpt: s.excerpt ?? '' })),
+    reply: input.reply,
+  }),
+  read: (parsed, input) => {
+    const answer = parsed as { assessments?: unknown; weighed?: unknown; note?: unknown }
+    const known = new Set(input.sources.map((s) => s.path))
+    const assessments: SourceAssessment[] = []
+    if (Array.isArray(answer.assessments)) {
+      for (const a of answer.assessments as Array<Record<string, unknown>>) {
+        if (typeof a?.path !== 'string' || !known.has(a.path)) continue
+        if (typeof a.reliability !== 'string' || !RELIABILITIES.has(a.reliability)) continue
+        assessments.push({ path: a.path, reliability: a.reliability as SourceReliability, reason: typeof a.reason === 'string' ? a.reason : '' })
+      }
+    }
+    const note = typeof answer.note === 'string' ? answer.note.trim() : ''
+    // `weighed: false` with nothing to tell the assistant is not actionable — treat it as weighed.
+    return { assessments, weighed: answer.weighed === false && note ? false : true, ...(note ? { note } : {}) }
+  },
+  unusable: { failOpen: () => null },
+})
+
 /**
  * One bounded LLM call over a turn that read two or more distinct sources. Fails open: fewer than two
  * sources, no reply, an error or an unparseable response all return null, so a broken check can never
@@ -105,38 +130,7 @@ export async function assessSourceReliability(
 ): Promise<SourceWeighing | null> {
   const distinct = distinctSources(input.sources)
   if (distinct.length < 2 || !input.reply.trim()) return null
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            question: input.question,
-            sources: distinct.map((s) => ({ path: s.path, tool: s.tool, excerpt: s.excerpt ?? '' })),
-            reply: input.reply,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: WEIGHING_SCHEMA } },
-    )
-    const parsed = parseModelJson(response.content) as { assessments?: unknown; weighed?: unknown; note?: unknown }
-    const known = new Set(distinct.map((s) => s.path))
-    const assessments: SourceAssessment[] = []
-    if (Array.isArray(parsed.assessments)) {
-      for (const a of parsed.assessments as Array<Record<string, unknown>>) {
-        if (typeof a?.path !== 'string' || !known.has(a.path)) continue
-        if (typeof a.reliability !== 'string' || !RELIABILITIES.has(a.reliability)) continue
-        assessments.push({ path: a.path, reliability: a.reliability as SourceReliability, reason: typeof a.reason === 'string' ? a.reason : '' })
-      }
-    }
-    const note = typeof parsed.note === 'string' ? parsed.note.trim() : ''
-    // `weighed: false` with nothing to tell the assistant is not actionable — treat it as weighed.
-    return { assessments, weighed: parsed.weighed === false && note ? false : true, ...(note ? { note } : {}) }
-  } catch {
-    return null
-  }
+  return weighingJudge({ question: input.question, sources: distinct, reply: input.reply }, { client: llmClient, model, onUsage })
 }
 
 /** The minimal evidence-store surface this module writes to — both the harness's and the turn-local store satisfy it. */

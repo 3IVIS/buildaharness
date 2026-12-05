@@ -1,10 +1,10 @@
-import type { SettingsStore as KeyValueStore } from '../writer/write-permissions.js'
-import { CALL_TYPES, CHAT_CALL, type CallType } from '../writer/write-spend.js'
-import { MAX_ACTIVITY_RECORDS, addRecord, isJobRecord, type JobOutcome, type JobRecord } from '../writer/write-activity.js'
+import { callTypeByOpening, createActivityLog, createJobRunner, type CallType, type SettingsStore as KeyValueStore } from '../shared-parts.js'
+import { CALL_TYPES, CHAT_CALL } from '../writer/write-spend.js'
+import type { JobRecord } from '../writer/write-activity.js'
 
 /**
  * What a mail model call was for, so the spend badge can show where the money went (plans/aielia_email_plan.html, gap on spend).
- * Same method as `write-spend.ts`: the type is read from the opening words of the call's system prompt. A test runs every mail
+ * The mail modules call a plain `(system, user)` function, which cannot name a type, so it is read from the opening words of the system prompt. A test runs every mail
  * prompt through `classifyMailCall` and fails if one is not recognised, so a reworded prompt cannot silently move its cost to
  * "chat". The claim check behind a reply draft uses the writer's own steps, so those types are recognised here too.
  * Imports no LLM client (the F8 source scan); `withMailSpendCap` in `../mail-spend-bridge.ts` joins this to the cap.
@@ -19,17 +19,26 @@ export const MAIL_CALL_TYPES: readonly CallType[] = [
   { id: 'mail_rule_propose', label: 'Proposing filing rules', marker: 'You look at how the owner of a mailbox files their mail' },
   { id: 'mail_rule_match', label: 'Matching mail to filing rules', marker: 'You decide which email messages match which filing rules' },
   { id: 'mail_chat', label: 'Mail chat', marker: 'You help the user with their email' },
+  { id: 'mail_spam', label: 'Checking for spam', marker: 'You decide whether email threads are junk' },
+  { id: 'mail_sender', label: 'Sorting senders', marker: 'You profile the senders of one person' },
+  { id: 'mail_filing', label: 'Suggesting folders', marker: 'You suggest which folder informative email' },
+  { id: 'mail_folders', label: 'Reading folder names', marker: 'You label mail folders' },
+  { id: 'mail_ask', label: 'Questions about your mail', marker: 'You answer questions about the user\'s own mailbox' },
 ]
 
-/** Mail chat is a loop that sends the same conversation again at each step, so it is cached like the writer's chat. */
-export const MAIL_CACHED_TYPES: readonly string[] = ['chat', 'mail_chat']
+/** Mail chat and a question about the mailbox are loops that send the same conversation again at each step, so they are cached like the writer's chat. */
+export const MAIL_CACHED_TYPES: readonly string[] = ['chat', 'mail_chat', 'mail_ask']
+
+/** Where the running total of mail model calls is kept, apart from the writer's. */
+// The keys are the shared mail data part's (mail_data), which clears them on delete-all; the stored form is unchanged.
+export { MAIL_SPEND_KEYS, MAIL_ACTIVITY_KEY } from '../mail-contract.js'
+import { MAIL_ACTIVITY_KEY } from '../mail-contract.js'
 
 export interface PromptMessage { role: string; content: string }
 
 /** A mail step, else one of the writer's steps (the draft's claim check), else the plain chat. */
 export function classifyMailCall(messages: readonly PromptMessage[]): CallType {
-  const text = messages.find((m) => m.role === 'system')?.content ?? ''
-  return MAIL_CALL_TYPES.find((t) => text.startsWith(t.marker)) ?? CALL_TYPES.find((t) => text.startsWith(t.marker)) ?? CHAT_CALL
+  return callTypeByOpening(messages, MAIL_CALL_TYPES) ?? callTypeByOpening(messages, CALL_TYPES) ?? CHAT_CALL
 }
 
 export function mailCallTypeLabel(id: string): string {
@@ -55,45 +64,25 @@ export function mailMirrorBundle(callType: string, model: string | undefined, us
 export const MAIL_JOB_KINDS = ['triage', 'summarise', 'voice', 'draft', 'rules', 'rule_match', 'chat'] as const
 export type MailJobKind = (typeof MAIL_JOB_KINDS)[number]
 
-export const MAIL_ACTIVITY_KEY = 'mail:activity'
-
-/** One record for a mail job: the kind, how it ended, the time and the cost. The kind is checked against the known list, so free text cannot get in. */
-export function mailJobRecord(input: { at: string; kind: MailJobKind; outcome: JobOutcome; ms: number; usd: number; calls: number }): JobRecord {
-  const kind = (MAIL_JOB_KINDS as readonly string[]).includes(input.kind) ? input.kind : 'other'
-  const num = (n: number): number => (Number.isFinite(n) ? n : 0)
-  return { at: input.at, kind: `mail:${kind}`, outcome: input.outcome, ms: num(input.ms), usd: num(input.usd), calls: num(input.calls) }
-}
-
 export async function loadMailActivity(store: KeyValueStore): Promise<JobRecord[]> {
-  const raw = await store.getSetting(MAIL_ACTIVITY_KEY)
-  return Array.isArray(raw) ? raw.filter(isJobRecord).slice(-MAX_ACTIVITY_RECORDS) : []
-}
-
-export async function recordMailJob(store: KeyValueStore, record: JobRecord): Promise<void> {
-  await store.setSetting(MAIL_ACTIVITY_KEY, addRecord(await loadMailActivity(store), record))
+  return createActivityLog(store, MAIL_ACTIVITY_KEY).read()
 }
 
 /**
- * Runs one mail job and records it: the kind, outcome, time and the spend it caused (read from `spend` before and after). An error
- * is recorded as 'failed' and rethrown unchanged; nothing about its text is stored.
+ * Runs one mail job as a shared job (runtime, parts/job), which records it: the kind, outcome, time and the spend it caused (read
+ * from `spend` before and after). An error is recorded and rethrown unchanged; nothing about its text is stored.
  */
 export async function runMailJob<T>(
   o: { store: KeyValueStore; kind: MailJobKind; now?: () => number; spend: () => { usd: number; calls: number } },
   job: () => Promise<T>,
 ): Promise<T> {
-  const now = o.now ?? Date.now
-  const t0 = now()
-  const before = o.spend()
-  const finish = async (outcome: JobOutcome): Promise<void> => {
-    const after = o.spend()
-    await recordMailJob(o.store, mailJobRecord({ at: new Date(t0).toISOString(), kind: o.kind, outcome, ms: now() - t0, usd: after.usd - before.usd, calls: after.calls - before.calls }))
-  }
-  try {
-    const r = await job()
-    await finish('done')
-    return r
-  } catch (e) {
-    await finish('failed')
-    throw e
-  }
+  const runner = createJobRunner({ ...(o.now ? { clock: o.now } : {}), spend: { snapshot: o.spend }, activity: createActivityLog(o.store, MAIL_ACTIVITY_KEY) })
+  const kind = (MAIL_JOB_KINDS as readonly string[]).includes(o.kind) ? o.kind : 'other'
+  let thrown: unknown
+  const running = runner.start(`mail:${kind}`, () => job().catch((e: unknown) => { thrown = e; throw e }))
+  const outcome = await running.done
+  await running.recorded
+  if (outcome.status === 'done') return outcome.value
+  // A job that threw the runtime's own stop is recorded as stopped; either way its error is passed on unchanged.
+  throw thrown
 }

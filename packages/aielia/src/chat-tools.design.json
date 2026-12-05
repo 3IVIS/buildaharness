@@ -1,0 +1,153 @@
+{
+  "tools": {
+    "read_file": {
+      "description": "Read a text file inside the sandboxed workspace directory. `path` is relative to the workspace root (or an absolute path that is still inside it) — any path outside the workspace is rejected.",
+      "effect": "read",
+      "harness_class": "read",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path to read."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "strict_input": false
+    },
+    "list_directory": {
+      "description": "List file and directory names inside a directory in the sandboxed workspace, non-recursive. `path` is relative to the workspace root — any path outside the workspace is rejected.",
+      "effect": "read",
+      "harness_class": "read",
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory path to list."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "strict_input": false
+    },
+    "list_reminders": {
+      "effect": "read",
+      "harness_class": "read"
+    },
+    "recall_memory": {
+      "effect": "read",
+      "harness_class": "read",
+      "enabled_by": "recall_tool"
+    },
+    "web_search": {
+      "effect": "read",
+      "harness_class": "network",
+      "output": "untrusted"
+    },
+    "fetch_url": {
+      "effect": "read",
+      "harness_class": "network",
+      "output": "untrusted"
+    },
+    "write_file": {
+      "description": "Propose writing text content to a file inside the sandboxed workspace. This never writes immediately — it stages the proposal for the user to explicitly approve or decline before anything touches disk. `path` outside the workspace is rejected immediately, before anything is staged. Do NOT call this to check or verify what a file currently contains — that is a read, not a write, and re-proposing the same write just to answer a question about existing content forces a pointless second approval prompt. Use read_file for that instead (or answer directly if you already know the content from a write earlier in this conversation).",
+      "effect": "outward",
+      "harness_class": "write",
+      "stage": {
+        "decision": "write_file"
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path to write."
+          },
+          "content": {
+            "type": "string",
+            "description": "Full text content to write to the file."
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      },
+      "strict_input": false
+    },
+    "create_reminder": {
+      "effect": "local",
+      "harness_class": "write"
+    },
+    "send_email": {
+      "description": "Propose sending an email. This NEVER sends immediately — it always stages the message for the user to explicitly approve or decline first, regardless of the recipient or contents (there is no \"safe\" email that skips approval). Provide the final recipient, subject, and body; the sender address is configured by the user, not chosen here. A malformed recipient address is rejected immediately, before anything is staged. Once the user approves, the message is delivered through their configured email provider exactly as staged.",
+      "effect": "outward",
+      "harness_class": "write",
+      "stage": {
+        "decision": "send_email"
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "Recipient email address."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Subject line."
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text body of the email."
+          },
+          "cc": {
+            "type": "string",
+            "description": "Optional CC recipient email address."
+          },
+          "bcc": {
+            "type": "string",
+            "description": "Optional BCC recipient email address."
+          }
+        },
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ]
+      },
+      "strict_input": false
+    },
+    "run_shell_command": {
+      "description": "Propose running a shell command with its working directory validated to start inside the workspace. This never runs the command immediately — it always stages the proposal for the user to explicitly approve or decline before anything executes, regardless of what the command looks like (there is no \"safe\" subset that skips approval). `cwd` outside the workspace is rejected immediately, before anything is staged — but unlike write_file/read_file, the command itself is NOT filesystem-sandboxed once approved: a `cd ..`, `../`-relative path, or absolute path in the command text can read or write outside the workspace with the real OS-level permissions of the process. Approval is the only gate against that, not a containment boundary. Outbound network access IS restricted once approved: only hosts on a configured allowlist are reachable (none, by default), so a request to a non-allowlisted host never reaches the real destination — it gets an immediate local HTTP 403 instead. If a command's output shows a 403 (or a connection failure) for an external host, treat that as this local containment blocking the request, not as the remote server's own response — do not describe it as the destination declining or rejecting the request. Every call always stages a fresh approval — even an identical repeat of an earlier command, since its result may no longer reflect current state. Keep every command inside the workspace: do not read, copy or install from other places on this machine (other projects, benchmark or result folders, system directories) and do not use sudo or system-wide installs to get around a missing dependency or a blocked network; say what is missing instead.",
+      "effect": "outward",
+      "harness_class": "execute",
+      "stage": {
+        "decision": "shell"
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The shell command to run. It starts in the workspace root (or `cwd`), so there is no need to `cd` first — in particular never `cd` to a guessed absolute path such as /workspace, which usually does not exist."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Working directory for the command, relative to the workspace root. Defaults to the workspace root."
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "strict_input": false
+    }
+  }
+}

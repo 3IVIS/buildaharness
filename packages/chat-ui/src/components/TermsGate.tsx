@@ -1,12 +1,16 @@
 import { useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
+import { createStorageConsentStore, hasConsented, recordConsent } from '@buildaharness/runtime'
 import { DESKTOP_TERMS_BODY, PRIVACY_URL, TERMS_URL, TERMS_VERSION } from '@buildaharness/aielia'
 
 export const TERMS_STORAGE_KEY = 'aielia.termsAccepted'
 
-function readAccepted(): boolean {
+// The accepted version is kept as a plain string, so a record written by an earlier build still counts. localStorage can be
+// blocked: a store that cannot be read or written means the dialog returns on the next launch.
+const store = () => createStorageConsentStore(localStorage, TERMS_STORAGE_KEY)
+const readAccepted = (): boolean => {
   try {
-    return localStorage.getItem(TERMS_STORAGE_KEY) === TERMS_VERSION
+    return hasConsented(store(), TERMS_VERSION)
   } catch {
     return false
   }
@@ -28,7 +32,7 @@ export function TermsGate({ children, desktop = isTauri() }: Props): React.JSX.E
 
   function accept(): void {
     try {
-      localStorage.setItem(TERMS_STORAGE_KEY, TERMS_VERSION)
+      recordConsent(store(), TERMS_VERSION)
     } catch {
       // Storage unavailable: the dialog just returns on the next launch.
     }

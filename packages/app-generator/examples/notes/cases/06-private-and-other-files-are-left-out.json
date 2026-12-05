@@ -1,0 +1,46 @@
+{
+  "case_version": "0.1",
+  "name": "private and other files are left out",
+  "files": {
+    "ok.md": "Fine.",
+    "private/diary.md": "Dear diary.",
+    "todo.txt": "text",
+    "archive/old.md": "old"
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You sort notes"
+      },
+      "reply": {
+        "json": {
+          "verdicts": [
+            {
+              "noteId": "ok.md",
+              "keep": true,
+              "importance": "medium"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "check"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {}
+    ],
+    "outcomes": [
+      {
+        "ok.md": "written",
+        "archive": "skipped:folder skipped",
+        "private/diary.md": "skipped:excluded",
+        "todo.txt": "skipped:not a document type"
+      }
+    ]
+  }
+}

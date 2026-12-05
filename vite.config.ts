@@ -16,10 +16,27 @@ export default defineConfig({
       mammoth: 'mammoth/mammoth.browser.js',
       // Mirror packages/*/src/index.ts so vitest resolves packages from source
       // rather than requiring each package to be pre-built before running tests.
+      // subpaths first: the plain runtime alias below also matches by prefix
+      '@buildaharness/runtime/tool-args': resolve(__dirname, 'packages/runtime/src/tool-args.ts'),
+      '@buildaharness/runtime/tool-server': resolve(__dirname, 'packages/runtime/src/tool-server.ts'),
+      '@buildaharness/runtime/web': resolve(__dirname, 'packages/runtime/src/web.ts'),
+      '@buildaharness/runtime/approval': resolve(__dirname, 'packages/runtime/src/approval.ts'),
+      '@buildaharness/runtime/changes': resolve(__dirname, 'packages/runtime/src/changes.ts'),
+      '@buildaharness/runtime/app': resolve(__dirname, 'packages/runtime/src/app.ts'),
+      '@buildaharness/runtime/testkit': resolve(__dirname, 'packages/runtime/src/testkit.ts'),
+      '@buildaharness/runtime/mail/testkit': resolve(__dirname, 'packages/runtime/src/mail-testkit.ts'),
+      '@buildaharness/runtime/plan-viewer/testkit': resolve(__dirname, 'packages/runtime/src/plan-viewer-testkit.ts'),
+      '@buildaharness/runtime/mail': resolve(__dirname, 'packages/runtime/src/mail.ts'),
+      '@buildaharness/app-node': resolve(__dirname, 'packages/app-node/src/index.ts'),
       '@buildaharness/runtime': resolve(__dirname, 'packages/runtime/src/index.ts'),
       '@buildaharness/react': resolve(__dirname, 'packages/react/src/index.ts'),
       '@buildaharness/harness': resolve(__dirname, 'packages/harness/src/index.ts'),
       '@buildaharness/aielia': resolve(__dirname, 'packages/aielia/src/index.ts'),
+      // exact: the package also has the subpaths ./testkit, ./manifest.json and ./parts.json
+      '@buildaharness/nodes/testkit': resolve(__dirname, 'packages/nodes/src/testkit.ts'),
+      '@buildaharness/nodes/manifest.json': resolve(__dirname, 'packages/nodes/manifest.json'),
+      '@buildaharness/nodes/parts.json': resolve(__dirname, 'packages/nodes/parts.json'),
+      '@buildaharness/nodes': resolve(__dirname, 'packages/nodes/src/index.ts'),
     },
   },
   server: { port: 3000 },
@@ -32,6 +49,8 @@ export default defineConfig({
     setupFiles: ['./packages/chat-ui/src/test-setup.ts'],
     exclude: [
       '**/node_modules/**',
+      // local git worktrees hold copies of every test
+      '.claude/**',
       '**/dist/**',
       '**/cypress/**',
       '**/.{idea,git,cache,output,temp}/**',
@@ -41,6 +60,9 @@ export default defineConfig({
       // Vitest runner, so the blanket root run must skip them just as chat-ui's own vitest.config.ts
       // does. They run via `npm run test:e2e` / phase B4's CI job. See the internal plan B2.
       'packages/*/e2e/**',
+      // The exporter runs the built compiler, nodes, runtime and node service (the libraries as a user gets them); a root run
+      // on a clean checkout has none of them built. It has its own job (`npm run test:app-exporter`) after the builds.
+      'packages/app-exporter/**',
       // tui-input.test.tsx renders real `ink` components through ink's own React 19 reconciler.
       // ink/react are deliberately nested under packages/aielia only (root pins React
       // 18 for the rest of the repo — see ink-test-render.ts's header comment). Root's blanket run

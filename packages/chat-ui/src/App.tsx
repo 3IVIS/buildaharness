@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react'
+import { Fragment, useEffect, useMemo, useReducer, useRef, useState, lazy, Suspense } from 'react'
 import { downloadBlob } from './download-blob'
 import { rememberUserUrls } from './user-urls'
 import { createWebTools } from './web-context'
@@ -9,6 +9,7 @@ import {
   nodeDisplayName,
   classifyError,
   resolveConfig,
+  findInvalidNumericSettings,
   withCostEstimate as sharedWithCostEstimate,
   createLlmClient as createSharedLlmClient,
   checkProxyHealth,
@@ -57,11 +58,46 @@ import {
 import {
   FileSystemAdapter,
   FileSystemExperienceStore,
+  formatElapsed,
+  isFirstRun as sharedIsFirstRun,
+  newId,
+  readFlagPref,
+  rememberedId,
+  accumulateUsage,
+  initialLiveTurn,
+  liveTurnReducer,
+  resolveEntry,
+  removeUndoneEntries,
+  restoredEntries,
+  enqueueMessage,
+  turnEntryFor,
+  gatherHealthChecks,
+  isReplyEntry,
+  loadMemoryPanelData,
+  memoryPanelActions,
+  loadDiagnosticsData,
+  writeFlagPref,
   type ILLMClient,
   type TokenUsage,
+  answerChatCommand,
+  mountChatApp,
+  runChatTurn,
+  saveChatSettings,
+  applyHostAnswer,
+  undoLastTurnFlow,
+  clearConversationFlow,
+  exportTranscriptFlow,
+  deleteAllDataFlow,
+  openPanelFlow,
+  memoryPanelActionFlow,
+  submitChatMessage,
+  declineApprovalFlow,
+  type ChatEntryDraft,
+  type CommandAnswer,
 } from '@buildaharness/runtime'
 import { TauriClaudeCliLLMClient } from './tauri-claude-cli-llm-client'
 import { tauriExecuteShellCommand } from './tauri-shell-executor'
+import { chooseWorkspaceDirectory, resolveWorkspaceRoot, syncShellEnabled, type WorkspaceInfo } from './tauri-host-settings'
 import { ChatMessageBubble, ExplainBubble } from './components/ChatMessageBubble'
 import { explainInputFromEntries } from './explain-input'
 import { ApprovalCard } from './components/ApprovalCard'
@@ -113,14 +149,6 @@ function debugLog(entry: DebugLogEntry): void {
   }
 }
 
-function accumulateUsage(prev: TokenUsage | undefined, usage: TokenUsage): TokenUsage {
-  return {
-    inputTokens: (prev?.inputTokens ?? 0) + usage.inputTokens,
-    outputTokens: (prev?.outputTokens ?? 0) + usage.outputTokens,
-    costUsd: usage.costUsd !== undefined ? (prev?.costUsd ?? 0) + usage.costUsd : prev?.costUsd,
-  }
-}
-
 // Env/build-time vars still win over persisted config — see browser-config.ts and
 // config.ts's resolveConfig — so nothing changes for a deployed build that already sets
 // VITE_ASSISTANT_PROXY_URL/_TOKEN/_MODEL and never opens Settings.
@@ -131,46 +159,19 @@ const envDefaultKeys = new Set(Object.keys(envDefaults) as (keyof AssistantConfi
 const PLAN_VIZ_OPEN_KEY = 'aielia.planViz.open'
 const PLAN_VIZ_FULLSCREEN_KEY = 'aielia.planViz.fullscreen'
 
-/** localStorage can throw (private mode, quota, no window); the drawer just starts closed/docked then. */
-function readPlanVizPref(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === '1'
-  } catch {
-    return false
-  }
-}
+// `localStorage` is reached inside each call: it can throw (private mode, quota, no window), and the shared helpers then fall back (drawer closed/docked, a fresh id).
+const browserStore = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) }
 
-function writePlanVizPref(key: string, value: boolean): void {
-  try {
-    localStorage.setItem(key, value ? '1' : '0')
-  } catch {
-    // preference simply isn't remembered
-  }
-}
+const readPlanVizPref = (key: string): boolean => readFlagPref(browserStore, key)
+const writePlanVizPref = (key: string, value: boolean): void => writeFlagPref(browserStore, key, value)
 
 const SESSION_ID_KEY = 'aielia.sessionId'
 
-function rememberedSessionId(): string {
-  try {
-    const saved = localStorage.getItem(SESSION_ID_KEY)
-    if (saved) return saved
-    const fresh = newId()
-    localStorage.setItem(SESSION_ID_KEY, fresh)
-    return fresh
-  } catch {
-    return newId()
-  }
-}
-
-function newId(): string {
-  return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
-}
+const rememberedSessionId = (): string => rememberedId(browserStore, SESSION_ID_KEY)
 
 /** True when the user has never chosen how to reach a model — nothing persisted and nothing pinned by a build-time var. */
-function isFirstRun(persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean {
-  if (persisted.llmBackend !== undefined || persisted.apiKey !== undefined || persisted.authToken !== undefined) return false
-  return !(['llmBackend', 'apiKey', 'authToken', 'proxyUrl'] as const).some((k) => overriddenKeys.has(k))
-}
+const isFirstRun = (persisted: Partial<AssistantConfig>, overriddenKeys: ReadonlySet<keyof AssistantConfig>): boolean =>
+  sharedIsFirstRun(persisted, overriddenKeys, ['llmBackend', 'apiKey', 'authToken'], ['llmBackend', 'apiKey', 'authToken', 'proxyUrl'])
 
 /** Picks the platform-appropriate ConfigStore — localStorage in a plain browser, a Tauri-fs-backed JSON file on desktop (same appLocalDataDir already used for transcripts). */
 async function createConfigStore(): Promise<ConfigStore> {
@@ -203,14 +204,14 @@ async function createConfigStore(): Promise<ConfigStore> {
  * (`connect-src 'self' ipc:`) blocks the global `fetch` to any remote host, so the desktop app
  * must not use it.
  */
-function createLlmClient(config: AssistantConfig, { isDesktop, workspaceRoot, fetchImpl }: { isDesktop: boolean; workspaceRoot: string; fetchImpl?: typeof fetch }): ILLMClient {
+function createLlmClient(config: AssistantConfig, { isDesktop, fetchImpl }: { isDesktop: boolean; fetchImpl?: typeof fetch }): ILLMClient {
   // Test-only injection seam (the internal plan phase B1) — returns null in any
   // production build, so this is byte-identical to the switch below there.
   const testLlmClient = getAssistantTestHooks()?.makeLlmClient
   if (testLlmClient) return testLlmClient(config)
   return createSharedLlmClient(config, {
     fetchImpl,
-    claudeCli: () => (isDesktop ? new TauriClaudeCliLLMClient({ fileTools: { workspaceRoot }, shellTools: config.enableShell }) : undefined),
+    claudeCli: () => (isDesktop ? new TauriClaudeCliLLMClient({ fileTools: true }) : undefined),
   })
 }
 
@@ -224,12 +225,11 @@ function createLlmClient(config: AssistantConfig, { isDesktop, workspaceRoot, fe
  * llmClient now comes from the shared createLlmClient() — desktop can use any of the 5
  * backends, not just claude-cli (see that function's doc comment for why this changed).
  *
- * fileTools is wired to `config.workspaceRoot` if the user has picked one via the Settings
- * screen's Workspace section, falling back to `get_dev_workspace_root()` (the monorepo root,
- * computed on the Rust side from this crate's compile-time location — see that command's own
- * doc comment) otherwise. shellTools follows the same enableShell gate the CLI uses
- * (cli.ts) — `run_shell_command` is only registered on the MCP server, and only wired into
- * PersonalAssistant, when the user has turned Shell on in Settings. Note: `config.enableWeb`
+ * The workspace folder and the shell setting are held by the Rust side (tauri-host-settings.ts):
+ * `config.workspaceRoot` and `config.enableShell` are requests, which it applies after the user's
+ * choice in a system dialog, and what it answers is what gets wired here (and reported through
+ * `onHost`). Without a chosen folder the workspace is the monorepo root (dev fallback). shellTools
+ * follows the same enableShell gate the CLI uses (cli.ts). Note: `config.enableWeb`
  * *is* wired here via `createWebTools()` (web-context.ts; see its doc comment for the fetchImpl/dns
  * caveats) — a plain browser tab genuinely reaches Brave over the network, it just fails there
  * with a CORS error today (caught by assistant.ts's tool dispatch and reported to the model as
@@ -243,7 +243,13 @@ function createLlmClient(config: AssistantConfig, { isDesktop, workspaceRoot, fe
  * run_shell_command call with a "forbidden path" error — see tauri-workspace-fs-backend.ts's
  * doc comment for the full story.
  */
-async function createTauriBackedAssistant(config: AssistantConfig): Promise<PersonalAssistant> {
+interface DesktopHost {
+  workspace: WorkspaceInfo
+  /** The settings have shell commands on and the user did not allow it. */
+  shellDeclined: boolean
+}
+
+async function createTauriBackedAssistant(requested: AssistantConfig, onHost?: (host: DesktopHost) => void): Promise<PersonalAssistant> {
   const [{ appLocalDataDir }, { createTauriFsBackend }, { createTauriWorkspaceFsBackend }] = await Promise.all([
     import('@tauri-apps/api/path'),
     import('./tauri-fs-backend'),
@@ -251,14 +257,18 @@ async function createTauriBackedAssistant(config: AssistantConfig): Promise<Pers
   ])
   const baseDir = await appLocalDataDir()
   const backend = createTauriFsBackend()
-  const workspaceRoot = config.workspaceRoot ?? (await invoke<string>('get_dev_workspace_root'))
-  const workspaceBackend = createTauriWorkspaceFsBackend(workspaceRoot)
+  const workspace = await resolveWorkspaceRoot(requested.workspaceRoot)
+  const enableShell = await syncShellEnabled(requested.enableShell)
+  onHost?.({ workspace, shellDeclined: requested.enableShell && !enableShell })
+  const config = { ...requested, enableShell }
+  const workspaceRoot = workspace.root
+  const workspaceBackend = createTauriWorkspaceFsBackend()
   // The webview's CSP blocks the global fetch to remote hosts, so LLM calls go through the Rust-side HTTP plugin (scoped by the http:default capability).
   const { fetch: tauriFetch } = await import('@tauri-apps/plugin-http')
 
   return PersonalAssistant.create(
     buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: true, workspaceRoot, fetchImpl: tauriFetch }),
+      llmClient: createLlmClient(config, { isDesktop: true, fetchImpl: tauriFetch }),
       workspaceRoot,
       features: DESKTOP_FEATURES,
       memory: new FileSystemAdapter({ backend, baseDir, namespace: 'transcripts' }),
@@ -274,14 +284,14 @@ async function createTauriBackedAssistant(config: AssistantConfig): Promise<Pers
   )
 }
 
-async function buildAssistant(config: AssistantConfig): Promise<PersonalAssistant> {
-  if (isTauri()) return createTauriBackedAssistant(config)
+async function buildAssistant(config: AssistantConfig, onHost?: (host: DesktopHost) => void): Promise<PersonalAssistant> {
+  if (isTauri()) return createTauriBackedAssistant(config, onHost)
   // Test-only (phase B1): an injected in-memory FsBackend so the tool loop actually runs in a
   // plain-browser E2E turn. `getAssistantTestHooks()` is null in any production build.
   const testFsBackend = getAssistantTestHooks()?.makeFsBackend
   return PersonalAssistant.create(
     buildAssistantOptions(config, {
-      llmClient: createLlmClient(config, { isDesktop: false, workspaceRoot: '' }),
+      llmClient: createLlmClient(config, { isDesktop: false }),
       features: WEB_FEATURES,
       // No fileTools/shellTools in a plain browser build (no filesystem/process access at all); the test hook injects an in-memory backend.
       fileTools: testFsBackend ? { backend: testFsBackend(), workspaceRoot: '/workspace' } : undefined,
@@ -291,8 +301,10 @@ async function buildAssistant(config: AssistantConfig): Promise<PersonalAssistan
   )
 }
 
-function formatElapsed(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+/** The CLI refuses to start on a spend limit that is not a positive number (it would never be reached); the apps do the same. Returns the message, or undefined when the limits are usable. */
+function spendLimitProblem(config: AssistantConfig): string | undefined {
+  const problems = findInvalidNumericSettings(config, 'vite', ['sessionCostLimitUsd', 'sessionCallLimit'])
+  return problems.length > 0 ? `${problems.join(' ')} Fix it under Settings → Limits (empty means no limit).` : undefined
 }
 
 export function App(): React.JSX.Element {
@@ -306,21 +318,18 @@ export function App(): React.JSX.Element {
   // A short confirmation after Undo (the removed exchange just vanishes from the screen, which read as "nothing happened"); clears itself.
   const [undoNotice, setUndoNotice] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
-  const [busy, setBusy] = useState(false)
+  const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceInfo | undefined>(undefined)
+  const [live, dispatchLive] = useReducer(liveTurnReducer<AssistantProgress, AssistantToolStep>, undefined, initialLiveTurn<AssistantProgress, AssistantToolStep>)
+  const { busy, progress, streamingText, liveToolSteps, stoppable, startedAt: turnStartedAt } = live
   // Messages sent mid-turn (goal-graph steering). They show below the live reply, and join the transcript only once the turn's reply has been added, so they never appear above the reply they were sent during.
   const [queuedUserMessages, setQueuedUserMessages] = useState<{ id: string; content: string }[]>([])
   const queuedUserMessagesRef = useRef<{ id: string; content: string }[]>([])
   // Stop: the running turn's controller (cleared when it ends). `stoppable` is false while resuming a staged action,
   // because that applies something the user already approved and must not be half-done.
   const turnAbortRef = useRef<AbortController | null>(null)
-  const [stoppable, setStoppable] = useState(false)
-  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   // Settings saved while a turn runs wait here and are applied the moment it ends (rebuilding the assistant mid-turn would pull it out from under the turn).
   const queuedSettingsRef = useRef<Partial<AssistantConfig> | null>(null)
-  const [progress, setProgress] = useState<AssistantProgress | null>(null)
-  const [streamingText, setStreamingText] = useState<string | null>(null)
-  const [liveToolSteps, setLiveToolSteps] = useState<AssistantToolStep[]>([])
   const [view, setView] = useState<'chat' | 'settings' | 'search' | 'goals' | 'memory' | 'write' | 'email'>('chat')
   // First-launch setup wizard: true once the config load finds nothing configured (no persisted
   // backend/key and nothing pinned by a build-time var, so hosted/self-hosted builds skip it).
@@ -392,6 +401,10 @@ export function App(): React.JSX.Element {
   const [goalGraphState, setGoalGraphState] = useState<GoalGraphState | null>(null)
   const assistantRef = useRef<PersonalAssistant | null>(null)
   const configStoreRef = useRef<ConfigStore | null>(null)
+  // Why there is no assistant when a saved spend limit is unusable (see spendLimitProblem).
+  const configProblemRef = useRef<string | undefined>(undefined)
+  // Message-level approvals declined while a turn was running: recorded when it ends, so the pair never lands inside that turn's own messages.
+  const pendingDeclinesRef = useRef<{ message: string; reason: string }[]>([])
   const [layerPins, setLayerPins] = useState<ReadonlySet<string>>(new Set())
   // One conversation per install: the id is remembered so a reload (or reopening the app) shows the chat again instead of starting a new, empty one. "New chat" clears this session's data, it does not need a new id.
   const sessionIdRef = useRef(rememberedSessionId())
@@ -442,115 +455,70 @@ export function App(): React.JSX.Element {
   /** Runs the platform-appropriate health checks — proxy reachability in a plain browser, claude/workspace/data-dir on desktop (see gui-doctor-checks.ts). */
   async function runHealthChecks(): Promise<DoctorCheck[]> {
     // M6: the same pure memory checks the CLI's /doctor shows (store vs budget, pending, last consolidation, audit log).
-    const memoryChecks = assistantRef.current ? memoryStatusChecks(await assistantRef.current.getMemoryStatus(sessionIdRef.current)) : []
-    if (!isTauri()) {
-      const checks = [await checkProxyHealth(config.proxyUrl)]
-      if (config.enableWeb && config.webBackend === 'proxy') checks.push(await checkWebSearchReachable(config.proxyUrl, config.authToken))
-      return [...checks, ...memoryChecks]
-    }
-
-    const [{ appLocalDataDir }, { createTauriFsBackend }] = await Promise.all([
-      import('@tauri-apps/api/path'),
-      import('./tauri-fs-backend'),
-    ])
-    const baseDir = await appLocalDataDir()
-    const backend = createTauriFsBackend()
-    const desktopChecks = await Promise.all([
-      checkClaudeAvailable(),
-      Promise.resolve(checkWorkspaceConfigured(config.workspaceRoot)),
-      checkDataDirWritable(backend, baseDir),
-    ])
-    return [...desktopChecks, ...memoryChecks]
+    return gatherHealthChecks<DoctorCheck>({
+      isDesktop: isTauri(),
+      memory: async () => (assistantRef.current ? memoryStatusChecks(await assistantRef.current.getMemoryStatus(sessionIdRef.current)) : []),
+      browser: async () => {
+        const checks = [await checkProxyHealth(config.proxyUrl)]
+        if (config.enableWeb && config.webBackend === 'proxy') checks.push(await checkWebSearchReachable(config.proxyUrl, config.authToken))
+        return checks
+      },
+      desktop: async () => {
+        const [{ appLocalDataDir }, { createTauriFsBackend }] = await Promise.all([import('@tauri-apps/api/path'), import('./tauri-fs-backend')])
+        const baseDir = await appLocalDataDir()
+        const backend = createTauriFsBackend()
+        return Promise.all([checkClaudeAvailable(), Promise.resolve(checkWorkspaceConfigured(activeWorkspace?.root)), checkDataDirWritable(backend, baseDir)])
+      },
+    })
   }
 
   /** Populates the Diagnostics section's data — called when Settings opens, not kept live, since Settings and the chat view are mutually exclusive (no risk of it going stale while both are visible). */
   async function loadDiagnostics(): Promise<void> {
     const assistant = assistantRef.current
     if (!assistant) return
-    const [summary, transcript, checks, spendState] = await Promise.all([
-      assistant.getMemorySummary(sessionIdRef.current),
-      assistant.getTranscript(sessionIdRef.current),
-      runHealthChecks(),
-      assistant.getSpendState(sessionIdRef.current),
-    ])
-    setSpendCapLine(formatSpendCapStatus(spendState, { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit }))
-    setMemorySummary(summary)
-    setTranscriptLength(transcript.length)
-    setHealthChecks(checks)
+    const data = await loadDiagnosticsData(assistant, sessionIdRef.current, runHealthChecks, (spend) => formatSpendCapStatus(spend, { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit }))
+    setSpendCapLine(data.spendCapLine)
+    setMemorySummary(data.summary)
+    setTranscriptLength(data.transcriptLength)
+    setHealthChecks(data.healthChecks)
   }
 
   async function loadMemoryPanel(): Promise<void> {
     const assistant = assistantRef.current
-    if (!assistant) return
-    const sessionId = sessionIdRef.current
-    const [status, summary, history, archive, restorableCount, proposals, digests] = await Promise.all([
-      assistant.getMemoryStatus(sessionId),
-      assistant.getMemorySummary(sessionId),
-      assistant.memoryHistory(50),
-      assistant.listArchivedFacts(),
-      assistant.restorableArchiveCount(),
-      assistant.memoryProposals(),
-      assistant.listSessionDigests(),
-    ])
-    setMemoryPanelData({ status, summary, history, archive, restorableCount, proposals, digests, writers: assistant.memoryWriterFlags() })
+    if (assistant) setMemoryPanelData(await loadMemoryPanelData(assistant, sessionIdRef.current))
   }
 
-  async function handleOpenMemory(): Promise<void> {
-    setView('memory')
-    setMemoryPanelData(null)
-    setMemoryPanelMessage(null)
-    await loadMemoryPanel()
-  }
+  const session = { assistant: () => assistantRef.current, sessionId: () => sessionIdRef.current }
+
+  const handleOpenMemory = (): Promise<void> =>
+    openPanelFlow({ ...session, show: () => setView('memory'), loading: () => { setMemoryPanelData(null); setMemoryPanelMessage(null) }, set: setMemoryPanelData, load: loadMemoryPanelData })
 
   /** Runs one Memory-panel action against the shared PersonalAssistant method (no logic of its own), shows its result line, then reloads the lists. */
-  async function runMemoryAction(action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> {
-    const assistant = assistantRef.current
-    if (!assistant) return
-    setMemoryPanelBusy(true)
-    try {
-      setMemoryPanelMessage(await action(assistant))
-      await loadMemoryPanel()
-    } finally {
-      setMemoryPanelBusy(false)
-    }
-  }
+  const runMemoryAction = (action: (assistant: PersonalAssistant) => Promise<string>): Promise<void> =>
+    memoryPanelActionFlow({ assistant: session.assistant, busy: setMemoryPanelBusy, message: setMemoryPanelMessage, reload: loadMemoryPanel }, action)
 
-  function outcomeMessage(verb: string, outcome: Awaited<ReturnType<PersonalAssistant['confirmPendingFact']>>): string {
-    if (!outcome.ok) return `✗ ${outcome.error}`
-    return [...outcome.facts.map((f) => `✓ ${verb}: ${f.text}`), ...outcome.conflictNotices.map((n) => `⚠ ${n}`)].join('\n')
+  const memoryActions = (a: PersonalAssistant) => memoryPanelActions<Awaited<ReturnType<PersonalAssistant['exportMemory']>>, MemoryWriteMode>(a, () => sessionIdRef.current)
+  const keepMemoryMode = async (mode: MemoryWriteMode): Promise<void> => {
+    await configStoreRef.current?.save({ memoryWriteMode: mode })
+    setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
   }
+  const saveMemoryExport = (data: Parameters<typeof formatMemoryExport>[0]): void => downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
 
   const memoryPanelHandlers = {
-    onConfirm: (selector: string) => void runMemoryAction(async (a) => outcomeMessage('confirmed', await a.confirmPendingFact(selector))),
-    onReject: (selector: string) => void runMemoryAction(async (a) => outcomeMessage('rejected', await a.rejectPendingFact(selector))),
-    onForget: (selector: string, erase?: boolean) => void runMemoryAction(async (a) => outcomeMessage('forgotten', await a.forgetFact(selector, sessionIdRef.current, erase === true))),
-    onUndo: (seq: number) => void runMemoryAction(async (a) => (await a.undoMemoryChange(String(seq), sessionIdRef.current)).message),
-    onForgetArchived: (selector: string) => void runMemoryAction(async (a) => outcomeMessage('erased', await a.forgetArchivedFact(selector))),
-    onAcceptProposal: (selector: string) => void runMemoryAction(async (a) => (await a.acceptMemoryProposal(selector, sessionIdRef.current)).message),
-    onDismissProposal: (selector: string) => void runMemoryAction(async (a) => (await a.dismissMemoryProposal(selector)).message),
-    onRestoreArchived: (selector: string) => void runMemoryAction(async (a) => (await a.restoreArchivedMemory(selector, sessionIdRef.current)).message),
-    onForgetDigests: (id?: string) => void runMemoryAction(async (a) => {
-      const removed = await a.forgetDigests(id)
-      return `Forgot ${removed} session digest${removed === 1 ? '' : 's'}.`
-    }),
+    onConfirm: (selector: string) => void runMemoryAction((a) => memoryActions(a).confirm(selector)),
+    onReject: (selector: string) => void runMemoryAction((a) => memoryActions(a).reject(selector)),
+    onForget: (selector: string, erase?: boolean) => void runMemoryAction((a) => memoryActions(a).forget(selector, erase)),
+    onUndo: (seq: number) => void runMemoryAction((a) => memoryActions(a).undo(seq)),
+    onForgetArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).forgetArchived(selector)),
+    onAcceptProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).acceptProposal(selector)),
+    onDismissProposal: (selector: string) => void runMemoryAction((a) => memoryActions(a).dismissProposal(selector)),
+    onRestoreArchived: (selector: string) => void runMemoryAction((a) => memoryActions(a).restoreArchived(selector)),
+    onForgetDigests: (id?: string) => void runMemoryAction((a) => memoryActions(a).forgetDigests(id)),
     // The Memory panel's counterpart of /memory export: the same JSON, as a download (D4).
-    onExport: () => void runMemoryAction(async (a) => {
-      const data = await a.exportMemory(sessionIdRef.current)
-      downloadBlob(new Blob([formatMemoryExport(data)], { type: 'application/json' }), defaultMemoryExportFilename())
-      return 'Exported learned memory.'
-    }),
-    onConsolidate: () => void runMemoryAction(async (a) => (await a.consolidateMemory(sessionIdRef.current)).message),
-    onSetEnabled: (enabled: boolean) => void runMemoryAction(async (a) => {
-      await a.setMemoryEnabled(enabled)
-      return enabled ? 'Memory writes are on.' : 'Memory writes are OFF: nothing new will be saved. What is already stored stays readable and removable.'
-    }),
-    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction(async (a) => {
-      // Live on the shared assistant AND persisted, so the next rebuild/reload keeps it (the CLI's /config set does both too).
-      a.setMemoryWriteMode(mode)
-      await configStoreRef.current?.save({ memoryWriteMode: mode })
-      setConfig((prev) => ({ ...prev, memoryWriteMode: mode }))
-      return `Memory write mode: ${mode}.`
-    }),
+    onExport: () => void runMemoryAction((a) => memoryActions(a).exportMemory(saveMemoryExport)),
+    onConsolidate: () => void runMemoryAction((a) => memoryActions(a).consolidate()),
+    onSetEnabled: (enabled: boolean) => void runMemoryAction((a) => memoryActions(a).setEnabled(enabled)),
+    onSetMode: (mode: MemoryWriteMode) => void runMemoryAction((a) => memoryActions(a).setMode(mode, keepMemoryMode)),
   }
 
   async function handleOpenSettings(): Promise<void> {
@@ -566,13 +534,8 @@ export function App(): React.JSX.Element {
   }
 
   /** GUI equivalent of the CLI's /goals (R5, "Visibility") — see GoalsPanel.tsx's doc comment. Resets to the loading state on every open rather than showing stale data from a prior open, then populates from the same getGoalGraphState() query layer the CLI reads through. */
-  async function handleOpenGoals(): Promise<void> {
-    setView('goals')
-    setGoalGraphState(null)
-    const assistant = assistantRef.current
-    if (!assistant) return
-    setGoalGraphState(await assistant.getGoalGraphState(sessionIdRef.current))
-  }
+  const handleOpenGoals = (): Promise<void> =>
+    openPanelFlow({ ...session, show: () => setView('goals'), loading: () => setGoalGraphState(null), set: setGoalGraphState, load: (assistant, id) => assistant.getGoalGraphState(id) })
 
   async function refreshPlanGraph(): Promise<void> {
     const assistant = assistantRef.current
@@ -592,137 +555,106 @@ export function App(): React.JSX.Element {
   }
 
   /** Browser only: wipes everything the chat keeps in this browser, then reloads into a fresh start. */
-  async function handleDeleteAllData(): Promise<void> {
-    if (!window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.')) return
-    try { await assistantRef.current?.clearSession(sessionIdRef.current) } catch { /* the databases are removed next anyway */ }
-    await deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY] })
-    window.location.reload()
-  }
+  const handleDeleteAllData = (): Promise<void> =>
+    deleteAllDataFlow({
+      ...session,
+      confirm: () => window.confirm('Delete everything Aielia keeps in this browser? That is the conversation, what it remembers about you, your settings and your keys. Articles in Aielia Write are kept. This cannot be undone.'),
+      deleteData: () => deleteChatData({ localKeys: [CHAT_KEY, SESSION_ID_KEY, PLAN_VIZ_OPEN_KEY, PLAN_VIZ_FULLSCREEN_KEY] }),
+      reload: () => window.location.reload(),
+    })
 
   /** GUI equivalent of /clear — ends the conversation and resets every piece of derived UI state alongside it, so nothing shows stale data for the fresh session. */
-  async function handleClearConversation(): Promise<void> {
-    const assistant = assistantRef.current
-    if (!assistant) return
-    await assistant.clearSession(sessionIdRef.current)
-    setShowDemo(false)
-    setEntries([])
-    setLastTurnUsage(undefined)
-    setSessionUsage(undefined)
-    setMemorySummary(null)
-    setHealthChecks(null)
-    setTranscriptLength(0)
-    setActivePlanStatus(undefined)
-    setPlanState(null)
-    setPlanGraphSource(null)
-    setLivePlanTasks([])
-  }
+  const handleClearConversation = (): Promise<void> =>
+    clearConversationFlow({
+      ...session,
+      reset: () => {
+        setShowDemo(false)
+        setEntries([])
+        setLastTurnUsage(undefined)
+        setSessionUsage(undefined)
+        setMemorySummary(null)
+        setHealthChecks(null)
+        setTranscriptLength(0)
+        setActivePlanStatus(undefined)
+        setPlanState(null)
+        setPlanGraphSource(null)
+        setLivePlanTasks([])
+      },
+    })
 
   /** GUI equivalent of /export — downloads the transcript as a markdown file via a throwaway Blob URL (works the same in a plain browser tab and inside the Tauri webview, so desktop doesn't need a separate native-save-dialog path). */
-  async function handleExportTranscript(): Promise<void> {
-    const assistant = assistantRef.current
-    if (!assistant) return
-    const transcript = await assistant.getTranscript(sessionIdRef.current)
-    if (transcript.length === 0) return
-    downloadBlob(new Blob([formatTranscriptMarkdown(transcript)], { type: 'text/markdown' }), defaultExportFilename())
-  }
+  const handleExportTranscript = (): Promise<void> =>
+    exportTranscriptFlow({ ...session, save: (transcript) => downloadBlob(new Blob([formatTranscriptMarkdown(transcript)], { type: 'text/markdown' }), defaultExportFilename()) })
 
-  /**
-   * GUI equivalent of /undo — peeks the transcript before calling undoLastTurn to know which
-   * UI entries correspond to what just got removed (planUndo, shared with the CLI's /undo, decides whether anything is there to remove): a completed
-   * turn's last 'assistant' entry and the 'user' entry immediately before it, or — if the turn
-   * was still awaiting approval — just the last 'approval' entry (no reply was ever appended).
-   */
-  async function handleUndoLastTurn(): Promise<void> {
-    const assistant = assistantRef.current
-    if (!assistant) return
-    const transcriptBefore = await assistant.getTranscript(sessionIdRef.current)
-    const plan = planUndo(transcriptBefore)
-    if (plan.nothingToUndo) return
-    const { wasPendingApproval } = plan
-
-    const result = await assistant.undoLastTurn(sessionIdRef.current)
-    if (!result.undone) return
-    setUndoNotice(wasPendingApproval ? 'Removed the request that was waiting for approval.' : 'Removed the last exchange (your message and the reply).')
-    setTimeout(() => setUndoNotice(null), 5000)
-
-    setEntries((prev) => {
-      const kinds = prev.map((e) => e.kind)
-      if (wasPendingApproval) {
-        const approvalIdx = kinds.lastIndexOf('approval')
-        return approvalIdx === -1 ? prev : prev.filter((_, i) => i !== approvalIdx)
-      }
-      const assistantIdx = kinds.lastIndexOf('assistant')
-      if (assistantIdx === -1) return prev
-      let userIdx = assistantIdx - 1
-      while (userIdx >= 0 && kinds[userIdx] !== 'user') userIdx--
-      return prev.filter((_, i) => i !== assistantIdx && i !== userIdx)
-    })
-  }
+  /** GUI equivalent of /undo: the shared planUndo decides what is there to remove (an answered exchange, or only the request waiting for approval), and the matching entries leave the screen. */
+  const handleUndoLastTurn = (): Promise<void> =>
+    undoLastTurnFlow({ ...session, plan: planUndo, notice: setUndoNotice, dropEntries: (wasPendingApproval) => setEntries((prev) => removeUndoneEntries(prev, wasPendingApproval)) })
 
   useEffect(() => {
     let cancelled = false
-    void (async () => {
-      const store = await createConfigStore()
-      const persisted = await store.load()
-      if (isTauri()) {
-        try {
-          const envBackend = await invoke<string | null>('get_env_llm_backend')
-          envOverridesRef.current = { ...envOverrides, ...llmBackendFromEnvValue(envBackend) }
-        } catch (err) {
-          console.warn('Could not read ASSISTANT_LLM_BACKEND from the host environment:', err)
-        }
-      }
-      const resolved = resolveConfig({ ...envDefaults, ...persisted }, envOverridesRef.current)
-      if (cancelled) return
-      configStoreRef.current = store
-      setConfig(resolved.config)
-      setOverriddenKeys(resolved.overriddenKeys)
-      setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
-      if (store instanceof TauriConfigStore) setApiKeyMigrationNotice(store.consumeMigrationNotice())
-      setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])))
-      const assistant = await buildAssistant(resolved.config)
-      if (!cancelled) {
-        assistantRef.current = assistant
-        // Show the stored conversation again after a reload (text only: approval cards and run details are not stored in the transcript).
-        try {
-          const stored = (await assistant.getTranscript(sessionIdRef.current)).filter((m) => m.role === 'user' || m.role === 'assistant')
-          if (!cancelled && stored.length > 0) {
-            setShowDemo(false)
-            setEntries((prev) => (prev.length > 0 ? prev : stored.map((m): ChatEntry => ({ id: newId(), kind: m.role === 'user' ? 'user' : 'assistant', content: m.content }))))
-          }
-        } catch (err) {
-          console.warn('Could not restore the earlier conversation:', err)
-        }
-        // Plan graph: pick up a plan persisted by an earlier session so the header button/drawer reflect it.
-        if (isPlanGraphEnabled(resolved.config.planGraphMode)) setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current))
-      }
-    })()
+    void mountChatApp({
+      createConfigStore, hasHost: isTauri,
+      readHostEnv: async () => {
+        const envBackend = await invoke<string | null>('get_env_llm_backend')
+        envOverridesRef.current = { ...envOverrides, ...llmBackendFromEnvValue(envBackend) }
+      },
+      resolve: (persisted) => resolveConfig({ ...envDefaults, ...persisted }, envOverridesRef.current),
+      cancelled: () => cancelled,
+      applyConfig: (store, persisted, resolved) => {
+        configStoreRef.current = store
+        setConfig(resolved.config)
+        setOverriddenKeys(resolved.overriddenKeys)
+        setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
+        if (store instanceof TauriConfigStore) setApiKeyMigrationNotice(store.consumeMigrationNotice())
+        setNeedsSetup(isFirstRun(persisted, new Set([...resolved.overriddenKeys, ...envDefaultKeys])))
+      },
+      configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
+      showProblem: showErrorLine,
+      buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
+      setAssistant: (assistant) => { assistantRef.current = assistant },
+      getTranscript: (assistant) => assistant.getTranscript(sessionIdRef.current),
+      restoreEntries: (transcript) => restoredEntries(transcript as Parameters<typeof restoredEntries>[0], (kind, content): ChatEntry => ({ id: newId(), kind, content })),
+      showStored: (stored) => {
+        setShowDemo(false)
+        setEntries((prev) => (prev.length > 0 ? prev : stored))
+      },
+      planGraphEnabled: (config) => isPlanGraphEnabled(config.planGraphMode),
+      loadPlanGraph: async (assistant) => setPlanGraphSource(await assistant.getPlanGraph(sessionIdRef.current)),
+    })
     return () => { cancelled = true }
   }, [])
 
-  async function handleSaveSettings(patch: Partial<AssistantConfig>): Promise<void> {
-    const store = configStoreRef.current
-    if (!store) return
-    if (turnAbortRef.current !== null || busy) {
-      queuedSettingsRef.current = { ...queuedSettingsRef.current, ...patch }
-      setView('chat')
-      return
-    }
-    await store.save(patch)
-    const persisted = await store.load()
-    const resolved = resolveConfig({ ...envDefaults, ...persisted }, envOverridesRef.current)
-    setConfig(resolved.config)
-    setOverriddenKeys(resolved.overriddenKeys)
-    // Before the rebuild: layers read their flags per turn, but a hook wired at build time must see the new choice too.
-    setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
-    assistantRef.current = await buildAssistant(resolved.config)
-    setNeedsSetup(false)
-    setView('chat')
-  }
+  const handleSaveSettings = (patch: Partial<AssistantConfig>): Promise<void> =>
+    saveChatSettings(
+      {
+        store: () => configStoreRef.current,
+        turnRunning: () => turnAbortRef.current !== null,
+        busy: () => busy,
+        queued: () => queuedSettingsRef.current,
+        setQueued: (queued) => { queuedSettingsRef.current = queued },
+        resolve: (persisted) => resolveConfig({ ...envDefaults, ...persisted }, envOverridesRef.current),
+        apply: (resolved) => {
+          setConfig(resolved.config)
+          setOverriddenKeys(resolved.overriddenKeys)
+          // Before the rebuild: layers read their flags per turn, but a hook wired at build time must see the new choice too.
+          setLayerPins(applyBrowserLayerSettings(resolved.config.layers))
+        },
+        configProblem: (config) => { configProblemRef.current = spendLimitProblem(config); return configProblemRef.current },
+        showProblem: showErrorLine,
+        buildAssistant: (config) => buildAssistant(config, applyDesktopHost),
+        setAssistant: (assistant) => { assistantRef.current = assistant },
+        setNeedsSetup,
+        showChat: () => setView('chat'),
+      },
+      patch,
+    )
 
-  async function handlePickWorkspaceDirectory(): Promise<string | null> {
-    return invoke<string | null>('pick_workspace_directory')
-  }
+  /** Shows what the host allows; a declined shell request also turns the setting off, so it is not asked again at every start. */
+  const applyDesktopHost = (host: DesktopHost): void =>
+    applyHostAnswer<WorkspaceInfo>(
+      { setWorkspace: setActiveWorkspace, switchShellOff: () => { setConfig((prev) => ({ ...prev, enableShell: false })); void configStoreRef.current?.save({ enableShell: false }) } },
+      host,
+    )
 
   useEffect(() => {
     if (!isTauri()) return
@@ -740,7 +672,13 @@ export function App(): React.JSX.Element {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [entries])
 
-  async function runTurn(
+  /** A line in the chat that says what is wrong and offers no Retry. */
+  function showErrorLine(content: string): void {
+    setEntries((prev) => [...prev, { id: newId(), kind: 'error', content, retryable: false, retryMessage: '', retryApproved: false }])
+  }
+
+  /** One model turn: the order of the calls is the runtime part's; this passes the screen's state, the shared presentation and the assistant. */
+  function runTurn(
     message: string,
     approved: boolean,
     pendingActionId?: string,
@@ -750,172 +688,55 @@ export function App(): React.JSX.Element {
     planDecision?: PlanDecision,
     planEdits?: PlanApprovalEdits,
   ): Promise<void> {
-    const assistant = assistantRef.current
-    if (!assistant) {
-      setEntries((prev) => [
-        ...prev,
-        {
-          id: newId(),
-          kind: 'error',
-          content: 'Aielia is still starting up — try again in a moment.',
-          retryable: true,
-          retryMessage: message,
-          retryApproved: approved,
-          retryPendingActionId: pendingActionId,
+    return runChatTurn<PersonalAssistant, AssistantTurnResult, AssistantToolStep, AssistantProgress, { id: string; content: string }, { message: string; reason: string }, AssistantConfig>(
+      {
+        assistant: () => assistantRef.current,
+        startupProblem: () => configProblemRef.current,
+        sending: rememberUserUrls,
+        setAbort: (abort) => { turnAbortRef.current = abort },
+        sessionId: () => sessionIdRef.current,
+        // Passed unconditionally, as the CLI does (platform plumbing: the channel is this surface's own, the absorption logic is in assistant.turn()); with goalGraphModeEnabled false the composer stays disabled while busy, so nothing ever reaches it (INV-43).
+        steeringChannel: () => steeringChannelRef.current,
+        live: dispatchLive,
+        livePlanTasks: (p) => { if (p.planTasks) setLivePlanTasks(p.planTasks) },
+        afterTurn: (assistant) => {
+          // The persistent plan-mode banner state (drafting/awaiting_approval/active/none), whichever status branch fires.
+          void assistant.getPlanState(sessionIdRef.current).then(setPlanState)
+          // Plan graph: the persisted record is now authoritative, so the live overlay goes and it is queried again.
+          if (planGraphModeEnabled) {
+            setLivePlanTasks([])
+            void refreshPlanGraph()
+          }
         },
-      ])
-      return
-    }
-
-    rememberUserUrls(message)
-    setBusy(true)
-    setProgress(null)
-    setStreamingText(null)
-    setLiveToolSteps([])
-    const abort = new AbortController()
-    turnAbortRef.current = abort
-    setStoppable(!pendingActionId)
-    setTurnStartedAt(Date.now())
-    const toolSteps: AssistantToolStep[] = []
-    try {
-      const result = await assistant.turn(message, {
-        signal: abort.signal,
-        sessionId: sessionIdRef.current,
-        approved,
-        pendingActionId,
-        pendingClarificationId,
-        clarificationAnswer,
-        planApprovalId,
-        planDecision,
-        planEdits,
-        onProgress: (p) => {
-          setProgress(p)
-          if (p.planTasks) setLivePlanTasks(p.planTasks)
+        present: (result, text, toolSteps, assistant) => {
+          // What to show is decided once, in turn-presentation.ts (the CLI prints the same decision); this only renders it.
+          const shown = presentTurnResult(result)
+          return { draft: turnEntryFor(shown, text, { result, toolSteps, memoryInjection: assistant.getLastMemoryInjection(), defaultEscalationReason: DEFAULT_ESCALATION_REASON }) as ChatEntryDraft, isReply: isReplyEntry(shown) }
         },
-        onToken: (token) => setStreamingText((prev) => (prev ?? '') + token),
-        onToolStep: (step) => {
-          toolSteps.push(step)
-          setLiveToolSteps((prev) => [...prev, step])
+        onReply: (result) => {
+          setActivePlanStatus(result.planStatus)
+          if (result.usage) {
+            const withCost = priceUsage(result.usage)
+            setLastTurnUsage(withCost)
+            setSessionUsage((prev) => accumulateUsage(prev, withCost))
+          } else {
+            setLastTurnUsage(undefined)
+          }
         },
-        // Phase 4 — passed unconditionally, as the CLI does (platform plumbing: the channel is this
-        // surface's own, the absorption logic is in assistant.turn()), since with
-        // goalGraphModeEnabled false the composer stays disabled while busy (see the JSX below)
-        // so nothing ever reaches steeringChannelRef in the first place (INV-43).
-        steeringChannel: steeringChannelRef.current,
-      })
-      // P7: refresh the persistent plan-mode banner state after every turn (drafting/
-      // awaiting_approval/active/none) — independent of which status branch below fires.
-      void assistant.getPlanState(sessionIdRef.current).then(setPlanState)
-      // Plan graph: the turn is over, so the persisted record is now authoritative — drop the live overlay and re-query.
-      if (planGraphModeEnabled) {
-        setLivePlanTasks([])
-        void refreshPlanGraph()
-      }
-
-      // What to show is decided once, in turn-presentation.ts (the CLI prints the same decision); this only renders it.
-      const shown = presentTurnResult(result)
-      if (shown.kind === 'reply') {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: newId(),
-            kind: 'assistant',
-            content: shown.text,
-            riskLevel: shown.riskLevel,
-            trace: result.trace,
-            harnessSkipped: result.harnessSkipped,
-            sources: result.sources,
-            toolSteps: toolSteps.length > 0 ? toolSteps : undefined,
-            planStatus: result.planStatus,
-            nextSteps: result.nextSteps,
-            answerClaim: result.answerClaim,
-            memoryInjection: assistant.getLastMemoryInjection(),
-            proposerKind: result.proposerKind,
-            contradictionNotice: shown.hints.contradictionNotice,
-            reviewNotice: shown.hints.reviewNotice,
-            auditNotice: shown.hints.auditNotice,
-            pausedNote: shown.hints.pausedNote,
-          },
-        ])
-        setActivePlanStatus(result.planStatus)
-        if (result.usage) {
-          const withCost = priceUsage(result.usage)
-          setLastTurnUsage(withCost)
-          setSessionUsage((prev) => accumulateUsage(prev, withCost))
-        } else {
-          setLastTurnUsage(undefined)
-        }
-      } else if (shown.kind === 'cancelled') {
-        setEntries((prev) => [...prev, { id: newId(), kind: 'stopped' }])
-      } else if (shown.kind === 'approval') {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: newId(),
-            kind: 'approval',
-            pendingMessage: message,
-            reason: shown.reason,
-            riskLevel: shown.riskLevel,
-            pendingActionId: shown.pendingActionId,
-            pendingActionKind: shown.pendingActionKind,
-          },
-        ])
-      } else if (shown.kind === 'plan_approval' && shown.planApproval) {
-        const { planApprovalId, planApproval, riskLevel } = shown
-        setEntries((prev) => [...prev, { id: newId(), kind: 'plan_approval', pendingMessage: message, planApprovalId, planApproval, riskLevel }])
-      } else if (shown.kind === 'clarification') {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: newId(),
-            kind: 'clarification',
-            pendingMessage: message,
-            pendingClarificationId: shown.pendingClarificationId,
-            questions: shown.questions,
-            riskLevel: shown.riskLevel,
-          },
-        ])
-      } else {
-        // An escalation, or a plan approval whose tasks were not handed over (the card needs them to render).
-        const reason = shown.kind === 'escalation' ? shown.reason : (shown.reason ?? DEFAULT_ESCALATION_REASON)
-        setEntries((prev) => [...prev, { id: newId(), kind: 'escalation', reason, pendingMessage: message }])
-      }
-    } catch (err) {
-      // classifyError maps to friendly copy for the UI, which is often too coarse to debug
-      // from — the raw error (and on desktop, invoke() rejections carry only a string with
-      // no code/name) is otherwise never surfaced anywhere, not even devtools. Log it.
-      console.error('[assistant turn failed]', err)
-      const { message: errorMessage, retryable } = classifyError(err, config.llmBackend)
-      setEntries((prev) => [
-        ...prev,
-        { id: newId(), kind: 'error', content: errorMessage, retryable, retryMessage: message, retryApproved: approved, retryPendingActionId: pendingActionId },
-      ])
-    } finally {
-      turnAbortRef.current = null
-      setStoppable(false)
-      setTurnStartedAt(null)
-      setBusy(false)
-      setProgress(null)
-      setStreamingText(null)
-      setLiveToolSteps([])
-      // The turn's reply entry is already queued above, so these land after it.
-      const queuedMessages = queuedUserMessagesRef.current
-      if (queuedMessages.length > 0) {
-        queuedUserMessagesRef.current = []
-        setQueuedUserMessages([])
-        setEntries((prev) => [...prev, ...queuedMessages.map((m) => ({ id: m.id, kind: 'user' as const, content: m.content }))])
-      }
-      const queued = queuedSettingsRef.current
-      queuedSettingsRef.current = null
-      if (queued) void handleSaveSettings(queued)
-      // R1 (mid-task steering, Phase 3) + Phase 4 — assistant.turn() above now absorbs queued
-      // steering messages in real time via checkCallerUpdates, re-enqueueing onto
-      // steeringChannelRef anything it didn't get around to this turn (see
-      // TurnOptions.steeringChannel's doc comment). This drain is the backstop for exactly that
-      // leftover case — same shape as cli.ts's dispatchOne `finally`, dispatched as ordinary
-      // follow-up turns in arrival order rather than left queued indefinitely.
-      if (goalGraphModeEnabled) void drainSteeringChannel()
-    }
+        classify: (err) => classifyError(err, config.llmBackend),
+        addEntry: (draft) => setEntries((prev) => [...prev, { id: newId(), ...draft } as ChatEntry]),
+        // What was held back while the turn ran is released after the reply entry, which is already queued.
+        heldBack: () => ({ queuedMessages: queuedUserMessagesRef.current, declines: pendingDeclinesRef.current.splice(0), settings: queuedSettingsRef.current, steeringEnabled: goalGraphModeEnabled }),
+        clearQueuedMessages: () => { queuedUserMessagesRef.current = []; setQueuedUserMessages([]) },
+        clearQueuedSettings: () => { queuedSettingsRef.current = null },
+        recordDecline: (m, r) => void recordDecline(m, r),
+        saveSettings: (patch) => void handleSaveSettings(patch),
+        // assistant.turn() absorbs queued steering messages as they arrive; this drain is the backstop for what it left, dispatched as ordinary follow-up turns in arrival order.
+        drainSteering: () => void drainSteeringChannel(),
+      },
+      message,
+      { approved, pendingActionId, pendingClarificationId, clarificationAnswer, planApprovalId, planDecision, planEdits },
+    )
   }
 
   async function drainSteeringChannel(): Promise<void> {
@@ -924,105 +745,63 @@ export function App(): React.JSX.Element {
     }
   }
 
-  /** /why, /layers, /sources, /steps and /plan: answered from the last turn on screen with the CLI's own text (run-explain.ts), never sent to the model. Returns whether `message` was one. */
-  function showExplanation(message: string): boolean {
-    if (!(EXPLAIN_COMMANDS as readonly string[]).includes(message.trim())) return false
+  /** The composer is emptied (and shrunk back) once its text has been taken as a command or a message; the first-load illustration is done with. */
+  function clearComposer(): void {
     setShowDemo(false)
     setInput('')
     if (composerRef.current) composerRef.current.style.height = 'auto'
-    void (async () => {
-      // /plan with no drafted plan says whether the request was worked as tracked goal tasks, which needs the goal graph (the CLI reads the same query).
-      const needsGoals = message.trim() === '/plan' && !activePlanStatus
-      const goalGraph = needsGoals ? await assistantRef.current?.getGoalGraphState(sessionIdRef.current) : undefined
-      const lines = explainCommand(message, explainInputFromEntries(entries, { memoryInjection: assistantRef.current?.getLastMemoryInjection(), planStatus: activePlanStatus, goalGraph }))
-      if (lines) setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines }])
-    })()
-    return true
   }
 
-  /** /project [name | clear]: parsing and wording are the CLI's (project-command.ts); the choice is saved like any Settings change, which rebuilds the assistant. Returns whether `message` was one. */
-  function handleProjectCommand(message: string): boolean {
-    const [command, ...args] = message.trim().split(/\s+/)
-    if (command !== '/project') return false
-    const parsed = parseProjectCommand(args, assistantRef.current?.getActiveProject())
-    setShowDemo(false)
-    setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
-    setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines: [parsed.message] }])
-    if (parsed.kind === 'set') void handleSaveSettings({ activeProject: parsed.project })
-    else if (parsed.kind === 'clear') void handleSaveSettings({ activeProject: undefined })
-    return true
-  }
-
-  /** /email <subcommand>: parsing and wording are shared with the CLI (email-command.ts). Returns whether `message` was one. */
-  function handleEmailCommand(message: string): boolean {
-    const [command, ...args] = message.trim().split(/\s+/)
-    if (command !== '/email') return false
-    setShowDemo(false)
-    setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
-    setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines: formatEmailCommand(parseEmailCommand(args), false) }])
-    return true
-  }
-
-  /** /undo-action [id]: lists revertible edits, or stages a revert that goes through the ordinary approval card (and resumes like any staged action). Parsing and listing text are the CLI's. Returns whether `message` was one. */
-  function handleUndoActionCommand(message: string): boolean {
-    const [command, ...args] = message.trim().split(/\s+/)
-    if (command !== '/undo-action') return false
-    setShowDemo(false)
-    setInput('')
-    if (composerRef.current) composerRef.current.style.height = 'auto'
-    const show = (lines: string[]): void => setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command: message.trim(), lines }])
-    const assistant = assistantRef.current
-    if (!assistant) {
-      show(['Aielia is still starting up — try again in a moment.'])
-      return true
-    }
-    void (async () => {
-      const parsed = parseUndoActionCommand(args)
-      // A plain browser tab has no file tools, so the list is empty and says there is nothing to revert.
-      if (parsed.kind === 'list') return show(formatUndoLogListing(await assistant.listUndoLogEntries()).split('\n'))
-      const staged = await assistant.stageUndoAction(parsed.id)
-      if (staged.status === 'error') return show([`✗ ${staged.message}`])
-      setEntries((prev) => [
-        ...prev,
-        { id: newId(), kind: 'approval', pendingMessage: '', reason: staged.reason, pendingActionId: staged.pendingActionId, pendingActionKind: 'revert' },
-      ])
-    })()
-    return true
+  /** The commands the screen answers itself (/why and its siblings, /project, /email, /undo-action): shared parsing and wording (run-explain.ts, project-command.ts, email-command.ts, undo-action-command.ts), sequenced by the runtime part. Returns whether `message` was one. */
+  function answerCommand(message: string): boolean {
+    const show: CommandAnswer = (command, lines) => setEntries((prev) => [...prev, { id: newId(), kind: 'explain', command, lines }])
+    return answerChatCommand(message, {
+      clearComposer, answer: show,
+      isExplainCommand: (m) => (EXPLAIN_COMMANDS as readonly string[]).includes(m),
+      hasPlanStatus: () => Boolean(activePlanStatus),
+      getGoalGraph: async () => assistantRef.current?.getGoalGraphState(sessionIdRef.current),
+      explain: (m, goalGraph) => explainCommand(m, explainInputFromEntries(entries, { memoryInjection: assistantRef.current?.getLastMemoryInjection(), planStatus: activePlanStatus, goalGraph })),
+      activeProject: () => assistantRef.current?.getActiveProject(),
+      parseProject: parseProjectCommand,
+      saveActiveProject: (project) => { void handleSaveSettings({ activeProject: project }) },
+      parseEmail: parseEmailCommand, formatEmail: (parsed) => formatEmailCommand(parsed, false),
+      assistantReady: () => assistantRef.current !== null,
+      parseUndo: parseUndoActionCommand,
+      listUndoLog: async () => formatUndoLogListing(await assistantRef.current!.listUndoLogEntries()),
+      stageUndo: (id) => assistantRef.current!.stageUndoAction(id),
+      showApproval: (staged) => setEntries((prev) => [...prev, { id: newId(), kind: 'approval', pendingMessage: '', reason: staged.reason, pendingActionId: staged.pendingActionId, pendingActionKind: 'revert' }]),
+    })
   }
 
   function submitMessage(): void {
-    const message = input.trim()
-    if (showExplanation(message)) return
-    if (handleProjectCommand(message)) return
-    if (handleEmailCommand(message)) return
-    if (handleUndoActionCommand(message)) return
-    if (keyMissing) {
-      setNeedsSetup(true)
-      return
-    }
-    if (!message) return
-    if (busy) {
-      // Composer/Send only stay enabled while busy when goalGraphModeEnabled (see the JSX below)
-      // — this branch can't be reached with the flag off, but guards against a stale disabled
-      // state regardless.
-      if (!goalGraphModeEnabled) return
-      steeringChannelRef.current.enqueue(message)
+    const resetComposer = (): void => {
       setInput('')
+      // The composer's height was grown by handleComposerInput as the user typed several lines: reset it here rather than wait for the empty value to reflow.
       if (composerRef.current) composerRef.current.style.height = 'auto'
-      const queuedMessage = { id: newId(), content: message }
-      queuedUserMessagesRef.current = [...queuedUserMessagesRef.current, queuedMessage]
-      setQueuedUserMessages(queuedUserMessagesRef.current)
-      return
     }
-    setShowDemo(false)
-    setInput('')
-    // The composer's height was grown by handleComposerInput as the user typed multiple
-    // lines — reset it here rather than waiting for the now-empty value to reflow next paint.
-    if (composerRef.current) composerRef.current.style.height = 'auto'
-    setEntries((prev) => [...prev, { id: newId(), kind: 'user', content: message }])
-    void runTurn(message, false)
+    submitChatMessage(
+      {
+        answerCommand,
+        keyMissing: () => keyMissing,
+        busy: () => busy,
+        steeringEnabled: () => goalGraphModeEnabled,
+        needSetup: () => setNeedsSetup(true),
+        queue: (message) => {
+          // Composer/Send only stay enabled while busy when goalGraphModeEnabled (see the JSX below).
+          steeringChannelRef.current.enqueue(message)
+          resetComposer()
+          queuedUserMessagesRef.current = enqueueMessage(queuedUserMessagesRef.current, { id: newId(), content: message })
+          setQueuedUserMessages(queuedUserMessagesRef.current)
+        },
+        send: (message) => {
+          setShowDemo(false)
+          resetComposer()
+          setEntries((prev) => [...prev, { id: newId(), kind: 'user', content: message }])
+          void runTurn(message, false)
+        },
+      },
+      input,
+    )
   }
 
   function handleSubmit(e: React.FormEvent): void {
@@ -1046,22 +825,31 @@ export function App(): React.JSX.Element {
   }
 
   function handleApprove(entryId: string, pendingMessage: string, pendingActionId?: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'approval' ? { ...e, resolution: 'approved' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'approval', { resolution: 'approved' }))
     void runTurn(pendingMessage, true, pendingActionId)
   }
 
-  function handleDeny(entryId: string, pendingMessage: string, pendingActionId?: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'approval' ? { ...e, resolution: 'denied' } : e)))
-    // The message-level risk gate (no pendingActionId) never re-enters turn() on decline — see
-    // assistant.ts's own doc comment on that branch, and the local resolution flip above is the
-    // whole story for that case. A staged write/shell/batch-research action is different: it must
+  /** A declined message-level gate never re-enters turn(), so it is written to the transcript here, as the CLI does (assistant.recordDeclinedRequest). */
+  async function recordDecline(message: string, reason: string): Promise<void> {
+    try {
+      await assistantRef.current?.recordDeclinedRequest(sessionIdRef.current, message, reason)
+    } catch (err) {
+      console.error('[could not record the declined request]', err)
+    }
+  }
+
+  function handleDeny(entryId: string, pendingMessage: string, reason: string, pendingActionId?: string): void {
+    setEntries((prev) => resolveEntry(prev, entryId, 'approval', { resolution: 'denied' }))
+    // The message-level risk gate (no pendingActionId) never re-enters turn() on decline; it is
+    // only recorded. A staged write/shell/batch-research action is different: it must
     // resume via turn({approved: false, pendingActionId}) to actually discard it (batch also needs
     // this to get back the real "here's what I found before stopping" reply) — without this call,
     // Deny only changed local UI state and left the staged action to rot, never applied or
     // discarded (T8).
-    if (pendingActionId) {
-      void runTurn(pendingMessage, false, pendingActionId)
-    }
+    declineApprovalFlow(
+      { resume: () => void runTurn(pendingMessage, false, pendingActionId), deferRecord: () => pendingDeclinesRef.current.push({ message: pendingMessage, reason }), record: () => void recordDecline(pendingMessage, reason), turnRunning: () => turnAbortRef.current !== null },
+      pendingActionId,
+    )
   }
 
   function handleRetry(message: string, approved: boolean, pendingActionId?: string): void {
@@ -1070,31 +858,31 @@ export function App(): React.JSX.Element {
 
   /** AskQuestionCard's Submit — resumes via turn(pendingMessage, { pendingClarificationId, clarificationAnswer }), mirroring handleApprove's "resolved by ID" resume. */
   function handleAskSubmit(entryId: string, pendingMessage: string, pendingClarificationId: string, response: AskResponse): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'clarification' ? { ...e, resolution: 'answered', answer: response } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'clarification', { resolution: 'answered', answer: response }))
     void runTurn(pendingMessage, false, undefined, pendingClarificationId, response)
   }
 
   /** PlanApprovalCard's Approve — resumes via turn(pendingMessage, { planApprovalId, planDecision: 'approve' }), mirroring handleApprove's "resolved by ID" resume. */
   function handlePlanApprove(entryId: string, pendingMessage: string, planApprovalId: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'approved' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve')
   }
 
   /** PlanApprovalCard's "Approve & don't re-prompt..." — P10's opt-in trust mode; same resume shape as handlePlanApprove, with 'approve_trusted' instead of 'approve'. */
   function handlePlanApproveTrusted(entryId: string, pendingMessage: string, planApprovalId: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'approved_trusted' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved_trusted' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve_trusted')
   }
 
   /** PlanApprovalCard's "Confirm edits & approve" — same resume shape as handlePlanApprove, plus the collected cancel/edit set. */
   function handlePlanApproveWithEdits(entryId: string, pendingMessage: string, planApprovalId: string, edits: PlanApprovalEdits): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'approved_with_edits' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'approved_with_edits' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'approve_with_edits', edits)
   }
 
   /** PlanApprovalCard's Decline — discards the staged draft; see PlanApprovalService.resolvePendingPlanApproval's 'decline' branch. */
   function handlePlanDecline(entryId: string, pendingMessage: string, planApprovalId: string): void {
-    setEntries((prev) => prev.map((e) => (e.id === entryId && e.kind === 'plan_approval' ? { ...e, resolution: 'declined' } : e)))
+    setEntries((prev) => resolveEntry(prev, entryId, 'plan_approval', { resolution: 'declined' }))
     void runTurn(pendingMessage, false, undefined, undefined, undefined, planApprovalId, 'decline')
   }
 
@@ -1139,7 +927,8 @@ export function App(): React.JSX.Element {
         busy={busy}
         onSave={handleSaveSettings}
         onCancel={() => setView('chat')}
-        onPickWorkspaceDirectory={isTauri() ? handlePickWorkspaceDirectory : undefined}
+        onPickWorkspaceDirectory={isTauri() ? chooseWorkspaceDirectory : undefined}
+        activeWorkspace={activeWorkspace}
         transcriptLength={transcriptLength}
         appVersion={appVersion}
         memorySummary={memorySummary}
@@ -1169,7 +958,7 @@ export function App(): React.JSX.Element {
             <button
               type="button"
               className="app__approvals-off"
-              title="Approval prompts are turned off: writes and commands run without asking. Open Settings to change this."
+              title={`Approval prompts are turned off: ${isTauri() ? 'writes run without asking (a system dialog still asks before a shell command)' : 'writes and commands run without asking'}. Open Settings to change this.`}
               onClick={() => void handleOpenSettings()}
             >
               Approvals off
@@ -1279,7 +1068,7 @@ export function App(): React.JSX.Element {
                   pendingActionKind={entry.pendingActionKind}
                   resolution={entry.resolution}
                   onApprove={() => handleApprove(entry.id, entry.pendingMessage, entry.pendingActionId)}
-                  onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.pendingActionId)}
+                  onDeny={() => handleDeny(entry.id, entry.pendingMessage, entry.reason, entry.pendingActionId)}
                 />
               )
             case 'clarification':

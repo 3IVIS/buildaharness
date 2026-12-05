@@ -67,8 +67,10 @@ export const CLAIMS = [
     expected: true,
     resolve: () =>
       fileHas('packages/aielia/src/turn-intent-classifier.ts', /function failSafeClassification\b/) &&
-      fileHas('packages/aielia/src/turn-intent-classifier.ts', /'UNKNOWN'/) &&
-      fileHas('packages/aielia/src/task-mapping.ts', /'UNKNOWN'\s*\?\s*'HIGH'/),
+      fileHas('packages/aielia/src/turn-intent-classifier.ts', /failSafeRisk\(/) &&
+      fileHas('packages/runtime/src/parts/intent-classifier.ts', /riskLevel: 'UNKNOWN'[^}]*requiresApproval: true/) &&
+      fileHas('packages/runtime/src/parts/intent-classifier.ts', /'UNKNOWN'\s*\?\s*'HIGH'/) &&
+      fileHas('packages/aielia/src/task-mapping.ts', /toTaskRiskLevel/),
   },
   {
     id: 'per_tool_call_control_state_gate',
@@ -89,7 +91,10 @@ export const CLAIMS = [
     description: 'Web/shell output is wrapped as untrusted content the model is told not to obey.',
     expected: true,
     resolve: () =>
-      fileHas('packages/aielia/src/trust-tagging.ts', /export function wrapUntrusted\b/) &&
+      fileHas('packages/runtime/src/parts/untrusted-wrap.ts', /export function wrapUntrusted\b/) &&
+      fileHas('packages/runtime/src/web.ts', /\bwrapUntrusted\b/) &&
+      fileHas('packages/aielia/src/file-tools-mcp-server.mjs', /\bwrapUntrusted\b/) &&
+      fileHas('packages/aielia/src/agent-loop.ts', /\bwrapUntrusted\(/) &&
       fileHas('packages/aielia/src/system-prompt.ts', /untrusted_external_content/),
   },
   {
@@ -109,7 +114,7 @@ export const CLAIMS = [
     description: 'The claude-cli backend can run web_search (not just fetch_url), given a Brave Search API key.',
     expected: true, // F3 — flip to false only if the wiring is removed
     resolve: () =>
-      fileHas('packages/aielia/src/claude-cli-llm-client.ts', /this\.webTools\b/) &&
+      fileHas('packages/aielia/src/claude-cli-llm-client.ts', /options\.webTools\b/) &&
       fileHas('packages/aielia/src/file-tools-mcp-server.mjs', /\bBRAVE_SEARCH_API_KEY\b/),
   },
   {
@@ -165,20 +170,27 @@ export const CLAIMS = [
     description: 'Aielia ships the hierarchical goal graph, mid-turn steering and next-step options ON by default.',
     expected: true,
     resolve: () =>
-      fileHas('packages/aielia/src/goal-graph-flag.ts', /DEFAULT_GOAL_GRAPH_MODE: GoalGraphMode = 'enabled'/) &&
-      fileHas('packages/aielia/src/goal-graph-suggest-flag.ts', /DEFAULT_GOAL_GRAPH_SUGGEST_MODE: GoalGraphSuggestMode = 'enabled'/),
+      // the defaults live in the mode switch table; each flag file reads its default from there
+      fileHas('packages/aielia/src/mode-switch-table.ts', /goalGraphMode: mode\('goalGraphMode',[^\n]*, 'enabled'\),/) &&
+      fileHas('packages/aielia/src/mode-switch-table.ts', /goalGraphSuggestMode: mode\('goalGraphSuggestMode',[^\n]*, 'enabled'\),/) &&
+      fileHas('packages/aielia/src/goal-graph-flag.ts', /DEFAULT_GOAL_GRAPH_MODE: GoalGraphMode = READERS\.default/) &&
+      fileHas('packages/aielia/src/goal-graph-suggest-flag.ts', /DEFAULT_GOAL_GRAPH_SUGGEST_MODE: GoalGraphSuggestMode = READERS\.default/),
   },
   {
     id: 'one_loop_default_on',
     description: 'The harness drives the tool-calling loop (ASSISTANT_ONE_LOOP) by default.',
     expected: true,
-    resolve: () => fileHas('packages/aielia/src/one-loop-flag.ts', /DEFAULT_ONE_LOOP_MODE: OneLoopMode = 'enabled'/),
+    resolve: () =>
+      fileHas('packages/aielia/src/mode-switch-table.ts', /oneLoopMode: mode\('oneLoopMode',[^\n]*, 'enabled'\),/) &&
+      fileHas('packages/aielia/src/one-loop-flag.ts', /DEFAULT_ONE_LOOP_MODE: OneLoopMode = READERS\.default/),
   },
   {
     id: 'plan_mode_default_off',
     description: 'The durable, approval-gated plan mode is opt-in (default "legacy"), not on by default.',
     expected: true,
-    resolve: () => fileHas('packages/aielia/src/plan-mode-flag.ts', /DEFAULT_PLAN_MODE: PlanRolloutMode = 'legacy'/),
+    resolve: () =>
+      fileHas('packages/aielia/src/mode-switch-table.ts', /planMode: mode\('planMode',[^\n]*, 'legacy', \['gated', 'legacy'\]\),/) &&
+      fileHas('packages/aielia/src/plan-mode-flag.ts', /DEFAULT_PLAN_MODE: PlanRolloutMode = READERS\.default/),
   },
   {
     id: 'reminder_tools_shipped',

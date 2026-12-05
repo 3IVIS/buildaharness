@@ -1,0 +1,479 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`view model pins > formatTimestamp 1`] = `
+[
+  "today 09:35",
+  "yesterday",
+  "5 Oct 2026",
+  "1 Jan 2025",
+  "garbage",
+  "",
+]
+`;
+
+exports[`view model pins > gestures 1`] = `
+[
+  "closed",
+  "closed",
+  "half",
+  "half",
+  "full",
+  "full",
+  "half",
+  "closed",
+  "full",
+  "closed",
+  "full",
+  "half",
+  "full",
+]
+`;
+
+exports[`view model pins > gestures 2`] = `
+[
+  "later",
+  "later",
+  null,
+  null,
+  null,
+  "archive",
+  "archive",
+]
+`;
+
+exports[`view model pins > gestures 3`] = `
+{
+  "empty": {
+    "log": {
+      "done": [],
+      "undone": [],
+    },
+  },
+  "log": {
+    "done": [
+      {
+        "action": "archive",
+        "messageId": "a",
+      },
+      {
+        "action": "later",
+        "messageId": "b",
+      },
+    ],
+    "undone": [],
+  },
+  "reswipe": {
+    "done": [
+      {
+        "action": "archive",
+        "messageId": "a",
+      },
+      {
+        "action": "archive",
+        "messageId": "c",
+      },
+    ],
+    "undone": [],
+  },
+  "u1": {
+    "log": {
+      "done": [
+        {
+          "action": "archive",
+          "messageId": "a",
+        },
+      ],
+      "undone": [
+        {
+          "action": "later",
+          "messageId": "b",
+        },
+      ],
+    },
+    "undone": {
+      "action": "later",
+      "messageId": "b",
+    },
+  },
+  "u2": {
+    "log": {
+      "done": [],
+      "undone": [
+        {
+          "action": "later",
+          "messageId": "b",
+        },
+        {
+          "action": "archive",
+          "messageId": "a",
+        },
+      ],
+    },
+  },
+}
+`;
+
+exports[`view model pins > gestures 4`] = `
+{
+  "current": [
+    {
+      "id": "1",
+      "title": "one",
+    },
+    {
+      "id": "2",
+      "title": "two",
+    },
+    {
+      "id": "2",
+      "title": "two",
+    },
+    {
+      "id": "2",
+      "title": "two",
+    },
+    {
+      "id": "2",
+      "title": "two",
+    },
+    {
+      "id": "3",
+      "title": "three",
+    },
+    undefined,
+    undefined,
+    undefined,
+  ],
+  "trail": [
+    {
+      "approved": [],
+      "queue": [
+        {
+          "id": "1",
+          "title": "one",
+        },
+        {
+          "id": "2",
+          "title": "two",
+        },
+        {
+          "id": "3",
+          "title": "three",
+        },
+      ],
+      "skipped": [],
+    },
+    {
+      "approved": [
+        "1",
+      ],
+      "queue": [
+        {
+          "id": "2",
+          "title": "two",
+        },
+        {
+          "id": "3",
+          "title": "three",
+        },
+      ],
+      "skipped": [],
+    },
+    {
+      "approved": [
+        "1",
+      ],
+      "editing": "2",
+      "queue": [
+        {
+          "id": "2",
+          "title": "two",
+        },
+        {
+          "id": "3",
+          "title": "three",
+        },
+      ],
+      "skipped": [],
+    },
+    {
+      "approved": [
+        "1",
+      ],
+      "editing": "2",
+      "queue": [
+        {
+          "id": "2",
+          "title": "two",
+        },
+        {
+          "id": "3",
+          "title": "three",
+        },
+      ],
+      "skipped": [],
+    },
+    {
+      "approved": [
+        "1",
+      ],
+      "editing": undefined,
+      "queue": [
+        {
+          "id": "2",
+          "title": "two",
+        },
+        {
+          "id": "3",
+          "title": "three",
+        },
+      ],
+      "skipped": [],
+    },
+    {
+      "approved": [
+        "1",
+      ],
+      "editing": undefined,
+      "queue": [
+        {
+          "id": "3",
+          "title": "three",
+        },
+      ],
+      "skipped": [
+        "2",
+      ],
+    },
+    {
+      "approved": [
+        "1",
+        "3",
+      ],
+      "editing": undefined,
+      "queue": [],
+      "skipped": [
+        "2",
+      ],
+    },
+    {
+      "approved": [
+        "1",
+        "3",
+      ],
+      "editing": undefined,
+      "queue": [],
+      "skipped": [
+        "2",
+      ],
+    },
+    {
+      "approved": [
+        "1",
+        "3",
+      ],
+      "editing": undefined,
+      "queue": [],
+      "skipped": [
+        "2",
+      ],
+    },
+  ],
+}
+`;
+
+exports[`view model pins > layout 1`] = `
+[
+  "phone",
+  "phone",
+  "tablet",
+  "tablet",
+  "desktop",
+  "desktop",
+]
+`;
+
+exports[`view model pins > layout 2`] = `
+[
+  [
+    260,
+    260,
+    260,
+  ],
+  [
+    260,
+    260,
+    260,
+  ],
+  [
+    260,
+    260,
+    260,
+  ],
+  [
+    340,
+    340,
+    260,
+  ],
+  [
+    640,
+    500,
+    260,
+  ],
+  [
+    640,
+    500,
+    260,
+  ],
+  [
+    640,
+    500,
+    260,
+  ],
+]
+`;
+
+exports[`view model pins > layout 3`] = `
+[
+  "phone/500/true=replace",
+  "phone/500/false=replace",
+  "phone/800/true=replace",
+  "phone/800/false=replace",
+  "phone/1100/true=replace",
+  "phone/1100/false=replace",
+  "phone/1400/true=replace",
+  "phone/1400/false=replace",
+  "phone/1800/true=replace",
+  "phone/1800/false=replace",
+  "tablet/500/true=below",
+  "tablet/500/false=below",
+  "tablet/800/true=beside",
+  "tablet/800/false=beside",
+  "tablet/1100/true=beside",
+  "tablet/1100/false=beside",
+  "tablet/1400/true=beside",
+  "tablet/1400/false=beside",
+  "tablet/1800/true=beside",
+  "tablet/1800/false=beside",
+  "desktop/500/true=below",
+  "desktop/500/false=below",
+  "desktop/800/true=below",
+  "desktop/800/false=below",
+  "desktop/1100/true=below",
+  "desktop/1100/false=below",
+  "desktop/1400/true=beside",
+  "desktop/1400/false=beside",
+  "desktop/1800/true=beside",
+  "desktop/1800/false=beside",
+]
+`;
+
+exports[`view model pins > list navigation 1`] = `
+[
+  "Today",
+  "a",
+  "b",
+  "Earlier",
+  "c",
+  "d",
+]
+`;
+
+exports[`view model pins > list navigation 2`] = `
+[
+  1,
+  2,
+  4,
+  5,
+]
+`;
+
+exports[`view model pins > list navigation 3`] = `
+[
+  "ArrowDown@undefined=1",
+  "ArrowDown@0=1",
+  "ArrowDown@1=2",
+  "ArrowDown@2=4",
+  "ArrowDown@4=5",
+  "ArrowDown@9=1",
+  "ArrowUp@undefined=1",
+  "ArrowUp@0=1",
+  "ArrowUp@1=1",
+  "ArrowUp@2=1",
+  "ArrowUp@4=2",
+  "ArrowUp@9=1",
+  "Home@undefined=1",
+  "Home@0=1",
+  "Home@1=1",
+  "Home@2=1",
+  "Home@4=1",
+  "Home@9=1",
+  "End@undefined=5",
+  "End@0=5",
+  "End@1=5",
+  "End@2=5",
+  "End@4=5",
+  "End@9=5",
+]
+`;
+
+exports[`view model pins > list navigation 4`] = `
+[
+  [
+    "a",
+    "b",
+    "c",
+  ],
+  [
+    "a",
+    "b",
+    "c",
+  ],
+  [],
+  [
+    "a",
+    "b",
+    "c",
+    "d",
+  ],
+]
+`;
+
+exports[`view model pins > list navigation 5`] = `
+[
+  {
+    "end": 11,
+    "start": 0,
+  },
+  {
+    "end": 0,
+    "start": 0,
+  },
+  {
+    "end": 0,
+    "start": 0,
+  },
+  {
+    "end": 16,
+    "start": 0,
+  },
+  {
+    "end": 50,
+    "start": 44,
+  },
+  {
+    "end": 5,
+    "start": 0,
+  },
+]
+`;
+
+exports[`view model pins > list navigation 6`] = `
+[
+  0,
+  20,
+  40,
+  0,
+  50,
+]
+`;

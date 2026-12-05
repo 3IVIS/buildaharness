@@ -13,7 +13,8 @@
  *   3. Link the module to a minimal set of trusted packages
  *      (@mastra/core, ai, @ai-sdk/openai, zod) — all other imports are blocked.
  *   4. Evaluate the module to populate the exported workflow.
- *   5. Call workflow.createRun().start({ triggerData }) and collect results.
+ *   5. Call workflow.createRun().start({ triggerData }) and record how it ended
+ *      (done, suspended or error), as resume() does.
  *
  * Note on transpilation:
  *   The Python adapter calls compile_mastra() which produces TypeScript.
@@ -31,6 +32,24 @@
 
 import vm from "node:vm";
 import { jobStore, NodeEvent } from "./job-store.js";
+
+interface RunResult {
+  status: string;
+  error?: unknown;
+  steps?: Record<string, unknown>;
+  suspended?: string[][];
+}
+
+interface Run {
+  resume(opts: { step: string; resumeData: unknown }): Promise<RunResult>;
+}
+
+/** Kept with a suspended job: what is needed to continue it. */
+export interface RunHandle {
+  run:    Run;
+  stepId: string;
+  inputs: Record<string, unknown>;
+}
 
 // ── In-memory snapshot storage for HITL suspend/resume ──────────────────────
 import { Mastra, MastraStorage } from "@mastra/core";
@@ -97,7 +116,7 @@ function nowIso(): string {
  *
  * The Mastra adapter wraps each createStep with a thin proxy that calls
  * __emitNodeEvent__(nodeId, status, ms?, tokens?) before and after execution.
- * Since we control the code generator (mastra_adapter.py) we can add this
+ * Since we control the code generator (packages/compiler/src/mastra.ts) we can add this
  * instrumentation there — but we also inject it here as a no-arg global
  * so un-instrumented code doesn't crash.
  */
@@ -128,6 +147,9 @@ function makeContext(
         EMBED_BASE_URL:    process.env.EMBED_BASE_URL     ?? "",
         ADAPTER_URL:       process.env.ADAPTER_URL        ?? "http://adapter:8000",
         BRIDGE_API_KEY:    process.env.BRIDGE_API_KEY     ?? "",
+        NODE_SERVICE_URL:  process.env.NODE_SERVICE_URL   ?? "",
+        NODE_SERVICE_SECRET: process.env.NODE_SERVICE_SECRET ?? "",
+        BUILDAHARNESS_RUN_ID: process.env.BUILDAHARNESS_RUN_ID ?? "",
       },
     },
     fetch,
@@ -281,37 +303,69 @@ export { __allWorkflows__ }
   // Use the first registered workflow (single-workflow assumption for now).
   const workflow = workflows.values().next().value as {
     __registerMastra(m: unknown): void;
-    createRunAsync(opts?: { runId?: string }): Promise<{
-      runId: string;
-      start(opts: { triggerData: Record<string, unknown> }): Promise<{ status: string; results?: unknown; steps?: Record<string, unknown>; suspended?: string[][] }>;
-      resume(opts: { step: string; resumeData: unknown }): Promise<{ status: string; results?: unknown; steps?: Record<string, unknown>; suspended?: string[][] }>;
+    createRunAsync(opts?: { runId?: string }): Promise<Run & {
+      start(opts: { triggerData: Record<string, unknown> }): Promise<RunResult>;
     }>;
   };
 
   workflow.__registerMastra(_mastraInstance);
   const run = await workflow.createRunAsync();
 
-  let runTimerHandle: ReturnType<typeof setTimeout> | undefined;
-  const runTimeout = new Promise<never>((_, reject) => {
-    runTimerHandle = setTimeout(
+  // Pass triggerData as both `triggerData` (for schema validation) AND `inputData`
+  // (so the first step's execute function receives it as inputData, since Mastra 0.10.x
+  // does not automatically forward triggerData to the first step's inputData).
+  const runResult = await withTimeout(run.start({ triggerData, inputData: triggerData } as any));
+  settle(job_id, runResult, run, triggerData);
+}
+
+/**
+ * Continue a suspended job with the answer to its pause.
+ *
+ * @param job_id     - A job whose status was "suspended".
+ * @param handle     - What settle() kept for it.
+ * @param resumeData - The answer.
+ */
+export async function resumeWorkflow(
+  job_id:     string,
+  handle:     RunHandle,
+  resumeData: unknown,
+): Promise<void> {
+  const runResult = await withTimeout(handle.run.resume({ step: handle.stepId, resumeData }));
+  settle(job_id, runResult, handle.run, handle.inputs);
+}
+
+/** A workflow that neither ends nor pauses in time is an error. */
+async function withTimeout(running: Promise<RunResult>): Promise<RunResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
       () => reject(new Error(`Workflow run timed out after ${EXEC_TIMEOUT_MS}ms`)),
       EXEC_TIMEOUT_MS,
     );
   });
-
-  let runResult: { status: string; results?: unknown; steps?: Record<string, unknown>; suspended?: string[][] };
   try {
-    // Pass triggerData as both `triggerData` (for schema validation) AND `inputData`
-    // (so the first step's execute function receives it as inputData, since Mastra 0.10.x
-    // does not automatically forward triggerData to the first step's inputData).
-    runResult = await Promise.race([
-      run.start({ triggerData, inputData: triggerData } as any),
-      runTimeout,
-    ]);
+    return await Promise.race([running, timeout]);
   } finally {
-    clearTimeout(runTimerHandle);
+    clearTimeout(timer);
   }
+}
 
+/** What a failed workflow says went wrong, without the stack frames. */
+function failureOf(runResult: RunResult): string {
+  const failed = Object.entries(runResult.steps ?? {}).find(([, step]) => (step as any)?.status === "failed");
+  const error = runResult.error ?? (failed?.[1] as any)?.error ?? `Workflow ended with status '${runResult.status}'`;
+  const text = String(error).split("\n").filter((line) => !line.startsWith("    at ")).join("\n");
+  // ids that start with "_" are steps the compiler added
+  return failed && !failed[0].startsWith("_") ? `Step '${failed[0]}' failed: ${text}` : text;
+}
+
+/** Record how a start or a resume ended: the same job shape for both. */
+function settle(
+  job_id:    string,
+  runResult: RunResult,
+  run:       Run,
+  inputs:    Record<string, unknown>,
+): void {
   if (runResult.status === "suspended") {
     // Find the first suspended step and its payload
     const suspendedSteps = runResult.suspended ?? [];
@@ -322,19 +376,22 @@ export { __allWorkflows__ }
     const resumeSchemaFields = Array.isArray(suspendPayload.resume_schema_fields)
       ? suspendPayload.resume_schema_fields as string[]
       : [];
+    // a flow with a loop runs as one step, which names the node that paused
+    const nodeId = typeof suspendPayload.node_id === "string" ? suspendPayload.node_id : firstSuspendedId;
 
+    const handle: RunHandle = { run, stepId: firstSuspendedId, inputs };
     jobStore.suspend(job_id, {
-      node_id:              firstSuspendedId,
+      node_id:              nodeId,
       prompt,
       suspend_payload:      suspendPayload,
       resume_schema_fields: resumeSchemaFields,
-    }, { run, stepId: firstSuspendedId });
-  } else {
+    }, handle);
+  } else if (runResult.status === "success") {
     // Build a flat merged state from all step outputs so the Python adapter can
-    // read coach_response, session_stage, etc. directly — the same shape that
+    // read the flow's own state keys directly — the same shape that
     // LangGraph returns as its accumulated TypedDict state.
-    const stepsMap = (runResult as any).steps as Record<string, unknown> | undefined ?? {};
-    let mergedState: Record<string, unknown> = { ...triggerData };
+    const stepsMap = runResult.steps ?? {};
+    const mergedState: Record<string, unknown> = { ...inputs };
     for (const stepResult of Object.values(stepsMap)) {
       const output = (stepResult as any)?.output ?? stepResult;
       if (output && typeof output === "object" && !Array.isArray(output)) {
@@ -342,5 +399,7 @@ export { __allWorkflows__ }
       }
     }
     jobStore.complete(job_id, JSON.stringify(mergedState, null, 2));
+  } else {
+    jobStore.fail(job_id, failureOf(runResult));
   }
 }

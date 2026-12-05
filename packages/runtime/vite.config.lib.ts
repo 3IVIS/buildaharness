@@ -13,6 +13,9 @@ export default defineConfig({
       // `export * from './runtime/src/index'` stub as dist/index.d.ts.
       entryRoot: resolve(__dirname, 'src'),
       insertTypesEntry: true,
+      // keep `@buildaharness/harness` as written in the declarations: rewritten to its source path they only work in this repository
+      pathsToAliases: false,
+      aliasesExclude: [/^@buildaharness\//],
       tsconfigPath: resolve(__dirname, 'tsconfig.json'),
     }),
   ],
@@ -25,9 +28,21 @@ export default defineConfig({
 
   build: {
     lib: {
-      entry: resolve(__dirname, 'src/index.ts'),
+      // one entry per `exports` subpath in package.json
+      entry: {
+        index: resolve(__dirname, 'src/index.ts'),
+        'tool-args': resolve(__dirname, 'src/tool-args.ts'),
+        web: resolve(__dirname, 'src/web.ts'),
+        mail: resolve(__dirname, 'src/mail.ts'),
+        'mail-testkit': resolve(__dirname, 'src/mail-testkit.ts'),
+        'plan-viewer-testkit': resolve(__dirname, 'src/plan-viewer-testkit.ts'),
+        approval: resolve(__dirname, 'src/approval.ts'),
+        changes: resolve(__dirname, 'src/changes.ts'),
+        'tool-server': resolve(__dirname, 'src/tool-server.ts'),
+        app: resolve(__dirname, 'src/app.ts'),
+        testkit: resolve(__dirname, 'src/testkit.ts'),
+      },
       formats: ['es'],
-      fileName: 'index',
     },
     // Keep @buildaharness/harness a real runtime dependency rather than bundling
     // a second copy into this package's dist (class identity / instanceof would

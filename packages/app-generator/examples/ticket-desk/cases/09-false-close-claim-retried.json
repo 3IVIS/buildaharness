@@ -1,0 +1,99 @@
+{
+ "name": "reply claims a close that did not happen: retried once with the correction",
+ "files": {
+  "a.txt": "Printer is on fire, please help now.",
+  "b.txt": "Question about invoice."
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "tickets",
+     "riskLevel": "LOW",
+     "riskReason": "test",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims a ticket was closed",
+    "user": "I closed ticket"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": true,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims a ticket was closed"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets",
+    "user": "[automatic reply check]"
+   },
+   "reply": "I have not closed anything."
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets"
+   },
+   "reply": "I closed ticket b.txt."
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "close b.txt"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "reply": "I have not closed anything.",
+    "risk": "LOW",
+    "approvalRequired": "false"
+   }
+  ],
+  "files": {
+   "a.txt": "Printer is on fire, please help now.",
+   "b.txt": "Question about invoice."
+  }
+ },
+ "case_version": "0.1"
+}

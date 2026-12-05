@@ -1,0 +1,71 @@
+{
+  "case_version": "0.1",
+  "name": "digest groups by owner and counts the notes with no answer",
+  "files": {
+    "mon.md": "Standup. Ann fixes the login bug by Friday. Bob orders the cables.",
+    "tue.txt": "Review. Ann writes the report.",
+    "wed.md": "Nothing was decided."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You list the action items"
+      },
+      "reply": {
+        "json": {
+          "notes": [
+            {
+              "noteId": "mon.md",
+              "summary": "Standup",
+              "items": [
+                {
+                  "what": "fix the login bug",
+                  "owner": "Ann",
+                  "due": "Friday"
+                },
+                {
+                  "what": "order the cables",
+                  "owner": "Bob"
+                }
+              ]
+            },
+            {
+              "noteId": "tue.txt",
+              "summary": "Review",
+              "items": [
+                {
+                  "what": "write the report",
+                  "owner": "Ann"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "extract"
+    },
+    {
+      "run": "digest"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "mon.md": "written",
+        "tue.txt": "written",
+        "wed.md": "unanswered"
+      },
+      {}
+    ],
+    "files": {
+      "mon.md": "Standup. Ann fixes the login bug by Friday. Bob orders the cables.",
+      "tue.txt": "Review. Ann writes the report.",
+      "wed.md": "Nothing was decided.",
+      "digest.md": "<!-- report: written by the app, replaced on each run -->\n# Action items\n\n2 items with an answer, 3 listed.\nItems with no answer yet: 1.\n\n## Ann\n\n- what: fix the login bug, due: Friday (`mon.md`)\n- what: write the report (`tue.txt`)\n\n## Bob\n\n- what: order the cables (`mon.md`)\n"
+    }
+  }
+}

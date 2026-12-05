@@ -1,0 +1,51 @@
+{
+  "name": "@buildaharness/app-exporter",
+  "version": "0.1.0",
+  "description": "Writes a framework export (LangGraph, CrewAI, Microsoft Agent Framework) from an app design file: per-action flows lowered to node types the compilers handle, and one bundle of steps.",
+  "license": "Apache-2.0",
+  "homepage": "https://buildaharness.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3IVIS/buildaharness.git",
+    "directory": "packages/app-exporter"
+  },
+  "type": "module",
+  "bin": {
+    "buildaharness-export": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.map"
+  ],
+  "scripts": {
+    "gen:lib": "node scripts/gen-lib-source.mjs",
+    "build": "node scripts/gen-lib-source.mjs && tsc -p tsconfig.build.json && node scripts/bundle.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "prepack": "node scripts/check-dist.mjs"
+  },
+  "dependencies": {
+    "@buildaharness/flow-spec": "^1.2.0",
+    "@buildaharness/runtime": "^0.4.0",
+    "esbuild": "^0.21.5",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@buildaharness/app-node": "*",
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0",
+    "@buildaharness/compiler": "*",
+    "@buildaharness/nodes": "^0.1.0",
+    "zod-to-json-schema": "^3.23.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

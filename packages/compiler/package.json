@@ -1,0 +1,35 @@
+{
+  "name": "@buildaharness/compiler",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Compiles a FlowSpec to LangGraph, CrewAI, Mastra and Microsoft Agent Framework code",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && npm run bundle",
+    "bundle": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/buildaharness-compile.mjs",
+    "prepare": "npm run bundle",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@buildaharness/flow-spec": "^1.1.0",
+    "@buildaharness/nodes": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.41",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0",
+    "esbuild": "^0.21.5"
+  },
+  "bin": {
+    "buildaharness-compile": "./dist/cli.js"
+  }
+}

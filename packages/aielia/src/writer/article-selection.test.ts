@@ -67,3 +67,14 @@ describe('growing without the whole article', () => {
     expect(steps('Just one sentence.', 3)).toEqual([])
   })
 })
+
+describe('a # line inside fenced code', () => {
+  it('is not a heading, so the section runs past it', () => {
+    const text = '# Title\n\n## Setup\n\nRun this:\n\n```sh\n# install first\nnpm ci\n```\n\nThen start it.\n\n## Next\n\nMore.\n'
+    const at = text.indexOf('Then start')
+    const sentence = expandSelection(text, { start: at, end: at })!
+    const section = expandSelection(text, sentence.range)!
+    expect(section.unit).toBe('section')
+    expect(text.slice(section.range.start, section.range.end)).toBe('## Setup\n\nRun this:\n\n```sh\n# install first\nnpm ci\n```\n\nThen start it.')
+  })
+})

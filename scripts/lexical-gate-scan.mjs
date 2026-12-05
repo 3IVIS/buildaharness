@@ -6,7 +6,7 @@ import { join, relative, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const SCAN_ROOTS = ['packages/harness/src', 'packages/aielia/src', 'packages/runtime/src']
+export const SCAN_ROOTS = ['packages/harness/src', 'packages/aielia/src', 'packages/runtime/src', 'packages/app-node/src']
 const EXT = /\.(ts|tsx|mjs)$/
 const SKIP = /(\.test\.|\.spec\.|\.d\.ts$|[\\/]__tests__[\\/]|[\\/]node_modules[\\/]|[\\/]dist[\\/])/
 

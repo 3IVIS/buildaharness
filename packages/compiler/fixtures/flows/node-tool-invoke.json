@@ -1,0 +1,94 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-tool-invoke",
+  "name": "node-tool-invoke",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "tool_result": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "call_tool",
+      "type": "tool_invoke",
+      "tool_id": "echo",
+      "input_map": {
+        "query": "$.state.message"
+      },
+      "output_map": {
+        "result": "tool_result"
+      },
+      "label": "call_tool",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "call_tool"
+    },
+    {
+      "type": "direct",
+      "from": "call_tool",
+      "to": "done"
+    }
+  ],
+  "tools": {
+    "echo": {
+      "tool_ref": "echo",
+      "source": "local",
+      "description": "Echo the text back.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  }
+}

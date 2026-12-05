@@ -1,0 +1,117 @@
+{
+ "case_version": "0.1",
+ "name": "a proposal whose section changed is refused",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+   }
+  ]
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks"
+   },
+   "reply": {
+    "json": {
+     "intent": "reword",
+     "riskLevel": "LOW",
+     "riskReason": "no effect",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You help with the minutes",
+    "afterTool": false
+   },
+   "reply": {
+    "toolCalls": [
+     {
+      "id": "t1",
+      "name": "propose_edit",
+      "input": {
+       "meeting": "m-7",
+       "quote": "Draft the budget",
+       "replacement": "Ana drafts the budget by Friday",
+       "reason": "names an owner and a date"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "when": {
+    "system": "You help with the minutes",
+    "afterTool": true
+   },
+   "reply": "Done as far as you decided."
+  },
+  {
+   "when": {
+    "system": "claims work that was not recorded"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "reword the action item"
+   }
+  },
+  {
+   "run": "save",
+   "input": {
+    "meeting": "m-7",
+    "markdown": "# Action items\nWrite the plan\n"
+   }
+  },
+  {
+   "decide": "approve"
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "needs_approval",
+    "risk": "LOW",
+    "approvalRequired": "false"
+   },
+   {
+    "version": "2"
+   },
+   {
+    "status": "gone"
+   }
+  ],
+  "texts": {
+   "m-7": "# Action items\nWrite the plan\n",
+   "m-7#suggestions": "stale"
+  }
+ }
+}

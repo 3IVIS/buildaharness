@@ -176,7 +176,7 @@
     {
       "id": "task-cancel",
       "file": "packages/aielia/src/plan-store.ts",
-      "line": 381,
+      "line": 285,
       "decides": "whether a message asks to cancel a specific plan task",
       "inputs": "user message, plan tasks",
       "batch": 3,
@@ -259,7 +259,7 @@
     {
       "id": "reminder-vs-fact",
       "file": "packages/aielia/src/reminder-tools.ts",
-      "line": 73,
+      "line": 18,
       "decides": "whether a create_reminder call is really a durable fact rather than a reminder request",
       "inputs": "tool args, source user message",
       "batch": 4,
@@ -273,7 +273,7 @@
     {
       "id": "reminder-vs-fact-mcp",
       "file": "packages/aielia/src/file-tools-mcp-server.mjs",
-      "line": 953,
+      "line": 292,
       "decides": "mirror of reminder-vs-fact inside the claude-cli MCP subprocess",
       "inputs": "tool args, CURRENT_USER_MESSAGE",
       "batch": 4,
@@ -349,8 +349,8 @@
     },
     {
       "id": "unparsed-tool-call",
-      "file": "packages/aielia/src/agent-loop.ts",
-      "line": 200,
+      "file": "packages/runtime/src/parts/tool-loop.ts",
+      "line": 40,
       "decides": "detects raw tool-call markup leaked into model output",
       "inputs": null,
       "batch": null,
@@ -379,8 +379,8 @@
     },
     {
       "id": "ip-literal-host",
-      "file": "packages/aielia/src/web-fetch-core.ts",
-      "line": 55,
+      "file": "packages/runtime/src/web-address.ts",
+      "line": 17,
       "decides": "IPv4/IPv6 literal host check for SSRF policy",
       "inputs": null,
       "batch": null,
@@ -388,18 +388,8 @@
       "class": "A"
     },
     {
-      "id": "ip-literal-host-mcp",
-      "file": "packages/aielia/src/file-tools-mcp-server.mjs",
-      "line": 366,
-      "decides": "mirror of ip-literal-host",
-      "inputs": null,
-      "batch": null,
-      "rationale": "URL syntax",
-      "class": "A"
-    },
-    {
       "id": "connect-request-line",
-      "file": "packages/aielia/src/network-containment.ts",
+      "file": "packages/app-node/src/network-containment.ts",
       "line": 60,
       "decides": "detects an HTTP CONNECT request line",
       "inputs": null,
@@ -409,22 +399,12 @@
     },
     {
       "id": "api-key-whitespace",
-      "file": "packages/aielia/src/provider-setup.ts",
-      "line": 104,
+      "file": "packages/runtime/src/parts/provider-setup.ts",
+      "line": 42,
       "decides": "rejects API keys containing whitespace",
       "inputs": null,
       "batch": null,
       "rationale": "input format",
-      "class": "A"
-    },
-    {
-      "id": "action-glob",
-      "file": "packages/aielia/src/action-snapshot.ts",
-      "line": 204,
-      "decides": "compiles a tool-name glob to a RegExp",
-      "inputs": null,
-      "batch": null,
-      "rationale": "glob syntax on tool names",
       "class": "A"
     },
     {
@@ -448,16 +428,6 @@
       "class": "A"
     },
     {
-      "id": "absolute-path",
-      "file": "packages/aielia/src/file-tools.ts",
-      "line": 69,
-      "decides": "absolute-path detection",
-      "inputs": null,
-      "batch": null,
-      "rationale": "path syntax",
-      "class": "A"
-    },
-    {
       "id": "email-format",
       "file": "packages/aielia/src/email.ts",
       "line": 52,
@@ -470,7 +440,7 @@
     {
       "id": "email-format-mcp",
       "file": "packages/aielia/src/file-tools-mcp-server.mjs",
-      "line": 716,
+      "line": 362,
       "decides": "mirror of email-format",
       "inputs": null,
       "batch": null,
@@ -479,9 +449,9 @@
     },
     {
       "id": "cli-numeric-pick",
-      "file": "packages/aielia/src/cli.ts",
-      "line": 1386,
-      "decides": "digit-only input picks a numbered option (also :1561 next-step picks)",
+      "file": "packages/runtime/src/parts/turn-driver.ts",
+      "line": 490,
+      "decides": "digit-only input picks a numbered option (the next-step picks of the line dispatcher; moved from cli.ts)",
       "inputs": null,
       "batch": null,
       "rationale": "UI selection syntax",
@@ -549,8 +519,8 @@
     },
     {
       "id": "pattern-loader",
-      "file": "packages/aielia/src/lexical/patterns.ts",
-      "line": 48,
+      "file": "packages/runtime/src/parts/pattern-tables.ts",
+      "line": 14,
       "decides": "compiles the language-keyed JSON pattern data into RegExp objects (fact markers, risk, injection, task-cancel, ...)",
       "inputs": "pattern JSON files",
       "batch": null,
@@ -569,8 +539,8 @@
     },
     {
       "id": "release-asset-name",
-      "file": "packages/aielia/src/self-update.ts",
-      "line": 170,
+      "file": "packages/runtime/src/parts/self-update.ts",
+      "line": 140,
       "decides": "parses platform triple out of a release asset filename",
       "inputs": "GitHub release asset name",
       "batch": null,
@@ -608,8 +578,18 @@
       "class": "A"
     },
     {
+      "id": "user-typed-url",
+      "file": "packages/runtime/src/web.ts",
+      "line": 77,
+      "decides": "finds the http(s) URLs in a message the user typed, for fetch provenance",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax",
+      "class": "A"
+    },
+    {
       "id": "html-reader",
-      "file": "packages/aielia/src/html-to-markdown.ts",
+      "file": "packages/runtime/src/web-html.ts",
       "line": 1,
       "decides": "reads HTML markup (tag and entity names) to turn a fetched page into markdown",
       "inputs": null,
@@ -619,9 +599,9 @@
     },
     {
       "id": "repo-search-patterns",
-      "file": "packages/aielia/src/writer/repo-search.ts",
-      "line": 31,
-      "decides": "matches the pattern or path glob a model asks for against repository file text and paths (compiling the pattern, escaping it when invalid)",
+      "file": "packages/runtime/src/parts/repo-index.ts",
+      "line": 38,
+      "decides": "matches the pattern or path glob a model asks for against repository file text and paths (the shared repo_source part; compiling the pattern, escaping it when invalid)",
       "inputs": null,
       "batch": null,
       "rationale": "Regular-expression and glob syntax for searching code, not a reading of anyone's words; what a match means is left to the model",
@@ -629,8 +609,8 @@
     },
     {
       "id": "text-tool-call-syntax",
-      "file": "packages/aielia/src/writer/text-tool-calls.ts",
-      "line": 40,
+      "file": "packages/runtime/src/parts/text-tool-calls.ts",
+      "line": 37,
       "decides": "reads a model's tool-call syntax (the <invoke>/<parameter> markup) out of its reply when it is not given as JSON",
       "inputs": null,
       "batch": null,
@@ -639,7 +619,7 @@
     },
     {
       "id": "mail-link-scheme-strip",
-      "file": "packages/aielia/src/email/untrusted.ts",
+      "file": "packages/runtime/src/mail/mail-flags.ts",
       "line": 54,
       "decides": "strips the http(s):// scheme from a link's visible text before comparing hosts in the mail link-mismatch check",
       "inputs": null,
@@ -649,7 +629,7 @@
     },
     {
       "id": "mail-gmail-fixture-routing",
-      "file": "packages/aielia/src/email/providers/gmail-fixture-server.ts",
+      "file": "packages/runtime/src/mail/testkit/gmail-fixture-server.ts",
       "line": 113,
       "decides": "routes fixture-server requests by REST path shape and checks the Bearer header format",
       "inputs": null,
@@ -659,7 +639,7 @@
     },
     {
       "id": "mail-gmail-query-and-errors",
-      "file": "packages/aielia/src/email/providers/gmail.ts",
+      "file": "packages/runtime/src/mail/providers/gmail.ts",
       "line": 96,
       "decides": "escapes search-query operator characters, checks a numeric timestamp, and maps Gmail API error reason codes",
       "inputs": null,
@@ -669,7 +649,7 @@
     },
     {
       "id": "mail-imap-fixture",
-      "file": "packages/aielia/src/email/providers/imap-fixture-server.ts",
+      "file": "packages/runtime/src/mail/testkit/imap-fixture-server.ts",
       "line": 71,
       "decides": "parses IMAP fixture-server request headers and refuses client-side auth commands",
       "inputs": null,
@@ -679,7 +659,7 @@
     },
     {
       "id": "mail-imap-mime",
-      "file": "packages/aielia/src/email/providers/imap-mime.ts",
+      "file": "packages/runtime/src/mail/providers/imap-mime.ts",
       "line": 40,
       "decides": "parses MIME header parameters, boundaries and strips script/style/br markup when converting HTML bodies",
       "inputs": null,
@@ -689,12 +669,32 @@
     },
     {
       "id": "mail-imap-wire",
-      "file": "packages/aielia/src/email/providers/imap-wire.ts",
+      "file": "packages/runtime/src/mail/providers/imap-wire.ts",
       "line": 181,
       "decides": "extracts bracketed IMAP response codes from a server line",
       "inputs": null,
       "batch": null,
       "rationale": "IMAP wire-protocol response-code syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "log-redaction-patterns",
+      "file": "packages/runtime/src/parts/redact.ts",
+      "line": 39,
+      "decides": "compiles caller-supplied secret-shape patterns and masks credentials inside URLs in log lines",
+      "inputs": null,
+      "batch": null,
+      "rationale": "secret token and URL syntax, not natural language; nothing about the meaning of the text is decided",
+      "class": "A"
+    },
+    {
+      "id": "id-migration-old-shape",
+      "file": "packages/runtime/src/parts/id-migration.ts",
+      "line": 24,
+      "decides": "recognises a stored record id of the old shape (a prefix followed by digits) so it can be renamed",
+      "inputs": null,
+      "batch": null,
+      "rationale": "identifier syntax of stored records, not natural language; nothing about the meaning of any text is decided",
       "class": "A"
     },
     {
@@ -709,8 +709,8 @@
     },
     {
       "id": "mail-imap-sign-in-hosts",
-      "file": "packages/aielia/src/email/imap-sign-in.ts",
-      "line": 52,
+      "file": "packages/runtime/src/mail/mail-imap-sign-in.ts",
+      "line": 65,
       "decides": "derives the outgoing host name from an imap. host name and recognises the transport's host-rejected error text",
       "inputs": null,
       "batch": null,
@@ -719,42 +719,199 @@
     },
     {
       "id": "mail-sender-auth-results",
-      "file": "packages/aielia/src/email/sender-profile.ts",
-      "line": 105,
+      "file": "packages/runtime/src/mail/mail-senders.ts",
+      "line": 113,
       "decides": "reads spf, dkim and dmarc results from the Authentication-Results header",
       "inputs": null,
       "batch": null,
       "rationale": "a machine-written mail header; nothing about message wording is decided",
       "class": "A"
+    },
+    {
+      "id": "trace-state-refs",
+      "file": "packages/runtime/src/trace.ts",
+      "line": 86,
+      "decides": "finds the state references in a flow node definition, for the inputs a trace lists",
+      "inputs": null,
+      "batch": null,
+      "rationale": "formal grammar of FlowSpec, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "pending-action-id",
+      "file": "packages/runtime/src/parts/approval-file-store.ts",
+      "line": 24,
+      "decides": "whether a string is a well-formed pending-action id before it is used as a file name",
+      "inputs": null,
+      "batch": null,
+      "rationale": "an identifier format, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "gitignore-glob",
+      "file": "packages/runtime/src/parts/file-changes.ts",
+      "line": 97,
+      "decides": "which file names a .gitignore wildcard pattern matches when snapshotting a workspace",
+      "inputs": null,
+      "batch": null,
+      "rationale": "file-name globs, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "write-job-wording-194",
+      "file": "packages/runtime/src/parts/write-job-wording.ts",
+      "line": 194,
+      "decides": "whether an uploaded file name ends in .pdf, to word the empty-file notice",
+      "inputs": null,
+      "batch": null,
+      "rationale": "file-name syntax (extension), not natural language",
+      "class": "A"
+    },
+    {
+      "id": "write-job-wording-227",
+      "file": "packages/runtime/src/parts/write-job-wording.ts",
+      "line": 227,
+      "decides": "the article name from an uploaded file name (strip the extension)",
+      "inputs": null,
+      "batch": null,
+      "rationale": "file-name syntax (extension), not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-70",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 70,
+      "decides": "the pixel/point/em/percent number of a CSS length, to range-check it",
+      "inputs": null,
+      "batch": null,
+      "rationale": "a CSS length unit (syntax of the style attribute), not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-82",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 82,
+      "decides": "whether a font-weight value is a CSS keyword or 100-900 (mail formatting allow-list)",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-83",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 83,
+      "decides": "whether a font-style value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-84",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 84,
+      "decides": "whether a text-decoration value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-85",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 85,
+      "decides": "whether a text-align value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-86",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 86,
+      "decides": "whether a text-transform value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-87",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 87,
+      "decides": "whether a vertical-align value is a CSS keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "CSS property value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-122",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 122,
+      "decides": "whether the align attribute of a mail element is an HTML alignment keyword",
+      "inputs": null,
+      "batch": null,
+      "rationale": "HTML attribute value syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-130",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 130,
+      "decides": "whether an image source is an http(s) or protocol-relative URL (blocked as remote)",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax, not natural language",
+      "class": "A"
+    },
+    {
+      "id": "mail-html-rules-146",
+      "file": "packages/runtime/src/parts/mail-html-rules.ts",
+      "line": 146,
+      "decides": "the host part of a link's visible text, to compare with the real destination",
+      "inputs": null,
+      "batch": null,
+      "rationale": "URL syntax, not natural language",
+      "class": "A"
     }
   ],
   "scanBaseline": {
-    "packages/aielia/src/action-snapshot.ts": 1,
     "packages/aielia/src/activity-log.ts": 1,
-    "packages/aielia/src/agent-loop.ts": 1,
+    "packages/runtime/src/parts/tool-loop.ts": 1,
     "packages/aielia/src/assistant-session.ts": 1,
     "packages/aielia/src/contradiction-checker.ts": 1,
     "packages/aielia/src/fact-extraction.ts": 3,
     "packages/aielia/src/file-tools-mcp-server.mjs": 3,
-    "packages/aielia/src/lexical/patterns.ts": 25,
+    "packages/runtime/src/parts/pattern-tables.ts": 4,
     "packages/aielia/src/markdown-line.tsx": 1,
-    "packages/aielia/src/network-containment.ts": 3,
-    "packages/aielia/src/self-update.ts": 1,
+    "packages/app-node/src/network-containment.ts": 3,
     "packages/aielia/src/shell-tools.ts": 1,
     "packages/aielia/src/tui-app.tsx": 2,
     "packages/harness/src/harness-runtime.ts": 1,
     "packages/runtime/src/openai-compatible-client.ts": 3,
-    "packages/aielia/src/html-to-markdown.ts": 11,
-    "packages/aielia/src/writer/repo-search.ts": 3,
-    "packages/aielia/src/email/untrusted.ts": 1,
-    "packages/aielia/src/writer/text-tool-calls.ts": 2,
-    "packages/aielia/src/email/providers/gmail-fixture-server.ts": 5,
-    "packages/aielia/src/email/providers/gmail.ts": 1,
-    "packages/aielia/src/email/providers/imap-fixture-server.ts": 3,
-    "packages/aielia/src/email/providers/imap-mime.ts": 3,
-    "packages/aielia/src/email/providers/imap-wire.ts": 1,
+    "packages/runtime/src/parts/self-update.ts": 1,
+    "packages/runtime/src/web-html.ts": 11,
+    "packages/runtime/src/web.ts": 1,
+    "packages/runtime/src/parts/repo-index.ts": 3,
+    "packages/runtime/src/mail/mail-flags.ts": 1,
+    "packages/runtime/src/parts/text-tool-calls.ts": 2,
+    "packages/runtime/src/mail/testkit/gmail-fixture-server.ts": 5,
+    "packages/runtime/src/mail/providers/gmail.ts": 1,
+    "packages/runtime/src/mail/testkit/imap-fixture-server.ts": 3,
+    "packages/runtime/src/mail/providers/imap-mime.ts": 3,
+    "packages/runtime/src/mail/providers/imap-wire.ts": 1,
+    "packages/runtime/src/parts/redact.ts": 2,
+    "packages/runtime/src/parts/id-migration.ts": 1,
     "packages/aielia/src/email/providers/tauri-imap-transport.ts": 2,
-    "packages/aielia/src/email/imap-sign-in.ts": 1,
-    "packages/aielia/src/email/sender-profile.ts": 1
+    "packages/runtime/src/mail/mail-imap-sign-in.ts": 1,
+    "packages/runtime/src/mail/mail-senders.ts": 1,
+    "packages/runtime/src/trace.ts": 1,
+    "packages/runtime/src/parts/approval-file-store.ts": 1,
+    "packages/runtime/src/parts/file-changes.ts": 1,
+    "packages/runtime/src/parts/write-job-wording.ts": 2,
+    "packages/runtime/src/parts/mail-html-rules.ts": 10
   }
 }

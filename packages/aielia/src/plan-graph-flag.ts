@@ -8,26 +8,22 @@
  * DEFAULT_CONFIG (undefined = "the package owns the default"), so consumers go through
  * `isPlanGraphEnabled` rather than comparing against a possibly-undefined value.
  */
+import { modeReaders } from '@buildaharness/runtime'
+import { MODE_FEATURES } from './mode-switch-table.js'
+
 export type PlanGraphMode = 'enabled' | 'disabled'
 
-export const DEFAULT_PLAN_GRAPH_MODE: PlanGraphMode = 'disabled'
+const READERS = modeReaders<PlanGraphMode>(MODE_FEATURES.planGraphMode)
 
-export function isPlanGraphEnabled(mode: PlanGraphMode | undefined): boolean {
-  return (mode ?? DEFAULT_PLAN_GRAPH_MODE) === 'enabled'
-}
+export const DEFAULT_PLAN_GRAPH_MODE: PlanGraphMode = READERS.default
+
+export const isPlanGraphEnabled = READERS.enabled
 
 /**
  * Shared by cli-config.ts (via `resolvePlanGraphMode`) and chat-ui's browser-config.ts (Vite's
  * `import.meta.env.VITE_ASSISTANT_PLAN_GRAPH`, which has no `process`). An unset or empty value
  * falls back silently; an unrecognized value falls back with a warning naming `varName`.
  */
-export function normalizePlanGraphMode(raw: string | undefined, varName = 'ASSISTANT_PLAN_GRAPH'): PlanGraphMode {
-  if (raw === undefined || raw === '') return DEFAULT_PLAN_GRAPH_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_PLAN_GRAPH_MODE}).`)
-  return DEFAULT_PLAN_GRAPH_MODE
-}
+export const normalizePlanGraphMode = READERS.normalize
 
-export function resolvePlanGraphMode(env: NodeJS.ProcessEnv): PlanGraphMode {
-  return normalizePlanGraphMode(env.ASSISTANT_PLAN_GRAPH)
-}
+export const resolvePlanGraphMode = READERS.resolve

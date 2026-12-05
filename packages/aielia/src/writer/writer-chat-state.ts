@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { applyCommentOps, mergeCommentRecords, nextNumberedId, type CommentOpsRules } from '@buildaharness/runtime'
 
 /**
  * State the writer gives in chat (T13, plans/aielia_write_article_model_plan.html section 8): reviewer comments,
@@ -83,74 +84,41 @@ export interface ApplyResult {
   skipped: string[]
 }
 
-function nextId(prefix: string, existing: readonly { id: string }[]): string {
-  let n = existing.length + 1
-  while (existing.some((e) => e.id === `${prefix}${n}`)) n++
-  return `${prefix}${n}`
+/**
+ * A comment id names its article (`wc3@a-1a2b3c4d`), so it is unique across every article, not just inside one. Before 2026-12-02 ids were `wc3`
+ * and repeated from article to article; `migrateCommentIds` (article-model.ts) gives stored ones the new form when an article is loaded.
+ */
+export const commentIdOf = (articleId: string, n: number): string => `wc${n}@${articleId}`
+export function nextCommentId(articleId: string, existing: readonly { id: string }[]): string {
+  return nextNumberedId(existing.map((e) => e.id), (n) => commentIdOf(articleId, n), existing.length + 1)
 }
 
-function findComment(comments: readonly WriterComment[], articleId: string, ref: string): WriterComment | undefined {
-  const byId = comments.find((c) => c.id === ref && c.articleId === articleId)
-  if (byId) return byId
-  const wanted = ref.trim().toLowerCase()
-  // Several comments can share a label across revisions of the same article; the latest one wins.
-  return [...comments].reverse().find((c) => c.articleId === articleId && c.label?.trim().toLowerCase() === wanted)
+/** A correction id names its article too (`wx2@a-1a2b3c4d`); `migrateCorrectionIds` (article-model.ts) gives stored `wx2` ids that form. */
+export const correctionIdOf = (articleId: string, n: number): string => `wx${n}@${articleId}`
+export function nextCorrectionId(articleId: string, existing: readonly { id: string }[]): string {
+  return nextNumberedId(existing.map((e) => e.id), (n) => correctionIdOf(articleId, n), existing.length + 1)
+}
+
+const RULES: CommentOpsRules<WriterComment, WriterCorrection> = {
+  commentId: nextCommentId,
+  correctionId: nextCorrectionId,
+  openState: 'open',
+  defaultOrigin: 'reviewer',
+  makeComment: (b) => b as WriterComment,
+  makeCorrection: (b) => ({ id: b.id, articleId: b.articleId, kind: 'say_so', trust: 'lower', note: b.note, supersedes: b.supersedes, capturedAt: b.capturedAt }),
 }
 
 /** Applies ops to the state for one article. Pure: returns a new state; the input is untouched. */
-export function applyCaptureOps(state: WriterChatState, articleId: string, ops: readonly CaptureOp[], now: string): ApplyResult {
-  const comments = state.comments.map((c) => ({ ...c, conflictsWith: [...c.conflictsWith] }))
-  const corrections = [...state.corrections]
-  const applied: string[] = []
-  const skipped: string[] = []
+export const applyCaptureOps = (state: WriterChatState, articleId: string, ops: readonly CaptureOp[], now: string): ApplyResult => applyCommentOps(state, articleId, ops, now, RULES)
 
-  for (const op of ops) {
-    if (op.op === 'add_comment') {
-      if (!op.text.trim()) {
-        skipped.push('comment with no text')
-        continue
-      }
-      const id = nextId('wc', comments)
-      comments.push({ id, articleId, label: op.label?.trim() || undefined, reviewer: op.reviewer?.trim() || undefined, text: op.text.trim(), state: 'open', conflictsWith: [], origin: op.origin ?? 'reviewer', capturedAt: now })
-      applied.push(`added comment ${op.label ?? id}`)
-    } else if (op.op === 'decide') {
-      const c = findComment(comments, articleId, op.ref)
-      if (!c || !op.decision.trim()) {
-        skipped.push(`decision for unknown comment "${op.ref}"`)
-        continue
-      }
-      c.decision = op.decision.trim()
-      // The writer's choice ends a conflict this comment was in, on both sides: it is no longer one the writer has yet to settle.
-      for (const other of comments) if (other.id === c.id || other.conflictsWith.includes(c.id)) other.conflictsWith = other.conflictsWith.filter((x) => x !== c.id && other.id !== c.id)
-      applied.push(`recorded decision on ${c.label ?? c.id}`)
-    } else if (op.op === 'set_state') {
-      const c = findComment(comments, articleId, op.ref)
-      if (!c) {
-        skipped.push(`state change for unknown comment "${op.ref}"`)
-        continue
-      }
-      c.state = op.state
-      applied.push(`${c.label ?? c.id} marked ${op.state}`)
-    } else if (op.op === 'conflict') {
-      const found = op.refs.map((r) => findComment(comments, articleId, r))
-      const real = found.filter((c): c is WriterComment => c !== undefined)
-      if (real.length < 2 || real.length !== found.length) {
-        skipped.push(`conflict between ${op.refs.join(', ')} (a comment is unknown)`)
-        continue
-      }
-      for (const a of real) for (const b of real) if (a.id !== b.id && !a.conflictsWith.includes(b.id)) a.conflictsWith.push(b.id)
-      applied.push(`marked ${real.map((c) => c.label ?? c.id).join(' and ')} as in conflict`)
-    } else if (op.op === 'add_correction') {
-      if (!op.note.trim()) {
-        skipped.push('correction with no content')
-        continue
-      }
-      corrections.push({ id: nextId('wx', corrections), articleId, kind: 'say_so', trust: 'lower', note: op.note.trim(), supersedes: op.supersedes?.trim() || undefined, capturedAt: now })
-      applied.push('recorded a correction')
-    }
-  }
-  return { state: { ...state, comments, corrections }, applied, skipped }
-}
+/** The comments and corrections of one article. */
+export type ChatRecords = Pick<WriterChatState, 'comments' | 'corrections'>
+
+/**
+ * Puts what changed between `base` (what was read) and `next` (what is to be saved) onto `current` (what is stored now), so that a change made
+ * to the same article in between is kept. A comment removed in between stays removed; a field neither side touched is left as stored.
+ */
+export const mergeChatRecords = (current: ChatRecords, base: ChatRecords, next: ChatRecords): ChatRecords => mergeCommentRecords<WriterComment, WriterCorrection>(current, base, next, { commentId: nextCommentId, correctionId: nextCorrectionId })
 
 /**
  * The block added to the assistant's system prompt on every call: only the article under discussion, so work on one

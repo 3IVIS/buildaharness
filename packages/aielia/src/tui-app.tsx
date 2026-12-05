@@ -2,13 +2,14 @@ import { Readable, Writable } from 'node:stream'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Box, Static, Text, render as inkRender, useInput, useWindowSize } from 'ink'
 import { runCli, type CliInstance, type RunCliOptions, type SelectOption } from './cli.js'
-import { startCapture, type CaptureEvent } from './tui-output-capture.js'
+import { startCapture } from './tui-output-capture.js'
 import { TuiInput } from './tui-input.js'
 import { SelectPrompt } from './ink-select-prompt.js'
 import { ICONS, PLAN_LINE_PREFIX } from './cli-icons.js'
 import { PlanGraphPane } from './PlanGraphPane.js'
 import type { VizNode } from './plan-viz/types.js'
-import { stripTerminalControls } from './cli-session.js'
+import { stripTerminalControls } from '@buildaharness/app-node'
+import { echoChatTurn, formatLivenessLabel, LIVENESS_COUNTER_AFTER_S, LogViewBridge, PlanPaneBridge, PromptViewBridge, refreshStatusAndPlan, SettableViewStore, stripLeadingLabel, TurnActivityTracker, type LogViewLine, type LogViewState, type PendingPrompt, type PlanPaneView } from '@buildaharness/runtime'
 import { renderMarkdownLine, renderDiffLine, renderNeedsApprovalLine } from './markdown-line.js'
 
 // "Indent everything coming from the assistant" — a uniform left margin on every assistant-reply
@@ -45,453 +46,53 @@ function useStore<T>(store: Store<T>): T {
  */
 export type LineKind = 'user' | 'assistant' | 'tool' | 'error' | 'system' | 'margin' | 'plan' | 'approval'
 
-export interface LogLine {
-  text: string
-  kind: LineKind
-  /**
-   * True for every split line of a multi-line assistant reply after the first one (see
-   * `handleEvent`'s own `displayText.split('\n')`) — `markdown-line.tsx`'s `ASSISTANT_BULLET`
-   * belongs once at the front of the whole message, not on every wrapped line (found live: a
-   * two-line write confirmation, "Wrote X."/"apple", rendered as two separate bulleted lines
-   * instead of one statement). Unset (falsy) for a single-line reply or any other kind, so the
-   * bullet still shows by default wherever this flag isn't threaded through.
-   */
-  continuation?: boolean
-}
-
-export interface TuiLogState {
-  /** Every permanently-committed scrollback line, oldest first — fed straight into `<Static>`. */
-  lines: LogLine[]
-  /** `writeProgress`'s current `\r`-overwritten line — shown in the transient region, never committed. */
-  progressText: string
-  /** `writeToken`'s not-yet-newline-terminated streamed reply text — shown in the transient region until the next committed-line event closes it out. */
-  transientText: string
-  /**
-   * True from `beginTurn()` (called right after a chat line or a resolved approval/clarification
-   * prompt is submitted) until the first `CaptureEvent` of that turn actually lands. Covers the
-   * gap the comparison report flagged — "nothing shows between hitting enter and the first
-   * output" — that neither `progressText` nor `transientText` can, since both start empty and
-   * only a genuine harness event ever populates them.
-   */
-  waitingForOutput: boolean
-  /**
-   * True from `beginTurn()` until `endTurn()` — the whole time `dispatchLine()` is working on a turn,
-   * including the long silent stretches while a model call is in flight (after a tool read, the only
-   * thing on screen used to be a frozen `[step 1/15] Execution…` line, indistinguishable from a hang).
-   * The liveness line is driven by this, not by `waitingForOutput`, which clears on the first event.
-   */
-  turnInFlight: boolean
-  /** `Date.now()` of the turn's latest sign of life (`beginTurn()` or any handled event) — what the liveness line's elapsed counter counts from. Absent outside a turn. */
-  lastActivityAt?: number
-}
-
-const EMPTY_LOG: TuiLogState = { lines: [], progressText: '', transientText: '', waitingForOutput: false, turnInFlight: false }
+/** One committed scrollback line (the shared part's `LogViewLine`). */
+export type LogLine = LogViewLine
+/** What the Ink tree renders from the log (the shared part's `LogViewState`). */
+export type TuiLogState = LogViewState
 
 /** `writeToolStep`'s own indent+glyph (see cli.ts's `toolStepIcon`/cli-icons.ts) — matched after trimming so a `'line'` event's kind survives cli.ts adding/removing leading whitespace. Three possible glyphs since cli-icons.ts distinguishes a routine tool step, one that's itself proposing a state-changing action, and one `tool-policy.ts` denied before it executed — all three still classify as the same `'tool'` LineKind here, just with a different leading icon. */
 const TOOL_STEP_PREFIXES = [ICONS.toolStep, ICONS.proposalStep, ICONS.deniedStep]
 /** cli.ts hardcodes this literal label for every assistant-reply write, streamed or not (`writeToken`'s opening write and the non-streaming `console.log` fallback both start with it) — see this class's `handleEvent` doc comment for why streaming state alone isn't a reliable-enough signal on its own. */
 const ASSISTANT_REPLY_PREFIX = 'Aielia>'
 
-/** Classifies one already-merged, already-stream-tagged committed block into a `LineKind` — shared by every resulting split line, since a multi-line reply/tool/system block reads as one unit, not a mix of styles line to line. */
-function classifyLineKind(mergedText: string, streamedReplyWasOpen: boolean, stream: 'stdout' | 'stderr'): LineKind {
-  if (stream === 'stderr') return 'error'
-  if (mergedText.trimStart().startsWith(PLAN_LINE_PREFIX)) return 'plan'
-  // Streaming state alone would miss the non-streaming `console.log('\nAielia>…')` fallback path
-  // (harness_d2's non-one-loop path) that never opens a `'token'` stream at all — checked first
-  // since it's the more specific, unambiguous signal when it does apply.
-  if (streamedReplyWasOpen || mergedText.trimStart().startsWith(ASSISTANT_REPLY_PREFIX)) return 'assistant'
-  if (TOOL_STEP_PREFIXES.some((prefix) => mergedText.trimStart().startsWith(prefix))) return 'tool'
-  return 'system'
-}
-
-/** Strips {@link PLAN_LINE_PREFIX} the same way `stripAssistantLabel` strips `ASSISTANT_REPLY_PREFIX` — the marker exists only for `classifyLineKind` to match on, never shown. */
-function stripPlanLabel(text: string): string {
-  return text.replace(new RegExp(`^\\s*${PLAN_LINE_PREFIX}\\s*`), '')
-}
-
-/**
- * Strips cli.ts's hardcoded "Aielia>" reply label (plus a leading blank-line artifact — the
- * streaming path's opening write is literally `'\nAielia> '`, and `\s*` below eats that leading
- * `\n` along with the label) so the assistant's reply displays as just its own text, no label —
- * explicit feedback that spelling out "you"/"Aielia" wasn't wanted (see `LogLineText`'s doc
- * comment for the full styling rationale). Applied to already-classified `'assistant'` text only;
- * never called on anything else, so it can't accidentally eat real reply content that happens to
- * start the same way.
- */
+/** Strips the "Aielia>" reply label (and a leading blank-line artifact) from the streamed text still being typed, so it reads as just the reply. */
 function stripAssistantLabel(text: string): string {
-  return text.replace(/^\s*Aielia>\s?/, '')
+  return stripLeadingLabel(text, ASSISTANT_REPLY_PREFIX, 'one')
 }
 
-/**
- * Classifies and accumulates `CaptureEvent`s (Phase 1) into the three regions Phase 3's layout
- * needs: permanent scrollback, the transient progress line, and the transient in-progress
- * streamed reply. A `'line'` event closes out whatever streamed-token text is currently pending
- * (see `cli.ts`'s `writeToken`/`handleTurn`: a streamed reply is one or more raw `'token'` writes
- * followed by exactly one final `'line'` write for the trailing hint text) — merging the two
- * before committing is what turns "Hi the|re!\n\n" (streamed "Hi the" + committed "re!\n\n") into
- * one correct committed line instead of two garbled ones.
- */
-export class EventLogBridge implements Store<TuiLogState> {
-  private lines: LogLine[] = []
-  private progressText = ''
-  private transientText = ''
-  private waitingForOutput = false
-  private turnInFlight = false
-  private lastActivityAt: number | undefined
-  private snapshot: TuiLogState = EMPTY_LOG
-  private listeners = new Set<() => void>()
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  getSnapshot = (): TuiLogState => this.snapshot
-
-  private commit(): void {
-    this.snapshot = {
-      lines: this.lines,
-      progressText: this.progressText,
-      transientText: this.transientText,
-      waitingForOutput: this.waitingForOutput,
-      turnInFlight: this.turnInFlight,
-      lastActivityAt: this.lastActivityAt,
-    }
-    for (const listener of this.listeners) listener()
-  }
-
-  /** Marks the start of a turn's wait for its first output (see `TuiLogState.waitingForOutput`'s doc comment) — called by `TuiApp` right after a chat line or resolved prompt answer is submitted. */
-  beginTurn(): void {
-    this.waitingForOutput = true
-    this.turnInFlight = true
-    this.lastActivityAt = Date.now()
-    this.commit()
-  }
-
-  /** A resolved approval/clarification answer: output is expected again, but it says nothing about whether a turn is in flight — `TurnActivityTracker` owns that, so a prompt answer can never leave the indicator stuck on. */
-  expectOutput(): void {
-    this.waitingForOutput = true
-    this.commit()
-  }
-
-  /** Marks a turn in flight (idempotent); the elapsed counter counts from the first call. */
-  markBusy(): void {
-    if (this.turnInFlight) return
-    this.turnInFlight = true
-    this.lastActivityAt = Date.now()
-    this.commit()
-  }
-
-  /** Marks the turn finished (its `dispatchLine()` settled) — the liveness line stops. Safe to call when no turn is in flight. */
-  endTurn(): void {
-    if (!this.turnInFlight && !this.waitingForOutput) return
-    this.turnInFlight = false
-    this.waitingForOutput = false
-    this.lastActivityAt = undefined
-    this.commit()
-  }
-
-  /**
-   * A blank spacer line ("some margins between different conversations", later extended to "at
-   * least one line spacing between the user and system messages") — called from three places in
-   * `handleSubmitChat` (never from a resolved approval/clarification prompt answer, which stays
-   * visually grouped with the turn it belongs to): once before a new turn's echo (separating it
-   * from the previous turn's reply) and once right after it (separating the echo from whatever
-   * system/tool/assistant output follows). A no-op on an empty log or if the last line is already
-   * a margin, so calling it from both of those spots back-to-back across turns can't stack blank
-   * lines — the "before next turn" and "after this turn" calls collapse into the same one line.
-   */
-  pushTurnMargin(): void {
-    const last = this.lines[this.lines.length - 1]
-    if (!last || last.kind === 'margin') return
-    this.lines = [...this.lines, { text: '', kind: 'margin' }]
-    this.commit()
-  }
-
-  /** Records a line the user just submitted (chat or a resolved prompt answer) into permanent scrollback — mirrors a real terminal's own line-echo, which the inert (non-TTY) input stream this shell uses never produces on its own. `prefix` is `''` for an ordinary chat line (no "you>" label — see `LogLineText`'s doc comment, kind `'user'`) and `'> '` for a resolved prompt answer (kind `'approval'`, its own box color — see `LogLineText` — distinct from a real chat message even though both are the user's own input), which keeps its prefix since it's answering a question printed just above it, not identifying whose turn it is. */
-  pushEchoLine(prefix: string, text: string): void {
-    this.lines = [...this.lines, { text: `${prefix}${text}`, kind: prefix === '' ? 'user' : 'approval' }]
-    this.commit()
-  }
-
-  handleEvent(event: CaptureEvent): void {
-    // Any real event closes the "waiting for first output" gap — a spinner covering it makes no
-    // sense once the turn has actually started producing something.
-    this.waitingForOutput = false
-    if (this.turnInFlight) this.lastActivityAt = Date.now()
-    if (event.type === 'progress') {
-      this.progressText = stripTerminalControls(event.text)
-      this.commit()
-      return
-    }
-    if (event.type === 'token') {
-      this.transientText += stripTerminalControls(event.text)
-      this.commit()
-      return
-    }
-    const streamedReplyWasOpen = this.transientText.length > 0
-    const merged = this.transientText + stripTerminalControls(event.lines.join('\n'))
-    const kind = classifyLineKind(merged, streamedReplyWasOpen, event.stream)
-    const displayText = kind === 'assistant' ? stripAssistantLabel(merged) : kind === 'plan' ? stripPlanLabel(merged) : merged
-    // 'plan' stays one un-split LogLine (see PlanBox's doc comment) — every other kind splits
-    // per-line since their own rendering (plain/dim/red text, or per-line markdown) doesn't need
-    // the whole block intact the way a single bordered box does.
-    this.lines =
-      kind === 'plan'
-        ? [...this.lines, { text: displayText, kind }]
-        : // continuation is only meaningful (and only set) for 'assistant' — every other kind's
-          // LogLine stays a bare { text, kind } so existing exact-shape equality checks elsewhere
-          // (classifyLineKind's own test coverage) don't have to account for an unused field.
-          [...this.lines, ...displayText.split('\n').map((text, i) => (kind === 'assistant' ? { text, kind, continuation: i > 0 } : { text, kind }))]
-    this.transientText = ''
-    // Any committed line means the progress indicator that was describing the still-in-flight
-    // turn is now stale — cli.ts's own clearProgress() deliberately skips itself once a reply has
-    // streamed (real-terminal reasoning: clearing would \r back onto the tail of the just-printed
-    // reply and blank it — see handleTurn's `if (!streamedAnyTokens) clearProgress()` comment).
-    // That reasoning doesn't apply here: the TUI's progress line lives in its own state-driven
-    // transient region, decoupled from real cursor position, so nothing needs to "not corrupt" —
-    // it just needs to stop displaying a step counter for a turn that has already finished.
-    // Clearing on every commit is safe even when cli.ts's own clearProgress() *did* already fire
-    // (writeToolStep's case): progressText is already '' then, so this is a no-op.
-    this.progressText = ''
-    this.commit()
-    // A blank line after the assistant's own reply, mirroring the one already pushed after the
-    // user's echo (pushTurnMargin's own no-op-on-consecutive-margin guard means this and the next
-    // turn's pre-echo pushTurnMargin() call collapse into the same single line, never stacking).
-    if (kind === 'assistant') this.pushTurnMargin()
+/** The log bridge with Aielia's own markers: the prefixes its writers use and the terminal-control stripping of app-node. */
+export class EventLogBridge extends LogViewBridge {
+  constructor() {
+    super({ rules: { planPrefix: PLAN_LINE_PREFIX, assistantPrefix: ASSISTANT_REPLY_PREFIX, toolPrefixes: TOOL_STEP_PREFIXES }, sanitize: stripTerminalControls })
   }
 }
 
-/**
- * The one place that decides whether the liveness indicator is on. A turn is in flight while any submitted
- * `dispatchLine()` is unsettled OR the CLI reports a turn running (covering a message that was queued mid-turn
- * — its own dispatch resolves at once — and deferred follow-up turns, which no dispatch promise covers).
- * Every exit funnels through `settle()`, called from `finally`s, so no completion path can leave it on.
- */
-export class TurnActivityTracker {
-  private dispatches = 0
-  private cliBusy = false
-  constructor(private readonly eventLog: EventLogBridge) {}
+export { TurnActivityTracker }
 
-  /** Wraps one `dispatchLine()` call. Always settles, whether it resolves or throws. */
-  async track<T>(run: () => Promise<T>): Promise<T> {
-    this.dispatches++
-    try {
-      return await run()
-    } finally {
-      this.dispatches--
-      this.settle()
-    }
-  }
+export type { PendingPrompt }
 
-  setCliBusy(busy: boolean): void {
-    this.cliBusy = busy
-    if (busy) this.eventLog.markBusy()
-    else this.settle()
-  }
-
-  private settle(): void {
-    if (this.dispatches === 0 && !this.cliBusy) this.eventLog.endTurn()
-  }
-}
-
-export type PendingPrompt = { question: string; options?: SelectOption[] } | undefined
-
-/**
- * Bridges `runCli()`'s `askYesNo`/`askLine`/`askSelect` override seam (Decision 1, extended by
- * Phase 7 for the structured selector) to Ink: each call parks a resolver and exposes the pending
- * question (and, for `askSelect`, its option list) to the component tree via `getSnapshot()`,
- * instead of the original `rl.question`-based implementation. `TuiInput`'s own `promptLabel` prop
- * (Phase 2) renders a plain-text pending question; `TuiApp` (below) renders `SelectPrompt` instead
- * whenever `pending.options` is set — this class only needs to supply the question (and options)
- * and resolve the answer, the same way for either shape.
- */
-export class PromptBridge implements Store<PendingPrompt> {
-  private pending: PendingPrompt
-  private resolve: ((answer: string) => void) | undefined
-  private listeners = new Set<() => void>()
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  getSnapshot = (): PendingPrompt => this.pending
-
-  private ask(question: string, options?: SelectOption[]): Promise<string> {
-    return new Promise((resolve) => {
-      this.pending = {
-        question: stripTerminalControls(question),
-        options: options?.map((o) => ({ ...o, label: stripTerminalControls(o.label) })),
-      }
-      this.resolve = resolve
-      for (const listener of this.listeners) listener()
-    })
-  }
-
-  /** Matches `RunCliOptions.askYesNo`'s exact parsing convention (`answer.trim().toLowerCase().startsWith('y')`) — same fail-closed shape, just answered via the Ink prompt instead of `rl.question`. */
-  askYesNo = (question: string): Promise<boolean> => this.ask(question).then((answer) => answer.trim().toLowerCase().startsWith('y'))
-
-  askLine = (question: string): Promise<string> => this.ask(question)
-
-  /** Matches `RunCliOptions.askSelect`'s contract exactly — resolves with the chosen `SelectOption.key`, answered via `SelectPrompt` instead of `rl.question`. */
-  askSelect = (question: string, options: SelectOption[]): Promise<string> => this.ask(question, options)
-
-  submit(answer: string): void {
-    const resolve = this.resolve
-    this.pending = undefined
-    this.resolve = undefined
-    for (const listener of this.listeners) listener()
-    resolve?.(answer)
+/** `runCli()`'s `askYesNo`/`askLine`/`askSelect` override seam answered through Ink: the shared part's prompt bridge with app-node's terminal-control stripping. */
+export class PromptBridge extends PromptViewBridge<SelectOption> {
+  constructor() {
+    super(stripTerminalControls)
   }
 }
 
 /** The status line's short indicator list (Phase 3 step 5) — polled from `CliInstance.getStatusIndicators()` after every dispatched line, since plan/spend-cap state only changes as a side effect of a turn. */
-export class StatusBridge implements Store<string[]> {
-  private indicators: string[] = []
-  private listeners = new Set<() => void>()
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  getSnapshot = (): string[] => this.indicators
-
-  set(indicators: string[]): void {
-    this.indicators = indicators
-    for (const listener of this.listeners) listener()
+export class StatusBridge extends SettableViewStore<string[]> {
+  constructor() {
+    super([])
   }
 }
 
-/** Escape sequences for the terminal's alternate screen. */
-const ALT_SCREEN_ON = '\x1b[?1049h'
-const ALT_SCREEN_OFF = '\x1b[?1049l'
-/** Pause between the empty frame and the screen switch (verified in the S2 probe) so Ink's last chat frame is erased before the switch. */
-const ALT_SCREEN_SETTLE_MS = 80
 /** Keys typed ahead during the turn are ignored for this long after an approval selector appears (see SelectPrompt's armDelayMs). */
 const SELECT_ARM_DELAY_MS = 400
-/** At most one pane re-render per interval, however fast progress updates arrive. */
-const PLAN_GRAPH_MIN_RENDER_MS = 100
 
-export interface PlanGraphView {
-  /** 'chat': normal UI. 'blank': the empty frame bracketing a screen switch. 'pane': the full-screen plan graph. */
-  mode: 'chat' | 'blank' | 'pane'
-  nodes: VizNode[]
-}
+export type PlanGraphView = PlanPaneView<VizNode>
 
-/**
- * State for the full-screen plan graph pane (read-only; plans/plan_visualization_plan.html, R2). Same pub/sub shape as
- * `StatusBridge`. `writeRaw` must be the UNPATCHED stdout write so `startCapture` never turns the screen-switch escape
- * sequences into log lines. Opening/closing brackets the switch with an empty Ink frame: empty frame, wait, switch, pane.
- */
-export class PlanGraphBridge implements Store<PlanGraphView> {
-  private view: PlanGraphView = { mode: 'chat', nodes: [] }
-  private listeners = new Set<() => void>()
-  private timer: ReturnType<typeof setTimeout> | undefined
-  private pendingNodes: VizNode[] | undefined
-  private transition: Promise<void> = Promise.resolve()
-
-  constructor(private readonly writeRaw: (chunk: string) => void, private readonly settleMs = ALT_SCREEN_SETTLE_MS, private readonly minRenderMs = PLAN_GRAPH_MIN_RENDER_MS) {}
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener)
-    return () => {
-      this.listeners.delete(listener)
-    }
-  }
-
-  getSnapshot = (): PlanGraphView => this.view
-
-  isOpen(): boolean {
-    return this.view.mode !== 'chat'
-  }
-
-  private set(view: PlanGraphView): void {
-    this.view = view
-    for (const listener of this.listeners) listener()
-  }
-
-  private sleep(): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, this.settleMs))
-  }
-
-  open(nodes: VizNode[]): Promise<void> {
-    this.transition = this.transition.then(async () => {
-      if (this.view.mode !== 'chat') {
-        this.update(nodes)
-        return
-      }
-      this.set({ mode: 'blank', nodes })
-      await this.sleep()
-      this.writeRaw(ALT_SCREEN_ON)
-      this.set({ mode: 'pane', nodes: this.pendingNodes ?? nodes })
-      this.pendingNodes = undefined
-    })
-    return this.transition
-  }
-
-  close(): Promise<void> {
-    this.transition = this.transition.then(async () => {
-      if (this.view.mode === 'chat') return
-      this.clearTimer()
-      this.set({ mode: 'blank', nodes: this.view.nodes })
-      await this.sleep()
-      this.writeRaw(ALT_SCREEN_OFF)
-      this.set({ mode: 'chat', nodes: [] })
-    })
-    return this.transition
-  }
-
-  /** Synchronous leave for process exit: restores the main screen without waiting. */
-  restore(): void {
-    this.clearTimer()
-    if (this.view.mode === 'pane') this.writeRaw(ALT_SCREEN_OFF)
-    this.view = { mode: 'chat', nodes: [] }
-  }
-
-  /** Throttled node update: the first goes through at once, later ones coalesce to the newest within `minRenderMs`. Identical content is ignored. */
-  update(nodes: VizNode[]): void {
-    if (this.view.mode === 'chat') return
-    if (this.view.mode === 'blank') {
-      this.pendingNodes = nodes
-      return
-    }
-    if (this.timer) {
-      this.pendingNodes = nodes
-      return
-    }
-    this.apply(nodes)
-    this.timer = setTimeout(() => this.flush(), this.minRenderMs)
-  }
-
-  private apply(nodes: VizNode[]): void {
-    if (this.view.mode !== 'pane' || JSON.stringify(nodes) === JSON.stringify(this.view.nodes)) return
-    this.set({ mode: 'pane', nodes })
-  }
-
-  private flush(): void {
-    this.timer = undefined
-    const next = this.pendingNodes
-    this.pendingNodes = undefined
-    if (next) {
-      this.apply(next)
-      this.timer = setTimeout(() => this.flush(), this.minRenderMs)
-    }
-  }
-
-  private clearTimer(): void {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = undefined
-    this.pendingNodes = undefined
-  }
-}
+/** State for the full-screen plan graph pane (read-only; plans/plan_visualization_plan.html, R2): the shared part's pane bridge over plan nodes. */
+export class PlanGraphBridge extends PlanPaneBridge<VizNode> {}
 
 /** Stand-in store for when no plan graph bridge is wired: always the chat view. */
 const NO_PLAN_GRAPH: Store<PlanGraphView> = { subscribe: () => () => {}, getSnapshot: (() => { const v: PlanGraphView = { mode: 'chat', nodes: [] }; return () => v })() }
@@ -614,15 +215,7 @@ const SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', 
 /** How often the spinner advances a frame — fast enough to read as "alive," slow enough not to flood a redraw-on-every-frame terminal. */
 const SPINNER_INTERVAL_MS = 80
 
-/** Seconds without any new output before the liveness line starts counting — a short pause needs no number. */
-const LIVENESS_COUNTER_AFTER_S = 3
-
-/** "Thinking…" at first; once the wait is long enough to be worth noticing, "Working… 42s" — time since the turn's last sign of life. */
-export function formatLivenessLabel(elapsedMs: number, hasProgress: boolean): string {
-  const seconds = Math.max(0, Math.floor(elapsedMs / 1000))
-  if (seconds < LIVENESS_COUNTER_AFTER_S) return hasProgress ? 'Working…' : 'Thinking…'
-  return `Working… ${seconds}s`
-}
+export { formatLivenessLabel }
 
 /**
  * The liveness indicator: shown for as long as a turn is in flight and nothing is streaming, so a
@@ -694,15 +287,8 @@ export function TuiApp(props: TuiAppProps): React.JSX.Element {
 
   const handleSubmitChat = useCallback(
     (line: string) => {
-      // Only a genuine new chat turn gets blank margins around it — a resolved
-      // approval/clarification prompt answer (handleSubmitPrompt below) stays visually grouped
-      // with the turn it belongs to, not treated as a turn of its own. No "you>" prefix (see
-      // `LogLineText`'s doc comment) — the gray shading plus these margins on both sides do the
-      // job the label used to.
-      eventLog.pushTurnMargin()
-      eventLog.pushEchoLine('', line)
-      eventLog.pushTurnMargin()
-      eventLog.beginTurn()
+      // Only a genuine new chat turn gets blank margins around it (echoChatTurn); a resolved approval/clarification answer (handleSubmitPrompt below) stays grouped with its turn.
+      echoChatTurn(eventLog, line)
       onSubmitChat(line)
     },
     [eventLog, onSubmitChat],
@@ -893,13 +479,10 @@ export async function runTuiApp(options: RunTuiAppOptions = {}): Promise<void> {
   }
 
   instanceRef = instance
-  const refreshStatus = async (): Promise<void> => {
-    status.set(await instance.getStatusIndicators())
-    if (planGraph.isOpen()) {
-      const nodes = await instance.getPlanGraphNodes()
-      if (nodes) planGraph.update(nodes)
-    }
-  }
+  const refreshStatus = (): Promise<void> => refreshStatusAndPlan({
+    indicators: () => instance.getStatusIndicators(), setStatus: (i) => status.set(i),
+    planOpen: () => planGraph.isOpen(), planNodes: () => instance.getPlanGraphNodes(), updatePlan: (n) => planGraph.update(n),
+  })
   await refreshStatus()
 
   const handleSubmitChat = (line: string): void => {

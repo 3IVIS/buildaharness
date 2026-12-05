@@ -96,6 +96,19 @@ describe('SettingsScreen', () => {
     expect(screen.getByText('Workspace')).toBeInTheDocument()
   })
 
+  it('shows the workspace folder the host is using, then a newly picked one', async () => {
+    renderSettings({
+      isDesktop: true,
+      config: { ...DEFAULT_CONFIG, workspaceRoot: '/not/confirmed' },
+      activeWorkspace: { root: '/dev/root', chosen: false },
+      onPickWorkspaceDirectory: async () => '/picked/folder',
+    })
+    expect(screen.getByText('(using repo dev workspace)')).toBeInTheDocument()
+    expect(screen.queryByText('/not/confirmed')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Choose…'))
+    expect(await screen.findByText('/picked/folder')).toBeInTheDocument()
+  })
+
   it('shows the 30 s default shell timeout and a truthful approval-mode line', () => {
     renderSettings({ isDesktop: true, config: { ...DEFAULT_CONFIG, enableShell: true, shellTimeoutMs: undefined, dangerouslySkipPermissions: false } })
     expect(screen.getByDisplayValue('30000')).toBeInTheDocument()
@@ -445,5 +458,24 @@ describe('SettingsScreen', () => {
       expect(screen.getByRole('checkbox', { name: 'decomposition_reframe' })).toBeDisabled()
       expect(screen.getByText(/pinned by AUDIT_DECOMPOSITION/)).toBeInTheDocument()
     })
+  })
+})
+
+describe('SettingsScreen: durable plans', () => {
+  it('explains the choice, shows it off by default and saves turning it on', async () => {
+    const user = userEvent.setup()
+    const { onSave } = renderSettings()
+    const select = screen.getByLabelText('Durable plans')
+    expect(select).toHaveValue('legacy')
+    expect(screen.getByText(/Durable plans are off by default/)).toBeInTheDocument()
+
+    await user.selectOptions(select, 'gated')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith({ planMode: 'gated' })
+  })
+
+  it('is read-only when a build variable pins it', () => {
+    renderSettings({ config: { ...DEFAULT_CONFIG, planMode: 'gated' }, overriddenKeys: new Set(['planMode']) })
+    expect(screen.getByLabelText('Durable plans')).toBeDisabled()
   })
 })

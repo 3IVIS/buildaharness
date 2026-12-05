@@ -1,0 +1,60 @@
+{
+ "case_version": "0.1",
+ "name": "comment detached after the quote is edited away",
+ "model": [],
+ "steps": [
+  {
+   "run": "new-article",
+   "input": {
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "comment",
+   "input": {
+    "article": "a-1",
+    "quote": "Oaks are tall.",
+    "text": "Source this."
+   }
+  },
+  {
+   "run": "comments",
+   "input": {
+    "article": "a-1"
+   }
+  },
+  {
+   "run": "save",
+   "input": {
+    "article": "a-1",
+    "markdown": "# Intro\nTrees are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "comments",
+   "input": {
+    "article": "a-1"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "a-1"
+   },
+   {
+    "id": "wc1@a-1"
+   },
+   {
+    "lines": "wc1@a-1 [open] anchored \"Oaks are tall.\": Source this."
+   },
+   {
+    "version": "2"
+   },
+   {
+    "lines": "wc1@a-1 [open] detached \"Oaks are tall.\": Source this."
+   }
+  ]
+ }
+}

@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { askAndApply } from '@buildaharness/runtime'
 import { applyCaptureOps, type ArticleRef, type CaptureOp, type WriterChatState } from './writer-chat-state.js'
 
 /**
@@ -85,35 +85,31 @@ export async function captureChatState(
 ): Promise<CaptureResult> {
   const unchanged = (status: CaptureStatus, extra: Partial<CaptureResult> = {}): CaptureResult => ({ status, state: input.state, applied: [], skipped: [], ...extra })
   if (!input.message.trim()) return unchanged('captured')
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            articles: input.articles,
-            comments: input.state.comments.map((c) => ({ id: c.id, articleId: c.articleId, label: c.label, text: c.text, state: c.state })),
-            message: input.message,
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: CAPTURE_SCHEMA } },
-    )
-    const parsed = parseOps(parseModelJson(response.content))
-    if (!parsed) return unchanged('not_captured')
-    if (parsed.ops.length === 0) return unchanged('captured', { articleId: parsed.articleId ?? undefined })
+  return askAndApply<NonNullable<ReturnType<typeof parseOps>>, CaptureResult>({
+    client: llmClient, callType: 'capture', system: SYSTEM_PROMPT, schema: CAPTURE_SCHEMA, model, onUsage,
+    input: {
+      articles: input.articles,
+      comments: input.state.comments.map((c) => ({ id: c.id, articleId: c.articleId, label: c.label, text: c.text, state: c.state })),
+      message: input.message,
+    },
+    read: parseOps,
+    failed: () => unchanged('not_captured'),
+    // A step that throws while applying leaves the state unchanged, as a failed call does.
+    apply: (parsed) => {
+        try {
+        if (parsed.ops.length === 0) return unchanged('captured', { articleId: parsed.articleId ?? undefined })
 
-    const known = new Set(input.articles.map((a) => a.id))
-    let articleId = parsed.articleId && known.has(parsed.articleId) ? parsed.articleId : undefined
-    if (!articleId && input.articles.length === 1) articleId = input.articles[0].id
-    if (!articleId) {
-      return unchanged('needs_article', { pendingOps: parsed.ops, question: 'Which article is this about?' })
-    }
-    const result = applyCaptureOps(input.state, articleId, parsed.ops, input.now ?? new Date().toISOString())
-    return { status: 'captured', state: result.state, articleId, applied: result.applied, skipped: result.skipped }
-  } catch {
-    return unchanged('not_captured')
-  }
+        const known = new Set(input.articles.map((a) => a.id))
+        let articleId = parsed.articleId && known.has(parsed.articleId) ? parsed.articleId : undefined
+        if (!articleId && input.articles.length === 1) articleId = input.articles[0].id
+        if (!articleId) {
+          return unchanged('needs_article', { pendingOps: parsed.ops, question: 'Which article is this about?' })
+        }
+        const result = applyCaptureOps(input.state, articleId, parsed.ops, input.now ?? new Date().toISOString())
+        return { status: 'captured', state: result.state, articleId, applied: result.applied, skipped: result.skipped }
+        } catch {
+          return unchanged('not_captured')
+        }
+    },
+  })
 }

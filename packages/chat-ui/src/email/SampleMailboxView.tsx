@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { InMemoryEmailCache, TASK_DAYS, daysPhrase, searchMail, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView, type WorkbenchEvent } from '@buildaharness/aielia'
+import { TASK_DAYS, daysPhrase, resultOf, type EmailAppEvent, type FilingMoveReport, type FilingUndoReport, type MailboxEmailActions, type MovePlan, type TaskDays, type Message, type ScoredTodo, type SpamView } from '@buildaharness/aielia'
 import type { SampleMailbox } from './sample-mode'
 import { EmailLayout } from './EmailLayout'
 import { MessageList } from './MessageList'
@@ -40,7 +40,7 @@ const matches = (m: Message, q: string): boolean => {
  * The sample mailbox: the Inbox of the invented mailbox, and a chat box whose every answer says this is a sample. It uses the same page shell as Write
  * (a title bar with the app switcher, the sample notice) around the three-column mail layout. No model is ever called.
  */
-export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] }: { sample: SampleMailbox; onConnect: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** What the capabilities are doing, newest last (live mailboxes with a model). */ activity?: readonly WorkbenchEvent[] }): React.JSX.Element {
+export function SampleMailboxView({ sample, onConnect, appSwitch, spendNotice }: { sample: SampleMailbox; onConnect: () => void; /** The way to the other screens (the desktop app, or the hosted pages that name them). */ appSwitch?: (target: AppId) => void; /** Why no further AI call can be made (the spending cap), or nothing. */ spendNotice?: () => string | undefined }): React.JSX.Element {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [period, setPeriod] = useState<TaskDays>(7)
@@ -52,27 +52,31 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
   const [serverBusy, setServerBusy] = useState(false)
   const [spamHidden, setSpamHidden] = useState<ReadonlySet<string>>(new Set()) // sample only: nothing is stored
   const [spamKept, setSpamKept] = useState<ReadonlySet<string>>(new Set())
-  // Live mailbox with a model: the capabilities, run on request, read-only.
-  const wb = sample.workbench
+  // Live mailbox with a model: the capabilities, run on request. Everything goes through the app interface.
+  const app = sample.app
+  const canRun = useMemo(() => app.describe().actions.some((a) => a.name === 'catchUp'), [app])
+  const [progress, setProgress] = useState<{ label: string; done: number; total: number } | undefined>()
+  const watch = (e: EmailAppEvent): void => { if (e.kind === 'count') setProgress({ label: e.label, done: e.done, total: e.total }) }
+  /** One action, with its running count shown in the chat. */
+  const run = <K extends keyof MailboxEmailActions & string>(name: K, input: unknown = {}) => {
+    const job = app.start(name, input)
+    job.subscribe(watch)
+    return resultOf(job)
+  }
   const [running, setRunning] = useState<string | undefined>()
   const [liveTodo, setLiveTodo] = useState<ScoredTodo[] | undefined>()
   const [liveSpam, setLiveSpam] = useState<SpamView | undefined>()
   const say = (text: string, node?: React.ReactNode): void => setLines((l) => [...l, { id: next.current++, from: 'aielia', text, ...(node ? { node } : {}) }])
   const youSay = (text: string): void => setLines((l) => [...l, { id: next.current++, from: 'you', text }])
-  // Where this task's events start in the activity list, so the chat shows only what the running task does.
-  const runFrom = useRef(0)
+  // A refused call is counted as a failed one deep inside a task, so the reason is said here.
+  const sayIfCapped = (): void => { const why = spendNotice?.(); if (why) say(`${why} Anything that needed the AI after that is missing.`) }
   const runWb = async (what: string, fn: () => Promise<void>): Promise<void> => {
     if (running) return
     setRunning(what)
-    runFrom.current = activity.length
-    try { await fn() } catch (e) { say(`${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { setRunning(undefined) }
+    setProgress(undefined)
+    try { await fn() } catch (e) { say(`${what} failed: ${e instanceof Error ? e.message : String(e)}`) } finally { sayIfCapped(); setRunning(undefined); setProgress(undefined) }
   }
-  // The newest running count the task has reported since it started.
-  const progress = (() => {
-    for (let i = activity.length - 1; i >= Math.min(runFrom.current, activity.length); i--) { const e = activity[i]; if (e?.kind === 'count') return { label: e.label, done: e.done, total: e.total } }
-    return undefined
-  })()
-  const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!wb) return undefined; const t = await wb.todo(); setLiveTodo(t); return t }
+  const refreshTodo = async (): Promise<ScoredTodo[] | undefined> => { if (!canRun) return undefined; const t = (await run('todo')).items; setLiveTodo(t); return t }
   const todoItems = liveTodo ?? sample.todo
   const spamItems = liveSpam ? liveSpam.rows.map((r) => ({ threadId: r.threadId, subject: r.subject, sender: r.sender, reason: r.reason })) : sample.spam.filter((s) => !spamHidden.has(s.threadId) && !spamKept.has(s.threadId))
   const inbox = sample.folders.find((f) => f.kind === 'inbox')
@@ -98,8 +102,8 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
     if (!q || serverBusy) return
     setServerBusy(true)
     try {
-      const r = await searchMail({ text: q }, 'server', { account: sample.provider.account, cache: new InMemoryEmailCache(), provider: sample.provider, limit: 30 })
-      setServerHits({ query: q, messages: r.hits.map((h) => h.message), ...(r.serverError ? { error: r.serverError.message } : {}) })
+      const r = await resultOf(app.start('search', { text: q }))
+      setServerHits({ query: q, messages: r.messages, ...(r.error ? { error: r.error } : {}) })
     } finally { setServerBusy(false) }
   }
   const open = (sample.loadFolder ? inFolder : sample.inbox).find((m) => m.id === openId)
@@ -117,45 +121,55 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
     try {
       const r = await sample.ask(t)
       setLines((l) => [...l, { id: next.current++, from: 'aielia', text: r.reply }])
+    } catch (e) {
+      say(`That could not be answered: ${e instanceof Error ? e.message : String(e)}`)
     } finally { setBusy(false) }
   }
 
-  const openThread = (tid: string): void => { const at = wb?.locate(tid); if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } }
-  const canMove = !!wb && (sample.canMove?.() ?? false)
-  const mover = wb && canMove
+  const openThread = (tid: string): void => {
+    void resultOf(app.start('locate', { threadId: tid })).then((at) => { if (at) { setFolderId(at.folderId); setOpenId(at.messageId) } })
+  }
+  const canMove = canRun && (sample.canMove?.() ?? false)
+  const mover = canMove
     ? {
-        move: async (plan: MovePlan) => { const r = await wb.moveFiled(plan); setMoved((n) => n + 1); return r },
-        undo: async (ids: readonly string[]) => { const r = await wb.undoMoves(ids); setMoved((n) => n + 1); return r },
+        // The click on the review screen is the person's approval: the move is put up, then resolved with what was put up.
+        move: async (plan: MovePlan): Promise<FilingMoveReport> => {
+          const decision = await resultOf(app.start('moveFiled', plan))
+          const r = (await resultOf(app.resolve(decision.id, { choice: 'approve', fingerprint: decision.fingerprint }))) as FilingMoveReport
+          setMoved((n) => n + 1)
+          return r
+        },
+        undo: async (actionIds: readonly string[]): Promise<FilingUndoReport> => { const r = await resultOf(app.start('undoMoves', { actionIds })); setMoved((n) => n + 1); return r },
       }
     : undefined
   const runTask = (value: string): void => {
-    if (!wb || running) return
+    if (!canRun || running) return
     const kind = value
     const asked = period
     const downloaded = sample.windowDays
     // The mailbox holds only what was downloaded. A longer period would silently cover less than it says, so say so and use what is there.
     const days = (downloaded !== undefined && asked > downloaded ? [...TASK_DAYS].reverse().find((d) => d <= downloaded) ?? 1 : asked) as TaskDays
     const cut = days !== asked && ['catchup', 'senders', 'filing', 'spam'].includes(kind ?? '')
-    const run = (what: string, ask: string, fn: () => Promise<void>): void => {
+    const task = (what: string, ask: string, fn: () => Promise<void>): void => {
       youSay(ask)
       if (cut) say(`Only the last ${daysPhrase(downloaded!)} of this mailbox are downloaded, so this covers the last ${daysPhrase(days)}. To look further back, connect the account again with a longer "Read the last" period. That downloads more mail.`)
       void runWb(what, fn)
     }
-    if (kind === 'catchup') run('catch-up', `What needs a response? (last ${daysPhrase(days)})`, async () => { const v = await wb.catchUp(days); say(v.note ?? v.summary.join(' '), <CatchUpResult view={v} onOpen={openThread} />); await refreshTodo() })
-    else if (kind === 'senders') run('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await wb.senders(days); say(v.note ?? `${v.total} senders sorted.`, <SendersResult view={v} />) })
-    else if (kind === 'filing') run('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await wb.filing(days); say(v.note ?? `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`, <FilingReview view={v} onOpen={openThread} {...(mover ? { mover } : {})} />) })
-    else if (kind === 'spam') run('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await wb.spam(days); setLiveSpam(v); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, <SpamResult view={v} />); await refreshTodo() })
-    else if (kind === 'rules') run('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await wb.ruleProposals(); say(`${v.proposals.length} rule proposals, none applied.`, <RulesResult view={v} />); await refreshTodo() })
-    else if (kind === 'todo') run('to do', 'Update my To do list', async () => { const t = await refreshTodo(); say(`To do updated: ${(t ?? []).filter((x) => x.status === 'open').length} open.`) })
+    if (kind === 'catchup') task('catch-up', `What needs a response? (last ${daysPhrase(days)})`, async () => { const v = await run('catchUp', { window: days }); say(v.note ?? v.summary.join(' '), <CatchUpResult view={v} onOpen={openThread} />); await refreshTodo() })
+    else if (kind === 'senders') task('sorting senders', `Sort my senders by kind (last ${daysPhrase(days)})`, async () => { const v = await run('senders', { days }); say(v.note ?? `${v.total} senders sorted.`, <SendersResult view={v} />) })
+    else if (kind === 'filing') task('filing suggestions', `Where should my informative mail go? (last ${daysPhrase(days)})`, async () => { const v = await run('filing', { days }); say(v.note ?? `${v.informative - v.undecided} of ${v.informative} informative threads have a suggested folder.`, <FilingReview view={v} onOpen={openThread} {...(mover ? { mover } : {})} />) })
+    else if (kind === 'spam') task('spam check', `Spam check (last ${daysPhrase(days)})`, async () => { const v = await run('spam', { days }); setLiveSpam(v); say(v.note ?? `${v.rows.length} probably spam of ${v.threads} threads.`, <SpamResult view={v} />); await refreshTodo() })
+    else if (kind === 'rules') task('rule proposals', 'Propose rules from how my mail is filed', async () => { const v = await run('rules'); say(`${v.proposals.length} rule proposals, none applied.`, <RulesResult view={v} />); await refreshTodo() })
+    else if (kind === 'todo') task('to do', 'Update my To do list', async () => { const t = await refreshTodo(); say(`To do updated: ${(t ?? []).filter((x) => x.status === 'open').length} open.`) })
     else if (kind === 'draft' && open) {
       const target = open
-      run('drafting a reply', `Draft a reply to “${target.subject}”`, async () => {
-        const r = await wb.draft(target.threadId)
+      task('drafting a reply', `Draft a reply to “${target.subject}”`, async () => {
+        const r = await run('draft', { threadId: target.threadId })
         say(r.ok ? r.draft.body : `No draft: ${r.reason}`, <DraftResult subject={target.subject} {...(r.ok ? { draft: r.draft } : { refused: r.reason })} />)
       })
     }
   }
-  const tasks: TaskMenu | undefined = wb
+  const tasks: TaskMenu | undefined = canRun
     ? {
         onPick: runTask,
         period: { label: 'Period', value: String(period), options: TASK_DAYS.map((d) => ({ value: String(d), label: d === 1 ? '1 day' : `${d} days` })), onChange: (v) => setPeriod(Number(v) as TaskDays) },
@@ -216,7 +230,7 @@ export function SampleMailboxView({ sample, onConnect, appSwitch, activity = [] 
             </div>
             {query.trim() && (sample.live?.serverSearch ?? true) && serverHits?.query !== query.trim() && <button type="button" className="mailpane__server" disabled={serverBusy} onClick={() => void searchServer()}>{serverBusy ? 'Searching the server…' : 'Search the whole mailbox on the server too'}</button>}
             {serverHits?.error && serverHits.query === query.trim() && <p role="status" className="mailpane__none">The server could not be searched: {serverHits.error}</p>}
-            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(wb ? { readOnlyNote: 'Spam is only listed: nothing is moved' } : {})} onMoveAll={() => setSpamHidden(new Set([...spamHidden, ...spamItems.map((s) => s.threadId)]))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
+            {folder?.kind === 'inbox' && <ProbablySpam items={spamItems} {...(canRun ? { readOnlyNote: 'Spam is only listed: nothing is moved' } : {})} onMoveAll={() => setSpamHidden(new Set([...spamHidden, ...spamItems.map((s) => s.threadId)]))} onNotSpam={(id) => setSpamKept(new Set([...spamKept, id]))} />}
             <div className="mailpane__body" ref={listBox}>
               {shown.length > 0
                 ? <MessageList messages={shown} threaded={threaded} height={listHeight} activeId={openId} onOpen={setOpenId} />

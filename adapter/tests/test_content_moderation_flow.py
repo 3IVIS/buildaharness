@@ -27,10 +27,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from crewai_adapter import compile_crewai
-from langgraph_adapter import compile_langgraph
-from maf_adapter import compile_maf
-from mastra_adapter import compile_mastra
+from compiler import compile_crewai, compile_langgraph, compile_maf, compile_mastra
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 

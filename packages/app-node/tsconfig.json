@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["vitest/globals", "node"],
+    "paths": {
+      "@buildaharness/runtime": ["../runtime/src/index.ts"],
+      "@buildaharness/harness": ["../harness/src/index.ts"],
+      "@buildaharness/app-node": ["./src/index.ts"]
+    }
+  },
+  "include": ["src", "examples", "*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

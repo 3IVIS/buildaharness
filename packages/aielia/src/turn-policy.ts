@@ -1,3 +1,4 @@
+import { canRememberUnlessUnknown, evaluateAbandonGate, evaluateRiskGate, type RiskGateWords } from '@buildaharness/runtime'
 import type { RiskLevel } from './turn-intent-classifier.js'
 
 /**
@@ -31,20 +32,17 @@ export interface TurnPolicyResult {
   reason: string
 }
 
+// A classifier failure (failSafeClassification) surfaces as riskHint: 'UNKNOWN' — require approval rather than assume safety, the same
+// fail-safe direction tool-policy.ts's own UNKNOWN branch takes. The decision itself is the shared approval_gate part.
+const TURN_POLICY_WORDS: RiskGateWords = {
+  unknown: 'risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety',
+  high: 'message-level risk classified HIGH',
+  bulk: 'request looks like more than one reminder created in a single turn',
+  allow: 'no message-level signal requires approval',
+}
+
 export function evaluateTurnPolicy(input: TurnPolicyInput): TurnPolicyResult {
-  // A classifier failure (failSafeClassification) surfaces as riskHint: 'UNKNOWN' — require
-  // approval rather than assume safety, the same fail-safe direction tool-policy.ts's own
-  // UNKNOWN branch takes.
-  if (input.riskHint === 'UNKNOWN') {
-    return { decision: 'REQUIRE_APPROVAL', reason: 'risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety' }
-  }
-  if (input.riskHint === 'HIGH') {
-    return { decision: 'REQUIRE_APPROVAL', reason: 'message-level risk classified HIGH' }
-  }
-  if (input.isBulkReminderRequest) {
-    return { decision: 'REQUIRE_APPROVAL', reason: 'request looks like more than one reminder created in a single turn' }
-  }
-  return { decision: 'ALLOW', reason: 'no message-level signal requires approval' }
+  return evaluateRiskGate(input, TURN_POLICY_WORDS)
 }
 
 export interface AbandonPolicyInput {
@@ -63,5 +61,10 @@ export interface AbandonPolicyInput {
  * it's asserted once, not maintained in two places that could drift apart.
  */
 export function evaluateAbandonPolicy(input: AbandonPolicyInput): boolean {
-  return input.hasActivePlan && input.abandonHint
+  return evaluateAbandonGate(input)
+}
+
+/** Whether "don't ask again" may cover this gate. 'UNKNOWN' means the request could not be assessed at all, so each one is asked. */
+export function canRememberApproval(riskLevel: RiskLevel | undefined): boolean {
+  return canRememberUnlessUnknown(riskLevel)
 }

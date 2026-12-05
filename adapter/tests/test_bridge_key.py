@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from mastra_adapter import compile_mastra
+from compiler import compile_mastra
 
 ROUTES = [
     ("/run/fn_ref", {"module": "rag_utils", "function": "missing", "state": {}}),

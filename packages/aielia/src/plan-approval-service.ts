@@ -3,6 +3,7 @@ import type { PlanService } from './plan-service.js'
 import type { PlanRecord } from './plan-store.js'
 import type { AssistantTurnResult } from './assistant-types.js'
 import type { TraceEvent } from './trace-events.js'
+import { resolvePlanApproval } from '@buildaharness/runtime'
 
 /**
  * `'approve_trusted'` (plan mode's P10) is structurally its own decision, not a modifier on
@@ -10,12 +11,8 @@ import type { TraceEvent } from './trace-events.js'
  * `'approve'`, activates the plan as staged, just with `PlanRecord.trustApprovedSteps` also set
  * (see resolvePendingPlanApproval below and INV-36).
  */
-export type PlanDecision = 'approve' | 'approve_trusted' | 'approve_with_edits' | 'decline'
-
-export interface PlanApprovalEdits {
-  cancelTaskIds?: string[]
-  editedTasks?: { id: string; description: string }[]
-}
+export type { PlanDecision, PlanApprovalEdits } from '@buildaharness/runtime'
+import type { PlanDecision, PlanApprovalEdits } from '@buildaharness/runtime'
 
 /**
  * `PlanApprovalService.resolvePendingPlanApproval`'s result: either a terminal
@@ -91,80 +88,46 @@ export class PlanApprovalService {
     // session-global key (INV-43).
     threadId?: string,
   ): Promise<PlanApprovalOutcome> {
-    const staged = await this.planService.loadPlanRecord(sessionId)
-    if (!staged || staged.mode !== 'awaiting_approval' || staged.planApprovalId !== planApprovalId) {
-      return { status: 'ok', reply: 'That plan is no longer pending approval — nothing to resolve.' }
-    }
-
-    if (!decision) {
-      return {
-        status: 'needs_plan_approval',
-        reply: null,
-        reason: 'No decision was provided.',
-        planApprovalId,
-        planApproval: snapshotOf(staged),
-      }
-    }
-
-    // Only the four known decisions resolve a staged plan. `decision` arrives from outside the
-    // type system (CLI/desktop IPC/JSON), and an unrecognised truthy value used to fall through
-    // to the activation path below, i.e. any garbage string approved the plan.
-    if (decision !== 'decline' && decision !== 'approve' && decision !== 'approve_trusted' && decision !== 'approve_with_edits') {
-      return {
-        status: 'needs_plan_approval',
-        reply: null,
-        reason: `Unrecognised decision: ${String(decision).slice(0, 40)}.`,
-        planApprovalId,
-        planApproval: snapshotOf(staged),
-      }
-    }
-
-    if (decision === 'decline') {
-      await this.planService.abandonPlan(sessionId, staged)
-      await this.session.exitPlanMode(sessionId, threadId)
-      return { fallThrough: true }
-    }
-
-    try {
-      let working = staged
-      if (decision === 'approve_with_edits' && edits) {
-        // Validate every edit before writing any: a bad id halfway through used to leave the
-        // earlier cancels/edits already persisted while the reply claimed nothing was applied.
-        for (const taskId of edits.cancelTaskIds ?? []) {
-          if (!staged.tasks.some((t) => t.id === taskId)) throw new Error(`Unknown task id: ${taskId}`)
+    const resolution = await resolvePlanApproval<PlanRecord>(
+      { planApprovalId, decision, edits },
+      {
+        load: () => this.planService.loadPlanRecord(sessionId),
+        abandon: (plan) => this.planService.abandonPlan(sessionId, plan),
+        cancelTask: (plan, taskId) => this.planService.cancelPlanTask(sessionId, plan, taskId),
+        editTask: (plan, taskId, description) => this.planService.editPlanTask(sessionId, plan, taskId, description),
+        activate: (plan) => this.planService.activatePlanRecord(sessionId, plan),
+        // P10: the one narrow, explicit, per-plan opt-in exception to "write/shell stay gated by default" (Protected
+        // Invariants) — see PlanRecord.trustApprovedSteps's doc comment and INV-36. Never set for plain
+        // 'approve'/'approve_with_edits'.
+        trust: (plan) => ({ ...plan, trustApprovedSteps: true }),
+      },
+    )
+    // The decision logic (stale id, unknown decision, validate every edit before writing any, fail closed with the plan still
+    // awaiting approval) is the shared `plan_approval` part; what each outcome shows is this service's.
+    switch (resolution.kind) {
+      case 'stale':
+        return { status: 'ok', reply: 'That plan is no longer pending approval — nothing to resolve.' }
+      case 'no_decision':
+        return { status: 'needs_plan_approval', reply: null, reason: 'No decision was provided.', planApprovalId, planApproval: snapshotOf(resolution.plan) }
+      case 'unrecognised':
+        return {
+          status: 'needs_plan_approval',
+          reply: null,
+          reason: `Unrecognised decision: ${String(resolution.decision).slice(0, 40)}.`,
+          planApprovalId,
+          planApproval: snapshotOf(resolution.plan),
         }
-        for (const edit of edits.editedTasks ?? []) {
-          if (!staged.tasks.some((t) => t.id === edit.id)) throw new Error(`Unknown task id: ${edit.id}`)
-          if (typeof edit.description !== 'string' || edit.description.trim() === '') throw new Error(`Empty description for task ${edit.id}`)
+      case 'failed':
+        return {
+          status: 'needs_plan_approval',
+          reply: null,
+          reason: "Couldn't apply the approval — the plan is still awaiting approval.",
+          planApprovalId,
+          planApproval: snapshotOf(resolution.plan),
         }
-        for (const taskId of edits.cancelTaskIds ?? []) {
-          if (!working.tasks.some((t) => t.id === taskId)) throw new Error(`Unknown task id: ${taskId}`)
-          working = await this.planService.cancelPlanTask(sessionId, working, taskId)
-        }
-        for (const edit of edits.editedTasks ?? []) {
-          if (!working.tasks.some((t) => t.id === edit.id)) throw new Error(`Unknown task id: ${edit.id}`)
-          working = await this.planService.editPlanTask(sessionId, working, edit.id, edit.description)
-        }
-      }
-      // P10: the one narrow, explicit, per-plan opt-in exception to "write/shell stay gated by
-      // default" (Protected Invariants) — see PlanRecord.trustApprovedSteps's doc comment and
-      // INV-36. Never set for plain 'approve'/'approve_with_edits'.
-      if (decision === 'approve_trusted') {
-        working = { ...working, trustApprovedSteps: true }
-      }
-      await this.planService.activatePlanRecord(sessionId, working)
-    } catch {
-      // Fail-closed: activatePlanRecord is always the last call in the try block, so a throw
-      // anywhere above means the plan record on disk is still whatever cancelPlanTask/
-      // editPlanTask last wrote (still `mode: 'awaiting_approval'`) — never `active`.
-      const current = (await this.planService.loadPlanRecord(sessionId)) ?? staged
-      return {
-        status: 'needs_plan_approval',
-        reply: null,
-        reason: "Couldn't apply the approval — the plan is still awaiting approval.",
-        planApprovalId,
-        planApproval: snapshotOf(current),
-      }
+      case 'declined':
+      case 'approved':
+        break
     }
 
     await this.session.exitPlanMode(sessionId, threadId)

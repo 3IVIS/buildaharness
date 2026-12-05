@@ -1,0 +1,33 @@
+{
+ "case_version": "0.1",
+ "name": "a decision is added with its passage",
+ "seed": {
+  "texts": [
+   {
+    "id": "m-7",
+    "title": "Weekly sync",
+    "markdown": "# Attendees\nAna, Ben\n\n# Decisions\nWe will ship on Friday.\n\n# Action items\nDraft the budget\n"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "run": "claim-add",
+   "input": {
+    "meeting": "m-7",
+    "claim": "We will ship on Friday.",
+    "passage": "Ben: Friday."
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "c1"
+   }
+  ],
+  "texts": {
+   "m-7#claims": "1"
+  }
+ }
+}

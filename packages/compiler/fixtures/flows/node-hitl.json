@@ -1,0 +1,117 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-hitl",
+  "name": "node-hitl",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "draft": {
+        "type": "string"
+      },
+      "decision": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "before",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "BEFORE-PAUSE",
+      "output_key": "draft",
+      "label": "before",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "review",
+      "type": "hitl_breakpoint",
+      "prompt": "Approve?",
+      "output_key": "decision",
+      "label": "review",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "after",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "AFTER-PAUSE",
+      "output_key": "answer",
+      "label": "after",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "before"
+    },
+    {
+      "type": "direct",
+      "from": "before",
+      "to": "review"
+    },
+    {
+      "type": "direct",
+      "from": "review",
+      "to": "after"
+    },
+    {
+      "type": "direct",
+      "from": "after",
+      "to": "done"
+    }
+  ],
+  "flow_config": {
+    "checkpoint": {
+      "enabled": true,
+      "backend": "sqlite"
+    }
+  }
+}

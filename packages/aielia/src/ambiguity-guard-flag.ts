@@ -6,17 +6,15 @@
  * turns and answers with a clarifying question *before* anything is staged when the request does not
  * determine the action.
  */
+import { modeReaders } from '@buildaharness/runtime'
+import { MODE_FEATURES } from './mode-switch-table.js'
+
 export type AmbiguityGuardMode = 'enabled' | 'disabled'
 
-export const DEFAULT_AMBIGUITY_GUARD_MODE: AmbiguityGuardMode = 'disabled'
+const READERS = modeReaders<AmbiguityGuardMode>(MODE_FEATURES.ambiguityGuardMode)
 
-export function normalizeAmbiguityGuardMode(raw: string | undefined, varName = 'ASSISTANT_AMBIGUITY_GUARD'): AmbiguityGuardMode {
-  if (raw === undefined || raw === '') return DEFAULT_AMBIGUITY_GUARD_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_AMBIGUITY_GUARD_MODE}).`)
-  return DEFAULT_AMBIGUITY_GUARD_MODE
-}
+export const DEFAULT_AMBIGUITY_GUARD_MODE: AmbiguityGuardMode = READERS.default
 
-export function resolveAmbiguityGuardMode(env: NodeJS.ProcessEnv): AmbiguityGuardMode {
-  return normalizeAmbiguityGuardMode(env.ASSISTANT_AMBIGUITY_GUARD)
-}
+export const normalizeAmbiguityGuardMode = READERS.normalize
+
+export const resolveAmbiguityGuardMode = READERS.resolve

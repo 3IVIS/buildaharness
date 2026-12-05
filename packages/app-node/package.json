@@ -1,0 +1,46 @@
+{
+  "name": "@buildaharness/app-node",
+  "version": "0.2.0",
+  "description": "Node.js ports for apps built from Build A Harness parts (files, config, shell, command line). The browser-safe parts are in @buildaharness/runtime.",
+  "license": "Apache-2.0",
+  "homepage": "https://buildaharness.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3IVIS/buildaharness.git",
+    "directory": "packages/app-node"
+  },
+  "keywords": [
+    "buildaharness",
+    "agent-harness",
+    "ai-agent",
+    "node"
+  ],
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vite build --config vite.config.lib.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@buildaharness/runtime": "^0.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5",
+    "vite": "^5.3.4",
+    "vite-plugin-dts": "^4.5.4",
+    "vitest": "^1.6.0"
+  }
+}

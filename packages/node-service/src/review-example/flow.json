@@ -1,0 +1,45 @@
+{
+  "spec_version": "1.0.0",
+  "id": "document-review",
+  "name": "Document review",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "batchSize": { "type": "integer" },
+      "batches": { "type": "array" },
+      "reviews": { "type": "array" }
+    }
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": { "type": "object", "properties": { "batchSize": { "type": "integer" } } }
+    },
+    {
+      "id": "select",
+      "type": "registered_node",
+      "node_id": "docs.select",
+      "node_version": 1,
+      "input_map": { "batchSize": "$.state.batchSize" },
+      "output_map": { "batches": "batches" }
+    },
+    {
+      "id": "review",
+      "type": "map_nodes",
+      "over": "$.state.batches",
+      "concurrency": 1,
+      "output_key": "reviews",
+      "steps": [
+        { "id": "judge", "node_id": "docs.judge", "node_version": 1, "input_map": { "text": "$.item.text" } },
+        { "id": "record", "node_id": "docs.record", "node_version": 1, "input_map": { "ids": "$.item.ids", "entries": "$.steps.judge.entries" } }
+      ]
+    },
+    { "id": "done", "type": "output" }
+  ],
+  "edges": [
+    { "type": "direct", "from": "start", "to": "select" },
+    { "type": "direct", "from": "select", "to": "review" },
+    { "type": "direct", "from": "review", "to": "done" }
+  ]
+}

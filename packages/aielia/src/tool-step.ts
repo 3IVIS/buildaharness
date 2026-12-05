@@ -1,4 +1,4 @@
-import type { ToolStepEvent } from '@buildaharness/runtime'
+import { createToolStepSummaries, stripToolServerPrefix, type ToolStepEvent } from '@buildaharness/runtime'
 
 /**
  * Live, UI-facing tool-call event — deliberately distinct from trace-events.ts's TraceEvent
@@ -27,9 +27,29 @@ export interface AssistantToolStep extends ToolStepEvent {
  * plain API/proxy backend's tool names never have this prefix, so this is a no-op there.
  */
 export function stripMcpToolPrefix(name: string): string {
-  const match = /^mcp__.+?__(.+)$/.exec(name)
-  return match ? match[1] : name
+  return stripToolServerPrefix(name, 'mcp__', '__')
 }
+
+// The lines are Aielia's words; the table lookup, the fallback and the settled override are the shared tool_step_summaries part.
+const summaries = createToolStepSummaries({
+  inProgress: {
+    read_file: (input) => `Reading ${input.path ?? '?'}`,
+    list_directory: (input) => `Listing ${input.path ?? '.'}`,
+    write_file: (input) => `Proposing a write to ${input.path ?? '?'}`,
+    run_shell_command: (input) => `Proposing to run: ${input.command ?? '?'}`,
+    web_search: (input) => `Searching the web for "${input.query ?? '?'}"`,
+    fetch_url: (input) => `Fetching ${input.url ?? '?'}`,
+    create_reminder: () => 'Creating a reminder',
+    list_reminders: () => 'Listing reminders',
+    recall_memory: (input) => (input.id ? `Recalling session ${input.id}` : 'Recalling past sessions'),
+  },
+  // The same step once its turn has finished: a write or command that was only "proposed" while the model was working is
+  // reported as done ("Wrote …", "Ran: …"), so the transcript never says "Proposing" about something that already happened.
+  settled: {
+    write_file: (input) => `Wrote ${input.path ?? '?'}`,
+    run_shell_command: (input) => `Ran: ${input.command ?? '?'}`,
+  },
+})
 
 /**
  * One human-readable line per tool call, shared across every front end (CLI/chat-ui/desktop)
@@ -37,28 +57,7 @@ export function stripMcpToolPrefix(name: string): string {
  * parsing) so "what step is this" reads identically no matter where it's rendered.
  */
 export function summarizeToolStep(tool: string, input: Record<string, unknown>): string {
-  switch (tool) {
-    case 'read_file':
-      return `Reading ${input.path ?? '?'}`
-    case 'list_directory':
-      return `Listing ${input.path ?? '.'}`
-    case 'write_file':
-      return `Proposing a write to ${input.path ?? '?'}`
-    case 'run_shell_command':
-      return `Proposing to run: ${input.command ?? '?'}`
-    case 'web_search':
-      return `Searching the web for "${input.query ?? '?'}"`
-    case 'fetch_url':
-      return `Fetching ${input.url ?? '?'}`
-    case 'create_reminder':
-      return 'Creating a reminder'
-    case 'list_reminders':
-      return 'Listing reminders'
-    case 'recall_memory':
-      return input.id ? `Recalling session ${input.id}` : 'Recalling past sessions'
-    default:
-      return `Calling ${tool}`
-  }
+  return summaries.summarize(tool, input)
 }
 
 /**
@@ -67,12 +66,5 @@ export function summarizeToolStep(tool: string, input: Record<string, unknown>):
  * Only call this for a step of a completed turn that was not denied (`deniedReason` unset); every other tool reads the same.
  */
 export function summarizeSettledToolStep(tool: string, input: Record<string, unknown>): string {
-  switch (tool) {
-    case 'write_file':
-      return `Wrote ${input.path ?? '?'}`
-    case 'run_shell_command':
-      return `Ran: ${input.command ?? '?'}`
-    default:
-      return summarizeToolStep(tool, input)
-  }
+  return summaries.summarizeSettled(tool, input)
 }

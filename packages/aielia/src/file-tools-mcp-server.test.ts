@@ -143,35 +143,37 @@ describe('file-tools-mcp-server requestToolGate (Phase D0)', () => {
     const realFetch = globalThis.fetch
     afterEach(() => { globalThis.fetch = realFetch })
     const respond = (body: string, status: number) => { globalThis.fetch = (async () => new Response(body, { status, headers: { 'content-type': 'text/plain' } })) as typeof fetch }
+    // The stubbed transport and lookup, so these stay off the network.
+    const fetchStubbed = (url: string) => fetchUrlSafely(url, { fetchImpl: globalThis.fetch, dns: async () => ['93.184.216.34'] })
 
     it('a 5xx is an error naming the status, the url and the start of the body', async () => {
       respond('Service Unavailable', 503)
-      await expect(fetchUrlSafely('https://93.184.216.34/health')).rejects.toThrow('HTTP 503 from https://93.184.216.34/health: Service Unavailable')
+      await expect(fetchStubbed('https://h.example/health')).rejects.toThrow('HTTP 503 from https://h.example/health: Service Unavailable')
     })
 
     it('caps the downloaded body instead of buffering an unbounded response', async () => {
       respond('a'.repeat(500_000), 200)
-      const text = await fetchUrlSafely('https://93.184.216.34/big')
+      const text = await fetchStubbed('https://h.example/big')
       expect(text.length).toBeLessThan(20_000)
       expect(text).toContain('truncated')
     })
 
     it('rejects loopback/metadata targets written as hex-form IPv4-mapped IPv6 literals', async () => {
       for (const target of ['http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/latest', 'http://[::127.0.0.1]/', 'http://[fe90::1]/', 'http://[64:ff9b::7f00:1]/', 'http://100.64.0.1/']) {
-        await expect(assertPublicHttpUrl(target)).rejects.toThrow(/private\/loopback\/link-local/)
+        await expect(assertPublicHttpUrl(target)).rejects.toThrow(/raw IP address/)
       }
     })
 
     it('rejects credentials and non-80/443 ports', async () => {
-      await expect(assertPublicHttpUrl('http://user:pw@93.184.216.34/')).rejects.toThrow(/credentials/)
-      await expect(assertPublicHttpUrl('http://93.184.216.34:6379/')).rejects.toThrow(/port/)
+      await expect(assertPublicHttpUrl('http://user:pw@h.example/')).rejects.toThrow(/credentials/)
+      await expect(assertPublicHttpUrl('http://h.example:6379/')).rejects.toThrow(/port/)
     })
 
     it('a 4xx page stays content and a 200 is unchanged', async () => {
       respond('Not Found', 404)
-      expect(await fetchUrlSafely('https://93.184.216.34/missing')).toBe('Not Found')
+      expect(await fetchStubbed('https://h.example/missing')).toBe('Not Found')
       respond('hello', 200)
-      expect(await fetchUrlSafely('https://93.184.216.34/ok')).toBe('hello')
+      expect(await fetchStubbed('https://h.example/ok')).toBe('hello')
     })
   })
 

@@ -1,0 +1,27 @@
+{
+  "name": "@buildaharness/node-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local service that runs registered code nodes for exported flows",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "buildaharness-node-service": "./dist/service.mjs"
+  },
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/service.mjs --banner:js=\"#!/usr/bin/env node\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@buildaharness/nodes": "^0.1.0",
+    "@buildaharness/runtime": "^0.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.41",
+    "esbuild": "^0.21.5",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0",
+    "zod": "^3.23.8"
+  }
+}

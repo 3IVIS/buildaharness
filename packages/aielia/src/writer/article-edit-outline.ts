@@ -1,5 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
+import { ANSWER_UNREADABLE, askAndApply } from '@buildaharness/runtime'
 import type { ArticleMeta } from './article-model.js'
 import { renderStyleGuide } from './article-style.js'
 import { CHAT_HISTORY_NOTE, chatHistoryMessages, type ChatTurn } from './writer-chat-history.js'
@@ -21,20 +21,14 @@ export type OutlineEdit = { status: 'edited'; outline: string } | { status: 'fai
 
 export async function editOutline(input: { meta: ArticleMeta; outline: string; instruction: string; history?: readonly ChatTurn[] }, llmClient: ILLMClient, model?: string, onUsage?: (usage: TokenUsage) => void): Promise<OutlineEdit> {
   if (!input.instruction.trim()) return { status: 'failed', reason: 'There was nothing to do.' }
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        ...chatHistoryMessages(input.history),
-        { role: 'user', content: JSON.stringify({ outline: input.outline, instruction: input.instruction, styleGuide: renderStyleGuide(input.meta) || undefined }) },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    const outline = (parseModelJson(response.content) as { outline?: unknown } | null)?.outline
-    if (typeof outline !== 'string' || !outline.trim()) return { status: 'failed', reason: 'The model did not give an outline back.' }
-    return { status: 'edited', outline: outline.replace(/\r\n/g, '\n').trim() }
-  } catch (e) {
-    return { status: 'failed', reason: e instanceof Error ? e.message : String(e) }
-  }
+  return askAndApply<string, OutlineEdit>({
+    client: llmClient, callType: 'outline', system: SYSTEM_PROMPT, input: { outline: input.outline, instruction: input.instruction, styleGuide: renderStyleGuide(input.meta) || undefined }, schema: SCHEMA, model, onUsage, history: chatHistoryMessages(input.history),
+    read: (answer) => {
+      const outline = (answer as { outline?: unknown } | null)?.outline
+      return typeof outline === 'string' && outline.trim() ? outline : undefined
+    },
+    apply: (outline) => ({ status: 'edited', outline: outline.replace(/\r\n/g, '\n').trim() }),
+    // A model that answered with no outline, and one that failed, are both a failed edit; the first says so in its own words.
+    failed: (reason) => ({ status: 'failed', reason: reason === ANSWER_UNREADABLE ? 'The model did not give an outline back.' : reason }),
+  })
 }

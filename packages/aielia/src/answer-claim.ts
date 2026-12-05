@@ -1,4 +1,5 @@
 import type { Evidence, VerificationResult } from '@buildaharness/harness'
+import { assembleAnswerClaim } from '@buildaharness/runtime'
 import type { GroundingResult } from './grounding-check.js'
 
 /**
@@ -62,27 +63,5 @@ export function buildAnswerClaim(input: {
    */
   grounding?: GroundingResult
 }): AnswerClaim {
-  const { evidence, verification, contradicted, verificationHealth, grounding } = input
-  const mechanicallyVerified = !!verification && !verification.has_critical_failure && verification.layer_results.some((lr) => lr.status === 'PASS')
-
-  const verification_status: AnswerClaimVerificationStatus = contradicted
-    ? 'contradicted'
-    : evidence.length === 0
-      ? 'no_evidence'
-      : mechanicallyVerified && (grounding === undefined || grounding.verdict === 'grounded')
-        ? 'verified'
-        : 'unverified_attempted'
-
-  const freshness = evidence.length === 0
-    ? null
-    : evidence.reduce((oldest, e) => (e.freshness < oldest ? e.freshness : oldest), evidence[0].freshness)
-
-  return {
-    evidence,
-    confidence: Math.min(verificationHealth.strength, verificationHealth.feasibility),
-    freshness,
-    source_type: evidence.length > 0 ? 'tool_evidence' : 'model_reasoning',
-    verification_status,
-    ...(grounding?.verdict === 'ungrounded' && grounding.discrepancy ? { grounding_note: grounding.discrepancy } : {}),
-  }
+  return assembleAnswerClaim(input)
 }

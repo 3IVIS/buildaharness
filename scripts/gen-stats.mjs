@@ -6,7 +6,7 @@
  *
  * This script computes those counts from the actual sources of truth
  * (vitest's own JSON reporter, `pytest --collect-only`, the Node/HarnessNode
- * discriminated unions in spec/schema.ts, and docker-compose.yml's services
+ * node lists in spec/define.ts, and docker-compose.yml's services
  * block), writes a canonical summary to docs/stats.md, and rewrites the same
  * numbers in place wherever they're quoted in the doc files below.
  *
@@ -49,34 +49,27 @@ function writeRel(path, content) {
 }
 
 // ---------------------------------------------------------------------------
-// Node type counts — from spec/schema.ts's Node/HarnessNode unions directly,
+// Node type counts — from spec/define.ts's Node/HarnessNode unions directly,
 // not a blanket regex over every `type: z.literal(...)` in the file (that
 // also matches edge types and unrelated JSON-schema-shaped literals — see
 // StateSchema's `type: z.literal('object')`, which isn't a node at all).
 // ---------------------------------------------------------------------------
 
-function extractUnionMembers(src, constName, unionPrefix) {
-  const startMarker = `export const ${constName} = ${unionPrefix}[`
+function extractArrayMembers(src, startMarker) {
   const start = src.indexOf(startMarker)
-  if (start === -1) {
-    throw new Error(`gen-stats: could not find "${startMarker}" in spec/schema.ts`)
-  }
-  const arrStart = start + startMarker.length
-  const arrEnd = src.indexOf('])', arrStart)
-  if (arrEnd === -1) {
-    throw new Error(`gen-stats: could not find closing "])" for ${constName} in spec/schema.ts`)
-  }
+  const arrEnd = start === -1 ? -1 : src.indexOf(']', start + startMarker.length)
+  if (arrEnd === -1) throw new Error(`gen-stats: could not find "${startMarker}...]" in spec/define.ts`)
   return src
-    .slice(arrStart, arrEnd)
+    .slice(start + startMarker.length, arrEnd)
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
 }
 
 function computeNodeTypeCounts() {
-  const src = readRel('spec/schema.ts')
-  const execution = extractUnionMembers(src, 'Node', 'z.union(').length
-  const harness = extractUnionMembers(src, 'HarnessNode', "z.discriminatedUnion('type', ").length
+  const src = readRel('spec/define.ts')
+  const execution = extractArrayMembers(src, 'const nodeMembers = [').length
+  const harness = extractArrayMembers(src, "const HarnessNode = z.discriminatedUnion('type', [").length
   return { execution, harness, total: execution + harness }
 }
 

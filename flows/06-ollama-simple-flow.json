@@ -58,10 +58,12 @@
   ],
   "edges": [
     {
+      "type": "direct",
       "from": "input",
       "to": "explain"
     },
     {
+      "type": "direct",
       "from": "explain",
       "to": "output"
     }

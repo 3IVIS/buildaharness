@@ -1,0 +1,107 @@
+{
+  "spec_version": "1.0.0",
+  "id": "plan-move",
+  "name": "plan_move",
+  "model_defaults": {
+    "model": "gpt-5-mini"
+  },
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "documents": {
+        "type": "array"
+      },
+      "skippedPaths": {
+        "type": "array"
+      },
+      "truncated": {
+        "type": "string"
+      },
+      "plan_staged": {
+        "type": "boolean"
+      },
+      "plan_count": {
+        "type": "number"
+      },
+      "plan_waiting": {
+        "type": "number"
+      },
+      "plan_not_planned": {
+        "type": "array"
+      },
+      "plan_reason": {
+        "type": "string"
+      },
+      "plan_pending_id": {
+        "type": "string"
+      },
+      "plan_fingerprint": {
+        "type": "string"
+      },
+      "plan_summary": {
+        "type": "string"
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "list",
+      "type": "registered_node",
+      "node_id": "doc-triage.docs.list",
+      "node_version": 1,
+      "output_map": {
+        "documents": "documents",
+        "skipped": "skippedPaths",
+        "truncated": "truncated"
+      }
+    },
+    {
+      "id": "move_plan",
+      "type": "registered_node",
+      "node_id": "doc-triage.move.plan",
+      "node_version": 1,
+      "input_map": {
+        "documents": "$.state.documents"
+      },
+      "output_map": {
+        "staged": "plan_staged",
+        "count": "plan_count",
+        "waiting": "plan_waiting",
+        "notPlanned": "plan_not_planned",
+        "reason": "plan_reason",
+        "pendingId": "plan_pending_id",
+        "fingerprint": "plan_fingerprint",
+        "summary": "plan_summary"
+      }
+    },
+    {
+      "id": "done",
+      "type": "output"
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "list"
+    },
+    {
+      "type": "direct",
+      "from": "list",
+      "to": "move_plan"
+    },
+    {
+      "type": "direct",
+      "from": "move_plan",
+      "to": "done"
+    }
+  ]
+}

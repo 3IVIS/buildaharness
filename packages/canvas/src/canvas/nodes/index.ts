@@ -4,6 +4,7 @@ import {
   ConditionNode, ParallelForkNode, ParallelJoinNode,
   HitlBreakpointNode, MemoryReadNode, MemoryWriteNode,
   SubgraphNode, TransformNode, AgentRoleNode, AgentDebateNode,
+  RegisteredNodeView, MapNodesView,
   GatherEvidenceNode, ApplyToolReliabilityNode, UpdateWorldModelNode,
   WorldModelNodeWrapper, HypothesisSetNodeWrapper, ControlStateNodeWrapper,
   TaskGraphNodeWrapper, VerificationGateNodeWrapper, RecoveryNodeWrapper,
@@ -27,6 +28,8 @@ export const nodeTypes: NodeTypes = {
   transform:        TransformNode,
   agent_role:       AgentRoleNode,
   agent_debate:     AgentDebateNode,
+  registered_node:  RegisteredNodeView,
+  map_nodes:        MapNodesView,
   annotation:       AnnotationNode,
   // Phase 1 harness nodes
   gather_evidence:         GatherEvidenceNode,

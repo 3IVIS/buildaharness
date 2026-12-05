@@ -115,7 +115,10 @@ TEST_EMAIL=ci@example.com TEST_PASSWORD=CiPass99! ./scripts/setup-ollama.sh  # n
 
 ### Without Docker (local dev)
 
+The adapter compiles flows with the TypeScript compiler, so it needs Node.js 20+ as well as Python.
+
 ```bash
+npm ci    # builds the compiler; after editing packages/compiler: npm run bundle -w packages/compiler
 export OPENAI_BASE_URL=http://localhost:11434/v1
 export OPENAI_API_KEY=ollama
 cd adapter && uvicorn main:app --host 0.0.0.0 --port 8000 --reload &

@@ -52,6 +52,15 @@ describe('Budget', () => {
     expect(budget.remaining('calls')).toBe(7)
   })
 
+  it('limits and counts tokens, and leaves them out of the saved form when unused', () => {
+    const budget = new Budget({ maxTokens: 100 }).consume({ tokens: 60 })
+    expect(budget.isExhausted()).toBe(false)
+    expect(budget.remaining('tokens')).toBe(40)
+    expect(Budget.fromJSON(budget.toJSON()).consume({ tokens: 40 }).isExhausted()).toBe(true)
+    expect(new Budget({ maxCalls: 1 }).toJSON()).not.toHaveProperty('maxTokens')
+    expect(new Budget({ maxCalls: 1 }).toJSON()).not.toHaveProperty('tokensUsed')
+  })
+
   it('round-trips through toJSON/fromJSON unchanged', () => {
     const budget = new Budget({ maxCalls: 40, maxCost: 2, maxTime: 300, maxParallelism: 3 }).consume({
       calls: 12,

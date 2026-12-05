@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { runWriteJob, createArticleFlow, createArticleNamed, renameArticleFlow, openVersionFlow, deriveStyleFlow, addSourceAndPlaceFlow, placeSourceFlow, removeRepoFlow, pickFolderFlow, useFolderFileFlow, addNoteFlow, growSelectionStep, shrinkSelectionStep, doubleClickSelectionStep, verifyFromChatFlow, checkFromChatFlow, prepareFromChatFlow, prepareFromText as prepareFromTextShared, publishFlow, exportArticleFlow, sendChatTurn, resendLastTurn, verifyInRepoFlow, pickRepoFolderFlow, dropFilesFlow, importArticleWork, openPageWork, type ImportPorts, type RepoCheckPorts, createJobRunner, textFingerprint, usageText, stepText, failureTextWith, CLAIM_STATUS_LABEL, sectionUnderCursor, type Job, attachUsageToLastReply, verifyReportText, sourceReadNotice, titleBase, busyTitle, doneTitle } from '@buildaharness/runtime'
 import { SpendBadge } from './SpendBadge'
-import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, outlineOf, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type Section, type WritePermissions, type JobOutcome, type ResultLine, type ChatStageListener, type ChatTurn, claimResultLine, recentResults, typicalMs, usuallyText } from '@buildaharness/aielia'
+import { type WorkKind, NAME_CLOSE, NAME_OPEN, describeSectionChange, summarizeSectionChange, workPlan, litRange, modelFailureHint, modelLabel, githubRepoReader, parseGithubRepoAddress, type FolderReader, expandSelection, summarizeVerify, summarizeArticleSources, type VerifyReport, textPieces, collectIssues, parseLineRange, sourceKindForFile, computeReadiness, effectiveSourceStatus, issueCount, textUnitAt, autosaveStep, issuesInRange, unitOfSelection, shouldDeriveStyle, type ArticleBundle, type ChangeSummary, type DependencyKind, type IssueCategory, type WritePermissions, claimResultLine, typicalMs, usuallyText } from '@buildaharness/aielia'
 import type { ChatAction } from './AdjustBar'
 import { ArticleSwitcher, type ArticleItem } from './ArticleSwitcher'
 import { readFileText } from './file-text'
-import { StoppedError, isStopped, type Step } from './work-step'
+import { applyJobEvent, isStopped, jobStep, type Step } from './work-step'
 import { RailNav } from '../shared-ui/RailNav'
 import { ChatPane, type ChatLine, type ChatMode, type WorkProgress } from './ChatPane'
 import { HistoryPanel, type VersionRow } from './HistoryPanel'
@@ -83,46 +84,15 @@ function topOfPosition(ta: HTMLTextAreaElement, at: number): number {
   return top
 }
 
-/** A fingerprint of a text, to tell later whether it has changed (not for security). */
-export const textFingerprint = (text: string): string => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0; return `${text.length}:${h}` }
-
-/** What the chat says when a model call fails: the reason, and what to try. Never an empty answer. */
-/** What one request used, for the small line after its last message. */
-export const usageText = (ms: number, d: { usd: number; inputTokens: number; outputTokens: number; calls: number; cachedTokens?: number; estimatedInputTokens?: number }): string => {
-  const time = ms < 1000 ? `${Math.max(0, Math.round(ms))} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`
-  if (d.calls === 0) return `no model call · ${time}`
-  const total = d.inputTokens + d.outputTokens
-  return `${d.estimatedInputTokens ? '~' : ''}${total.toLocaleString('en-US')} tokens (${d.estimatedInputTokens ? '~' : ''}${d.inputTokens.toLocaleString('en-US')} in${d.cachedTokens !== undefined && !d.estimatedInputTokens && d.inputTokens > 0 ? ` (${Math.round((100 * d.cachedTokens) / d.inputTokens)}% cached)` : ''}, ${d.outputTokens.toLocaleString('en-US')} out) · ${d.calls} call${d.calls === 1 ? '' : 's'} · ${time} · $${d.usd < 0.01 ? d.usd.toFixed(4) : d.usd.toFixed(2)}`
-}
-/** One lookup the repository search makes, in words. */
-export const stepText = (step: { tool: string; input: Record<string, unknown> }): string => {
-  const arg = (k: string): string => (typeof step.input[k] === 'string' ? (step.input[k] as string) : '')
-  const what = step.tool === 'search' ? `searching for “${arg('pattern') || arg('query')}”` : step.tool === 'read' ? `reading ${arg('path') || arg('file')}` : step.tool === 'list' ? 'listing files' : `using ${step.tool}`
-  return what
-}
-export const failureText = (what: string, err: unknown, backend?: string): string => backend === 'sample' ? `${what}: ${err instanceof Error ? err.message : String(err)}.` : `${what}: ${err instanceof Error ? err.message : String(err)}. ${modelFailureHint(backend)}`
+export { textFingerprint, usageText, stepText }
+export const failureText = (what: string, err: unknown, backend?: string): string => failureTextWith(modelFailureHint, what, err, backend)
 
 const isDesktop = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 960px)').matches === true
 const isWide = (): boolean => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 640px)').matches === true
 
-const STATUS_LABEL: Record<string, string> = {
-  none: 'no source',
-  attached: 'source attached, not checked',
-  supported: 'supported',
-  partly_supported: 'partly supported',
-  not_supported: 'not supported',
-  contradicted: 'contradicted',
-  stale: 'stale: the text or a source changed',
-  not_checked: 'not checked',
-}
+const STATUS_LABEL = CLAIM_STATUS_LABEL
 
-
-/** The saved section that holds the cursor, found through the headings of the text as it is now (so it is right while typing). */
-function sectionAt(sections: Section[], markdown: string, selection: { start: number } | null): Section | undefined {
-  if (!selection) return undefined
-  const heading = outlineOf(markdown).filter((e) => e.start <= selection.start).at(-1)
-  return heading ? sections.find((x) => x.heading === heading.heading && x.level === heading.level) : sections.find((x) => x.level === 0)
-}
+const sectionAt = sectionUnderCursor
 
 let lineId = 0
 
@@ -130,7 +100,7 @@ let lineId = 0
 export const CHAT_LINES_KEY = 'chat-lines'
 /** Everything the chat shows is stored; the cap only keeps a years-long chat from growing without end. */
 const MAX_SAVED_LINES = 5000
-/** The action running now, stored so that a page closed in the middle of it is told about it on the next start. */
+/** Where the job runner marks the action running now, so that a page closed in the middle of it is told about it on the next start. */
 const PENDING_KEY = 'chat-pending'
 /** Sizes the writer dragged the panes to, in pixels; a missing one is the pane's normal size. */
 interface Layout { panel?: number; chat?: number; dock?: number }
@@ -245,7 +215,9 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, [sayInChat])
   /** What a command sent through the chat is doing right now, shown as the last line of the chat until the result or the error replaces it. */
   const [progress, setProgress] = useState<WorkProgress | null>(null)
-  const stopRef = useRef<AbortController | null>(null)
+  const jobRef = useRef<Job<void> | null>(null)
+  // Stop, the interrupted marker, the activity record and the cost of each action are the shared job part's.
+  const jobs = useMemo(() => createJobRunner({ spend: services.spend, activity: services.activity, pending: { store: services.store, key: PENDING_KEY } }), [services.spend, services.activity, services.store])
   /** The text as it was when a job that changes the article began; when the article changes under it, the passage that changed is lit for a moment. */
   const flashFrom = useRef<string | null>(null)
   const lastTyped = useRef(0)
@@ -311,12 +283,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
       const saved = Array.isArray(raw) ? raw.filter(isChatLine) : []
       lineId = Math.max(lineId, ...saved.map((l) => l.id))
       setChat((now) => [...saved, ...now])
-      return services.store.getSetting(PENDING_KEY).then((p) => {
-        if (live && typeof p === 'string' && p) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${p}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
+      return jobs.interrupted().then((cut) => {
+        if (live && cut?.label) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: `“${cut.label}” was still running when this page was closed, so it may not have finished. Check the article and run it again if needed.` }])
       })
     }).catch(() => { if (live) setChat((now) => [...now, { id: ++lineId, from: 'aielia', text: 'The earlier chat could not be read from storage, so it is not shown here.' }]) }).finally(() => { if (live) chatRead.current = true })
     return () => { live = false }
-  }, [services.store])
+  }, [services.store, jobs])
   useEffect(() => {
     if (!chatRead.current) return
     void services.store.setSetting(CHAT_LINES_KEY, chat.slice(-MAX_SAVED_LINES)).then(() => { saveFailed.current = false }, (e) => {
@@ -340,69 +312,30 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
    * what came of it, or what went wrong. `announce` is false when the writer's own words already opened the exchange (a typed message).
    */
   async function run(label: string, work: (step: Step) => Promise<void>, announce = true, doneNote = '', kind: WorkKind = 'other', saysDone = true): Promise<void> {
-    jobTrace.current = { mode: MODEL_KINDS.has(kind) ? 'chat' : 'held', held: [] }
-    if (announce) trace('you', label)
-    const mark = lineId
-    const before = services.spend.snapshot()
-    const started = Date.now()
-    const ctl = new AbortController()
-    stopRef.current = ctl
-    setBusy(label)
-    setBannerText(null)
-    setProgress({ kind, label, stage: 0, startedAt: started })
-    // How long this kind of job usually takes for this writer, once there is enough history to say.
-    void services.activity.read().then((r) => { const usually = usuallyText(typicalMs(r, kind)); if (usually) setProgress((p) => (p && p.startedAt === started ? { ...p, usually } : p)) }, () => undefined)
-    if (CHANGES_TEXT.has(kind)) flashFrom.current = draftRef.current
-    void services.store.setSetting(PENDING_KEY, label).catch(() => undefined)
-    const quiet = (text: string, stage?: number, count?: readonly [number, number]): void => setProgress((p) => (p ? { ...p, detail: text || undefined, stage: stage ?? p.stage, count } : p))
-    const step = Object.assign(
-      (text: string, stage?: number, count?: readonly [number, number]): void => { if (ctl.signal.aborted) throw new StoppedError(); quiet(text, stage, count) },
-      { quiet, note: (line: ResultLine): void => setProgress((p) => (p ? { ...p, results: recentResults(p.results ?? [], line) } : p)), stopped: () => ctl.signal.aborted, signal: ctl.signal },
-    ) as Step
-    let ok = false
-    let outcome: JobOutcome = 'done'
-    try {
-      await work(step)
-      ok = true
-      // An action that had nothing to say still says it is done.
-      if (lineId === mark && saysDone) sayInChat(`${label}: done.${doneNote}`)
-      // Stop was pressed while the last step was already running (a model call cannot be taken back), so the work finished: say so, so it does not look ignored.
-      if (ctl.signal.aborted) sayInChat('Stop came while the last step was already running, so it finished. If you did not want its result, the version saved before it is in History.')
-    } catch (err) {
-      outcome = isStopped(err) ? 'stopped' : 'failed'
-      if (isStopped(err)) {
-        sayInChat(`${label}: stopped. What was done before that stays; nothing after it ran.`)
-        // The work may have changed the article before it stopped, so the page shows it as it is now.
-        const id = activeIdRef.current
-        if (id) { try { await reload(id) } catch { /* the page keeps what it shows */ } }
-      } else sayInChat(`${label} did not finish: ${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      // The last thing said in this turn carries what the whole request used, in small type.
-      const after = services.spend.snapshot()
-      const job = jobTrace.current
-      jobTrace.current = null
-      // A job that held its lines shows them in the chat only if it called the model after all.
-      if (job?.mode === 'held' && after.calls > before.calls) { setChat((c) => [...c, ...job.held]); setBannerText(null) }
-      const usage = usageText(Date.now() - started, { usd: after.usd - before.usd, inputTokens: after.inputTokens - before.inputTokens, outputTokens: after.outputTokens - before.outputTokens, calls: after.calls - before.calls, cachedTokens: after.cachedTokens === undefined ? undefined : after.cachedTokens - (before.cachedTokens ?? 0), estimatedInputTokens: (after.estimatedInputTokens ?? 0) - (before.estimatedInputTokens ?? 0) })
-      void services.activity.record({ at: new Date(started).toISOString(), kind, outcome, ms: Date.now() - started, usd: Math.max(0, after.usd - before.usd), calls: after.calls - before.calls }).then(() => setActivityTick((t) => t + 1))
-      setChat((c) => { let i = -1; c.forEach((l, k) => { if (l.from === 'aielia' && l.id > mark) i = k }); return i < 0 ? c : c.map((l, k) => (k === i ? { ...l, usage } : l)) })
-      if (stopRef.current === ctl) stopRef.current = null
-      setBusy(null)
-      // A finished job ticks its last step and holds for a moment before it goes, so the end is seen; a stopped or failed one goes at once.
-      if (ok) {
-        setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p))
-        setTimeout(() => setProgress((p) => (p && p.startedAt === started ? null : p)), 700)
-      } else setProgress(null)
-      setTimeout(() => { flashFrom.current = null }, 800)
-      void services.store.setSetting(PENDING_KEY, '').catch(() => undefined)
-    }
+    await runWriteJob<WorkKind, Step, ChatLine>({
+      jobs, spend: services.spend, lastLineId: () => lineId,
+      traceHolder: { get: () => jobTrace.current, set: (v) => { jobTrace.current = v } },
+      callsModel: (k) => MODEL_KINDS.has(k), changesText: (k) => CHANGES_TEXT.has(k),
+      trace, sayInChat, makeStep: jobStep,
+      // How long this kind of job usually takes for this writer, once there is enough history to say.
+      usually: (k) => services.activity.read().then((r) => usuallyText(typicalMs(r, k)) ?? undefined),
+      begin: ({ kind: k, label: l, startedAt }) => { setBusy(l); setBannerText(null); setProgress({ kind: k, label: l, stage: 0, startedAt }) },
+      setUsually: (startedAt, usually) => setProgress((p) => (p && p.startedAt === startedAt ? { ...p, usually } : p)),
+      onEvent: (e) => setProgress((p) => (p ? applyJobEvent(p, e) : p)),
+      recorded: () => setActivityTick((t) => t + 1),
+      markTextBefore: () => { flashFrom.current = draftRef.current },
+      clearTextMark: () => { flashFrom.current = null },
+      setRunning: (job) => { jobRef.current = job }, running: () => jobRef.current,
+      reloadActive: async () => { const id = activeIdRef.current; if (id) await reload(id) },
+      showHeld: (lines) => { setChat((c) => [...c, ...lines]); setBannerText(null) },
+      attachUsage: (mark, usage) => setChat((c) => attachUsageToLastReply(c, mark, usage)),
+      end: () => setBusy(null),
+      finishProgress: () => setProgress((p) => (p ? { ...p, finishing: true, detail: undefined, count: undefined, streamed: undefined } : p)),
+      clearProgress: (started) => setProgress((p) => (started === null ? null : p && p.startedAt === started ? null : p)),
+    }, label, work, { announce, doneNote, kind, saysDone })
   }
   /** Stop was pressed: the work ends at its next step boundary, and the chat turn itself is cancelled. */
-  const stopWork = (): void => {
-    if (!stopRef.current || stopRef.current.signal.aborted) return
-    stopRef.current.abort()
-    setProgress((p) => (p ? { ...p, stopping: true } : p))
-  }
+  const stopWork = (): void => jobRef.current?.stop('hard')
   /** A command the writer sent through the chat: the writer's line is already there, so it is not repeated. */
   const chatRun = (label: string, work: (step: Step) => Promise<void>, kind: WorkKind = 'other', saysDone = true): Promise<void> => run(label, work, false, '', kind, saysDone)
 
@@ -430,17 +363,18 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const t = textRef.current
     if (!t) return
     const now = { start: t.selectionStart, end: t.selectionEnd }
-    const next = expandSelection(t.value, now)
-    if (!next) { setNotice('The whole article is already selected.'); return }
-    growth.current.push({ range: now, unit: next.unit })
-    setGrownUnit(next.unit)
-    applySelection(next.range)
+    const g = growSelectionStep(expandSelection, t.value, now, growth.current)
+    if (g.whole) { setNotice('The whole article is already selected.'); return }
+    growth.current = g.stack
+    setGrownUnit(g.unit)
+    applySelection(g.range)
   }
   const shrinkSelection = (): void => {
-    const back = growth.current.pop()
-    if (!back) { const t = textRef.current; if (t) applySelection({ start: t.selectionStart, end: t.selectionStart }); setGrownUnit(undefined); return }
-    setGrownUnit(growth.current.at(-1)?.unit)
-    applySelection(back.range)
+    const s = shrinkSelectionStep(growth.current)
+    growth.current = s.stack
+    if (!s.back) { const t = textRef.current; if (t) applySelection({ start: t.selectionStart, end: t.selectionStart }); setGrownUnit(undefined); return }
+    setGrownUnit(s.unit)
+    applySelection(s.back.range)
   }
   // Double-click: the sentence, then each larger unit, up to the one just below the whole article, then the sentence again.
   const pressedFrom = useRef<{ start: number; end: number } | undefined>()
@@ -448,17 +382,12 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   const doubleClickText = (at: number): void => {
     const t = textRef.current
     if (!t) return
-    const prev = pressedFrom.current
+    const d = doubleClickSelectionStep(expandSelection, t.value, at, pressedFrom.current, growth.current)
     pressedFrom.current = undefined
-    const inside = prev !== undefined && at >= prev.start && at <= prev.end
-    let from = inside ? prev : { start: at, end: at }
-    let next = expandSelection(t.value, from, { wholeArticle: false })
-    if (!next && inside) { from = { start: at, end: at }; next = expandSelection(t.value, from, { wholeArticle: false }); growth.current = [] }
-    if (!next) return
-    if (!inside) growth.current = []
-    growth.current.push({ range: from, unit: next.unit })
-    setGrownUnit(next.unit)
-    applySelection(next.range)
+    growth.current = d.stack
+    if (!d.range) return
+    setGrownUnit(d.unit)
+    applySelection(d.range)
   }
   const [repoTick, setRepoTick] = useState(0)
   const [folder, setFolder] = useState<{ reader: FolderReader; files: string[] } | undefined>()
@@ -478,23 +407,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     await reload(id)
   }
 
-  async function createArticle(): Promise<void> {
-    const title = (await dialogs.ask('Name of the new article?'))?.trim()
-    if (!title) return
-    await run('Creating', async () => {
-      const id = await service.create(title, `# ${title}\n\n`)
-      await refreshList()
-      await select(id)
-    })
-  }
+  const articlePorts = { run: (label: string, work: () => Promise<void>, doneNote?: string) => run(label, work, true, doneNote ?? ''), service, refreshList, select }
+  const createArticle = (): Promise<void> => createArticleFlow({ ...articlePorts, askName: () => dialogs.ask('Name of the new article?') })
 
-  async function renameArticle(): Promise<void> {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const current = articles.find((a) => a.id === activeId)
-    const name = (await dialogs.ask('New name for this article?', { initial: current?.name ?? current?.title ?? '' }))?.trim()
-    if (!name) return
-    await run('Renaming', async () => { await service.rename(activeId, name); await refreshList() }, true, ' The article has its new name.')
-  }
+  const renameArticle = (): Promise<void> => renameArticleFlow({
+    ...articlePorts, activeId, sayInChat,
+    currentName: (id) => { const current = articles.find((a) => a.id === id); return current?.name ?? current?.title ?? '' },
+    askName: (initial) => dialogs.ask('New name for this article?', { initial }),
+  })
 
   function onType(value: string): void {
     const prev = draftRef.current
@@ -562,75 +482,35 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }
 
   // ---- publish, export, import
-  async function publish(): Promise<void> {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const label = await dialogs.ask('Label for this published version (optional)?')
-    await run('Publishing', async (step) => {
-      await flushDraft()
-      step('', 1)
-      const recheck = (permsRef.current ?? perms)?.recheckBeforePublish !== false ? await service.recheckSources(activeId, services.models.auto()) : undefined
-      const folderReport = folderRef.current && (permsRef.current ?? perms)?.recheckBeforePublish !== false ? await service.recheckFolder(activeId, folderRef.current.reader, services.models.auto()) : undefined
-      step('', 2)
-      const b = await service.publish(activeId, label?.trim() || undefined)
-      setBundle(b)
-      const r = computeReadiness(b.meta)
-      const open = r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview
-      const sources = recheck ? [recheck.changed.length > 0 ? `${recheck.changed.length} web source${recheck.changed.length === 1 ? ' has' : 's have'} changed since you read ${recheck.changed.length === 1 ? 'it' : 'them'}` : '', recheck.unreachable.length > 0 ? `${recheck.unreachable.length} could not be reached` : ''].filter(Boolean).join(' and ') : ''
-      const files = folderReport && (folderReport.changed.length > 0 || folderReport.missing.length > 0) ? [folderReport.changed.length > 0 ? `${folderReport.changed.length} file${folderReport.changed.length === 1 ? '' : 's'} from the folder ${folderReport.changed.length === 1 ? 'has' : 'have'} changed` : '', folderReport.missing.length > 0 ? `${folderReport.missing.length} could not be found` : ''].filter(Boolean).join(' and ') : ''
-      setNotice(`Published as a frozen snapshot.${open > 0 ? ` ${open} item${open === 1 ? ' was' : 's were'} still open; ${open === 1 ? 'it is' : 'they are'} recorded with it.` : ''}${sources ? ` ${sources}: see Issues.` : ''}${files ? ` ${files} since you read them: see the sources.` : ''}`)
-    }, true, '', 'publish')
-  }
+  const publish = (): Promise<void> => publishFlow<ArticleBundle>({
+    activeId, sayInChat, askLabel: () => dialogs.ask('Label for this published version (optional)?'), flushDraft, service, autoModel: () => services.models.auto(),
+    run: (label, work, kind) => run(label, work, true, '', kind as WorkKind),
+    recheckBeforePublish: () => (permsRef.current ?? perms)?.recheckBeforePublish !== false, folder: () => folderRef.current?.reader,
+    setBundle, setNotice: (text) => setNotice(text),
+    openItems: (b) => { const r = computeReadiness(b.meta); return r.unsourcedFactualClaims + r.staleOrUnsupportedClaims + r.openComments + r.sectionsNeedingReview },
+  })
 
-  async function exportArticle(): Promise<void> {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const id = activeId
-    await run('Exporting the article', async () => {
-      const folder = await service.exportArticle(id)
-      const fileName = `${bundle?.meta.name ?? bundle?.meta.title ?? 'article'}.aielia-article.json`
-      const text = JSON.stringify(folder, null, 2)
-      // A host with its own way to save a file (a save dialog) is used; a browser tab gets a download link.
-      if (services.saveFile) { await services.saveFile(fileName, text); sayInChat(`The article was saved as ${fileName}.`); return }
+  const exportArticle = (): Promise<void> => exportArticleFlow({
+    activeId, sayInChat, run: (label, work) => run(label, work), service, meta: () => bundle?.meta, saveFile: services.saveFile,
+    // A browser tab gets a download link.
+    download: (name, text) => {
       const a = document.createElement('a')
       a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-      a.download = fileName
+      a.download = name
       a.click()
       URL.revokeObjectURL(a.href)
-      sayInChat(`The article was exported as ${fileName}. Your browser has put it in your downloads.`)
-    })
-  }
+    },
+  })
 
+  const importPorts = (): ImportPorts => ({ service, refreshList, select, setNotice, prepareFromText: (id, step, at) => prepareFromText(id, undefined, step as Step, at) })
   async function importArticle(file: File): Promise<void> {
-    await run('Importing', async (step) => {
-      if (!file.name.toLowerCase().endsWith('.json')) {
-        const r = await service.importTextFile(file.name, await file.text())
-        if (!r.ok) throw new Error(r.reason)
-        step('', 1)
-        await refreshList()
-        await select(r.id)
-        setNotice(`This is a copy of the file. Editing it does not change the original. ${await prepareFromText(r.id, undefined, step, 2)}`)
-        return
-      }
-      let folder: Record<string, string>
-      try { folder = JSON.parse(await file.text()) as Record<string, string> } catch { throw new Error('That file is not an exported article.') }
-      step('', 1)
-      const r = await service.importArticle(folder)
-      if (!r.ok) throw new Error(r.reason)
-      await refreshList()
-      await select(r.id)
-    }, true, '', 'import')
+    await run('Importing', (step) => importArticleWork(importPorts(), file, step), true, '', 'import')
   }
 
   async function openPage(): Promise<void> {
     const address = await dialogs.ask('Address of the web page to bring in and edit (http:// or https://)?')
     if (!address?.trim()) return
-    await run('Reading the page', async (step) => {
-      const r = await service.importPage(address)
-      if (!r.ok) throw new Error(r.reason)
-      step('', 1)
-      await refreshList()
-      await select(r.id)
-      setNotice(`This is a copy of the page as it reads now. Editing it does not change the original, and the page is kept as a source. ${await prepareFromText(r.id, undefined, step, 2)}`)
-    }, true, '', 'page')
+    await run('Reading the page', (step) => openPageWork(importPorts(), address, step), true, '', 'page')
   }
 
   // ---- history
@@ -638,17 +518,10 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     const label = await dialogs.ask('Name this version (optional)?')
     change('Saving the version', async (id) => { await service.saveVersion(id, label) })
   }
-  const openVersion = (index: number, mode: 'view' | 'compare'): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    void run('Opening the version', async () => {
-      if (mode === 'compare') await flushDraft()
-      const snap = await service.getVersion(activeId, index)
-      setViewing(mode === 'view' ? { mode, index, markdown: snap.markdown } : { mode, index, markdown: snap.markdown, diff: await service.compareWithCurrent(activeId, index) })
-      setShowHistory(true)
-      if (!isWide()) setTab('text')
-      sayInChat(mode === 'view' ? 'That version is shown in the main window. Switch back with “Current”.' : 'That version is compared with the article as it is now in the main window.')
-    })
-  }
+  const openVersion = (index: number, mode: 'view' | 'compare'): void => openVersionFlow({
+    activeId, sayInChat, run: (label, work) => run(label, work), flushDraft, service,
+    show: (v) => setViewing(v as Parameters<typeof setViewing>[0]), showHistory: () => setShowHistory(true), bringTextForward: () => { if (!isWide()) setTab('text') },
+  }, index, mode)
   const restoreVersion = async (index: number): Promise<void> => {
     if (!(await dialogs.confirm('Restore this version as your working article? The article as it is now is saved first, so nothing is lost.', { yes: 'Restore' }))) return
     change('Restoring', async (id) => { await service.restore(id, index); setNotice('Restored. The article as it was before is in History.') })
@@ -656,50 +529,14 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
 
   // ---- style sheet and links drawn from the text
   /** A first style sheet and the links between sections, drawn from the article's own text with the model for automatic checks; says in one sentence what it found. */
-  async function prepareFromText(id: string, model: string = services.models.auto(), step?: Step, at = 1): Promise<string> {
-    const before = await service.get(id)
-    step?.('', at)
-    const style = await service.deriveStyleFromText(id, model)
-    step?.('', at + 1)
-    const links = await service.findDependencies(id, model)
-    setBundle(await service.get(id))
-    const hadBrief = Object.values(before.meta.brief ?? {}).some((v) => typeof v === 'string' && v.trim())
-    const hadLinks = before.meta.links.filter((x) => x.kind === 'rests_on' || x.kind === 'repeats').length
-    const s = style.filled.length > 0 ? `drafted the style sheet (${style.filled.join(', ')})` : style.reason ? `could not read a style from the text (${style.reason})` : hadBrief ? 'left the style sheet as it is, since it is already filled in' : 'found nothing to add to the style sheet'
-    const l = links.status === 'failed' ? `the search for links could not run${links.reason ? ` (${links.reason})` : ''}` : links.added.length > 0 ? `found ${links.added.length} possible link${links.added.length === 1 ? '' : 's'} between sections to confirm` : hadLinks > 0 ? `found no new links between sections (${hadLinks} already ${hadLinks === 1 ? 'is' : 'are'} listed in the Links tab)` : 'found no links between sections'
-    const failed = Boolean(style.reason) || links.status === 'failed'
-    return `I ${s} and ${l}. ${failed ? 'Check your key and the model in Settings, or pick another model next to the chat, then try again.' : 'Edit anything that is off.'}`
-  }
-  const prepareFromChat = (): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const id = activeId
-    const used = services.models.chat() // started from the chat, so it runs on the model chosen there
-    trace('you', 'Fill in the style and links from the article')
-    void chatRun('Filling in the style and links', async (step) => {
-      try {
-        await flushDraft()
-        const text = await prepareFromText(id, used, step)
-        addLine({ from: 'aielia', text, model: used })
-      } catch (e) {
-        if (isStopped(e)) throw e
-        trace('aielia', failureText('I could not do that', e, services.backend))
-      }
-    }, 'prepare')
-  }
+  const prepareFromText = (id: string, model: string = services.models.auto(), step?: Step, at = 1): Promise<string> => prepareFromTextShared<ArticleBundle>({ service, setBundle }, id, model, step, at)
+  const prepareFromChat = (): void => prepareFromChatFlow<ArticleBundle>({ ...jobScreen(), service, flushDraft })
 
   /** Reads the style from the text, filling only the empty lines. */
-  const deriveStyle = (): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    const id = activeId
-    void run('Reading the style from the text', async (step) => {
-      await flushDraft()
-      step('', 1)
-      const r = await service.deriveStyleFromText(id, services.models.auto())
-      setStyleReading({ id, state: r.reason ? 'failed' : 'idle', error: r.reason })
-      setBundle(await service.get(id))
-      setNotice(r.filled.length > 0 ? `Filled in: ${r.filled.join(', ')}. Edit anything that is off.` : 'I found nothing to add to the style.')
-    }, true, '', 'style')
-  }
+  const deriveStyle = (): void => deriveStyleFlow({
+    activeId, sayInChat, run: (label, work, kind) => run(label, work, true, '', kind as WorkKind), flushDraft, service, autoModel: () => services.models.auto(),
+    setStyleReading, setBundle: (b) => setBundle(b), setNotice: (t) => setNotice(t),
+  })
   // The style fills in by itself once there is about a page of text (typed, pasted or imported), once for each article.
   const styleTried = useRef<Set<string>>(new Set())
   const [styleReading, setStyleReading] = useState<{ id: string; state: 'reading' | 'failed' | 'idle'; error?: string } | null>(null)
@@ -733,8 +570,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   // The tab title says when work is going on and, if the writer has looked away, when it is done.
   useEffect(() => {
     if (typeof document === 'undefined') return
-    const base = document.title.replace(/^(Working… · |✓ Done · )/, '')
-    if (busy) { document.title = `Working… · ${base}`; return () => { document.title = base } }
+    const base = titleBase(document.title)
+    if (busy) { document.title = busyTitle(base); return () => { document.title = base } }
     return undefined
   }, [busy])
   const wasBusy = useRef(false)
@@ -744,8 +581,8 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
     if (!wasBusy.current) return
     wasBusy.current = false
     if (!document.hidden) return
-    const base = document.title.replace(/^(Working… · |✓ Done · )/, '')
-    document.title = `✓ Done · ${base}`
+    const base = titleBase(document.title)
+    document.title = doneTitle(base)
     const back = (): void => { if (!document.hidden) { document.title = base; document.removeEventListener('visibilitychange', back) } }
     document.addEventListener('visibilitychange', back)
   }, [busy])
@@ -763,168 +600,51 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }
 
   // ---- comments and sources under the text
-  async function addSourceAndPlace(src: { kind: 'web' | 'upload' | 'code' | 'say_so'; address?: string; passage?: string; note?: string }, attach: boolean): Promise<void> {
-    if (!activeId) return
-    const sid = await service.addSource(activeId, src)
-    if (src.kind === 'web' || (src.kind === 'code' && src.address && /^https?:/.test(src.address))) {
-      const read = await service.readSource(activeId, sid)
-      if (read.status === 'read') setNotice('I read the page and stored its text.')
-      else if (read.reason) setNotice(`Link stored. ${read.reason}${read.status === 'unreachable' ? ' Paste the passage instead.' : ''}`)
-    }
-    await placeSource(sid, attach)
-  }
-
-  async function placeSource(sid: string, attach: boolean): Promise<void> {
-    if (!activeId) return
-    if (attach && selection) {
-      const r = await service.attachSourceToText(activeId, selection, sid)
-      if (!r.ok) setNotice(r.reason)
-    } else {
-      const r = await service.proposeLinksForSource(activeId, sid, chatModel)
-      setNotice(r.status === 'failed' ? 'Source stored. Finding where it belongs could not run.' : r.added.length === 0 ? 'Source stored. I did not find a claim it bears on.' : `Source stored. It may back ${r.added.length} claim${r.added.length === 1 ? '' : 's'}: click in the text to confirm.`)
-    }
-  }
+  const placePorts = () => ({ activeId, selection, chatModel: () => chatModel, setNotice: (t: string) => setNotice(t), service })
+  const addSourceAndPlace = (src: { kind: 'web' | 'upload' | 'code' | 'say_so'; address?: string; passage?: string; note?: string }, attach: boolean): Promise<void> => addSourceAndPlaceFlow(placePorts(), src, attach)
+  const placeSource = (sid: string, attach: boolean): Promise<void> => placeSourceFlow(placePorts(), sid, attach)
 
   /**
    * The repository action of the chat menu. A typed GitHub address is listed once now (so a wrong or private address is told at once) and
    * attached; with nothing typed, the repositories already attached are used. Then the claims are checked against them, and only them.
    */
-  const verifyInRepo = (address: string): void => {
-    const say = (text: string): void => trace('aielia', text)
-    trace('you', address.trim() ? `Verify the claims against ${address.trim()}` : 'Verify the claims against the attached repositories')
-    if (!activeId) { say('Open or create an article first, then choose the repository.'); return }
-    const id = activeId
-    const typed = address.trim()
-    if (!typed && service.attachedRepos(id).length === 0) { say('Type a GitHub address like github.com/owner/repo, or choose a folder.'); return }
-    const spec = typed ? parseGithubRepoAddress(typed) : undefined
-    if (typed && !spec) { say(`"${typed}" is not a GitHub address I can read. Use something like github.com/owner/repo.`); return }
-    void (async () => {
-      if (spec) {
-        let listed = false
-        setBusy('Listing the repository')
-        setProgress({ kind: 'other', label: `Listing ${typed}`, stage: 0, startedAt: Date.now() })
-        setNotice(null)
-        try {
-          const reader = githubRepoReader(spec, { token: services.githubToken, fetchImpl: services.githubFetch })
-          await reader.files()
-          service.attachRepo(id, reader)
-          setRepoTick((n) => n + 1)
-          listed = true
-        } catch (e) {
-          say(`I could not list ${typed}: ${e instanceof Error ? e.message : String(e)}`)
-        } finally {
-          setBusy(null)
-          setProgress(null)
-        }
-        if (!listed) return
-      }
-      verifyFromChat(true, null)
-    })()
-  }
+  const repoPorts = (): RepoCheckPorts<NonNullable<ReturnType<typeof parseGithubRepoAddress>>, FolderReader> => ({
+    trace, sayInChat, activeId, attachedRepoCount: (id) => service.attachedRepos(id).length,
+    parseAddress: (typed) => parseGithubRepoAddress(typed) ?? undefined,
+    openRepo: async (spec) => githubRepoReader(spec, { token: services.githubToken, fetchImpl: services.githubFetch }),
+    pickFolder: services.pickFolder ? () => services.pickFolder!() : undefined,
+    attach: (id, reader) => service.attachRepo(id, reader),
+    repoChanged: () => setRepoTick((n) => n + 1),
+    showListing: (busyLabel, label) => { setBusy(busyLabel); setProgress({ kind: 'other', label, stage: 0, startedAt: Date.now() }) },
+    hideListing: () => { setBusy(null); setProgress(null) },
+    clearNotice: () => setNotice(null),
+    verify: () => verifyFromChat(true, null),
+  })
+  const verifyInRepo = (address: string): void => verifyInRepoFlow(repoPorts(), address)
   /** Chooses a repository folder on this computer, attaches it and checks the claims against it. */
-  const pickRepoFolderAndVerify = (): void => {
-    trace('you', 'Verify the claims against a folder on this computer')
-    if (!activeId) { sayInChat('Open or create an article first, then choose the folder.'); return }
-    const id = activeId
-    void (async () => {
-      try {
-        const reader = await services.pickFolder?.()
-        if (!reader) { sayInChat('No folder was chosen, so nothing was checked.'); return }
-        setBusy('Listing the folder')
-        setProgress({ kind: 'other', label: 'Listing the folder', stage: 0, startedAt: Date.now() })
-        await reader.files()
-        service.attachRepo(id, reader)
-        setRepoTick((n) => n + 1)
-      } catch (e) {
-        trace('aielia', `I could not use that folder: ${e instanceof Error ? e.message : String(e)}`)
-        return
-      } finally {
-        setBusy(null)
-        setProgress(null)
-      }
-      verifyFromChat(true, null)
-    })()
-  }
-  const removeRepo = (name: string): void => {
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    service.detachRepo(activeId, name)
-    setRepoTick((n) => n + 1)
-    sayInChat(`${name} is no longer used for checking claims.`)
-  }
+  const pickRepoFolderAndVerify = (): void => pickRepoFolderFlow(repoPorts())
+  const removeRepo = (name: string): void => removeRepoFlow({ activeId, sayInChat, service, repoChanged: () => setRepoTick((n) => n + 1) }, name)
 
-  const pickFolder = (): void => {
-    void run('Choosing a folder', async () => {
-      const reader = await services.pickFolder?.()
-      if (!reader) { sayInChat('No folder was chosen.'); return }
-      const files = await reader.files()
-      setFolder({ reader, files })
-      sayInChat(`Read ${files.length} file${files.length === 1 ? '' : 's'} from ${reader.name}. Pick one in the Sources box to add it as a source.`)
-    })
-  }
-  const useFolderFile = (path: string): void => {
-    const f = folder
-    if (!f) return
-    change('Adding the file', async (id) => {
-      const r = await service.addFolderFile(id, f.reader, path, services.models.auto())
-      if (r.status === 'missing') setNotice(`${path} could not be read. Choose the folder again if it moved.`)
-      else if (r.status === 'unsupported') setNotice(`${path}: only text and code files can be read for now.`)
-      else if (r.status === 'added' && r.sourceId) await placeSource(r.sourceId, true)
-      else if (r.status === 'changed') setNotice(`${path} has changed since you read it. ${r.impacts.length === 0 ? 'No claim looks affected.' : `${r.impacts.length} claim${r.impacts.length === 1 ? '' : 's'} may be affected.`} Use the new text from the source row when you are ready.`)
-      else setNotice(`${path} is already a source and is unchanged.`)
-    })
-  }
+  const pickFolder = (): void => pickFolderFlow({ run: (label, work) => run(label, work), pickFolder: services.pickFolder, sayInChat, setFolder })
+  const useFolderFile = (path: string): void => useFolderFileFlow({ folder, change: (label, work) => change(label, work), service, autoModel: () => services.models.auto(), setNotice: (t) => setNotice(t), placeSource }, path)
 
   const readSourceNow = (sourceId: string): void => change('Reading the page', async (id) => {
     const r = await service.readSource(id, sourceId, services.models.auto())
-    setNotice(r.status === 'read' ? 'I read the page and stored its text.' : r.status === 'unchanged' ? 'The page has not changed.' : r.status === 'changed' ? `The page has changed. ${r.impacts.filter((i) => i.impact !== 'none').length} claim${r.impacts.filter((i) => i.impact !== 'none').length === 1 ? '' : 's'} may be affected. Accept the new text to use it.` : r.reason ?? 'The page could not be read.')
+    setNotice(sourceReadNotice(r))
   })
 
-  const addNote = (kind: NoteKind, text: string): void => {
-    if (!selection) { sayInChat('Select some text in the article first, then add it.'); return }
-    change(kind === 'comment' ? 'Adding the comment' : 'Adding the source', async (id) => {
-      if (kind === 'comment') {
-        const r = await service.addComment(id, selection, text)
-        if (!r.ok) setNotice(r.reason)
-      } else await addSourceAndPlace(looksLikeLink(text) ? { kind: 'web', address: text } : { kind: 'upload', passage: text }, true)
-    })
-  }
+  const addNote = (kind: NoteKind, text: string): void => addNoteFlow({ selection, sayInChat, change: (label, work) => change(label, work), service, setNotice: (t) => setNotice(t), looksLikeLink, addSourceAndPlace }, kind, text)
 
   // Files dropped with no article open: the article is made first, named after the first file, and the files are added once it is open.
   const pendingDrop = useRef<{ files: File[]; say: boolean } | null>(null)
-  const dropFiles = (files: File[], attach: boolean, say = false): void => {
-    if (!activeId) {
-      if (files.length === 0) return
-      pendingDrop.current = { files, say }
-      const name = files[0].name.replace(/\.[^.]+$/, '').trim() || 'New article'
-      void run('Creating', async () => {
-        const id = await service.create(name, `# ${name}\n\n`)
-        await refreshList()
-        await select(id)
-      })
-      return
-    }
-    change('Adding the files', async (_id, step) => {
-      const lines: string[] = []
-      for (const f of files) {
-        step(`${f.name}`, 1)
-        const kind = sourceKindForFile(f)
-        if (!kind) { lines.push(`${f.name}: only text, code, PDF and Word (.docx) files can be read.`); continue }
-        let text: string
-        try { text = await readFileText(f) } catch (e) { lines.push(`${f.name}: could not be read (${e instanceof Error ? e.message : String(e)}).`); continue }
-        if (!text.trim()) { lines.push(`${f.name}: has no text I can read${/\.pdf$/i.test(f.name) ? ' (a scanned PDF is a picture of text)' : ''}.`); continue }
-        step(f.name, 2)
-        const again = await service.offerFileVersion(activeId as string, f.name, text, services.models.auto())
-        if (again.status !== 'no_match') {
-          lines.push(`${f.name}: ${again.status === 'unchanged' ? 'the same as the stored copy.' : again.status === 'changed' ? `changed. ${again.impacts.length === 0 ? 'No claim looks affected.' : `${again.impacts.length} claim${again.impacts.length === 1 ? '' : 's'} may be affected.`} Use the new text from the source row when you are ready.` : 'stored.'}`)
-          continue
-        }
-        await addSourceAndPlace({ kind, address: f.name, passage: text }, attach)
-        lines.push(`${f.name}: added${kind === 'code' ? ' as code' : ''}.`)
-      }
-      if (say) addLine({ from: 'aielia', text: `${lines.join('\n')}\nI stored ${files.length === 1 ? 'it' : 'them'} and looked for the claims they bear on. Click in the text to see and confirm them under it.`, model: chatModel })
-      else setNotice(lines.join(' '))
-    }, 'files')
-  }
+  const dropFiles = (files: File[], attach: boolean, say = false): void => dropFilesFlow<File, NonNullable<ReturnType<typeof sourceKindForFile>>>({
+    activeId, parkDrop: (f, sayIt) => { pendingDrop.current = { files: f, say: sayIt } },
+    createArticle: (name) => { void createArticleNamed(articlePorts, name) },
+    change: (label, work, kind) => change(label, (id, step) => work(id, step), kind as WorkKind),
+    kindForFile: sourceKindForFile, readText: readFileText,
+    offerFileVersion: (id, name, text) => service.offerFileVersion(id, name, text, services.models.auto()),
+    addSourceAndPlace, addLine, setNotice, chatModel,
+  }, files, attach, say)
 
   useEffect(() => {
     if (!activeId || !pendingDrop.current) return
@@ -945,72 +665,23 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
   }, 'resolve')
 
   // ---- chat
-  const verifyText = (r: VerifyReport, meta?: Parameters<typeof summarizeArticleSources>[0]): string => {
-    const label = (o: string): string => (o === 'contradicted' ? 'Contradicted' : o === 'no_source_found' ? 'No source found' : o === 'search_failed' ? 'Search failed' : 'Could not check')
-    const lines = r.entries.filter((e) => ['no_source_found', 'contradicted', 'could_not_check', 'search_failed'].includes(e.outcome)).slice(0, 12).map((e) => `• ${label(e.outcome)}: ${e.quote.slice(0, 100)}${e.outcome !== 'no_source_found' && e.reason ? ` (${e.reason.slice(0, 160)})` : ''}`)
-    return [summarizeVerify(r), ...lines, meta ? summarizeArticleSources(meta) : '', r.entries.some((e) => e.found.length > 0) ? 'Pages that were found are kept as suggested sources under the text: confirm the ones that are right.' : ''].filter(Boolean).join('\n')
-  }
-  const verifyFromChat = (repoOnly = false, said?: string | null): void => {
-    const used = services.models.chat()
-    if (said !== null) trace('you', said ?? (repoOnly ? 'Verify the claims against the repository' : 'Search the web for sources and verify the claims'))
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    void chatRun(`Verifying with ${modelLabel(used)}`, async (step) => {
-      try {
-        await flushDraft()
-        step('', 1)
-        let calls = 0
-        let detail = ''
-        let latest: readonly [number, number] | undefined
-        const r = await service.verifyClaims(activeId, {
-          model: used,
-          repoOnly,
-          onStep: (st) => { detail = `${stepText(st)} (lookup ${++calls})`; step.quiet(detail, 2, latest) },
-          onProgress: (done, total) => { latest = [done, total]; step.quiet(detail, 2, latest) },
-          onEntry: (e) => step.note(claimResultLine(e.outcome, e.quote)),
-          shouldStop: step.stopped,
-        })
-        step.quiet('', 3)
-        const fresh = await service.get(activeId)
-        setBundle(fresh)
-        const early = r.stopped ? `Stopped early: ${r.entries.length} claim${r.entries.length === 1 ? ' was' : 's were'} checked and ${r.leftOver} ${r.leftOver === 1 ? 'is' : 'are'} left for another run.\n` : ''
-        addLine({ from: 'aielia', text: early + verifyText(r.stopped ? { ...r, leftOver: 0 } : r, fresh.meta), model: used })
-      } catch (e) {
-        if (isStopped(e)) throw e
-        trace('aielia', failureText('The check could not finish', e, services.backend))
-      }
-    }, 'verify')
-  }
+  /** What the shared article jobs need of this screen. */
+  const jobScreen = () => ({
+    activeId, chatModel: () => services.models.chat(), trace, sayInChat, addLine,
+    chatRun: (label: string, work: (step: Step) => Promise<void>, kind: string) => chatRun(label, work, kind as WorkKind),
+    setBundle: (b: ArticleBundle) => setBundle(b), failureText: (what: string, e: unknown) => failureText(what, e, services.backend), isStopped, modelLabel,
+  })
+  const verifyText = (r: VerifyReport, meta?: Parameters<typeof summarizeArticleSources>[0]): string =>
+    verifyReportText({ entries: r.entries, summary: summarizeVerify(r), sourcesSummary: meta ? summarizeArticleSources(meta) : '' })
+  const verifyFromChat = (repoOnly = false, said?: string | null): void => verifyFromChatFlow(
+    { ...jobScreen(), flushDraft, service, stepText, entryLine: (e) => claimResultLine(e.outcome, e.quote), reportText: verifyText },
+    repoOnly, said,
+  )
   /** A check started from the chat, with the model chosen there. The result is said in the chat, with the model's name. */
-  const checkFromChat = (announce = true): void => {
-    const used = services.models.chat()
-    if (announce) trace('you', 'Find the factual claims and check them against their sources')
-    if (!activeId) { sayInChat('Open or create an article first.'); return }
-    void chatRun(`Checking with ${modelLabel(used)}`, async (step) => {
-      try {
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      const o = await service.updateText(activeId, draft, { model: used })
-      const full = o.changedSectionIds.length === 0 ? await service.analyze(activeId, used) : o
-      step('', 1)
-      const b = await service.get(activeId)
-      setBundle(b)
-      let text: string
-      if (!full.extraction || full.extraction.status === 'not_extracted') {
-        text = 'The check could not run, so nothing was marked as checked.'
-      } else {
-        const factual = b.meta.claims.filter((c) => c.kind === 'factual')
-        const statuses = factual.map((c) => effectiveSourceStatus(c, b.meta.sources))
-        const supported = statuses.filter((x) => x === 'supported').length
-        const unsourced = statuses.filter((x) => x === 'none' || x === 'attached').length
-        const flagged = full.resolution?.flagged.length ?? 0
-        text = `I found ${factual.length} factual claim${factual.length === 1 ? '' : 's'}: ${supported} supported, ${unsourced} without a checked source, ${statuses.length - supported - unsourced} to look at.${flagged > 0 ? ` ${flagged} other section${flagged === 1 ? '' : 's'} may need a look because of what changed.` : ''} Details are in Issues.`
-      }
-      addLine({ from: 'aielia', text, model: used })
-      } catch (e) {
-        if (isStopped(e)) throw e
-        trace('aielia', failureText('The check could not finish', e, services.backend))
-      }
-    }, 'check')
-  }
+  const checkFromChat = (announce = true): void => checkFromChatFlow(
+    { ...jobScreen(), service, takeDraft: () => { if (saveTimer.current) clearTimeout(saveTimer.current); return draft }, factualStatuses: (b) => b.meta.claims.filter((c) => c.kind === 'factual').map((c) => effectiveSourceStatus(c, b.meta.sources)) },
+    announce,
+  )
 
   /** Collects the words of a streaming answer and shows them a few times a second, not once for every word. */
   const streamInto = (): { push: (token: string) => void; end: () => void } => {
@@ -1040,182 +711,19 @@ function WriteAppBody({ services, connection, onDeleted, appSwitch, showPublish 
    * when a reply came from the conversation with the assistant the last exchange leaves what the assistant remembers too. A change the old
    * reply made to the article is undone first (the version saved before it comes back; the present text is kept in History).
    */
-  async function resendLast(): Promise<void> {
-    let at = -1
-    chat.forEach((l, i) => { if (l.from === 'you' && !l.record) at = i })
-    if (at < 0 || busy) return
-    const kept = chat.slice(0, at)
-    const text = chat[at].text
-    // A reply that changed the article: put it back as it was before that reply, unless the writer has changed it since.
-    const undo = chat.slice(at).find((l) => l.undo)?.undo
-    let restored: string | undefined
-    if (undo) {
-      try {
-        const now = await service.get(undo.articleId)
-        const mine = textFingerprint(now.markdown) === undo.after
-        if (mine || (await dialogs.confirm('You have changed the article since that reply. Put it back as it was before the reply anyway? What you have now is saved in History first. Choose Cancel to send the message again without putting it back.', { yes: 'Put it back' }))) {
-          const row = (await service.history(undo.articleId)).filter((v) => v.label === undo.label).at(-1)
-          if (row) { const back = await service.restore(undo.articleId, row.index); if (undo.articleId === activeId) { await reload(undo.articleId); restored = back.markdown }; void refreshList(); setVersionsTick((t) => t + 1) }
-        }
-      } catch { /* the message is sent again either way */ }
-    }
-    if (chat.slice(at).some((l) => l.session)) { try { await services.undoLastTurn() } catch { /* the chat is cleared either way */ } }
-    setChat(kept)
-    await sendChat(text, undefined, kept, restored)
-  }
+  const resendLast = (): Promise<void> => resendLastTurn<ChatLine>({
+    chat, busy: busy !== null, activeId, service, confirm: dialogs.confirm, reload, refreshList, bumpVersions: () => setVersionsTick((t) => t + 1),
+    undoLastTurn: () => services.undoLastTurn(), setChat, send: (text, kept, restored) => sendChat(text, undefined, kept, restored),
+  })
 
   async function sendChat(override?: string, mode?: ChatMode, base?: ChatLine[], textNow?: string): Promise<void> {
-    // The article text the page shows; a resend that has just put an earlier version back passes that text, as the page has not yet drawn it.
-    const draft = textNow ?? draftShown
-    const text = (override ?? chatInput).trim()
-    if (!text) return
-    if (override === undefined) setChatInput('')
-    addLine({ from: 'you', text })
-    let how: Exclude<ChatMode, 'auto'>
-    // The model read the message as a wish to reshape the whole article, which line edits cannot do: the text is written again from the old one.
-    let rewriting = false
-    // Pages the message points to; an answer reads them with its own tools, a change gets their text in its instruction.
-    let links: string[] = []
-    const asked = mode ?? effectiveMode
-    // What the change is to: the headings, the wording or both. In Auto the model says so from the message; otherwise it is the view the writer has open.
-    let scope: 'outline' | 'text' | 'both' = view === 'outline' ? 'outline' : 'text'
-    // A change is asked for in the middle of a talk ("add the rest of those"), so the call that makes it is given the talk.
-    // The conversation as it stood before this message (a resend passes it without the message it replaces).
-    const before = base ?? chat
-    const history: ChatTurn[] = before.filter((l) => !l.record).map((l) => ({ from: l.from, text: l.text.split(NAME_OPEN).join('').split(NAME_CLOSE).join('') }))
-    const lastReply = [...before].reverse().find((l) => l.from === 'aielia' && !l.record)?.text?.split(NAME_OPEN).join('').split(NAME_CLOSE).join('')
-    if (asked === 'auto') {
-      // The model reads the message (and what Aielia last said) to tell an edit from a question; a failure counts as a question.
-      let read: { intent: 'edit' | 'rewrite' | 'suggest' | 'check' | 'verify' | 'answer'; links: string[]; scope: 'outline' | 'text' | 'both' } | undefined
-      await chatRun('Reading your message', async (step) => { read = await services.intent(text, { articleHasText: !!(activeId && draft.trim()), lastReply }, { signal: step.signal }) }, 'other', false)
-      if (!read) return
-      // A request to check the whole article's claims is the check itself, not a talk about it: the same action as in the chat's menu, so the page's claim list is filled and the status line counts them.
-      if (read.intent === 'check') {
-        void flushDraft().then(() => checkFromChat(false))
-        return
-      }
-      // A request to look for sources on the web for the claims is the menu's "Search the web for sources and verify the claims", not a count of the claims.
-      if (read.intent === 'verify') {
-        if (!services.canSearch) { sayInChat('Web search is not set up here, so I cannot look for sources online. It needs a Brave search key and a page proxy address, both in Settings under "Web pages and sources". Until then you can attach a repository in the chat pane, or add sources to the claims yourself.'); return }
-        void flushDraft().then(() => verifyFromChat(false, null))
-        return
-      }
-      rewriting = read.intent === 'rewrite'
-      scope = read.scope
-      how = read.intent === 'rewrite' ? 'edit' : read.intent
-      links = how === 'answer' ? [] : read.links
-    } else how = asked
-    const wantEdits = how === 'suggest'
-    let ask = text
-    let refNote = ''
-    if (links.length > 0) {
-      // Its own status line, so the writer sees the pages being read and not only the change that follows.
-      await chatRun('Reading the pages you pointed to', async () => {
-        const refs = await services.readReferences(links)
-        ask = text + refs.block
-        if (refs.failed.length > 0) refNote = `\n\nI could not read ${refs.failed.map((f) => `${f.url} (${f.reason})`).join('; ')}, so the change does not follow ${refs.failed.length === 1 ? 'it' : 'them'}.`
-      }, 'other', false)
-    }
-    const drafting = how === 'edit' && scope !== 'outline' && (!activeId || !draft.trim() || rewriting)
-    const kind: WorkKind = how === 'edit' ? (drafting ? 'draft' : 'edit') : wantEdits ? 'suggest' : 'answer'
-    await chatRun(how === 'edit' ? 'Editing' : wantEdits ? 'Asking for edits' : 'Thinking', async (step) => {
-     // The words of a plain answer appear as they are written; an edit or a suggestion shows its steps instead, since the reply is not what is shown.
-     const live = kind === 'answer' ? streamInto() : undefined
-     const talk = async (id: string | undefined): Promise<{ reply: string; model: string }> => {
-       const r = await services.chat(text, id, { signal: step.signal, onToken: live?.push })
-       live?.end()
-       if (r.stopped) throw new StoppedError()
-       return r
-     }
-     // An edit, a draft or suggestions need only what the writer said kept in the article's record (one call), not a written reply (the rest of a turn).
-     const noteIt = async (id: string | undefined): Promise<{ model: string; tail: string }> => {
-       const r = await services.record(text, id, { signal: step.signal })
-       if (r.stopped) throw new StoppedError()
-       return { model: r.model, tail: r.recorded ? '' : '\n\nAny comments or corrections in your message were not added to the article\'s notes.' }
-     }
-     try {
-      step('', 0)
-      if (activeId) await service.updateText(activeId, draft, { analyze: false })
-      step('', 1)
-      if (how === 'edit' && (activeId || scope !== 'outline')) {
-        // The writer's words are recorded as in any chat turn. Then the version is saved, the edit is made, and the edited article is what is shown.
-        // With no article open, the chat makes one first; it is named from the draft below.
-        const fresh = !activeId
-        let id = activeId
-        if (!id) {
-          id = await service.create('New article', '')
-          await refreshList()
-          await select(id)
-        }
-        const { model: said, tail } = await noteIt(id)
-        step('', 2)
-        // After the version is saved, the service says when it is asking the model and when it is applying the result.
-        const chatStage: ChatStageListener = (stage, detail) => step.quiet(detail ?? '', stage === 'asking' ? 3 : 4)
-        const outline = scope === 'outline'
-        if (!outline && (fresh || !draft.trim() || rewriting)) {
-          // An empty article has no text to quote, so the chat writes the first draft instead of editing.
-          // The draft is typed into the article as the model writes it; if it ends any other way than a finished draft, the stored text comes back below.
-          const typed = typeInto()
-          let d: Awaited<ReturnType<typeof service.draftFromChat>>
-          try { d = await service.draftFromChat(id, ask, said, fresh, step.signal, typed.push, chatStage, rewriting, history) } catch (e) { typed.end(); await reload(id); throw e } finally { typed.end() }
-          await reload(id)
-          setViewing(null)
-          setShowHistory(false)
-          setVersionsTick((t) => t + 1)
-          void refreshList()
-          addLine({ from: 'aielia', text: (d.status === 'drafted' ? (rewriting ? `Rewrote the article.${d.change && describeSectionChange(d.change) ? `\n${describeSectionChange(d.change)}` : ''}\nUndo from History.` : `Wrote the first draft${d.name ? ` and named the article “${d.name}”` : ''}.`) : `I could not ${rewriting ? 'rewrite the article' : 'write the draft'}${d.reason ? `: ${d.reason}` : ''}. The article is unchanged.`) + tail + refNote, model: said, ...(d.status === 'drafted' ? { undo: { articleId: id, label: d.savedAs, after: textFingerprint((await service.get(id)).markdown) } } : {}) })
-          return
-        }
-        // A request for both is done in two steps: the headings first, then the wording on the article as it now stands.
-        const startText = scope === 'both' ? (await service.get(id)).markdown : ''
-        const r = scope === 'text' ? await service.editFromChat(id, ask, said, step.signal, chatStage, history) : await service.editOutlineFromChat(id, ask, said, step.signal, chatStage, history)
-        const second = scope === 'both' && r.status !== 'failed' ? await service.editFromChat(id, ask, said, step.signal, chatStage, history) : undefined
-        const both = second ? summarizeSectionChange(startText, (await service.get(id)).markdown) : undefined
-        await reload(id)
-        setViewing(null)
-        setShowHistory(false)
-        setVersionsTick((t) => t + 1)
-        void refreshList()
-        // One short line: the article shows the change, and History holds the earlier version.
-        const undo = 'Undo from History.'
-        const what = (c: Parameters<typeof describeSectionChange>[0] | undefined): string => { const t = c ? describeSectionChange(c) : ''; return t ? `\n${t}` : '' }
-        let body: string
-        if (second) {
-          const wrote = second.status === 'applied' ? second.applied.length : 0
-          const outlineDone = r.status === 'applied'
-          const head = outlineDone && wrote > 0 ? `Reworked the outline and made ${wrote} text change${wrote === 1 ? '' : 's'}.`
-            : outlineDone ? (second.status === 'failed' ? 'Reworked the outline, but I could not make the text changes.' : 'Reworked the outline; the text needed no change.')
-            : wrote > 0 ? `Made ${wrote} text change${wrote === 1 ? '' : 's'}; the outline needed no change.`
-            : second.status === 'failed' ? 'I could not make that edit. The article is unchanged.' : ''
-          body = head ? `${head}${what(both)}\n${undo}` : 'Nothing to change for that.'
-        } else if (r.status === 'failed') body = `I could not make that edit${'reason' in r && r.reason ? `: ${r.reason}` : ''}. The ${outline ? 'outline' : 'article'} is unchanged.`
-        else if (r.status === 'nothing') body = 'Nothing to change for that.'
-        else if ('applied' in r) body = `Made ${r.applied.length} change${r.applied.length === 1 ? '' : 's'}${r.skipped > 0 ? ` (${r.skipped} did not fit)` : ''}.${what(r.change)}\n${undo}`
-        else body = `Reworked the outline.${what(r.change)}\n${undo}`
-        const changed = r.status === 'applied' || second?.status === 'applied'
-        addLine({ from: 'aielia', text: body + tail + refNote, model: said, ...(changed && 'savedAs' in r ? { undo: { articleId: id, label: r.savedAs, after: textFingerprint((await service.get(id)).markdown) } } : {}) })
-      } else if (wantEdits && activeId) {
-        // Record what the writer said (comments, corrections) the same way a chat turn does, then turn the request into suggestions.
-        const { model: said, tail } = await noteIt(activeId)
-        step('', 2)
-        const r = await service.suggest(activeId, ask, said, { history }, step.signal)
-        const now = await service.get(activeId)
-        setBundle(now)
-        const added = now.meta.suggestions.filter((x) => r.added.includes(x.id))
-        const body = r.status === 'failed' ? 'I could not turn that into edits.'
-          : added.length === 0 ? 'Nothing to change for that.'
-          : `Added ${added.length} suggestion${added.length === 1 ? '' : 's'}. Review ${added.length === 1 ? 'it' : 'them'} in Issues.`
-        addLine({ from: 'aielia', text: body + tail + refNote, model: said })
-      } else {
-        const { reply, model: said } = await talk(activeId)
-        if (activeId) setBundle(await service.get(activeId))
-        addLine({ from: 'aielia', text: reply, model: said, session: true })
-      }
-     } catch (e) {
-      if (isStopped(e)) throw e
-      addLine({ from: 'aielia', text: failureText('The model call failed', e, services.backend) })
-     }
-    }, kind)
+    await sendChatTurn({
+      service, services, addLine, sayInChat, setChatInput, chatRun: (label, work, kind, saysDone) => chatRun(label, work, kind as WorkKind, saysDone),
+      flushDraft, checkFromChat, verifyFromChat, refreshList, select, reload, setBundle: (b) => setBundle(b as ArticleBundle),
+      showCurrent: () => { setViewing(null); setShowHistory(false); setVersionsTick((t) => t + 1) },
+      streamInto, typeInto, describeChange: describeSectionChange, summarizeChange: summarizeSectionChange,
+      failureText: (what, e) => failureText(what, e, services.backend),
+    }, { draft: draftShown, chatInput, chat, mode: mode ?? effectiveMode, view, activeId }, { override, mode, base, textNow, nameOpen: NAME_OPEN, nameClose: NAME_CLOSE })
   }
 
   const effectiveMode: ChatMode = chatMode

@@ -1,0 +1,31 @@
+{
+  "name": "@buildaharness/doc-triage-reference",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A hand-written document-triage app on the shared parts. It is the target the generator's output is compared with, and the first user of the app interface.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "doc-triage": "dist/main.js"
+  },
+  "files": [
+    "dist",
+    "design"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@buildaharness/app-node": "^0.2.0",
+    "@buildaharness/runtime": "^0.4.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
+  }
+}

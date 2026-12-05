@@ -13,9 +13,14 @@
  * affects `runCli()` when called directly with test-only options, since that call site is
  * `cli.test.ts`/`non-interactive-mode.ts`'s own, not `main()`'s.
  */
+import { modeReaders } from '@buildaharness/runtime'
+import { MODE_FEATURES } from './mode-switch-table.js'
+
 export type TuiMode = 'enabled' | 'disabled'
 
-export const DEFAULT_TUI_MODE: TuiMode = 'enabled'
+const READERS = modeReaders<TuiMode>(MODE_FEATURES.tuiMode)
+
+export const DEFAULT_TUI_MODE: TuiMode = READERS.default
 
 /**
  * Value-level resolver: `resolveTuiMode` (CLI, reads `process.env.ASSISTANT_TUI`). Unlike
@@ -25,16 +30,9 @@ export const DEFAULT_TUI_MODE: TuiMode = 'enabled'
  * falls back with a startup warning naming `varName` — same typo-tolerance-with-a-warning
  * convention `normalizeOneLoopMode`/`normalizeAskMode`/`normalizePlanMode` use.
  */
-export function normalizeTuiMode(raw: string | undefined, varName = 'ASSISTANT_TUI'): TuiMode {
-  if (raw === undefined || raw === '') return DEFAULT_TUI_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_TUI_MODE}).`)
-  return DEFAULT_TUI_MODE
-}
+export const normalizeTuiMode = READERS.normalize
 
-export function resolveTuiMode(env: NodeJS.ProcessEnv): TuiMode {
-  return normalizeTuiMode(env.ASSISTANT_TUI)
-}
+export const resolveTuiMode = READERS.resolve
 
 /**
  * The full gate `cli.ts`'s `main()` applies before ever constructing the Ink shell — split out

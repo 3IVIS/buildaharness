@@ -1,0 +1,170 @@
+{
+  "spec_version": "1.0.0",
+  "id": "check",
+  "name": "check",
+  "model_defaults": {
+    "model": "gpt-5-mini"
+  },
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "recheck": {
+        "type": "boolean"
+      },
+      "notes": {
+        "type": "array"
+      },
+      "leftOut": {
+        "type": "array"
+      },
+      "status": {
+        "type": "string"
+      },
+      "kept": {
+        "type": "array"
+      },
+      "unchanged": {
+        "type": "array"
+      },
+      "unanswered": {
+        "type": "array"
+      },
+      "failed": {
+        "type": "array"
+      },
+      "notAsked": {
+        "type": "array"
+      },
+      "sort_batches": {
+        "type": "array"
+      },
+      "sort_already_done": {
+        "type": "array"
+      },
+      "sort_skipped": {
+        "type": "array"
+      },
+      "sort_reviews": {
+        "type": "array"
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "recheck": {
+            "type": "boolean",
+            "description": "look at notes that already have an answer too"
+          }
+        }
+      }
+    },
+    {
+      "id": "find",
+      "type": "registered_node",
+      "node_id": "note-check.notes.list",
+      "node_version": 1,
+      "output_map": {
+        "documents": "notes",
+        "skipped": "leftOut"
+      }
+    },
+    {
+      "id": "sort",
+      "type": "registered_node",
+      "node_id": "note-check.keep_or_drop.select",
+      "node_version": 1,
+      "input_map": {
+        "items": "$.state.notes",
+        "again": "$.state.recheck"
+      },
+      "output_map": {
+        "batches": "sort_batches",
+        "alreadyDone": "sort_already_done",
+        "skipped": "sort_skipped"
+      }
+    },
+    {
+      "id": "sort_map",
+      "type": "map_nodes",
+      "over": "$.state.sort_batches",
+      "concurrency": 1,
+      "output_key": "sort_reviews",
+      "steps": [
+        {
+          "id": "judge",
+          "node_id": "note-check.keep_or_drop.judge",
+          "node_version": 1,
+          "input_map": {
+            "text": "$.item.text"
+          }
+        },
+        {
+          "id": "record",
+          "node_id": "note-check.keep_or_drop.record",
+          "node_version": 1,
+          "input_map": {
+            "ids": "$.item.ids",
+            "bases": "$.item.bases",
+            "entries": "$.steps.judge.entries"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sort_report",
+      "type": "registered_node",
+      "node_id": "note-check.keep_or_drop.report",
+      "node_version": 1,
+      "input_map": {
+        "reviews": "$.state.sort_reviews",
+        "batches": "$.state.sort_batches",
+        "alreadyDone": "$.state.sort_already_done",
+        "skipped": "$.state.sort_skipped"
+      },
+      "output_map": {
+        "status": "status",
+        "written": "kept",
+        "alreadyDone": "unchanged",
+        "unanswered": "unanswered",
+        "failed": "failed",
+        "notAsked": "notAsked"
+      }
+    },
+    {
+      "id": "done",
+      "type": "output"
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "find"
+    },
+    {
+      "type": "direct",
+      "from": "find",
+      "to": "sort"
+    },
+    {
+      "type": "direct",
+      "from": "sort_report",
+      "to": "done"
+    },
+    {
+      "type": "direct",
+      "from": "sort",
+      "to": "sort_map"
+    },
+    {
+      "type": "direct",
+      "from": "sort_map",
+      "to": "sort_report"
+    }
+  ]
+}

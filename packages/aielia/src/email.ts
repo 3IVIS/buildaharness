@@ -14,6 +14,8 @@
  * Node callers (cli.ts), the same split shell-executor.ts / node-fs-backend.ts already use.
  */
 
+import { createResendTransport } from '@buildaharness/runtime'
+
 /** A concrete message the model has proposed. `from` is filled in by the transport if omitted. */
 export interface EmailMessage {
   to: string
@@ -66,40 +68,8 @@ export interface ResendSenderOptions {
  * model.
  */
 export function createResendSender(options: ResendSenderOptions): SendEmail {
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch
-  if (typeof fetchImpl !== 'function') {
-    throw new Error('createResendSender: no fetch implementation available in this environment')
-  }
-  return async (message: EmailMessage): Promise<SendEmailResult> => {
-    const payload: Record<string, unknown> = {
-      from: message.from ?? options.from,
-      to: [message.to],
-      subject: message.subject,
-      text: message.body,
-    }
-    if (message.cc) payload.cc = [message.cc]
-    if (message.bcc) payload.bcc = [message.bcc]
-
-    let response: Response
-    try {
-      response = await fetchImpl('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${options.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      })
-    } catch (err) {
-      throw new EmailDeliveryError('resend', err instanceof Error ? err.message : String(err))
-    }
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '')
-      throw new EmailDeliveryError('resend', `HTTP ${response.status}${detail ? ` — ${detail.slice(0, 300)}` : ''}`)
-    }
-    const parsed = (await response.json().catch(() => ({}))) as { id?: string }
-    return { provider: 'resend', id: parsed.id }
-  }
+  // The POST itself is the shared resend_transport part; the delivery error type is this app's.
+  return createResendTransport<EmailMessage>(options, (detail) => new EmailDeliveryError('resend', detail))
 }
 
 /**

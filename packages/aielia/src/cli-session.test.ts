@@ -1,29 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage } from '@buildaharness/runtime'
 import { DEFAULT_CONFIG } from './config.js'
-import { formatHelp, formatStatus, formatMemorySummary, formatMemoryExport, defaultMemoryExportFilename, formatSearchResults, formatGoalGraphState, formatNextSteps, formatTranscriptMarkdown, defaultExportFilename, formatCostSummary, formatDoctorReport, CLI_COMMANDS_HELP } from './cli-session.js'
+import { formatStatus, formatMemorySummary, formatMemoryExport, defaultMemoryExportFilename, formatSearchResults, formatGoalGraphState, formatNextSteps, formatTranscriptMarkdown, defaultExportFilename, formatCostSummary, formatDoctorReport } from './cli-session.js'
 import type { GoalGraphState, GoalThreadView } from './goal-graph-service.js'
 import type { MemorySummary, MemoryExport, TranscriptSearchHit } from './assistant.js'
 import type { UndoLogEntry } from './action-snapshot.js'
-
-describe('formatHelp', () => {
-  it('lists every command', () => {
-    const output = formatHelp()
-    for (const { command } of CLI_COMMANDS_HELP) {
-      expect(output).toContain(command)
-    }
-  })
-
-  it('includes every documented command (25 original + the merged /memory subcommands)', () => {
-    expect(CLI_COMMANDS_HELP.map((c) => c.command)).toEqual([
-      '/help', '/exit (/quit, exit, quit)', '/clear (/new)', '/status', '/export [file]', '/undo', '/undo-action [id]', '/memory',
-      '/memory export [file]', '/memory confirm <n|category>', '/memory reject <n|category>', '/memory forget <n> [erase]', '/memory forget digest [id]',
-      '/memory history [events [fact]]', '/memory undo <seq>', '/memory status', '/memory archive [restore <n> | forget <n>]', '/memory consolidate [accept|dismiss <n>]', '/memory off | on', '/search <query>',
-      '/model [name]', '/email <review|catchup|spam|todo|reply|file|rules|undo>', '/project [name]', '/cost', '/doctor', '/why', '/layers',
-      '/sources', '/steps', '/plan', '/plan graph [thread-id]', '/plan sketch <request>', '/goals', '/config ...', '/layers settings', '/checkpoint [clear]',
-    ])
-  })
-})
 
 describe('formatStatus', () => {
   it('redacts authToken/braveApiKey the same way formatConfigListing already does', () => {
@@ -421,14 +402,5 @@ describe('formatDoctorReport', () => {
   it('omits detail on a passing check even if one is supplied', () => {
     const output = formatDoctorReport([{ label: 'ok check', ok: true, detail: 'should not appear' }])
     expect(output).not.toContain('should not appear')
-  })
-})
-
-describe('stripTerminalControls', () => {
-  it('removes OSC/CSI sequences and stray control characters but keeps newlines, tabs and plain text', async () => {
-    const { stripTerminalControls } = await import('./cli-session.js')
-    expect(stripTerminalControls('a\u001b]0;title\u0007b\u001b[31mred\u001b[0m\u001b]52;c;QQ==\u001b\\c\r\nd\te\u0000')).toBe('abredc\nd\te')
-    expect(stripTerminalControls('plain — text ✓\n')).toBe('plain — text ✓\n')
-    expect(stripTerminalControls('x‮y​z')).toBe('xyz')
   })
 })

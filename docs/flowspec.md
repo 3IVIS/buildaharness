@@ -2,7 +2,7 @@
 
 FlowSpec (JSON, `v1.0.0`) is the neutral intermediate representation that buildaharness uses to describe agent workflows. The canvas authors it; adapters compile it to LangGraph, CrewAI, Mastra, or MS Agent Framework code; the adapter API executes it.
 
-The canonical Zod schema lives in `spec/schema.ts`. Copies live in `src/spec/schema.ts`, `packages/canvas/src/spec/schema.ts` and `packages/runtime/src/spec/schema.ts`; `spec/schema.json` is generated from the canonical file. See [nodes.md](nodes.md#keeping-the-schema-in-sync) for the sync rules.
+The Zod schema is defined once, in `spec/define.ts` (`@buildaharness/flow-spec`); `spec/schema.json` is generated from it. See [Making schema changes](../CONTRIBUTING.md#making-schema-changes).
 
 ---
 

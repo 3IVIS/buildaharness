@@ -1,0 +1,61 @@
+{
+  "case_version": "0.1",
+  "name": "an organise request moves nothing until it is approved; restore puts the messages back",
+  "mailbox": {
+    "folders": [
+      "Inbox",
+      "Archive",
+      "Junk"
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "from": "ann@example.test",
+        "subject": "Lunch friday?",
+        "body": "Are you free?",
+        "date": "2026-01-02T09:00:00Z"
+      },
+      {
+        "id": "m2",
+        "from": "news@letters.example",
+        "subject": "Weekly digest",
+        "body": "Links.",
+        "date": "2026-01-02T08:00:00Z"
+      }
+    ]
+  },
+  "model": [],
+  "steps": [
+    {
+      "run": "organise-mail",
+      "input": {
+        "message_ids": "m1,m2",
+        "change": "move",
+        "folder": "archive"
+      }
+    },
+    {
+      "decide": "approve"
+    },
+    {
+      "run": "restore-mail"
+    },
+    {
+      "decide": "approve"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {},
+      {
+        "m1": "moved",
+        "m2": "moved"
+      },
+      {},
+      {
+        "m1": "restored",
+        "m2": "restored"
+      }
+    ]
+  }
+}

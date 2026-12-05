@@ -8,6 +8,9 @@ export default defineConfig({
       include: ['src'],
       exclude: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/*.test.mts'],
       insertTypesEntry: true,
+      // tsconfig.json reads one runtime subpath from source: keep the declaration root at src/ and the package name in the output.
+      entryRoot: resolve(__dirname, 'src'),
+      pathsToAliases: false,
       tsconfigPath: resolve(__dirname, 'tsconfig.json'),
     }),
   ],
@@ -27,7 +30,7 @@ export default defineConfig({
       formats: ['es'],
     },
     rollupOptions: {
-      external: ['@buildaharness/harness', '@buildaharness/runtime', 'ink', 'nodemailer', 'react', 'react/jsx-runtime', 'node:readline', 'node:process', 'node:fs', 'node:fs/promises', 'node:os', 'node:path', 'node:child_process', 'node:url', 'node:dns/promises', 'node:crypto', 'node:net', 'node:stream', 'node:util', 'node:module', 'node:stream/promises'],
+      external: ['@buildaharness/app-node', '@buildaharness/harness', '@buildaharness/runtime', '@buildaharness/runtime/tool-args', '@buildaharness/runtime/web', 'ink', 'nodemailer', 'react', 'react/jsx-runtime', 'node:readline', 'node:process', 'node:fs', 'node:fs/promises', 'node:os', 'node:path', 'node:child_process', 'node:url', 'node:dns/promises', 'node:crypto', 'node:net', 'node:stream', 'node:util', 'node:module', 'node:stream/promises'],
     },
     minify: false,
     sourcemap: true,

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ArticleMeta, Claim, Link, Source } from '@buildaharness/aielia'
 import { IconButton } from './icons'
+import { clipWithEllipsis, SOURCE_KIND_LABEL, SOURCE_FRESHNESS_LABEL, sourceName, splitAddress, groupSources, codeLinesOf, type SourceMapping as SharedMapping, type SourceGroup as SharedGroup } from '@buildaharness/runtime'
 
 interface Props {
   meta: ArticleMeta
@@ -11,73 +12,13 @@ interface Props {
   onAcceptNew(sourceId: string): void
 }
 
-const clip = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n)}…` : t)
-const KIND_LABEL: Record<Source['kind'], string> = { web: 'web page', code: 'code', document: 'document', upload: 'passage', say_so: 'your word' }
-const FRESHNESS_LABEL: Record<Source['freshness'], string> = { unchecked: 'not read yet', current: 'current', changed: 'changed', unreachable: 'could not be reached' }
-
-const nameOf = (s: Source): string => (s.kind === 'say_so' ? 'Your word' : s.address ?? (s.passage ? clip(s.passage.trim().replace(/\s+/g, ' '), 60) : KIND_LABEL[s.kind]))
-
-/** An address split into its last segment (the name) and what comes before it (the path, shown only as far as there is room). */
-export function splitAddress(address: string): { name: string; dir: string } {
-  const bare = address.replace(/[?#].*$/, '').replace(/\/+$/, '')
-  const i = bare.lastIndexOf('/')
-  const name = i === -1 || i === bare.length - 1 ? bare : bare.slice(i + 1)
-  return { name: name || address, dir: i > 0 ? bare.slice(0, i + 1) : '' }
-}
-
-export interface SourceMapping {
-  link: Link
-  claim: Claim
-  source: Source
-}
-
-export interface SourceGroup {
-  key: string
-  /** The shared address, when the sources are parts of one file or page. */
-  address?: string
-  sources: Source[]
-  mappings: SourceMapping[]
-  /** How many different claims the file backs. */
-  claimCount: number
-}
-
-/** Sources of one file (or page) are one group; a source without an address is its own group. */
-export function groupSources(meta: ArticleMeta): SourceGroup[] {
-  const groups = new Map<string, SourceGroup>()
-  for (const source of meta.sources) {
-    const key = source.kind !== 'say_so' && source.address !== undefined ? `a:${source.address}` : `s:${source.id}`
-    const g = groups.get(key) ?? { key, address: key.startsWith('a:') ? source.address : undefined, sources: [], mappings: [], claimCount: 0 }
-    g.sources.push(source)
-    for (const link of meta.links) {
-      if (link.kind !== 'supported_by' || link.from.type !== 'claim' || link.to.type !== 'source' || link.to.id !== source.id) continue
-      const claim = meta.claims.find((c) => c.id === link.from.id)
-      if (claim) g.mappings.push({ link, claim, source })
-    }
-    groups.set(key, g)
-  }
-  for (const g of groups.values()) {
-    g.mappings.sort((a, b) => a.claim.position - b.claim.position)
-    g.claimCount = new Set(g.mappings.map((m) => m.claim.id)).size
-  }
-  return [...groups.values()]
-}
-
-/**
- * The lines of a code source that back a claim. The passage of a file found by search carries a few lines of context on each side, and the
- * lines it was found at are only in its note, so the context is cut away when the note says where the lines are.
- */
-export function codeLinesOf(s: Source): { from?: number; to?: number; text: string } {
-  const passage = (s.passage ?? '').replace(/\s+$/, '')
-  if (s.lines) return { from: s.lines.from, to: s.lines.to, text: passage }
-  const m = /\(lines (\d+)-(\d+)\)/.exec(s.note ?? '')
-  if (!m || !passage) return { text: passage }
-  const from = Number(m[1])
-  const to = Number(m[2])
-  const lines = passage.split('\n')
-  const offset = from - Math.max(1, from - 3)
-  const cut = lines.slice(offset, offset + (to - from + 1)).join('\n')
-  return { from, to, text: cut.trim() ? cut : passage }
-}
+export { splitAddress, groupSources, codeLinesOf }
+export type SourceMapping = SharedMapping<Source, Claim, Link>
+export type SourceGroup = SharedGroup<Source, Claim, Link>
+const clip = clipWithEllipsis
+const KIND_LABEL = SOURCE_KIND_LABEL
+const FRESHNESS_LABEL = SOURCE_FRESHNESS_LABEL
+const nameOf = sourceName
 
 const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim()
 const hoverText = (t: string): string => clip(t, 1500)

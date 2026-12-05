@@ -2,7 +2,9 @@ version: "3.9"
 
 services:
   proxy:
-    build: .
+    build:
+      context: ../..
+      dockerfile: packages/proxy/Dockerfile
     ports:
       - "8787:8787"
     environment:

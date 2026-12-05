@@ -1,0 +1,50 @@
+{
+ "case_version": "0.1",
+ "name": "save makes version 2 and undo restores version 1 as version 3",
+ "model": [],
+ "steps": [
+  {
+   "run": "new-article",
+   "input": {
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "save",
+   "input": {
+    "article": "a-1",
+    "markdown": "# Intro\nChanged.\n",
+    "label": "Second"
+   }
+  },
+  {
+   "run": "undo",
+   "input": {
+    "article": "a-1"
+   }
+  },
+  {
+   "run": "versions",
+   "input": {
+    "article": "a-1"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "a-1"
+   },
+   {
+    "version": "2"
+   },
+   {
+    "version": "3"
+   },
+   {
+    "lines": "v3 saved Before a restore\nv2 saved Second\nv1 saved Created"
+   }
+  ]
+ }
+}

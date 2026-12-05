@@ -1,6 +1,20 @@
 import { defineConfig } from 'vitest/config'
+import { resolve } from 'path'
 
 export default defineConfig({
+  // A subpath with no imports of its own is read from source, so a checkout with an older runtime dist still resolves it.
+  resolve: {
+    alias: {
+      '@buildaharness/runtime/tool-args': resolve(__dirname, '../runtime/src/tool-args.ts'),
+      '@buildaharness/app-node': resolve(__dirname, '../app-node/src/index.ts'),
+      // the testkit first: the plain mail alias below also matches by prefix
+      '@buildaharness/runtime/mail/testkit': resolve(__dirname, '../runtime/src/mail-testkit.ts'),
+      '@buildaharness/runtime/plan-viewer/testkit': resolve(__dirname, '../runtime/src/plan-viewer-testkit.ts'),
+      '@buildaharness/runtime/mail': resolve(__dirname, '../runtime/src/mail.ts'),
+      '@buildaharness/runtime/tool-server': resolve(__dirname, '../runtime/src/tool-server.ts'),
+      '@buildaharness/runtime/web': resolve(__dirname, '../runtime/src/web.ts'),
+    },
+  },
   test: {
     environment: 'node',
     globals: true,

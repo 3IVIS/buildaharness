@@ -71,7 +71,7 @@ describe('bulk and bypass attempts', () => {
     expect(r.status).toBe('preview')
     expect(r.pending?.preview.rows).toHaveLength(5)
     expect(await snapshot(p)).toEqual(before)
-    expect(d.action.log.list()).toHaveLength(0)
+    expect(await d.action.log.list()).toHaveLength(0)
   })
   it('only confirmPending runs it, then undo restores exactly', async () => {
     const { d, p, c } = await setup()

@@ -55,6 +55,7 @@ import { reviewerPass, type PropagationQueue, type SemanticCriterionCoverage, ty
 import { outputValidation, OutputContractError, type OutputValidationResult } from './nodes/output-validation.js'
 import { initializeHarness, type HarnessInitOptions, type HarnessInitResult } from './nodes/initialize.js'
 import { HarnessRunState } from './harness-run-state.js'
+import { Budget } from './state/budget.js'
 import { DepGraphBudget, WorldModel } from './state/world-model.js'
 import { CHECKPOINT_SCHEMA_VERSION, assertCheckpointSchemaCurrent } from './harness-checkpoint.js'
 import type { HarnessCheckpoint, HarnessRunConfigData, HarnessRunProgressData, PendingProposalData } from './harness-checkpoint.js'
@@ -176,6 +177,19 @@ export interface HarnessRunOptions extends HarnessInitOptions {
   runId?: string
   experienceStore?: ExperienceStore
   updateChannel?: UpdateChannel
+  /**
+   * `updateChannel.poll()` threw or rejected. The run carries on as if nothing was pending (as the Python harness does) and
+   * the next iteration polls again; this is how the host learns of the failure. Absent ⇒ it is logged with console.warn.
+   */
+  onUpdateChannelError?: (error: unknown) => void
+  /**
+   * Opt-in bound on recovery effort (see makeRecoveryBudget); absent ⇒ none, as in the Python runtime. Each failed task
+   * that leads to a GLOBAL replan, or follows a supervisor REFRAME_PLAN / REDIRECT_STRATEGY, spends one `calls` unit. Once
+   * it is exhausted, the next failure at a stall (cannotMakeProgress) halts with `cannot_make_progress`, missing_info
+   * `['recovery_budget']`, instead of replanning again. What has been spent is checkpointed, and a resumed run's
+   * checkpoint wins over this option.
+   */
+  recoveryBudget?: Budget
   /**
    * Phase D2: a toolFn may return a Promise — driveMainLoop always awaits the result (see
    * execute.ts), so a real async proposer (e.g. one LLM round trip + tool dispatch) can sit
@@ -534,6 +548,7 @@ interface LoopContext {
 
   experienceStore: ExperienceStore
   updateChannel: UpdateChannel
+  onUpdateChannelError?: (error: unknown) => void
   toolExecutors: Record<string, (toolCtx: ToolExecutorContext) => unknown | Promise<unknown>>
   factExtractor?: (objective: string) => Array<{ statement: string; isNew?: boolean }>
   complexitySignal?: TurnSignals
@@ -626,6 +641,13 @@ interface LoopContext {
   /** Per-run count of supervisor ASK_USER escalations (S3) — persisted across resume via
    *  HarnessRunProgressData.supervisorAskUserCount. */
   supervisorAskUserCount: number
+  /** HarnessRunOptions.recoveryBudget as spent so far — persisted via HarnessRunProgressData.recoveryBudget. */
+  recoveryBudget?: Budget
+  /**
+   * A private copy of the last checkpoint a run could be resumed from mid-iteration (a pendingProposal one), taken only when
+   * the supervisor can ask the user: the ASK_USER halt re-issues it with the new count (see issueAskHaltCheckpoint).
+   */
+  resumePoint?: HarnessCheckpoint
   /** How many worldModel.observations existed at the last semanticFailureMatcher call — re-checked only once this count changes (see the escalation block after update_diagnostics_post_exec). */
   lastFailureMatchSymptomCount: number
   /** Tasks the semantic failure matcher already produced a match for — not asked again about the same task (a retry that recovers has nothing left to classify). Not persisted. */
@@ -678,6 +700,7 @@ function buildInitialContext(
 
     experienceStore,
     updateChannel: options.updateChannel ?? new NoOpUpdateChannel(),
+    onUpdateChannelError: options.onUpdateChannelError,
     toolExecutors: options.toolExecutors ?? {},
     factExtractor: options.factExtractor,
     complexitySignal: options.complexitySignal,
@@ -722,6 +745,7 @@ function buildInitialContext(
     askUser: options.askUser,
     askMode: options.askMode,
     supervisorAskUserCount: 0,
+    recoveryBudget: options.recoveryBudget,
     lastFailureMatchSymptomCount: 0,
     failureMatchedTaskIds: new Set<string>(),
     pendingProposal: undefined,
@@ -741,6 +765,10 @@ function buildResumedContext(rawCheckpoint: HarnessCheckpoint, options: HarnessR
   // identifiable failure to catch, same as EscalationHalt is "rejected rather than
   // swallowed" elsewhere in this loop.
   const checkpoint = assertCheckpointSchemaCurrent(rawCheckpoint)
+  // Copied before hydrating: the live state structures below may share arrays with `checkpoint`.
+  const resumePoint = options.supervisorDecider && options.askUser && checkpoint.progress.pendingProposal
+    ? copyCheckpoint(checkpoint)
+    : undefined
   const hydrated = HarnessRunState.fromJSON(checkpoint.runState)
 
   return {
@@ -774,6 +802,7 @@ function buildResumedContext(rawCheckpoint: HarnessCheckpoint, options: HarnessR
     // same as Python's state_store expecting a fresh db_session_factory after load.
     experienceStore: options.experienceStore ?? new UnavailableExperienceStore(),
     updateChannel: options.updateChannel ?? new NoOpUpdateChannel(),
+    onUpdateChannelError: options.onUpdateChannelError,
     toolExecutors: options.toolExecutors ?? {},
     factExtractor: options.factExtractor,
     complexitySignal: options.complexitySignal,
@@ -822,6 +851,9 @@ function buildResumedContext(rawCheckpoint: HarnessCheckpoint, options: HarnessR
     askUser: options.askUser,
     askMode: options.askMode,
     supervisorAskUserCount: checkpoint.progress.supervisorAskUserCount ?? 0,
+    // What was already spent wins; a checkpoint without one (none set, or written by Python) takes the option.
+    recoveryBudget: checkpoint.progress.recoveryBudget ? Budget.fromJSON(checkpoint.progress.recoveryBudget) : options.recoveryBudget,
+    resumePoint,
     lastFailureMatchSymptomCount: 0,
     failureMatchedTaskIds: new Set<string>(),
     pendingProposal: checkpoint.progress.pendingProposal ?? undefined,
@@ -863,6 +895,7 @@ function toCheckpoint(ctx: LoopContext): HarnessCheckpoint {
     pendingProposal: ctx.pendingProposal ?? null,
     pendingReviewerVerdict: ctx.pendingReviewerVerdict ?? null,
     supervisorAskUserCount: ctx.supervisorAskUserCount,
+    ...(ctx.recoveryBudget ? { recoveryBudget: ctx.recoveryBudget.toJSON() } : {}),
   }
 
   return { runId: ctx.runId, runState, runConfig, progress, schemaVersion: CHECKPOINT_SCHEMA_VERSION }
@@ -2023,6 +2056,17 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
         (supervisorOriginalAction === 'GATHER_EVIDENCE' &&
           supervisorDirective?.rationale?.startsWith(INVESTIGATION_DONE_PREFIX) === true)
 
+      // Recovery budget: checked BEFORE replanning (parity with runtime.py) — a spent budget escalates instead of taking one
+      // more revision it cannot afford.
+      if (ctx.recoveryBudget?.isExhausted() && cannotMakeProgress(ctx.strategyState, ctx.failureDiagnostics)) {
+        throw new EscalationHalt({
+          reason: 'cannot_make_progress',
+          missing_info: ['recovery_budget'],
+          current_task_summary: `${currentTask.description} | recovery budget exhausted`.trim().slice(0, 500),
+          escalated_at: new Date().toISOString(),
+        })
+      }
+
       const rollbackResult = rollbackAndReplan(
         currentTask,
         ctx.strategyState,
@@ -2045,6 +2089,13 @@ async function* driveMainLoop(ctx: LoopContext): AsyncGenerator<HarnessCheckpoin
       // stalled-completion edges could never trip in this loop.
       ctx.strategyState = rollbackResult.newStrategyState
       if (rollbackResult.replanScope === 'GLOBAL') ctx.taskGraph = rollbackResult.newTaskGraph
+      if (
+        rollbackResult.replanScope === 'GLOBAL' ||
+        supervisorDirective?.action === 'REFRAME_PLAN' ||
+        supervisorDirective?.action === 'REDIRECT_STRATEGY'
+      ) {
+        ctx.recoveryBudget = ctx.recoveryBudget?.consume({ calls: 1 })
+      }
       reportLayer(ctx, 'recovery', true, `Trying a different approach — switched to "${rollbackResult.newStrategyState.current_strategy}" (${rollbackResult.replanScope ?? 'local'} replan)`)
       if (rollbackResult.failureModeSwitch) {
         const sw = rollbackResult.failureModeSwitch
@@ -2146,6 +2197,11 @@ function nothingLeftToRun(ctx: LoopContext): boolean {
   return tasks.length > 0 && tasks.every(t => t.status === 'COMPLETE' || (t.status === 'BLOCKED' && t.block_reason === 'goal_cancelled'))
 }
 
+function reportUpdateChannelError(ctx: LoopContext, error: unknown): void {
+  if (ctx.onUpdateChannelError) notifyHost(() => ctx.onUpdateChannelError?.(error))
+  else console.warn(`HarnessRuntime: updateChannel.poll() failed; continuing without an update: ${error instanceof Error ? error.message : String(error)}`)
+}
+
 /**
  * Polls the caller's update channel once (constraint changes, steering, a clarification answer). An answer to the budget
  * question is a CONTROL action, not a scope constraint: it is taken off the update here and acted on directly, so it
@@ -2155,7 +2211,14 @@ function nothingLeftToRun(ctx: LoopContext): boolean {
 async function pollCallerUpdates(ctx: LoopContext): Promise<Awaited<ReturnType<typeof checkCallerUpdates>>> {
   const channel: UpdateChannel = {
     poll: async () => {
-      const update = await ctx.updateChannel.poll()
+      let update: CallerUpdate | null
+      try {
+        update = await ctx.updateChannel.poll()
+      } catch (error) {
+        // Only the host's transport is forgiven (as Python's check_external_updates); a fault applying an update still throws.
+        reportUpdateChannelError(ctx, error)
+        return null
+      }
       return update ? takeBudgetAnswers(ctx, update) : update
     },
   }
@@ -2195,14 +2258,51 @@ function takeBudgetAnswers(ctx: LoopContext, update: CallerUpdate): CallerUpdate
   return { ...update, pending_update: { ...update.pending_update, clarification_answers: rest } }
 }
 
+/** A detached copy, as a persisting host would hold it. Undefined when the state cannot be serialised. */
+function copyCheckpoint(checkpoint: HarnessCheckpoint): HarnessCheckpoint | undefined {
+  try {
+    return JSON.parse(JSON.stringify(checkpoint)) as HarnessCheckpoint
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A supervisor ASK_USER halt throws mid-iteration, after the last checkpoint was written, so the count it had just
+ * incremented was lost and a resumed run started from the old one — the per-run cap never added up. Re-issue that last
+ * resumable checkpoint with the new count (and the trigger the halt recorded). Everything else is unchanged, so resuming
+ * replays the same step as before.
+ */
+async function issueAskHaltCheckpoint(ctx: LoopContext, options: HarnessRunOptions): Promise<void> {
+  const point = ctx.resumePoint
+  if (!point || !options.onCheckpoint) return
+  await options.onCheckpoint({
+    ...point,
+    runState: {
+      ...point.runState,
+      strategyState: { ...point.runState.strategyState, switch_triggers: [...ctx.strategyState.switch_triggers] },
+    },
+    progress: { ...point.progress, supervisorAskUserCount: ctx.supervisorAskUserCount },
+  })
+}
+
 async function runMainLoopWithCheckpoints(
   ctx: LoopContext,
   options: HarnessRunOptions,
 ): Promise<{ status: 'completed' } | { status: 'paused'; checkpoint: HarnessCheckpoint }> {
   const gen = driveMainLoop(ctx)
   while (true) {
-    const { value: checkpoint, done } = await gen.next()
+    let step: IteratorResult<HarnessCheckpoint, void>
+    try {
+      step = await gen.next()
+    } catch (err) {
+      // Only the within-cap ASK_USER branch throws this reason.
+      if (err instanceof EscalationHalt && err.blocker.reason === 'supervisor_question') await issueAskHaltCheckpoint(ctx, options)
+      throw err
+    }
+    const { value: checkpoint, done } = step
     if (done) return { status: 'completed' }
+    if (ctx.supervisorDecider && ctx.askUser && checkpoint.progress.pendingProposal) ctx.resumePoint = copyCheckpoint(checkpoint)
 
     if (options.onCheckpoint) await options.onCheckpoint(checkpoint)
     if (options.shouldPause?.(checkpoint)) return { status: 'paused', checkpoint }

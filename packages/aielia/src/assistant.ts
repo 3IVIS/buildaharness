@@ -1,11 +1,10 @@
-import { auditReply, replyAuditNotice, replyAuditEnabled, auditRetryNudge } from './reply-audit.js'
+import { auditReply, replyAuditEnabled } from './reply-audit.js'
 import { withSideCallPolicy } from './side-call-policy.js'
 import { containsActionRecord, stripActionRecord, FORGED_ACTION_RECORD_NOTE } from './action-record.js'
 import { deriveConsequentialTools } from '@buildaharness/harness'
 import { TOOL_EFFECT_CLASS } from './tool-effect-class.js'
 import { resolveEscalationPlan, injectionDetectionEnabled, resolveOptInPlan, optInLayerEnabled } from './layer-policy-wiring.js'
 import {
-  EscalationHalt,
   InMemoryExperienceStore,
   resolveAskMode as resolveEffectiveAskMode,
   type ExperienceStore,
@@ -23,12 +22,58 @@ import {
   type ChatMessage,
   type ReminderStore,
   type TokenUsage,
+  createUsageAccumulator,
+  replyLogLine,
+  createTurnGuard,
+  startTurn,
+  turnSignal,
+  createEntryStages,
+  runPrepareStage,
+  runStandingRulesStage,
+  createLoopPause,
+  createSourcesReadRecord,
+  clearSessionSequence,
+  sessionKnowsFile,
+  consolidationOutcome,
+  type ConsolidationWording,
+  createRetryBudget,
+  selectGoalScope,
+  applyStandingConstraints,
+  type GoalPort,
+  routeInterpretation,
+  runTrivialStage,
+  runDraftStage,
+  runTasksStage,
+  runHarnessStageWithPorts,
+  takeSteeringNotes,
+  returnUnconsumedSteering,
+  createTurnDelivery,
+  readNextStepContext,
+  TurnNotes,
+  runTurnStages,
+  proceedTurn,
+  finishTurn,
+  type TurnDesign,
+  type TurnStageHandlers,
+  type UsageAccumulator,
+  confirmPendingFact,
+  rejectPendingFact,
+  forgetListedFact,
+  forgetArchivedFact,
+  acceptMemoryProposal,
+  dismissMemoryProposal,
+  restoreArchivedMemory,
+  undoMemoryChange,
+  sketchWithSpend,
+  readPlanGraph,
+  type PendingFactPorts,
+  type MemoryChangePorts,
 } from '@buildaharness/runtime'
-import { AbortGate, gateLlmClient, raceAbort, TurnAbortedError } from './turn-abort.js'
+import { gateLlmClient } from './turn-abort.js'
 import { detectHomogeneousBatchList } from './batch-list-detector.js'
-import { classifyAndTraceExecutionMode } from './execution-mode.js'
 import { evaluateTurnPolicy } from './turn-policy.js'
 import { workspaceRelative, type FileToolsContext } from './file-tools.js'
+import type { ApprovalScope } from './approval-memory.js'
 import type { UndoLogEntry } from './action-snapshot.js'
 import type { WebToolsContext } from './web-tools.js'
 import type { ShellToolsContext } from './shell-tools.js'
@@ -47,7 +92,7 @@ import { memoryConsolidationEnabled, type ConsolidationProposal } from './memory
 import type { UserFact } from './fact-extraction.js'
 import { REVIEW_NOTE_PREFIX, reviewNoticeText } from './review-checker.js'
 import { renderHypothesisNote, hypothesisContextMessage, proposeCompetingExplanations, semanticHypothesesEnabled, HYPOTHESIS_NOTE_PREFIX } from './semantic-hypotheses.js'
-import type { SemanticHypothesisProposal } from '@buildaharness/harness'
+import type { SemanticHypothesisProposal, Task } from '@buildaharness/harness'
 import { RECOVERY_NOTE_PREFIX, recoveryNoteText, learnedRecoveryNoteText } from './recovery-note.js'
 import { REVISION_NOTE_PREFIX } from './reviewer-revision.js'
 import { AssistantSession, type TranscriptSearchHit } from './assistant-session.js'
@@ -55,7 +100,7 @@ import { episodicDigestEnabled, type SessionDigest } from './episodic-digest.js'
 import { recallPointerBlock, storeDigestReader } from './recall-tool.js'
 import { semanticCompactionEnabled, summarizeOlderMessages } from './semantic-compaction.js'
 import { MemoryReviewer, memoryReviewerEnabled } from './memory-reviewer.js'
-import { AgentLoop, OneLoopPause, type BatchBudgetTrace, type ToolLoopResult } from './agent-loop.js'
+import { AgentLoop, OneLoopPause, type BatchBudgetTrace } from './agent-loop.js'
 import type { TurnIntentClassification, FactCategory } from './turn-intent-classifier.js'
 import { ActionApprovalService, type ResumeOptions } from './action-approval-service.js'
 import { PlanService } from './plan-service.js'
@@ -84,7 +129,7 @@ import { createSteeringReconcileChannel } from './goal-graph-reconcile.js'
 import { loadGoalGraphRecord, saveGoalGraphRecord, createEmptyGoalGraphRecord } from './goal-graph-store.js'
 import { proposeNextSteps, proposeTurnNextSteps } from './next-step-proposer.js'
 import { checkReplyGrounding, semanticGroundingEnabled } from './grounding-check.js'
-import { buildNextStepContext, type NextStepContext } from './next-step-context.js'
+import type { NextStepContext } from './next-step-context.js'
 import type { GoalGraphSuggestMode } from './goal-graph-suggest-flag.js'
 import { selectActiveThread } from './goal-thread-scheduler.js'
 import { resolveTurnGoalThread } from './goal-thread-identity.js'
@@ -111,19 +156,64 @@ export type { AssistantTrace, AssistantTurnResult, AssistantProgress, ProposerKi
 export type { PlanDecision, PlanApprovalEdits } from './plan-approval-service.js'
 export type { PlanMode } from './plan-store.js'
 
-/** Adds token usage records together; undefined when none carried any. */
-function sumUsage(parts: (TokenUsage | undefined)[]): TokenUsage | undefined {
-  let total: TokenUsage | undefined
-  for (const u of parts) {
-    if (!u) continue
-    total = {
-      inputTokens: (total?.inputTokens ?? 0) + u.inputTokens,
-      outputTokens: (total?.outputTokens ?? 0) + u.outputTokens,
-      costUsd: u.costUsd !== undefined ? (total?.costUsd ?? 0) + u.costUsd : total?.costUsd,
-      cachedInputTokens: u.cachedInputTokens !== undefined ? (total?.cachedInputTokens ?? 0) + u.cachedInputTokens : total?.cachedInputTokens,
-    }
-  }
-  return total
+/**
+ * The order of one turn (the shared `turn_sequencer` part runs it). A stage ends the turn by finishing it with a result; the statuses it may
+ * stop at to wait for a person are listed as `pauses`.
+ */
+export const TURN_DESIGN: TurnDesign = {
+  stages: [
+    { id: 'goal_scope' },
+    { id: 'resume_action', pauses: ['needs_approval', 'escalated'] },
+    { id: 'resume_clarification', pauses: ['needs_clarification'] },
+    { id: 'resume_plan_approval', pauses: ['needs_plan_approval'] },
+    { id: 'plan_mode', pauses: ['needs_plan_approval', 'needs_clarification'] },
+    { id: 'prepare' },
+    { id: 'classify', pauses: ['needs_approval'] },
+    { id: 'standing_rules' },
+    { id: 'plan_gate', pauses: ['needs_plan_approval'] },
+    { id: 'draft', pauses: ['needs_approval', 'escalated'] },
+    { id: 'trivial' },
+    { id: 'tasks' },
+    { id: 'harness', pauses: ['needs_clarification', 'needs_approval', 'escalated'] },
+  ],
+}
+
+type TurnOutcome = AssistantTurnResult | Promise<AssistantTurnResult>
+
+/** The working state of one turn, handed from stage to stage. A field set by a stage is read only by stages after it. */
+interface TurnState {
+  userMessage: string
+  readonly options: TurnOptions
+  readonly sessionId: string
+  readonly transcriptKey: string
+  goalThreadId: string | undefined
+  readonly usage: UsageAccumulator
+  readonly accumulateUsage: (u: TokenUsage) => void
+  transcript: Awaited<ReturnType<AssistantSession['loadAndCompactTranscript']>>
+  facts: Awaited<ReturnType<MemoryService['loadFacts']>>['facts']
+  knownFactKeys: Awaited<ReturnType<MemoryService['loadFacts']>>['knownFactKeys']
+  recallBlock: string
+  systemPrompt: string
+  classification: TurnIntentClassification
+  planForCancelCheck: PlanRecord | null
+  optInPlan: ReturnType<typeof resolveOptInPlan>
+  planQuestionPlan: PlanRecord | null
+  setAsidePlan: PlanRecord | null
+  askModeEnabled: boolean
+  draftReply: string
+  sources: AssistantSource[] | undefined
+  batchBudgetTrace: BatchBudgetTrace | undefined
+  steeringAdapter: ReturnType<typeof createSteeringReconcileChannel> | undefined
+  /** What the harness hands back during the run (review, recovery, competing explanations, revision), for the proposer and the person. */
+  readonly notes: TurnNotes
+  precomputedHypotheses: SemanticHypothesisProposal[] | null | undefined
+  oneLoopProposer: ((toolCtx: ToolExecutorContext) => Promise<unknown>) | undefined
+  oneLoopSources: AssistantSource[] | undefined
+  oneLoopBatchBudget: (() => BatchBudgetTrace | undefined) | undefined
+  planStepDescriptions: Map<string, string> | undefined
+  shareAnswerAcrossTasks: boolean
+  initialTasks: Task[]
+  activePlan: PlanRecord | null
 }
 
 const isBrowser = (): boolean => typeof indexedDB !== 'undefined'
@@ -134,21 +224,6 @@ export type MemoryPendingOutcome =
   | { ok: false; error: string }
 
 const FACT_CATEGORIES: FactCategory[] = ['identity', 'health', 'preference', 'location', 'occupation', 'relationships', 'project', 'other']
-
-/** `selector` matches a FactCategory name (case-insensitive) — used by confirmPendingFact/rejectPendingFact to distinguish `/memory confirm health` from `/memory confirm 3`. */
-function asFactCategory(selector: string): FactCategory | undefined {
-  const normalized = selector.trim().toLowerCase()
-  return FACT_CATEGORIES.find((c) => c === normalized)
-}
-
-/** `/memory`'s pending listing is 1-based for the user; MemoryService's confirm/reject take a 0-based index. Returns undefined for anything that isn't a positive integer. */
-function parsePendingIndex(selector: string): number | undefined {
-  const n = Number.parseInt(selector.trim(), 10)
-  return Number.isInteger(n) && n >= 1 ? n - 1 : undefined
-}
-
-/** How long a new turn waits for a stopped turn's pending model call to come back before going ahead anyway. */
-const STOPPED_TURN_GRACE_MS = 10_000
 
 export interface TurnOptions {
   sessionId?: string
@@ -403,6 +478,14 @@ export interface PersonalAssistantOptions {
   ambiguityGuardMode?: AmbiguityGuardMode
 }
 
+const CONSOLIDATION_WORDING: ConsolidationWording = {
+  disabled: 'Memory consolidation is off (set AUDIT_MEMORY_CONSOLIDATION=1).',
+  needsAuditLog: 'Consolidation needs the audit log so every change can be undone (AUDIT_MEMORY_AUDIT_LOG=1).',
+  failed: 'The consolidation call failed; nothing was changed.',
+  none: 'No consolidation proposals.',
+  staged: (n) => `${n} consolidation proposal${n === 1 ? '' : 's'} staged; review and accept or dismiss them (nothing has changed yet).`,
+}
+
 /**
  * A light, everyday-use wrapper around HarnessRuntime: one harness run per chat turn,
  * one real LLM call per turn (skipped entirely while a HIGH-risk action awaits approval).
@@ -421,9 +504,8 @@ export interface PersonalAssistantOptions {
  */
 export class PersonalAssistant {
   private readonly llmClient: ILLMClient
-  private readonly abortGate: AbortGate = {}
-  /** A stopped turn whose in-flight model call has not come back yet. Its gate stays armed until it settles, so it cannot write the transcript late. */
-  private stoppedWork?: Promise<void>
+  /** Spend check, stop, correction retry and usage sums around a turn (the shared turn guard). A stopped turn's gate stays armed until its in-flight model call settles, so it cannot write the transcript late. */
+  private readonly turnGuard = createTurnGuard()
   private model?: string
   private activeProject?: string
   private memoryBudgetChars?: number
@@ -466,30 +548,56 @@ export class PersonalAssistant {
   /** Set when the reply was already logged by the reply-ready hook this turn (see AssistantSession.replyReadyHook). */
   private replyLoggedEarly = false
   /** Automatic correction retries still allowed for the current user message; resumed (approval) turns share it so a retry cannot chain. */
-  private auditRetryBudget = 1
+  private readonly auditRetryBudget = createRetryBudget(2, 1)
   /** The session of the turn in progress, for log lines written by code that has no session of its own (the side-call retry note). */
   private lastSessionId = 'default'
   /** The last real (not fail-safe) risk classification of a user message, per session, for the audit retry that may correct its reply. */
   private readonly lastClassifiedBySession = new Map<string, TurnIntentClassification>()
   /** Files, directories and pages each session's turns have read (tool and target, oldest first, capped): the reply audit needs reads from EARLIER turns too, or a correct answer about a file read last turn looks like an unverified outside fact (V1). In memory only; cleared with the session. */
-  private readonly sourcesReadBySession = new Map<string, string[]>()
+  private readonly sourcesRead = createSourcesReadRecord()
   /** Index into the action list where the current user message's actions start; an approval resume is a separate turn() call but the same user message. */
   private userMessageActionsStart = 0
   private readonly replyAuditOn: boolean
   private readonly planService: PlanService
   private readonly planApproval: PlanApprovalService
   private readonly planDrafting: PlanDraftingService
+  /** The goal tree of a session as the shared GoalPort; the workspace mirror is looked up per call (it is wired after construction). */
+  private readonly goalPort: GoalPort<GoalGraphRecord> = {
+    load: (sessionId) => loadGoalGraphRecord(this.memory, sessionId, this.session.undoWorkspace()),
+    empty: createEmptyGoalGraphRecord,
+    save: (sessionId, record) => saveGoalGraphRecord(this.memory, sessionId, record, this.session.undoWorkspace()),
+  }
   private readonly planSketch: PlanSketchService
+  /** What a tool loop that stopped becomes (the shared loop-pause part over this app's approval service and result shapes). */
+  private readonly loopPause: ReturnType<typeof createLoopPause<AssistantTurnResult, PlanRecord, string, AssistantToolStep, ResumeOptions, Pick<TurnIntentClassification, 'riskLevel'>>>
+  /** What happens to a finished result (the shared turn delivery part over this app's audit, log, spend and post-turn hook). */
+  private readonly deliverResult: ReturnType<typeof createTurnDelivery<AssistantTurnResult, TurnOptions>>
   private readonly turnInterpreter: TurnInterpreter
   private readonly harnessBridge: HarnessBridge
   private readonly responseService: ResponseService
   private readonly askClarification: AskClarificationService
+  /** The stores behind `/memory confirm|reject|forget` (the shared session-commands part reads the selectors and words the outcomes). */
+  private readonly pendingFacts: PendingFactPorts<UserFact, FactCategory> = {
+    categories: FACT_CATEGORIES,
+    confirmCategory: (category) => this.memoryService.confirmPendingCategory(category),
+    confirmIndex: (index) => this.memoryService.confirmPendingFact(index),
+    rejectCategory: (category) => this.memoryService.rejectPendingCategory(category),
+    rejectIndex: (index) => this.memoryService.rejectPendingFact(index),
+    forget: (index, sessionId, erase) => this.memoryService.forgetFact(index, sessionId, erase),
+    forgetArchived: (index) => this.memoryService.forgetArchived(index),
+  }
+  private readonly memoryChanges: MemoryChangePorts = {
+    acceptProposal: (index, sessionId) => this.memoryService.acceptProposal(index, sessionId),
+    dismissProposal: (index) => this.memoryService.dismissProposal(index),
+    restoreArchived: (index, sessionId) => this.memoryService.restoreArchivedFact(index, sessionId),
+    undoAudit: (seq, sessionId) => this.memoryService.undoAudit(seq, sessionId),
+  }
 
   constructor(options: PersonalAssistantOptions) {
     // Inside the abort gate: a stopped turn must not wait out a hedged attempt. The note is what makes a slow endpoint visible in the activity log.
     this.llmClient = gateLlmClient(
       withSideCallPolicy(options.llmClient, { onHedge: ({ afterMs }) => this.onDebugLog?.({ kind: 'note', sessionId: this.lastSessionId, content: `a model side call had not answered after ${Math.round(afterMs / 1000)}s; asked a second time beside it` }) }),
-      this.abortGate,
+      this.turnGuard.gate,
     )
     this.model = options.model
     this.activeProject = options.activeProject
@@ -546,11 +654,12 @@ export class PersonalAssistant {
     // M3: recall_memory reads episodic digests through the memory service's DigestStore (offered only under AUDIT_RECALL_TOOL).
     this.agentLoop.digestReader = storeDigestReader(this.memoryService.digests)
     // A write over an existing file is refused unless this session read it or wrote it itself (see AgentLoop.unreadExistingFile).
-    this.agentLoop.sessionKnowsFile = (sessionId, relative) => {
-      const root = fileTools?.workspaceRoot ?? ''
-      if ((this.sourcesReadBySession.get(sessionId) ?? []).some((entry) => entry.startsWith('read_file: ') && workspaceRelative(root, entry.slice('read_file: '.length)) === relative)) return true
-      return this.actionApproval.appliedActions.some((action) => action.startsWith('wrote ') && workspaceRelative(root, action.slice('wrote '.length)) === relative)
-    }
+    this.agentLoop.sessionKnowsFile = (sessionId, relative) => sessionKnowsFile({
+      sourcesRead: this.sourcesRead.get(sessionId),
+      appliedActions: this.actionApproval.appliedActions,
+      relative,
+      relativeOf: (path) => workspaceRelative(fileTools?.workspaceRoot ?? '', path),
+    })
     // Plan mode's P5 file-backed persistence reuses AssistantSession's existing
     // write_file/run_shell_command workspace lookup rather than re-deriving fileTools/
     // shellTools/actionTools precedence a second time here — `undefined` on a surface with no
@@ -571,6 +680,80 @@ export class PersonalAssistant {
       this.onTrace,
       this.onDebugLog,
     )
+    this.loopPause = createLoopPause({
+      resolveAction: (sessionId, transcriptKey, id, approved, userMessage, resume) => this.actionApproval.resolvePendingAction(sessionId, transcriptKey, id, approved, userMessage, resume),
+      resumeOptions: (live, handleLoopPause) => ({ onToken: live.onToken, onToolStep: live.onToolStep, handleLoopPause: (result) => handleLoopPause(result) }),
+      appendUserMessage: (sessionId, transcriptKey, userMessage) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage }),
+      trace: (event) => this.onTrace?.(event),
+      approvalRequested: (sessionId, content) => this.onDebugLog?.({ kind: 'approval_request', sessionId, content }),
+      skipPermissions: this.dangerouslySkipPermissions,
+      needsApproval: (stop) => ({
+        status: 'needs_approval',
+        reply: null,
+        reason: stop.reason,
+        // A write_file/run_shell_command call is consequential regardless of what the classifier made of the message text — this is a
+        // tool-call-level gate, not the message-level one.
+        riskLevel: 'HIGH',
+        pendingActionId: stop.pendingActionId,
+        pendingActionKind: stop.pendingActionKind,
+      }),
+      escalated: (stop, classification) => ({ status: 'escalated', reply: null, reason: stop.reason, riskLevel: classification.riskLevel }),
+      resumedClassification: { riskLevel: 'HIGH' },
+    })
+    this.deliverResult = createTurnDelivery<AssistantTurnResult, TurnOptions>({
+      sourcesRead: { get: (id) => this.sourcesRead.get(id), note: (id, sources) => this.sourcesRead.note(id, sources as AssistantSource[] | undefined) },
+      // The system's own action record goes into the stored transcript only, never into the reply that is shown. A marker in the
+      // reply is the model imitating it (it claimed writes and test runs that never happened in benchmark scenarios 05 and 13).
+      forgedRecord: { contains: containsActionRecord, strip: stripActionRecord, notice: FORGED_ACTION_RECORD_NOTE },
+      replyLoggedEarly: () => this.replyLoggedEarly,
+      log: (sessionId, kind, content) => this.onDebugLog?.({ kind, sessionId, content }),
+      // cachedInputTokens is included here (not just in the usage/cost UI) specifically so it's visible in the same terminal log stream as
+      // every other debug-log line — the only way to confirm, from a real live response, whether a given backend/model is actually reporting
+      // prompt-cache hits at all (several OpenAI-compatible providers, OpenRouter included, only populate usage.prompt_tokens_details.cached_tokens
+      // for some underlying models).
+      replyLine: (r) => replyLogLine({ status: r.status, riskLevel: r.riskLevel, usage: r.usage, text: r.reply ?? (r.questions?.length ? formatAskQuestions(r.questions) : r.reason) ?? '(no reply)' }),
+      auditEnabled: () => this.replyAuditOn,
+      // Reply audit: claims of work the system did not record, promises of work not done, unverified outside facts.
+      audit: {
+        budget: this.auditRetryBudget,
+        recorded: () => this.actionApproval.appliedActions.slice(this.userMessageActionsStart),
+        commandOutputCount: () => this.actionApproval.recentCommandOutputs.length,
+        run: ({ sessionId, userMessage, flagged, recorded, earlierSourcesRead }, onUsage) => auditReply(
+          {
+            userMessage,
+            reply: flagged.reply as string,
+            actions: [...recorded],
+            actionDetails: this.actionApproval.appliedActionDetails.slice(this.userMessageActionsStart),
+            earlierActions: this.actionApproval.appliedActions.slice(0, this.userMessageActionsStart),
+            recentCommandOutputs: this.actionApproval.recentCommandOutputs,
+            sourcesRead: (flagged.sources ?? []).map((src) => `${src.tool}: ${src.path}`),
+            earlierSourcesRead,
+            lookupUnavailable: this.actionApproval.networkDenied(sessionId),
+          },
+          this.llmClient,
+          this.model,
+          onUsage,
+          { checkNonAnswer: true },
+        ),
+        retryTurn: (nudge, options) => this.turn(nudge, options),
+      },
+      // Every return path leaves proposerKind unset — stamp the one runTurn resolved (defaults to 'posthoc').
+      proposerKind: () => this.lastProposerKind,
+      // R7: after a full turn, propose next steps. Best-effort — proposeTurnNextSteps never throws — and its one LLM call is folded into
+      // this turn's usage/spend like every other call the turn made.
+      nextSteps: {
+        enabled: () => this.goalGraphSuggestMode === 'enabled',
+        propose: async ({ sessionId, userMessage }, r) => {
+          const usage: TokenUsage[] = []
+          const bigPicture = await this.nextStepContext(sessionId, { currentUserMessage: userMessage, sources: r.sources })
+          const steps = await proposeTurnNextSteps({ userMessage, reply: r.reply as string }, this.llmClient, this.goalGraphSuggestMode, this.model, (u) => usage.push(u), bigPicture)
+          return { steps, usage }
+        },
+      },
+      recordSpend: (sessionId, usage) => this.session.recordSpend(sessionId, usage),
+      afterDelivered: ({ sessionId, options, writesBefore }, r) => this.maybeStartMemoryReview(sessionId, r, this.memoryService.writeCount !== writesBefore, options),
+      traceEnd: (sessionId, status) => this.onTrace?.({ kind: 'turn_end', sessionId, status: status as AssistantTurnResult['status'] }),
+    })
     // AL8b: LLM injection detection is routed through the layer policy; it can only be skipped on a
     // non-linguistic proof of safety (fetched content is untrusted by definition, so that means no
     // tool-capable next step). Non-adaptive modes install no gate ⇒ always detect.
@@ -642,23 +825,8 @@ export class PersonalAssistant {
    * thread is the one the graph currently marks active; for a thread that just finished it is that
    * thread.
    */
-  private async nextStepContext(
-    sessionId: string,
-    opts: { focusThreadId?: string; currentUserMessage?: string; sources?: AssistantSource[] },
-  ): Promise<NextStepContext> {
-    try {
-      const transcript = await this.session.getTranscript(sessionId)
-      const goalGraph = (await loadGoalGraphRecord(this.memory, sessionId, this.session.undoWorkspace())) ?? undefined
-      return buildNextStepContext({
-        transcript,
-        currentExchange: opts.currentUserMessage === undefined ? undefined : { userMessage: opts.currentUserMessage },
-        goalGraph,
-        focusThreadId: opts.focusThreadId ?? goalGraph?.activeThreadId ?? undefined,
-        sources: opts.sources,
-      })
-    } catch {
-      return {}
-    }
+  private nextStepContext(sessionId: string, opts: { focusThreadId?: string; currentUserMessage?: string; sources?: AssistantSource[] }): Promise<NextStepContext> {
+    return readNextStepContext({ transcript: (id) => this.session.getTranscript(id), goalGraph: (id) => this.goalPort.load(id) }, sessionId, opts)
   }
 
   /** Logs a message that arrived while a turn was running, at receipt time (its `user_message` is only logged when it is processed). */
@@ -673,203 +841,56 @@ export class PersonalAssistant {
    */
   async turn(userMessage: string, options: TurnOptions = {}): Promise<AssistantTurnResult> {
     const sessionId = options.sessionId ?? 'default'
-    this.lastSessionId = sessionId
-    // Reset per turn — runTurn flips it to 'flat-oneloop'/'batch-oneloop' only on the flag-ON
-    // paths that actually defer the tool loop into a harness-driven proposer.
-    this.lastProposerKind = 'posthoc'
-    // M4: a new turn cancels an in-flight memory review (it only ever runs between turns).
-    this.memoryReviewer.abort()
-    const writesBefore = this.memoryService.writeCount
-    this.onTrace?.({ kind: 'turn_start', sessionId, message: userMessage })
-    this.replyLoggedEarly = false
-    if (!options.pendingActionId && !options.auditRetry && !(options.approved === true && !options.pendingClarificationId && !options.planApprovalId)) {
+    let writesBefore = 0
+    // The start of a turn (shared part): reset, trace, bookkeeping of a new message, the logs, then the pre-turn spend check. A call that continues
+    // a turn which already passed the check (a resume after an approval, the audit correction) is exempt: otherwise a ceiling crossed in between
+    // could leave a turn that was allowed to start stuck for ever.
+    const started = await startTurn<AssistantTurnResult>({
+      options,
+      start: () => {
+        this.lastSessionId = sessionId
+        // Reset per turn — runTurn flips it to 'flat-oneloop'/'batch-oneloop' only on the flag-ON paths that actually defer the tool loop into a harness-driven proposer.
+        this.lastProposerKind = 'posthoc'
+        // M4: a new turn cancels an in-flight memory review (it only ever runs between turns).
+        this.memoryReviewer.abort()
+        writesBefore = this.memoryService.writeCount
+      },
+      traceStart: () => {
+        this.onTrace?.({ kind: 'turn_start', sessionId, message: userMessage })
+        this.replyLoggedEarly = false
+      },
       // Two attempts at most: the first for any finding, the second only when the correction itself came back unfinished or as a non-answer.
-      this.auditRetryBudget = 2
-      this.userMessageActionsStart = this.actionApproval.appliedActions.length
-    }
-    // A pendingActionId call resumes a turn whose user message was already logged when it first
-    // started (it only carries that message along), so logging it again duplicated every
-    // approved turn's user_message in the activity log.
-    // A message-level approval re-runs the same message with approved: true; that is likewise not a new user message.
-    const isMessageGateRetry = options.approved === true && !options.pendingActionId && !options.pendingClarificationId && !options.planApprovalId
-    if (!options.pendingActionId && !isMessageGateRetry && !options.auditRetry) this.onDebugLog?.({ kind: 'user_message', sessionId, content: userMessage })
-    if (isMessageGateRetry) this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'approved message-level gate' })
+      startMessage: () => {
+        this.auditRetryBudget.reset()
+        this.userMessageActionsStart = this.actionApproval.appliedActions.length
+      },
+      // A resume by id only carries the message along (logging it again duplicated every approved turn's user_message), and a message-level approval re-runs the same message.
+      logUserMessage: () => this.onDebugLog?.({ kind: 'user_message', sessionId, content: userMessage }),
+      logGateRetry: () => this.onDebugLog?.({ kind: 'approval_decision', sessionId, content: 'approved message-level gate' }),
+      checkSpend: () => this.session.checkSpendCapForTurn(sessionId),
+      traceRefused: () => this.onTrace?.({ kind: 'turn_end', sessionId, status: 'escalated' }),
+      refused: (reason) => ({ status: 'escalated', reply: null, reason, proposerKind: 'posthoc' }),
+    })
+    if (!started.admitted) return started.result
 
-    // Pre-turn only, never mid-turn — a turn already in flight always finishes (see
-    // spend-cap.ts's checkSpendCap doc comment). A pendingActionId call is a continuation of a
-    // turn that already passed this check when it first started (the message-level risk gate or
-    // a staged write/shell/batch action awaiting the user's yes/no), not a new turn on its own,
-    // so it's exempt — otherwise a turn that was allowed to start, then paused for approval,
-    // could get silently stuck refusing to ever resolve once the ceiling was crossed by
-    // something else in between.
-    // The audit retry is the same user message's own correction: a cap crossed by the flagged turn must not replace its delivered reply with an escalation.
-    if (!options.pendingActionId && !options.auditRetry) {
-      const check = await this.session.checkSpendCapForTurn(sessionId)
-      if (!check.allowed) {
-        this.onTrace?.({ kind: 'turn_end', sessionId, status: 'escalated' })
-        return { status: 'escalated', reply: null, reason: check.reason, proposerKind: 'posthoc' }
-      }
-    }
-
-    const signal = options.pendingActionId ? undefined : options.signal
-    // A previous stopped turn may still be waiting on its model call; let it die (its gate is still armed) before this turn re-arms the gate.
-    if (this.stoppedWork) await Promise.race([this.stoppedWork, new Promise<void>((r) => setTimeout(r, STOPPED_TURN_GRACE_MS))])
-    this.abortGate.signal = signal
-    let turnWork: Promise<AssistantTurnResult> | undefined
-    let stopped = false
-    try {
-      if (signal?.aborted) throw new TurnAbortedError()
-      turnWork = this.runTurn(userMessage, options, sessionId)
-      const result = await (signal ? raceAbort(turnWork, signal) : turnWork)
-      // Reads from earlier turns, as the reply audit must see them; this turn's own reads join the record after the snapshot.
-      const earlierSourcesRead = this.sourcesReadBySession.get(sessionId) ?? []
-      this.noteSourcesRead(sessionId, result.sources)
-      // `excerpt` is raw tool text kept only for the grounding check; some paths (the approval-resume loop) hand sources back unstripped.
-      if (result.sources) result.sources = result.sources.map(({ excerpt: _excerpt, ...source }) => source)
-      // The system's own action record goes into the stored transcript only, never into the reply that is shown. A marker in the
-      // reply is the model imitating it (it claimed writes and test runs that never happened in benchmark scenarios 05 and 13).
-      let forgedRecord = false
-      if (result.reply && containsActionRecord(result.reply)) {
-        forgedRecord = true
-        this.onDebugLog?.({ kind: 'note', sessionId, content: 'the reply contained a forged "Recorded by the system" action list; removed' })
-        result.reply = stripActionRecord(result.reply)
-        result.auditNotice = FORGED_ACTION_RECORD_NOTE
-      }
-      // Logged before the reply audit and the next-step proposal (each an extra LLM call, the audit possibly followed by a
-      // retry turn, up to minutes): a reply that is already on screen must not be missing from the activity log because the
-      // process ended while those calls were in flight.
-      // cachedInputTokens is included here (not just in the usage/cost UI) specifically so it's
-      // visible in the same terminal log stream as every other debug-log line — the only way to
-      // confirm, from a real live response, whether a given backend/model is actually reporting
-      // prompt-cache hits at all (several OpenAI-compatible providers, OpenRouter included, only
-      // populate usage.prompt_tokens_details.cached_tokens for some underlying models).
-      const cacheNote = result.usage?.cachedInputTokens !== undefined ? ` [cached: ${result.usage.cachedInputTokens}/${result.usage.inputTokens} input tokens]` : ''
-      if (!this.replyLoggedEarly || result.status !== 'ok') this.onDebugLog?.({
-        kind: 'assistant_reply',
-        sessionId,
-        content: `[${result.status}]${result.riskLevel ? ` (${result.riskLevel})` : ''}${cacheNote} ${result.reply ?? (result.questions?.length ? formatAskQuestions(result.questions) : result.reason) ?? '(no reply)'}`,
-      })
-      // Reply audit: claims of work the system did not record, promises of work not done, unverified outside facts.
-      if (this.replyAuditOn && result.status === 'ok' && result.reply && result.reply.trim() !== '') {
-        const recorded = this.actionApproval.appliedActions.slice(this.userMessageActionsStart)
-        const auditUsage: TokenUsage[] = []
-        const audit = await auditReply(
-          {
-            userMessage,
-            reply: result.reply,
-            actions: recorded,
-            actionDetails: this.actionApproval.appliedActionDetails.slice(this.userMessageActionsStart),
-            earlierActions: this.actionApproval.appliedActions.slice(0, this.userMessageActionsStart),
-            recentCommandOutputs: this.actionApproval.recentCommandOutputs,
-            sourcesRead: (result.sources ?? []).map((src) => `${src.tool}: ${src.path}`),
-            earlierSourcesRead,
-            lookupUnavailable: this.actionApproval.networkDenied(sessionId),
-          },
-          this.llmClient,
-          this.model,
-          (u) => auditUsage.push(u),
-          { checkNonAnswer: true },
-        )
-        // Only the system writes the action record, so a model that wrote one into a turn that recorded no action was presenting work or
-        // results nothing produced (benchmark scenario 09 turn 3: five invented commits for "git log -5", no command run, and the audit
-        // called it clean). That is a claim of unrecorded work whatever the audit says; it gets the same correction retry. This keys on the
-        // system's own marker, not on the reply's wording.
-        if (forgedRecord && recorded.length === 0) audit.claimsUnrecordedWork = true
-        const auditNotice = replyAuditNotice(audit, recorded)
-        if (!auditNotice) this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: clean (recorded ${recorded.length} action(s), ${this.actionApproval.recentCommandOutputs.length} command output(s) checked)` })
-        // One automatic correction: the reply claimed or promised work with no recorded action, or stated outside
-        // facts as verified. The model gets a nudge to do the work with its tools or to say plainly that it did not.
-        // A correction that is itself an announcement with nothing after it, or a non-answer, has corrected nothing (benchmark scenario 02 turn 2:
-        // "Let me check only those directly:" and then nothing), so it earns the one further attempt; any other finding on a retry is final.
-        const retryMayRetry = !options.auditRetry || audit.promisesWorkNotDone || audit.nonAnswer
-        const nudge = !retryMayRetry || this.auditRetryBudget <= 0 ? undefined : auditRetryNudge(audit, recorded, userMessage)
-        if (nudge) {
-          this.auditRetryBudget--
-          this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice ?? 'flagged'} — retrying once with a nudge` })
-          // The flagged turn is a finished, billed turn: record what it and its audit cost before the retry runs (the early return skips recordSpend below).
-          await this.session.recordSpend(sessionId, sumUsage([result.usage, ...auditUsage]))
-          // The flagged reply is already delivered. If the correction cannot run (it comes back as an escalation, an approval request or an
-          // error, or throws), the flagged reply stands with the audit's notice instead of being replaced by that failure (benchmark scenario 10 turn 2).
-          let retried: AssistantTurnResult | undefined
-          // The flagged reply was already streamed to the screen; the corrected one follows it, so mark where it starts instead of running the two together.
-          options.onToken?.('\n\n— Correcting my last answer —\n')
-          try {
-            retried = await this.turn(nudge, { ...options, sessionId, auditRetry: true, approved: undefined, pendingActionId: undefined, pendingClarificationId: undefined, planApprovalId: undefined })
-          } catch (err) {
-            this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry failed (${err instanceof Error ? err.message : String(err)}); keeping the flagged reply with the audit notice` })
-          }
-          // A retry that pauses for the user (a command or write that needs their approval, a question) is a normal correction in progress: it is returned as before.
-          if (retried && (retried.status === 'ok' || retried.status === 'needs_approval' || retried.status === 'needs_clarification' || retried.status === 'needs_plan_approval')) return retried
-          if (retried) this.onDebugLog?.({ kind: 'note', sessionId, content: `the audit retry did not complete (${retried.status}); keeping the flagged reply with the audit notice` })
-          if (auditNotice) {
-            result.auditNotice = result.auditNotice ? `${result.auditNotice}\n${auditNotice}` : auditNotice
-            this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice}` })
-          }
-          // Spend was recorded above; the flagged reply is the turn's answer, so close the turn the way the normal path does.
-          result.proposerKind = this.lastProposerKind
-          this.onTrace?.({ kind: 'turn_end', sessionId, status: result.status })
-          return result
-        }
-        if (auditNotice) {
-          result.auditNotice = result.auditNotice ? `${result.auditNotice}\n${auditNotice}` : auditNotice
-          this.onDebugLog?.({ kind: 'note', sessionId, content: `reply audit: ${auditNotice}` })
-        }
-        for (const u of auditUsage) {
-          result.usage = {
-            inputTokens: (result.usage?.inputTokens ?? 0) + u.inputTokens,
-            outputTokens: (result.usage?.outputTokens ?? 0) + u.outputTokens,
-            costUsd: u.costUsd !== undefined ? (result.usage?.costUsd ?? 0) + u.costUsd : result.usage?.costUsd,
-            cachedInputTokens: u.cachedInputTokens !== undefined ? (result.usage?.cachedInputTokens ?? 0) + u.cachedInputTokens : result.usage?.cachedInputTokens,
-          }
-        }
-      }
-      // Every return path leaves proposerKind unset — stamp the one runTurn resolved (defaults
-      // to 'posthoc'). A path that already set it explicitly (the spend-cap early return above)
-      // never reaches here.
-      result.proposerKind = this.lastProposerKind
-      // R7: after a full turn (ok, and not the triviality fast path), propose next steps for the
-      // user. Best-effort — proposeTurnNextSteps never throws — and its one LLM call is folded into
-      // this turn's usage/spend like every other call the turn made.
-      if (result.status === 'ok' && !result.harnessSkipped && result.reply && this.goalGraphSuggestMode === 'enabled') {
-        const extra: TokenUsage[] = []
-        const bigPicture = await this.nextStepContext(sessionId, { currentUserMessage: userMessage, sources: result.sources })
-        const nextSteps = await proposeTurnNextSteps({ userMessage, reply: result.reply }, this.llmClient, this.goalGraphSuggestMode, this.model, (u) => extra.push(u), bigPicture)
-        if (nextSteps.length > 0) {
-          result.nextSteps = nextSteps
-          this.onDebugLog?.({ kind: 'next_steps', sessionId, content: nextSteps.map((s, i) => `${i + 1}. ${s.description} [${s.confidence}]`).join('\n') })
-        }
-        for (const u of extra) {
-          result.usage = {
-            inputTokens: (result.usage?.inputTokens ?? 0) + u.inputTokens,
-            outputTokens: (result.usage?.outputTokens ?? 0) + u.outputTokens,
-            costUsd: u.costUsd !== undefined ? (result.usage?.costUsd ?? 0) + u.costUsd : result.usage?.costUsd,
-            cachedInputTokens: u.cachedInputTokens !== undefined ? (result.usage?.cachedInputTokens ?? 0) + u.cachedInputTokens : result.usage?.cachedInputTokens,
-          }
-        }
-      }
-      if (result.status === 'ok') await this.session.recordSpend(sessionId, result.usage)
-      if (result.status === 'ok' && !options.pendingActionId) this.maybeStartMemoryReview(sessionId, result, this.memoryService.writeCount !== writesBefore, options)
-      this.onTrace?.({ kind: 'turn_end', sessionId, status: result.status })
-      return result
-    } catch (err) {
-      if (err instanceof TurnAbortedError) {
-        stopped = true
-        if (turnWork) {
-          const armed = this.abortGate.signal
-          const settled = turnWork.then(() => undefined, () => undefined).then(() => { if (this.abortGate.signal === armed) this.abortGate.signal = undefined; if (this.stoppedWork === settled) this.stoppedWork = undefined })
-          this.stoppedWork = settled
-        }
+    const signal = turnSignal(options)
+    // The guard first lets a previous stopped turn, which may still be waiting on its model call, die (its gate is still armed) before this turn re-arms the gate.
+    return this.turnGuard.run<AssistantTurnResult>(signal, async (start) => {
+      const result = await start(() => this.runTurn(userMessage, options, sessionId))
+      // What happens to the finished result (shared `turn_delivery` part): sources, forged record, log, the audit and its one correction, next steps, spend, close.
+      return this.deliverResult(result, { sessionId, userMessage, options, writesBefore })
+    }, {
+      onStopped: () => {
         this.onTrace?.({ kind: 'turn_end', sessionId, status: 'cancelled' })
         this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: '[cancelled] Stopped by user' })
         return { status: 'cancelled', reply: null, reason: 'Stopped by user', proposerKind: this.lastProposerKind }
-      }
-      const message = err instanceof Error ? err.message : String(err)
-      this.onTrace?.({ kind: 'error', message })
-      this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: `[threw] ${message}` })
-      throw err
-    } finally {
-      if (!stopped || !turnWork) this.abortGate.signal = undefined
-    }
+      },
+      onError: (err) => {
+        const message = err instanceof Error ? err.message : String(err)
+        this.onTrace?.({ kind: 'error', message })
+        this.onDebugLog?.({ kind: 'assistant_reply', sessionId, content: `[threw] ${message}` })
+      },
+    })
   }
 
   /**
@@ -901,6 +922,14 @@ export class PersonalAssistant {
   }
 
   /**
+   * What a staged action would be remembered under for "don't ask again" (approval-memory.ts), read from the staged record
+   * itself, never from the model's text. Undefined when the id is unknown or that kind of action is never remembered.
+   */
+  async approvalScopeOfPendingAction(pendingActionId: string): Promise<ApprovalScope | undefined> {
+    return this.actionApproval.scopeOfPendingAction(pendingActionId)
+  }
+
+  /**
    * Records a message-level risk-gate decline as a resolved, paired exchange, once the caller
    * (cli.ts) knows the final answer was "no". See AssistantSession.recordDeclinedRequest's doc
    * comment for the full reasoning.
@@ -911,35 +940,23 @@ export class PersonalAssistant {
   }
 
   /** Ends the current conversation — see AssistantSession.clearSession's doc comment for exactly what is and isn't cleared. */
-  /** Remembers what a turn read (tool and target) for the reply audit of later turns; oldest entries drop first. */
-  private noteSourcesRead(sessionId: string, sources: AssistantSource[] | undefined): void {
-    if (!sources || sources.length === 0) return
-    const known = this.sourcesReadBySession.get(sessionId) ?? []
-    for (const src of sources) {
-      const entry = `${src.tool}: ${src.path}`
-      if (known[known.length - 1] !== entry) known.push(entry)
-    }
-    this.sourcesReadBySession.set(sessionId, known.slice(-60))
-  }
-
   async clearSession(sessionId: string): Promise<void> {
-    this.sourcesReadBySession.delete(sessionId)
-    if (episodicDigestEnabled()) {
-      try {
-        await this.endSession(sessionId)
-      } finally {
-        await this.memoryService.endDigestConversation(sessionId)
-      }
-    }
-    // M4 session edge: review once more before the transcript is deleted. Awaited (the transcript is about to go), best-effort.
-    if (memoryReviewerEnabled() && optInLayerEnabled('memory_reviewer', true, this.agentLoop.optInPlan)) {
-      this.memoryReviewer.abort()
-      await this.memoryReviewer.runNow(sessionId, (u) => { void this.session.recordSpend(sessionId, u) })
-    }
-    this.memoryReviewer.trigger.reset(sessionId)
-    await this.session.clearSession(sessionId)
-    // M5: consolidate what the session that just ended left behind. Never awaited (zero foreground latency) and fail-open.
-    if (this.consolidateOnNewSession && memoryConsolidationEnabled()) void this.proposeMemoryConsolidation(sessionId).catch(() => undefined)
+    // The order of the end of a conversation is the shared part's (forget what it read, digest, last review, delete, consolidate unawaited).
+    await clearSessionSequence({
+      forgetSources: () => this.sourcesRead.clear(sessionId),
+      digestOn: () => episodicDigestEnabled(),
+      endSession: () => this.endSession(sessionId),
+      endDigestConversation: () => this.memoryService.endDigestConversation(sessionId),
+      // M4 session edge: review once more before the transcript is deleted. Awaited (the transcript is about to go), best-effort.
+      reviewerOn: () => memoryReviewerEnabled() && optInLayerEnabled('memory_reviewer', true, this.agentLoop.optInPlan),
+      abortReview: () => this.memoryReviewer.abort(),
+      reviewNow: () => this.memoryReviewer.runNow(sessionId, (u) => { void this.session.recordSpend(sessionId, u) }),
+      resetReviewTrigger: () => this.memoryReviewer.trigger.reset(sessionId),
+      clearSession: () => this.session.clearSession(sessionId),
+      // M5: consolidate what the session that just ended left behind. Never awaited (zero foreground latency) and fail-open.
+      consolidateOn: () => this.consolidateOnNewSession && memoryConsolidationEnabled(),
+      consolidate: () => this.proposeMemoryConsolidation(sessionId),
+    })
   }
 
   /** M5: propose memory consolidation (applies nothing). `manual` forces the model pass past the cost gate. Usage is recorded against the spend state like any other call. */
@@ -953,13 +970,7 @@ export class PersonalAssistant {
   /** The consolidator MemoryService.consolidate() runs for `/memory consolidate` (chat-ui's button): runs the proposal pass now and reports; applying anything is still the user's accept. */
   private async runRegisteredConsolidation(sessionId: string): Promise<ConsolidationOutcome> {
     const run = await this.proposeMemoryConsolidation(sessionId, true)
-    if (run.status === 'disabled') return { status: 'nothing_to_do', message: 'Memory consolidation is off (set AUDIT_MEMORY_CONSOLIDATION=1).' }
-    if (run.status === 'needs_audit_log') return { status: 'nothing_to_do', message: 'Consolidation needs the audit log so every change can be undone (AUDIT_MEMORY_AUDIT_LOG=1).' }
-    if (run.status === 'failed') return { status: 'nothing_to_do', message: 'The consolidation call failed; nothing was changed.' }
-    const staged = (await this.memoryProposals()).length
-    return staged === 0
-      ? { status: 'nothing_to_do', message: 'No consolidation proposals.' }
-      : { status: 'done', message: `${staged} consolidation proposal${staged === 1 ? '' : 's'} staged; review and accept or dismiss them (nothing has changed yet).` }
+    return consolidationOutcome(run.status, async () => (await this.memoryProposals()).length, CONSOLIDATION_WORDING)
   }
 
   /** M5: staged proposals awaiting the user. */
@@ -969,17 +980,12 @@ export class PersonalAssistant {
 
   /** M5: `/memory consolidate accept <n>` (1-based). */
   async acceptMemoryProposal(selector: string, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    const n = parsePendingIndex(selector)
-    if (n === undefined) return { ok: false, message: 'Usage: /memory consolidate accept <n>' }
-    return this.memoryService.acceptProposal(n, sessionId)
+    return acceptMemoryProposal(this.memoryChanges, selector, sessionId)
   }
 
   /** M5: `/memory consolidate dismiss <n>` (1-based). */
   async dismissMemoryProposal(selector: string): Promise<{ ok: boolean; message: string }> {
-    const n = parsePendingIndex(selector)
-    if (n === undefined) return { ok: false, message: 'Usage: /memory consolidate dismiss <n>' }
-    const p = await this.memoryService.dismissProposal(n)
-    return p ? { ok: true, message: `Dismissed proposal #${n + 1}; it will not be raised again.` } : { ok: false, message: `No proposal #${n + 1}.` }
+    return dismissMemoryProposal(this.memoryChanges, selector)
   }
 
   /** How many entries at the head of `listArchivedFacts()` were set aside by staged forgetting (M5) and can be restored; the rest were replaced by a newer statement. */
@@ -989,10 +995,7 @@ export class PersonalAssistant {
 
   /** `/memory archive restore <n>` (1-based, over the same numbered listing as `/memory archive`). */
   async restoreArchivedMemory(selector: string, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    const n = parsePendingIndex(selector)
-    if (n === undefined) return { ok: false, message: 'Usage: /memory archive restore <n>' }
-    const fact = await this.memoryService.restoreArchivedFact(n, sessionId)
-    return fact ? { ok: true, message: `Restored: ${fact.text}` } : { ok: false, message: `No archived fact #${n + 1}.` }
+    return restoreArchivedMemory(this.memoryChanges, selector, sessionId)
   }
 
   /**
@@ -1061,13 +1064,7 @@ export class PersonalAssistant {
    * plan record, else `null`. Never throws and never creates a record.
    */
   async getPlanGraph(sessionId: string): Promise<PlanRecord | GoalGraphRecord | null> {
-    try {
-      const goalGraph = await loadGoalGraphRecord(this.memory, sessionId, this.session.undoWorkspace())
-      if (goalGraph && goalGraph.threads.length > 0) return goalGraph
-      return await this.planService.loadPlanRecord(sessionId)
-    } catch {
-      return null
-    }
+    return readPlanGraph({ loadGoalGraph: (id) => this.goalPort.load(id), loadPlan: (id) => this.planService.loadPlanRecord(id) }, sessionId)
   }
 
   /**
@@ -1081,18 +1078,13 @@ export class PersonalAssistant {
    * an ordinary `turn()` — just none of `turn()`'s classification/tool-loop/plan-mode machinery.
    */
   async sketchPlan(sessionId: string, request: string): Promise<AssistantTurnResult> {
-    const check = await this.session.checkSpendCapForTurn(sessionId)
-    if (!check.allowed) {
-      return { status: 'escalated', reply: null, reason: check.reason, proposerKind: 'posthoc' }
-    }
-    let usage: TokenUsage | undefined
-    const result = await this.planSketch.sketch(request, (u) => {
-      usage = u
-    })
-    result.usage = usage
-    result.proposerKind = 'posthoc'
-    await this.session.recordSpend(sessionId, usage)
-    return result
+    return sketchWithSpend<AssistantTurnResult>({
+      checkSpend: (id) => this.session.checkSpendCapForTurn(id),
+      sketch: (text, onUsage) => this.planSketch.sketch(text, onUsage),
+      refused: (reason) => ({ status: 'escalated', reply: null, reason, proposerKind: 'posthoc' }),
+      recordSpend: (id, usage) => this.session.recordSpend(id, usage),
+      stamp: (result) => { result.proposerKind = 'posthoc' },
+    }, sessionId, request)
   }
 
   /** Scoped recovery for a stuck harness checkpoint — see AssistantSession.clearCheckpoint's doc comment. */
@@ -1138,32 +1130,12 @@ export class PersonalAssistant {
    * matching how every other contradiction check in this codebase never gates belief admission.
    */
   async confirmPendingFact(selector: string): Promise<MemoryPendingOutcome> {
-    const category = asFactCategory(selector)
-    if (category) {
-      const outcomes = await this.memoryService.confirmPendingCategory(category)
-      if (outcomes.length === 0) return { ok: false, error: `No pending facts in category "${category}".` }
-      return { ok: true, facts: outcomes.map((o) => o.fact), conflictNotices: outcomes.map((o) => o.conflictNotice).filter((n): n is string => Boolean(n)) }
-    }
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory confirm <n> or /memory confirm <category>' }
-    const outcome = await this.memoryService.confirmPendingFact(index)
-    if (!outcome) return { ok: false, error: `No pending fact #${index + 1}.` }
-    return { ok: true, facts: [outcome.fact], conflictNotices: outcome.conflictNotice ? [outcome.conflictNotice] : [] }
+    return confirmPendingFact(this.pendingFacts, selector)
   }
 
   /** `/memory reject <n|category>` — mirror of confirmPendingFact, see its doc comment for `selector`'s shape. */
   async rejectPendingFact(selector: string): Promise<MemoryPendingOutcome> {
-    const category = asFactCategory(selector)
-    if (category) {
-      const rejected = await this.memoryService.rejectPendingCategory(category)
-      if (rejected.length === 0) return { ok: false, error: `No pending facts in category "${category}".` }
-      return { ok: true, facts: rejected, conflictNotices: [] }
-    }
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory reject <n> or /memory reject <category>' }
-    const fact = await this.memoryService.rejectPendingFact(index)
-    if (!fact) return { ok: false, error: `No pending fact #${index + 1}.` }
-    return { ok: true, facts: [fact], conflictNotices: [] }
+    return rejectPendingFact(this.pendingFacts, selector)
   }
 
   /**
@@ -1175,11 +1147,7 @@ export class PersonalAssistant {
    * in the audit log with the fact's text (so `/memory undo` can restore it); `erase` also scrubs that text.
    */
   async forgetFact(selector: string, sessionId: string, erase = false): Promise<MemoryPendingOutcome> {
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory forget <n>' }
-    const fact = await this.memoryService.forgetFact(index, sessionId, erase)
-    if (!fact) return { ok: false, error: `No fact #${index + 1}.` }
-    return { ok: true, facts: [fact], conflictNotices: [] }
+    return forgetListedFact(this.pendingFacts, selector, sessionId, erase)
   }
 
   /** `/memory history` — the newest audit-log entries (M2). Empty unless `AUDIT_MEMORY_AUDIT_LOG` is on. */
@@ -1194,9 +1162,7 @@ export class PersonalAssistant {
 
   /** `/memory undo <seq>` — restores the pre-image of one audit entry (M2). */
   async undoMemoryChange(selector: string, sessionId: string): Promise<{ ok: boolean; message: string }> {
-    const seq = Number(selector)
-    if (!Number.isInteger(seq) || seq <= 0) return { ok: false, message: 'Usage: /memory undo <seq>' }
-    return this.memoryService.undoAudit(seq, sessionId)
+    return undoMemoryChange(this.memoryChanges, selector, sessionId)
   }
 
   /** `/memory` governance mode (M6) — takes effect on the next write. */
@@ -1235,11 +1201,7 @@ export class PersonalAssistant {
 
   /** `/memory archive forget <n>` — permanently erases one archived entry and its history pre-images. */
   async forgetArchivedFact(selector: string): Promise<MemoryPendingOutcome> {
-    const index = parsePendingIndex(selector)
-    if (index === undefined) return { ok: false, error: 'Usage: /memory archive forget <n>' }
-    const fact = await this.memoryService.forgetArchived(index)
-    if (!fact) return { ok: false, error: `No archived fact #${index + 1}.` }
-    return { ok: true, facts: [fact], conflictNotices: [] }
+    return forgetArchivedFact(this.pendingFacts, selector)
   }
 
   /** `/memory consolidate` — runs the registered consolidator (M5). Until M5 registers one this reports `unavailable`. */
@@ -1281,712 +1243,417 @@ export class PersonalAssistant {
    * plan-cancel bypass, the triviality fast path) actually lives now.
    */
   private async runTurn(userMessage: string, options: TurnOptions, sessionId: string): Promise<AssistantTurnResult> {
-    const transcriptKey = `transcript:${sessionId}`
+    const state = this.newTurnState(userMessage, options, sessionId)
+    // The order of the turn is data (TURN_DESIGN); each stage is a function below that either lets the next one run or finishes the turn.
+    const run = await runTurnStages(TURN_DESIGN, this.turnStageHandlers(), state)
+    return run.result
+  }
 
-    // Phase 5 of plans/hierarchical_goal_tree_and_steering_plan.html — the Scheduler's natural,
-    // turn-scoped selection pass (goal-thread-scheduler.ts's selectActiveThread): the per-turn
-    // analog of "off a control_state BLOCKED trigger" from the plan's resolved "ACTIVE-pointer
-    // write authority" decision, since a GoalThread's TaskGraph is only ever loaded/swapped at
-    // turn boundaries, never hot-swapped mid-iteration. Gated purely on options.steeringChannel
-    // being present — same "caller decides, PersonalAssistant never reads goalGraphMode itself"
-    // convention Phase 4 established (TurnOptions.steeringChannel's own doc comment) — so every
-    // caller that predates goalGraphMode, and every flag-off session, sees zero behavior change
-    // (INV-43): goalThreadId stays undefined and every plan-mode/drafting call below resolves to
-    // its exact original session-global key.
-    let goalThreadId: string | undefined
-    if (options.steeringChannel) {
-      const fsPersistence = this.session.undoWorkspace()
-      const goalGraph = (await loadGoalGraphRecord(this.memory, sessionId, fsPersistence)) ?? createEmptyGoalGraphRecord()
-      const selection = selectActiveThread(goalGraph)
-      if (selection.switched) {
-        await saveGoalGraphRecord(this.memory, sessionId, selection.record, fsPersistence)
-      }
-      goalThreadId = selection.activeThreadId ?? undefined
-    }
-
+  private newTurnState(userMessage: string, options: TurnOptions, sessionId: string): TurnState {
     // Accumulates usage across every real LLM call this turn makes — a turn can make several
     // (decomposition, plan-building, up to maxSteps tool-loop round trips) — into one turn-level
     // total attached to a successful AssistantTurnResult. Absent (stays undefined) on a turn
     // that never calls onUsage at all — same "absent when unused" convention trace/sources
     // already follow.
-    let usageTotal: TokenUsage | undefined
-    const accumulateUsage = (u: TokenUsage): void => {
-      usageTotal = {
-        inputTokens: (usageTotal?.inputTokens ?? 0) + u.inputTokens,
-        outputTokens: (usageTotal?.outputTokens ?? 0) + u.outputTokens,
-        costUsd: u.costUsd !== undefined ? (usageTotal?.costUsd ?? 0) + u.costUsd : usageTotal?.costUsd,
-        cachedInputTokens: u.cachedInputTokens !== undefined ? (usageTotal?.cachedInputTokens ?? 0) + u.cachedInputTokens : usageTotal?.cachedInputTokens,
-      }
+    const usage = createUsageAccumulator()
+    // Fields a stage sets are read only by stages after it (the order is TURN_DESIGN's), hence `undefined as never` here.
+    return {
+      userMessage, options, sessionId,
+      transcriptKey: `transcript:${sessionId}`,
+      goalThreadId: undefined,
+      usage,
+      accumulateUsage: (u: TokenUsage): void => usage.add(u),
+      transcript: undefined as never, facts: undefined as never, knownFactKeys: undefined as never, recallBlock: undefined as never, systemPrompt: undefined as never,
+      classification: undefined as never, planForCancelCheck: undefined as never, optInPlan: undefined as never, planQuestionPlan: undefined as never, setAsidePlan: undefined as never,
+      askModeEnabled: undefined as never, draftReply: undefined as never, sources: undefined, batchBudgetTrace: undefined, steeringAdapter: undefined,
+      notes: new TurnNotes({ reviewPrefix: REVIEW_NOTE_PREFIX, revisionPrefix: REVISION_NOTE_PREFIX, recoveryPrefix: RECOVERY_NOTE_PREFIX, hypothesisNote: (h) => renderHypothesisNote(h as Parameters<typeof renderHypothesisNote>[0]), recoveryNote: recoveryNoteText, learnedRecoveryNote: learnedRecoveryNoteText }),
+      precomputedHypotheses: undefined, oneLoopProposer: undefined, oneLoopSources: undefined, oneLoopBatchBudget: undefined,
+      planStepDescriptions: undefined, shareAnswerAcrossTasks: false,
+      initialTasks: undefined as never, activePlan: undefined as never,
     }
+  }
 
-    // A staged action is resumed by ID, not re-derived from a second LLM call — see T4 in
-    // the internal plan for why a second call has no guarantee of
-    // proposing identical content (and, for a shell command, no guarantee of proposing the same
-    // command at all).
-    if (options.pendingActionId) {
-      // Resuming an approved action continues the paused tool loop (more calls, further approvals,
-      // a final answer) — a further pause is turned into a result the same way a first one is,
-      // except the user message is already in the transcript (resumed: true).
-      const resumed = await this.actionApproval.resolvePendingAction(
-        sessionId, transcriptKey, options.pendingActionId, options.approved ?? false, userMessage,
-        this.loopResumeOptions(sessionId, transcriptKey, userMessage, { onToken: options.onToken, onToolStep: options.onToolStep }),
-      )
-      // The approvals the request was waiting on are all applied: its goal thread is finished, not "no tasks yet".
-      if (options.approved && resumed.status === 'ok') await this.responseService.completeGoalThread(sessionId, goalThreadId, accumulateUsage)
-      return resumed
-    }
+  /** The stage functions of TURN_DESIGN, by stage id. The code of each is the part of the former runTurn that sat between the same two early returns. */
+  private turnStageHandlers(): TurnStageHandlers<TurnState, TurnOutcome> {
+    return {
+    // The stages that decide before anything is read or drafted (shared `turn_stages` glue): the goal scope, the three resumes of something staged
+    // earlier (action, clarification, plan approval) and the two plan-mode stages. This app supplies the stores and the wording behind the ports.
+    ...createEntryStages<TurnState, AssistantTurnResult>({
+      session: this.session.asPort(),
+      // Phase 5 of plans/hierarchical_goal_tree_and_steering_plan.html — the Scheduler's natural, turn-scoped selection pass (goal-thread-scheduler.ts's
+      // selectActiveThread). Gated purely on options.steeringChannel being present (the caller decides, PersonalAssistant never reads goalGraphMode itself),
+      // so every flag-off session sees zero behavior change (INV-43): goalThreadId stays undefined and every plan-mode/drafting call resolves to its
+      // exact original session-global key.
+      selectGoalScope: (ctx) => selectGoalScope(this.goalPort, ctx.sessionId, selectActiveThread),
+      // A staged action is resumed by ID, not re-derived from a second LLM call (T4 of the internal plan: a second call has no guarantee of proposing
+      // identical content, and for a shell command no guarantee of the same command). Resuming an approved action continues the paused tool loop; a further
+      // pause becomes a result the same way a first one does, except the user message is already in the transcript (resumed: true).
+      resolveAction: (ctx, id) => this.actionApproval.resolvePendingAction(
+        ctx.sessionId, ctx.transcriptKey, id, ctx.options.approved ?? false, ctx.userMessage,
+        this.loopPause.loopResumeOptions(ctx.sessionId, ctx.transcriptKey, ctx.userMessage, { onToken: ctx.options.onToken, onToolStep: ctx.options.onToolStep }),
+      ),
+      completeGoalThread: (ctx) => this.responseService.completeGoalThread(ctx.sessionId, ctx.goalThreadId, ctx.accumulateUsage),
+      // Q2 — resolving a staged needs_clarification result is a resume, not a fresh turn: the effective askMode carried here only decides whether a
+      // *follow-up* (INV-37) escalation re-stages instead of falling back to the terminal `escalated` path. P8 — a nested ask raised mid-draft stages into
+      // PlanDraftingService's own side channel (no harness run mid-draft to resume); both produce the same opaque `pendingClarificationId` shape.
+      isDraftingAsk: (_ctx, id) => this.planDrafting.isPendingAsk(id),
+      resolveDraftingAsk: (ctx, id) => this.planDrafting.resolvePendingAsk(ctx.sessionId, ctx.transcriptKey, id, ctx.options.clarificationAnswer, ctx.accumulateUsage),
+      resolveAsk: (ctx, id) => this.askClarification.resolvePendingClarification(
+        ctx.sessionId, ctx.transcriptKey, id, ctx.options.clarificationAnswer,
+        resolveEffectiveAskMode({ globalEnabled: this.askMode === 'enabled', sessionAskMode: ctx.options.askMode === undefined ? undefined : ctx.options.askMode === 'enabled' }),
+        this.oneLoopMode === 'enabled',
+      ),
+      // P2 — resolving a staged needs_plan_approval result mutates plan state (or leaves it untouched, fail-closed) and either returns a terminal result
+      // or `{ fallThrough: true }`: approve/approve-with-edits lets the ordinary pipeline pick up the newly-`active` plan, decline lets it fall through with no plan.
+      resolvePlanApproval: (ctx, id) => this.planApproval.resolvePendingPlanApproval(ctx.sessionId, id, ctx.options.planDecision, ctx.options.planEdits, ctx.goalThreadId),
+      // P1 — the exclusive plan-mode switch: while active, every message (short of an explicit cancel phrase, handled inside PlanDraftingService) is routed
+      // to drafting and no tool loop of any kind runs for this turn (INV-30). No seed: this is a resumed/manual drafting turn, not a fresh auto-triggered one.
+      draftActive: (ctx) => this.planDrafting.draftTurn(ctx.sessionId, ctx.transcriptKey, ctx.userMessage, ctx.accumulateUsage, undefined, ctx.goalThreadId),
+      // P3 — the judgment-based auto-entry into plan mode's exclusive drafting loop, checked before the tool loop / draftReply ever runs so drafting
+      // stays exclusive (INV-30). A template match seeds the draft with its skeleton; a multi-step request with no template seeds a from-scratch draft
+      // grounded by a bounded read_file/list_directory walk. Nothing runs until the user approves the finished draft (P2): auto-entry is safe because that
+      // approval gate is mandatory. `planActive` is required defensively even though the classification is already gated to false while a plan is active.
+      // P11 — 'legacy' (the default) keeps this auto-trigger off: a plan-shaped classification just falls through to resolveTasks, which treats it as a
+      // pure observability trace; this is the one production call site that enters plan mode, so gating it here keeps the P1-P8/P10 apparatus dormant.
+      autoEntry: {
+        enabled: this.planMode === 'gated',
+        planActive: (ctx) => !!ctx.planForCancelCheck,
+        planShaped: (ctx) => ctx.classification.matchedPlanTemplate !== null || ctx.classification.needsMultiStepPlan === true,
+        onEntered: (ctx) => this.onTrace?.({ kind: 'plan_classified', isCandidate: true, matchedTemplate: ctx.classification.matchedPlanTemplate }),
+        draft: (ctx) => this.planDrafting.draftTurn(
+          ctx.sessionId, ctx.transcriptKey, ctx.userMessage, ctx.accumulateUsage,
+          { templateName: ctx.classification.matchedPlanTemplate, grounded: ctx.classification.matchedPlanTemplate === null },
+          ctx.goalThreadId,
+        ),
+      },
+    }),
+    prepare: async (ctx) => {
+      const { sessionId, userMessage, accumulateUsage } = ctx
+      const prepared = await runPrepareStage({
+        // Aielia Write: read this message for chat-held state (comments, decisions, corrections) before the prompt is built. Inert without a port.
+        writerBlock: async () => (this.writerChat ? await processWriterMessage({ message: userMessage, port: this.writerChat }, this.llmClient, this.model, accumulateUsage) : ''),
+        loadTranscript: () => this.session.loadAndCompactTranscript(
+          sessionId,
+          semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,
+          episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, older, accumulateUsage) : undefined,
+        ),
+        loadFacts: () => this.memoryService.loadFacts(sessionId),
+        remindersBlock: async () => (await this.memoryService.loadActiveReminders()).remindersBlock,
+        recallBlock: () => recallPointerBlock(this.agentLoop.digestReader),
+        memoryOff: () => this.memoryService.isMemoryOff(),
+        // What memory is doing right now, stated outright: without it the model guessed from earlier turns of the conversation and, after
+        // `/memory on`, kept telling the person memory was off (and that nothing would be kept).
+        memoryState: {
+          off: '\n\n[Memory state, set by the user: memory writes are OFF from now on. What the user says from this message on is not saved and will not be remembered after this conversation, so do not say it was or will be. Facts saved earlier (including earlier in this conversation, while memory was on) stay saved and readable: do not withdraw or contradict what you said about those before.]',
+          on: '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]',
+        },
+        // The single insertion point for advisor instruction fragments (tool-use slot, only when a tool loop runs); empty slot = byte-identical prompt.
+        compose: (b) => withInstructionFragments(`${SYSTEM_PROMPT}${b.facts}${b.recall}${b.reminders}${b.memoryState}${b.writer}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use'),
+      })
+      ctx.transcript = prepared.transcript
+      ctx.facts = prepared.facts
+      ctx.knownFactKeys = prepared.knownFactKeys
+      ctx.recallBlock = prepared.recallBlock
+      ctx.systemPrompt = prepared.systemPrompt
+      return proceedTurn()
+    },
+    classify: async (ctx) => {
+      const { options, sessionId, transcriptKey, userMessage, accumulateUsage, transcript, knownFactKeys } = ctx
 
-    // Q2 — resolving a staged needs_clarification result is a resume, not a fresh turn: the
-    // effective askMode carried here only decides whether a *follow-up* (INV-37) escalation
-    // re-stages instead of falling back to the terminal `escalated` path — see
-    // AskClarificationService.resolvePendingClarification's own EscalationHalt catch.
-    if (options.pendingClarificationId) {
-      // P8 of the internal plan — a nested ask raised mid-draft stages
-      // into PlanDraftingService's own side channel, not AskClarificationService's (there is no
-      // harness run mid-draft to resume). Both produce the same opaque `pendingClarificationId`
-      // shape, so the caller (chat-ui/CLI) never needs to know which one it's resolving — this is
-      // the one place that has to check, by peeking which store actually staged it.
-      if (await this.planDrafting.isPendingAsk(options.pendingClarificationId)) {
-        return this.planDrafting.resolvePendingAsk(sessionId, transcriptKey, options.pendingClarificationId, options.clarificationAnswer, accumulateUsage)
-      }
-      const askModeEnabledForResume = resolveEffectiveAskMode({
+      const interpretation = await this.turnInterpreter.interpretIntent({
+        userMessage,
+        sessionId,
+        toolLoopWillRun: this.toolLoopWillRun,
+        // The audit retry's nudge is system text, not a user message, and the flagged turn it corrects already passed this gate (it finished ok). Gating it would make the host re-send the ORIGINAL message with approved: true, which runs it as a fresh turn and stores the user message a second time (issue Q1). Write/shell tool approvals still apply.
+        approved: (options.approved ?? false) || options.auditRetry === true,
+        dangerouslySkipPermissions: this.dangerouslySkipPermissions,
+        onUsage: accumulateUsage,
+        inheritedClassification: options.auditRetry ? this.lastClassifiedBySession.get(sessionId) : undefined,
+        recentTranscript: transcript,
+        standingConstraints: semanticConstraintCheckEnabled() ? await this.session.getStandingConstraints(sessionId) : undefined,
+        knownFactKeys,
+      })
+
+      // What the reading decided (shared `turn_stages` part): a plan cancel and a clarifying question become an ordinary exchange, an approval
+      // waits, anything else carries on with its classification.
+      const routed = await routeInterpretation(interpretation, {
+        appendMessage: (role, content) => this.session.appendTranscriptMessage(sessionId, transcriptKey, { role, content }),
+        trace: (event) => this.onTrace?.(event),
+        log: {
+          note: (content) => this.onDebugLog?.({ kind: 'note', sessionId, content }),
+          approvalRequest: (content) => this.onDebugLog?.({ kind: 'approval_request', sessionId, content }),
+        },
+        // What an automatic audit retry of this message will run under (see classificationForAuditRetry).
+        rememberClassification: (classification) => { this.lastClassifiedBySession.set(sessionId, classification) },
+        auditRetry: options.auditRetry === true,
+        userMessage,
+      })
+      if (routed.done) return finishTurn(routed.result)
+      ctx.classification = routed.classification
+      ctx.planForCancelCheck = routed.planForCancelCheck
+      return proceedTurn()
+    },
+    standing_rules: async (ctx) => {
+      const { sessionId, classification, planForCancelCheck } = ctx
+      const rules = await runStandingRulesStage<TurnIntentClassification, PlanRecord, ReturnType<typeof resolveOptInPlan>>({
+        classification,
+        plan: planForCancelCheck,
+        // Opt-in layers obey the layer policy (adaptive mode only; otherwise undefined and each layer's own flag decides).
+        resolveOptIn: (c) => resolveOptInPlan(this.layerPolicyMode, c),
+        setOptIn: (optInPlan) => { this.agentLoop.optInPlan = optInPlan },
+        // A constraint the user states governs the rest of the session, not just this turn: remember it (even on a trivial turn that never reaches
+        // the harness) so later turns are checked against it. `/new` clears it with the session. A message can also lift one ("tabs are fine now") —
+        // those go first, so a rule restated in the same message survives.
+        constraintsOn: semanticConstraintCheckEnabled(),
+        // Tell the model the rules in force, this message's included: a quick turn is never checked against them afterwards, and the reply that
+        // confirmed "keep every reply to two sentences" was itself three (it was written before the rule was recorded).
+        applyConstraints: (c) => applyStandingConstraints(this.session.asPort(), sessionId, c),
+        constraintsLead: '\n\n[Standing instructions from the user for this conversation — follow them in this reply too, including a reply that just acknowledges them:\n',
+        constraintsTail: ']',
+        // A message that only asks about the active plan is answered from the plan's recorded state; the plan is not handed to the harness, so asking
+        // where it stands can never re-run (or strand) its tasks.
+        isPlanQuestionRouted: (plan, c) => shouldRoutePlanQuestion({ mode: planQuestionRoutingMode(), plan, isPlanQuestion: c.isPlanQuestion }),
+        planStateBlock: renderPlanStateBlock,
+        // A stuck plan is resumed only by a message that says to carry it on. Anything else is answered on its own terms, the plan is kept out of the
+        // harness (so the failed step is not silently retried), and the reply asks whether to retry it.
+        shouldSetAside: (plan, c) => shouldSetAsideStuckPlan({ enabled: stuckPlanResumeEnabled(), plan, isPlanQuestion: c.isPlanQuestion, continuesPlan: c.continuesPlan }),
+        stuckPlanNudge: renderStuckPlanNudge,
+      })
+      ctx.systemPrompt += rules.promptAddition
+      ctx.optInPlan = rules.optInPlan
+      ctx.planQuestionPlan = rules.planQuestionPlan
+      ctx.setAsidePlan = rules.setAsidePlan
+      return proceedTurn()
+    },
+    draft: async (ctx) => {
+      const { options, sessionId, transcriptKey, userMessage, accumulateUsage, transcript, recallBlock, systemPrompt, classification, planForCancelCheck, optInPlan } = ctx
+
+      // Q2 — the effective askMode for this turn (Q1's three-tier INV-29 resolution: global config
+      // AND session override AND per-call-site, most-restrictive-wins). Threaded into
+      // harnessBridge.run() (so the harness's own supervisor ASK_USER path batches consistently,
+      // and so its checkpoint survives a structured-question escalation) and into the
+      // EscalationHalt catch below (so it — not the harness — decides whether to promote to
+      // needs_clarification).
+      const askModeEnabled = resolveEffectiveAskMode({
         globalEnabled: this.askMode === 'enabled',
         sessionAskMode: options.askMode === undefined ? undefined : options.askMode === 'enabled',
       })
-      const resolved = await this.askClarification.resolvePendingClarification(
-        sessionId, transcriptKey, options.pendingClarificationId, options.clarificationAnswer, askModeEnabledForResume, this.oneLoopMode === 'enabled',
-      )
-      if (!('fallThrough' in resolved)) return resolved
-      // The validated answer becomes this turn's message and the ordinary pipeline (with its one-loop proposer) carries on,
-      // the way an approved plan does below — see resolvePendingClarification's `handOffToOrdinaryTurn`.
-      userMessage = resolved.answerText
-    }
 
-    // P2 — resolving a staged needs_plan_approval result. `resolvePendingPlanApproval` mutates
-    // plan state (or leaves it untouched, fail-closed) and either returns a terminal result
-    // (stale/missing ID, no decision, or a failed edit/activation) or `{ fallThrough: true }`,
-    // meaning we keep going below with this SAME userMessage — approve/approve-with-edits lets
-    // the ordinary pipeline pick up the newly-`active` plan exactly the way a freshly
-    // template-matched plan already does today (TurnInterpreter.resolveTasks -> loadActivePlan),
-    // decline lets it fall through with no plan at all. Checked before planMode.active (below) —
-    // same position pendingActionId/pendingClarificationId already occupy.
-    if (options.planApprovalId) {
-      const outcome = await this.planApproval.resolvePendingPlanApproval(sessionId, options.planApprovalId, options.planDecision, options.planEdits, goalThreadId)
-      if (!('fallThrough' in outcome)) return outcome
-    }
+      // Phase 4 — see TurnOptions.steeringChannel's doc comment. Built fresh each turn (cheap: no
+      // LLM/IO cost until channel.poll() actually classifies a drained message) rather than reused
+      // across turns, since goal-graph state itself is loaded fresh from `memory` on each poll().
+      // Not for the audit retry: it is the correction of a reply that is already delivered, and a message the user queued while the
+      // flagged turn ran must stay queued for the caller's post-turn drain. Reconciled here it was classified as a new goal and
+      // deferred, and only started after the retry's own audit and next-step calls (benchmark scenario 05 turn 6: minutes later).
+      const steeringAdapter = options.steeringChannel && !options.auditRetry
+        ? createSteeringReconcileChannel({
+            steeringChannel: options.steeringChannel,
+            sessionId,
+            memory: this.memory,
+            llmClient: this.llmClient,
+            model: this.model,
+            onUsage: accumulateUsage,
+            fsPersistence: this.session.undoWorkspace(),
+          })
+        : undefined
 
-    // P1 of the internal plan — the exclusive plan-mode session-state
-    // switch: while active, every message (short of an explicit cancel phrase, handled inside
-    // PlanDraftingService itself) is routed here instead of TurnInterpreter's normal
-    // classify/tool-loop pipeline below, and no tool loop of any kind runs for this turn (INV-30).
-    // No production caller ever sets this today (see PersonalAssistant.enterPlanMode's doc
-    // comment) — inert by construction until P3 wires an automatic trigger.
-    const planModeState = await this.session.getPlanModeState(sessionId, goalThreadId)
-    if (planModeState?.active) {
-      // No `seed` passed here (this is a resumed/manual drafting turn, not a fresh auto-triggered
-      // one) — draftTurn's `{ fallThrough: true }` outcome is only ever produced when a `seed` is
-      // given, so this is always a real AssistantTurnResult in practice; the `in` check just keeps
-      // the return type honest without asserting past PlanDraftOutcome's union.
-      const draftOutcome = await this.planDrafting.draftTurn(sessionId, transcriptKey, userMessage, accumulateUsage, undefined, goalThreadId)
-      if (!('fallThrough' in draftOutcome)) return draftOutcome
-    }
+      // The notes the harness hands back during the run (review, recovery, competing explanations, revision) are collected in `ctx.notes`; a
+      // proposer drains them on its next call. A steering note handed to the model is a user message in its own right: log it once and
+      // queue it for the transcript.
+      const takeSteering = (): string[] => takeSteeringNotes(steeringAdapter, {
+        log: (note) => this.onDebugLog?.({ kind: 'user_message', sessionId, content: note }),
+        record: (note) => this.session.recordAbsorbedSteering(sessionId, note),
+      })
+      const takeProposerNotes = (): string[] => ctx.notes.takeProposerNotes(takeSteering())
+      // Step id -> description for a turn an approved plan drives; filled in once the plan's tasks are known (tasks stage) and read lazily
+      // by the proposer, which only runs during the harness run. True while several ordinary subtasks stand for one answer.
+      const shareAnswer = decomposedAnswerOnceEnabled() ? () => ctx.shareAnswerAcrossTasks : undefined
+      const stepInstruction = planStepPromptEnabled()
+        ? (taskId: string): string | undefined => {
+            const description = ctx.planStepDescriptions?.get(taskId)
+            return description ? withInstructionFragments(withProcedureHint(buildStepInstruction(description), this.procedureLibrary, 'decomposition', 'multi_step_plan'), this.instructionFragments, 'plan_step') : undefined
+          }
+        : undefined
 
-    // Aielia Write: read this message for chat-held state (comments, decisions, corrections) before the prompt is built. Inert without a port.
-    const writerBlock = this.writerChat ? await processWriterMessage({ message: userMessage, port: this.writerChat }, this.llmClient, this.model, accumulateUsage) : ''
-
-    const transcript = await this.session.loadAndCompactTranscript(
-      sessionId,
-      semanticCompactionEnabled() ? (older) => summarizeOlderMessages(older, this.llmClient, this.model, accumulateUsage) : undefined,
-      episodicDigestEnabled() ? (older) => this.memoryService.flushBeforeCompaction(sessionId, older, accumulateUsage) : undefined,
-    )
-    const { facts, factsBlock, knownFactKeys } = await this.memoryService.loadFacts(sessionId)
-    const { remindersBlock } = await this.memoryService.loadActiveReminders()
-    const recallBlock = await recallPointerBlock(this.agentLoop.digestReader)
-    // What memory is doing right now, stated outright: without it the model guessed from earlier turns of the conversation and, after
-    // `/memory on`, kept telling the person memory was off (and that nothing would be kept).
-    const memoryStateBlock = (await this.memoryService.isMemoryOff())
-      ? '\n\n[Memory state, set by the user: memory writes are OFF from now on. What the user says from this message on is not saved and will not be remembered after this conversation, so do not say it was or will be. Facts saved earlier (including earlier in this conversation, while memory was on) stay saved and readable: do not withdraw or contradict what you said about those before.]'
-      : '\n\n[Memory state: memory writes are ON. The system saves what the user tells you about themselves, so do not say that nothing is being saved. Anything the user said while memory was off was NOT saved: do not say it was, and do not offer to keep or remember it unless they say it again now.]'
-    // The single insertion point for advisor instruction fragments (tool-use slot, only when a tool loop runs); empty slot = byte-identical prompt.
-    let systemPrompt = withInstructionFragments(`${SYSTEM_PROMPT}${factsBlock}${recallBlock}${remindersBlock}${memoryStateBlock}${writerBlock}`, this.toolLoopWillRun ? this.instructionFragments : undefined, 'tool_use')
-
-    const interpretation = await this.turnInterpreter.interpretIntent({
-      userMessage,
-      sessionId,
-      toolLoopWillRun: this.toolLoopWillRun,
-      // The audit retry's nudge is system text, not a user message, and the flagged turn it corrects already passed this gate (it finished ok). Gating it would make the host re-send the ORIGINAL message with approved: true, which runs it as a fresh turn and stores the user message a second time (issue Q1). Write/shell tool approvals still apply.
-      approved: (options.approved ?? false) || options.auditRetry === true,
-      dangerouslySkipPermissions: this.dangerouslySkipPermissions,
-      onUsage: accumulateUsage,
-      inheritedClassification: options.auditRetry ? this.lastClassifiedBySession.get(sessionId) : undefined,
-      recentTranscript: transcript,
-      standingConstraints: semanticConstraintCheckEnabled() ? await this.session.getStandingConstraints(sessionId) : undefined,
-      knownFactKeys,
-    })
-
-    if (interpretation.kind === 'bypass') {
-      await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: interpretation.transcriptAppend.user })
-      await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: interpretation.transcriptAppend.assistant })
-      this.onTrace?.({ kind: 'plan_updated', templateName: interpretation.planUpdatedTrace.templateName, completionPct: interpretation.planUpdatedTrace.completionPct })
-      classifyAndTraceExecutionMode(this.onTrace, { isPlanCancelBypass: true, isBatchResearch: false, isTrivial: false, requiresApproval: false })
-      return interpretation.result
-    }
-
-    this.onTrace?.({ kind: 'risk_classified', riskLevel: interpretation.classification.riskLevel, requiresApproval: interpretation.classification.requiresApproval })
-    // What an automatic audit retry of this message will run under (see classificationForAuditRetry); a failed classification is never passed on.
-    if (!options.auditRetry && interpretation.classification.riskLevel !== 'UNKNOWN') this.lastClassifiedBySession.set(sessionId, interpretation.classification)
-    // UNKNOWN is only ever the fail-safe: the classifier call errored, timed out or returned something unusable. Say so in the log, or the approval it forces looks unexplained (benchmark scenarios 06 and 13: minutes of silence, then an UNKNOWN gate).
-    if (interpretation.classification.riskLevel === 'UNKNOWN') this.onDebugLog?.({ kind: 'note', sessionId, content: 'risk classification failed or timed out; asking for approval' })
-
-    if (interpretation.kind === 'needs_question') {
-      // AL3a — the question is an ordinary assistant reply: record it so the user's answer next turn
-      // is read against it. Nothing was staged, so there is no pending action to resolve.
-      await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
-      await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'assistant', content: interpretation.result.reply ?? '' })
-      classifyAndTraceExecutionMode(this.onTrace, { isPlanCancelBypass: false, isBatchResearch: false, isTrivial: false, requiresApproval: false })
-      return interpretation.result
-    }
-
-    if (interpretation.kind === 'needs_approval') {
-      this.onDebugLog?.({ kind: 'approval_request', sessionId, content: `message-level gate (${interpretation.result.riskLevel ?? 'HIGH'}): ${interpretation.result.reason ?? ''}` })
-      classifyAndTraceExecutionMode(this.onTrace, { isPlanCancelBypass: false, isBatchResearch: false, isTrivial: false, requiresApproval: true })
-      return interpretation.result
-    }
-
-    const { classification, planForCancelCheck } = interpretation
-    // Opt-in layers obey the layer policy (adaptive mode only; otherwise undefined and each layer's own flag decides).
-    const optInPlan = resolveOptInPlan(this.layerPolicyMode, classification)
-    this.agentLoop.optInPlan = optInPlan
-    // A constraint the user states governs the rest of the session, not just this turn: remember it (even on a trivial
-    // turn that never reaches the harness) so later turns are checked against it. `/new` clears it with the session.
-    // A message can also lift one ("tabs are fine now") — those go first, so a rule restated in the same message survives.
-    if (semanticConstraintCheckEnabled() && classification.liftedConstraints && classification.liftedConstraints.length > 0) {
-      await this.session.liftStandingConstraints(sessionId, classification.liftedConstraints)
-    }
-    if (semanticConstraintCheckEnabled() && classification.statedConstraints && classification.statedConstraints.length > 0) {
-      await this.session.recordStandingConstraints(
-        sessionId,
-        // Only the rules meant to outlast this answer; a classifier that omitted the field keeps them all (the old behaviour).
-        classification.lastingConstraints
-          ? classification.statedConstraints.filter((_, i) => classification.lastingConstraints!.includes(i + 1))
-          : classification.statedConstraints,
-      )
-    }
-
-    // Tell the model the rules in force, this message's included: a quick turn is never checked against them afterwards, and the reply that
-    // confirmed "keep every reply to two sentences" was itself three (it was written before the rule was recorded).
-    if (semanticConstraintCheckEnabled()) {
-      const inForce = await this.session.getStandingConstraints(sessionId)
-      if (inForce.length > 0) systemPrompt += `\n\n[Standing instructions from the user for this conversation — follow them in this reply too, including a reply that just acknowledges them:\n${inForce.map((c) => `- ${c}`).join('\n')}]`
-    }
-
-    // A message that only asks about the active plan is answered from the plan's recorded state; the
-    // plan is not handed to the harness, so asking where it stands can never re-run (or strand) its tasks.
-    const planQuestionPlan = shouldRoutePlanQuestion({ mode: planQuestionRoutingMode(), plan: planForCancelCheck, isPlanQuestion: classification.isPlanQuestion }) ? planForCancelCheck : null
-    if (planQuestionPlan) systemPrompt += renderPlanStateBlock(planQuestionPlan)
-    // A stuck plan is resumed only by a message that says to carry it on. Anything else is answered on its own terms, the
-    // plan is kept out of the harness (so the failed step is not silently retried), and the reply asks whether to retry it.
-    const setAsidePlan = !planQuestionPlan && shouldSetAsideStuckPlan({ enabled: stuckPlanResumeEnabled(), plan: planForCancelCheck, isPlanQuestion: classification.isPlanQuestion, continuesPlan: classification.continuesPlan }) ? planForCancelCheck : null
-    if (setAsidePlan) systemPrompt += renderStuckPlanNudge(setAsidePlan)
-
-    // P3 of the internal plan — the generalized, judgment-based auto-entry
-    // into plan mode's exclusive drafting loop (P1/P2), replacing the old direct-to-active
-    // template-match path (TurnInterpreter.resolveTasks used to build and immediately activate a
-    // PlanRecord the instant a template matched, with no approval step at all). A template match
-    // still seeds the draft with that template's own skeleton (today's behavior, reused — see
-    // PlanDraftingService.draftTurn/seedFromTemplate), and a request with no template match but a
-    // genuine multi-step shape (classification.needsMultiStepPlan — includes a code-implementation
-    // request per Section 5b-6) seeds a from-scratch draft, grounded via a bounded
-    // read_file/list_directory walk. Checked here (before the tool loop / draftReply generation
-    // below ever runs) rather than inside resolveTasks, so drafting stays genuinely exclusive
-    // (INV-30) instead of running a wasted ordinary turn alongside it. Nothing runs until the user
-    // explicitly approves the finished draft (P2) — auto-entry is safe specifically because that
-    // approval gate is mandatory and never risk-tiered. `planForCancelCheck` null is required
-    // defensively even though `classification.matchedPlanTemplate`/`needsMultiStepPlan` are already
-    // gated to false whenever a plan is active (turn-intent-classifier.ts) — belt and suspenders
-    // against ever entering drafting on top of an already-running plan.
-    // P11 — 'legacy' (the default) keeps this auto-trigger off: a plan-shaped classification
-    // just falls through to resolveTasks below, which already treats matchedPlanTemplate/
-    // needsMultiStepPlan as a pure observability trace once plan mode is bypassed (see its own
-    // doc comment) rather than building/activating a PlanRecord — this is the one production
-    // call site that ever calls enterPlanMode, so gating it here makes the entire P1-P8/P10
-    // apparatus downstream stay dormant for real traffic without needing a flag check anywhere
-    // else (manual/test-only enterPlanMode calls are deliberately left ungated — see
-    // plan-mode-flag.ts's doc comment).
-    if (this.planMode === 'gated' && !planForCancelCheck && (classification.matchedPlanTemplate !== null || classification.needsMultiStepPlan)) {
-      await this.session.enterPlanMode(sessionId, goalThreadId)
-      this.onTrace?.({ kind: 'plan_classified', isCandidate: true, matchedTemplate: classification.matchedPlanTemplate })
-      const draftOutcome = await this.planDrafting.draftTurn(
-        sessionId,
-        transcriptKey,
+      // The draft (shared `turn_stages` part): a batch list or a flat tool loop (run here, or handed to the harness as a proposer under the
+      // one-loop mode), or one streamed answer. M3: with no other tool configured, the read-only recall_memory tool still needs the tool loop.
+      const drafted = await runDraftStage({
         userMessage,
-        accumulateUsage,
-        {
-          templateName: classification.matchedPlanTemplate,
-          grounded: classification.matchedPlanTemplate === null,
+        systemPrompt,
+        toolLoopWillRun: this.toolLoopWillRun,
+        recallPointer: recallBlock,
+        hasWebTools: Boolean(this.webTools),
+        planActive: Boolean(planForCancelCheck),
+        oneLoopEnabled: this.oneLoopMode === 'enabled',
+        isTrivial: classification.isTrivial,
+        detectBatch: detectHomogeneousBatchList,
+        setProposerKind: (kind) => { this.lastProposerKind = kind },
+        loop: {
+          batchOneLoop: (items) => this.agentLoop.createBatchOneLoopProposer(items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage),
+          flatOneLoop: () => this.agentLoop.createOneLoopProposer(
+            sessionId, transcript, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, classification.riskLevel,
+            takeProposerNotes, stepInstruction, shareAnswer,
+          ),
+          newControlState: () => this.agentLoop.createControlPlaneState(),
+          runBatch: (items, controlState) => this.agentLoop.runBatchToolLoop(items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, controlState),
+          runFlat: (controlState) => this.agentLoop.runToolLoop(sessionId, transcript, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, classification.riskLevel, controlState),
         },
-        goalThreadId,
-      )
-      // Validation (P3): a fresh draft that fails outright (malformed/insufficient LLM output)
-      // falls back to not entering plan mode at all — draftTurn already exited plan mode and left
-      // the transcript untouched, so ordinary turn handling below picks up this same userMessage
-      // cleanly, exactly like a failed old-style buildPlanFromTemplate call used to fall through
-      // to ad hoc decomposition.
-      if (!('fallThrough' in draftOutcome)) return draftOutcome
-    }
+        plain: {
+          askHypotheses: optInLayerEnabled('semantic_hypotheses', semanticHypothesesEnabled(), optInPlan) && classification.isUnderdetermined === true && !classification.isTrivial,
+          proposeHypotheses: () => proposeCompetingExplanations({ request: userMessage, observations: [], beliefs: [] }, this.llmClient, this.model, accumulateUsage),
+          hypothesisContext: (hypotheses) => hypothesisContextMessage(renderHypothesisNote(hypotheses).slice(HYPOTHESIS_NOTE_PREFIX.length)),
+          // Read via callChat (not callChatSync) so a caller-supplied onToken sees each chunk as it arrives.
+          stream: async (system) => {
+            let reply = ''
+            for await (const token of this.llmClient.callChat([{ role: 'system', content: system }, ...transcript, { role: 'user', content: userMessage }], { model: this.model, onUsage: accumulateUsage })) {
+              reply += token
+              options.onToken?.(token)
+            }
+            return reply
+          },
+        },
+        pauseResult: (loopResult) => this.loopPause.buildPauseResult(sessionId, transcriptKey, userMessage, loopResult, classification, undefined, undefined, { onToken: options.onToken, onToolStep: options.onToolStep }),
+      })
+      if (drafted.done) return finishTurn(drafted.result)
+      ctx.askModeEnabled = askModeEnabled
+      ctx.draftReply = drafted.state.draftReply
+      ctx.sources = drafted.state.sources
+      ctx.batchBudgetTrace = drafted.state.batchBudgetTrace
+      ctx.steeringAdapter = steeringAdapter
+      ctx.oneLoopProposer = drafted.state.oneLoopProposer
+      ctx.oneLoopSources = drafted.state.oneLoopSources
+      ctx.oneLoopBatchBudget = drafted.state.oneLoopBatchBudget
+      if (drafted.state.precomputedHypotheses !== undefined) ctx.precomputedHypotheses = drafted.state.precomputedHypotheses
+      return proceedTurn()
+    },
+    trivial: async (ctx) => {
+      const { sessionId, transcriptKey, userMessage, accumulateUsage, classification, draftReply, sources, batchBudgetTrace } = ctx
 
-    // Q2 — the effective askMode for this turn (Q1's three-tier INV-29 resolution: global config
-    // AND session override AND per-call-site, most-restrictive-wins). Threaded into
-    // harnessBridge.run() (so the harness's own supervisor ASK_USER path batches consistently,
-    // and so its checkpoint survives a structured-question escalation) and into the
-    // EscalationHalt catch below (so it — not the harness — decides whether to promote to
-    // needs_clarification).
-    const askModeEnabled = resolveEffectiveAskMode({
-      globalEnabled: this.askMode === 'enabled',
-      sessionAskMode: options.askMode === undefined ? undefined : options.askMode === 'enabled',
-    })
+      // Self-contained factual questions ("what timezone is Tokyo in") skip the harness run entirely — no verification/reviewer pass/checkpoint
+      // for this turn. Deliberately conservative: see turn-intent-classifier.ts's isTrivial contract for what disqualifies a turn from this path.
+      // Phase D3: requiresApproval is recomputed via turn-policy.ts rather than read directly off classification.requiresApproval.
+      return runTrivialStage({
+        isTrivial: classification.isTrivial,
+        proposerKind: this.lastProposerKind,
+        isBatchResearch: batchBudgetTrace !== undefined,
+        requiresApproval: evaluateTurnPolicy({ riskHint: classification.riskLevel, isBulkReminderRequest: classification.isBulkReminderRequest }).decision === 'REQUIRE_APPROVAL',
+        trace: (event) => this.onTrace?.(event),
+        buildTrivial: () => this.responseService.buildTrivialResult({ sessionId, transcriptKey, userMessage, draftReply, classification, sources, batchBudgetTrace, usageTotal: ctx.usage.total(), onUsage: accumulateUsage }),
+      })
+    },
+    tasks: async (ctx) => {
+      const { options, sessionId, userMessage, accumulateUsage, classification, planForCancelCheck, planQuestionPlan, setAsidePlan } = ctx
 
-    let draftReply: string
-    let sources: AssistantSource[] | undefined
-    // Set only when the batch-research path (AgentLoop.runBatchToolLoop) drove this turn —
-    // carried into every trace built below so AssistantTrace.batchBudget stays populated even
-    // though the batch loop itself finishes long before the harness run that ultimately builds
-    // `trace`.
-    let batchBudgetTrace: BatchBudgetTrace | undefined
-    // Phase 4 — see TurnOptions.steeringChannel's doc comment. Built fresh each turn (cheap: no
-    // LLM/IO cost until channel.poll() actually classifies a drained message) rather than reused
-    // across turns, since goal-graph state itself is loaded fresh from `memory` on each poll().
-    // Not for the audit retry: it is the correction of a reply that is already delivered, and a message the user queued while the
-    // flagged turn ran must stay queued for the caller's post-turn drain. Reconciled here it was classified as a new goal and
-    // deferred, and only started after the retry's own audit and next-step calls (benchmark scenario 05 turn 6: minutes later).
-    const steeringAdapter = options.steeringChannel && !options.auditRetry
-      ? createSteeringReconcileChannel({
-          steeringChannel: options.steeringChannel,
+      // Cross-turn goal identity (goal-thread-identity.ts): which goal thread does this full turn belong to? A continuation of an earlier goal
+      // brings that thread back into focus; anything else starts its own. Same gate as the Scheduler pass above (the caller passed
+      // `steeringChannel`, i.e. goalGraphMode is on), and never for a resumed turn — a staged-action approval, clarification answer or plan
+      // decision continues the thread the previous turn already resolved. (`approved` alone is not a resume marker: front ends pass
+      // `approved: false` on every ordinary turn, and a message-level approval re-runs a message that never got a thread.) Trivial one-liners
+      // returned just above, so they never create a thread or make this call. The automatic audit nudge is not something the user asked: it
+      // continues the flagged turn's thread (it used to mint a goal thread named "[automatic reply check] ...").
+      const injected = options.__benchmarkInjectedFailure
+      const tasks = await runTasksStage({
+        isContinuation: options.pendingActionId !== undefined || options.pendingClarificationId !== undefined || options.planApprovalId !== undefined || options.auditRetry === true,
+        goalTreeOn: Boolean(options.steeringChannel && this.memory),
+        resolveGoalThread: () => resolveTurnGoalThread({
+          userMessage,
           sessionId,
           memory: this.memory,
           llmClient: this.llmClient,
           model: this.model,
           onUsage: accumulateUsage,
           fsPersistence: this.session.undoWorkspace(),
-        })
-      : undefined
-
-    // The semantic change reviewer is advisory (see HarnessRunOptions.onReviewConflict): a conflict
-    // it finds becomes (a) a note the one-loop proposer reads on its next call, which drains
-    // `reviewNotes`, and (b) — only if no proposer ever read it (a tool-less turn's draft already
-    // exists) — a `reviewNotice` shown to the user after the reply.
-    const reviewReasons: string[] = []
-    const reviewNotes: string[] = []
-    // A failure-mode-biased recovery switch is proposer-facing only, never shown to the user
-    // directly (unlike reviewNotice) — see recovery-note.ts's doc comment.
-    const recoveryNotes: string[] = []
-    // Competing explanations for an underdetermined request (AUDIT_SEMANTIC_HYPOTHESES) — proposer-facing too.
-    const hypothesisNotes: string[] = []
-    // A reviewer finding that sent the last answer back for one revision (AUDIT_REVIEWER_REVISION).
-    const revisionNotes: string[] = []
-    // Set on a tool-less turn, where the reply is drafted BEFORE the harness runs: the explanations are asked for up front so the
-    // draft can see them, and the harness is handed the same answer instead of asking again. undefined = not asked.
-    let precomputedHypotheses: SemanticHypothesisProposal[] | null | undefined
-    // A steering note handed to the model is a user message in its own right: log it once and queue it for the transcript.
-    const takeSteeringNotes = (): string[] => {
-      const taken = steeringAdapter?.takeNotes() ?? []
-      for (const note of taken) {
-        this.onDebugLog?.({ kind: 'user_message', sessionId, content: note })
-        this.session.recordAbsorbedSteering(sessionId, note)
-      }
-      return taken
-    }
-    const takeProposerNotes = (): string[] => [...takeSteeringNotes(), ...reviewNotes.splice(0), ...recoveryNotes.splice(0), ...hypothesisNotes.splice(0), ...revisionNotes.splice(0)]
-    // R3 of the internal plan: set only on the flag-ON, non-batch,
-    // non-trivial path below — passed to harnessBridge.run() as the toolExecutors 'default' entry
-    // instead of precomputing draftReply via AgentLoop.runToolLoop up front, so the harness's own
-    // driveMainLoop drives the actual tool calls one iteration at a time.
-    let oneLoopProposer: ((toolCtx: ToolExecutorContext) => Promise<unknown>) | undefined
-    // Step id → description for a turn an approved plan drives; filled in once the plan's tasks are known
-    // (resolveTasks, below) and read lazily by the proposer, which only runs during the harness run.
-    let planStepDescriptions: Map<string, string> | undefined
-    // True while several ordinary subtasks stand for one answer (set with the tasks, below).
-    let shareAnswerAcrossTasks = false
-    const shareAnswer = decomposedAnswerOnceEnabled() ? () => shareAnswerAcrossTasks : undefined
-    const stepInstruction = planStepPromptEnabled()
-      ? (taskId: string): string | undefined => {
-          const description = planStepDescriptions?.get(taskId)
-          return description ? withInstructionFragments(withProcedureHint(buildStepInstruction(description), this.procedureLibrary, 'decomposition', 'multi_step_plan'), this.instructionFragments, 'plan_step') : undefined
-        }
-      : undefined
-    // The mutable array AgentLoop.createOneLoopProposer's proposer pushes to as it dispatches
-    // tool calls during the harness run — read back into `sources` once that run finishes (see
-    // below), mirroring `loopResult.sources` on the flag-OFF path.
-    let oneLoopSources: AssistantSource[] | undefined
-    // R4: set only on the flag-ON batch path — the batch counterpart to oneLoopSources, since a
-    // batch turn also needs to read its BatchBudgetTrace back once the harness run building it
-    // (via AgentLoop.createBatchOneLoopProposer) has finished, mirroring `loopResult.batchBudget`
-    // on the flag-OFF path.
-    let oneLoopBatchBudget: (() => BatchBudgetTrace | undefined) | undefined
-    // M3: with no other tool configured, the read-only recall_memory tool still needs the tool loop to be callable; recallBlock is non-empty only with AUDIT_RECALL_TOOL on and a digest existing.
-    if (this.toolLoopWillRun || recallBlock !== '') {
-      // Gated entry point for the batch-research path: only when webTools is configured, the
-      // message is an explicit ≥3-item list (batch-list-detector.ts's narrow, syntactic-only
-      // shape), and this turn isn't already inside a plan-driven run (planForCancelCheck is the
-      // same "is there an active plan" check TurnInterpreter.resolveTasks re-derives as
-      // `activePlan`). Every other case falls straight into today's flat AgentLoop.runToolLoop,
-      // byte-for-byte unchanged.
-      const batch = this.webTools && !planForCancelCheck ? detectHomogeneousBatchList(userMessage) : null
-      // R3 routed the flat (non-batch) tool loop under the harness's own driveMainLoop when the
-      // flag is enabled; R4 (the internal plan) does the same for batch
-      // research, via AgentLoop.createBatchOneLoopProposer — so `!batch` no longer excludes a
-      // turn from useOneLoop. A trivial turn still returns below without ever calling
-      // harnessBridge.run() (see classification.isTrivial below) — there is no harness run to
-      // defer the tool loop into, so it keeps resolving synchronously here too, same as flag-OFF.
-      const useOneLoop = this.oneLoopMode === 'enabled' && !classification.isTrivial
-
-      if (useOneLoop && batch) {
-        this.lastProposerKind = 'batch-oneloop'
-        const built = this.agentLoop.createBatchOneLoopProposer(
-          batch.items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage,
-        )
-        oneLoopProposer = built.proposer
-        oneLoopSources = built.sources
-        oneLoopBatchBudget = built.getBatchBudget
-        draftReply = ''
-      } else if (useOneLoop) {
-        this.lastProposerKind = 'flat-oneloop'
-        const built = this.agentLoop.createOneLoopProposer(
-          sessionId, transcript, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, classification.riskLevel,
-          takeProposerNotes, stepInstruction, shareAnswer,
-        )
-        oneLoopProposer = built.proposer
-        oneLoopSources = built.sources
-        draftReply = ''
-      } else {
-        // Phase 4c: one live ControlState per turn, shared across every tool call this turn
-        // makes — including across batch items (see AgentLoop.createControlPlaneState /
-        // tool-control-plane.ts) — so a failure pattern discovered partway through the turn can
-        // actually gate a later call via checkToolPolicy. The flag-ON harness-driven proposers
-        // above build their own via createControlPlaneState() too (and additionally pin the
-        // harness's own live per-iteration ControlState on as the gate floor — see
-        // createHarnessProposer's doc comment); this branch just constructs it here instead.
-        const controlPlaneState = this.agentLoop.createControlPlaneState()
-        const loopResult = batch
-          ? await this.agentLoop.runBatchToolLoop(batch.items, sessionId, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, controlPlaneState)
-          : await this.agentLoop.runToolLoop(sessionId, transcript, userMessage, systemPrompt, options.onToken, options.onToolStep, accumulateUsage, classification.riskLevel, controlPlaneState)
-
-        if (loopResult.kind === 'needs_approval' || loopResult.kind === 'escalated') {
-          return this.buildToolLoopPauseResult(sessionId, transcriptKey, userMessage, loopResult, classification, undefined, undefined, { onToken: options.onToken, onToolStep: options.onToolStep })
-        }
-        draftReply = loopResult.content
-        sources = loopResult.sources.length > 0 ? loopResult.sources : undefined
-        batchBudgetTrace = loopResult.batchBudget
-      }
-    } else {
-      // The only real network call this turn makes — everything the harness does around it
-      // (risk, gating, verification, recovery, review) is local bookkeeping. Read via callChat
-      // (not callChatSync) so a caller-supplied onToken sees each chunk as it arrives;
-      // accumulating here gives the exact same final string callChatSync would have returned
-      // when no listener is attached.
-      draftReply = ''
-      let draftSystemPrompt = systemPrompt
-      if (optInLayerEnabled('semantic_hypotheses', semanticHypothesesEnabled(), optInPlan) && classification.isUnderdetermined === true && !classification.isTrivial) {
-        precomputedHypotheses = await proposeCompetingExplanations({ request: userMessage, observations: [], beliefs: [] }, this.llmClient, this.model, accumulateUsage)
-        if (precomputedHypotheses) {
-          draftSystemPrompt = `${systemPrompt}\n\n${hypothesisContextMessage(renderHypothesisNote(precomputedHypotheses).slice(HYPOTHESIS_NOTE_PREFIX.length))}`
-        }
-      }
-      for await (const token of this.llmClient.callChat(
-        [{ role: 'system', content: draftSystemPrompt }, ...transcript, { role: 'user', content: userMessage }],
-        { model: this.model, onUsage: accumulateUsage },
-      )) {
-        draftReply += token
-        options.onToken?.(token)
-      }
-    }
-
-    // Self-contained factual questions ("what timezone is Tokyo in") skip the harness run
-    // entirely — no verification/reviewer pass/checkpoint for this turn. Deliberately
-    // conservative: see turn-intent-classifier.ts's isTrivial contract for what disqualifies a
-    // turn from this path.
-    this.onTrace?.({ kind: 'proposer_selected', proposerKind: this.lastProposerKind })
-    this.onTrace?.({ kind: 'triviality_classified', isTrivial: classification.isTrivial })
-    // Phase D3: recomputed via turn-policy.ts rather than read directly off
-    // classification.requiresApproval — see turn-interpreter.ts's identical call for why.
-    const turnPolicyDecision = evaluateTurnPolicy({ riskHint: classification.riskLevel, isBulkReminderRequest: classification.isBulkReminderRequest })
-    classifyAndTraceExecutionMode(this.onTrace, {
-      isPlanCancelBypass: false,
-      isBatchResearch: batchBudgetTrace !== undefined,
-      isTrivial: classification.isTrivial,
-      requiresApproval: turnPolicyDecision.decision === 'REQUIRE_APPROVAL',
-    })
-    if (classification.isTrivial) {
-      return this.responseService.buildTrivialResult({ sessionId, transcriptKey, userMessage, draftReply, classification, sources, batchBudgetTrace, usageTotal, onUsage: accumulateUsage })
-    }
-
-    // Cross-turn goal identity (goal-thread-identity.ts): which goal thread does this full turn
-    // belong to? A continuation of an earlier goal brings that thread back into focus; anything
-    // else starts its own. Same gate as the Scheduler pass above (the caller passed
-    // `steeringChannel`, i.e. goalGraphMode is on), and never for a resumed turn — a staged-action
-    // approval, clarification answer or plan decision continues the thread the previous turn already
-    // resolved. (`approved` alone is not a resume marker: front ends pass `approved: false` on every
-    // ordinary turn, and a message-level approval re-runs a message that never got a thread.)
-    // Trivial one-liners returned just above, so they never create a thread or make this call.
-    // The automatic audit nudge is not something the user asked: it continues the flagged turn's thread (it used to mint a goal thread
-    // named "[automatic reply check] ...").
-    const isContinuation = options.pendingActionId !== undefined || options.pendingClarificationId !== undefined || options.planApprovalId !== undefined || options.auditRetry === true
-    if (options.steeringChannel && this.memory && !isContinuation) {
-      goalThreadId = (await resolveTurnGoalThread({
-        userMessage,
-        sessionId,
-        memory: this.memory,
-        llmClient: this.llmClient,
-        model: this.model,
-        onUsage: accumulateUsage,
-        fsPersistence: this.session.undoWorkspace(),
-      })) ?? goalThreadId
-    }
-
-    // A compound-looking request decomposes into multiple tasks, and/or an active/matched
-    // durable plan drives this turn's task graph instead — see TurnInterpreter.resolveTasks.
-    const { initialTasks, activePlan, planClassifiedTrace } =
-      await this.turnInterpreter.resolveTasks({ userMessage, sessionId, classification, planForCancelCheck, onUsage: accumulateUsage, planQuestion: planQuestionPlan !== null || setAsidePlan !== null })
-    if (planClassifiedTrace) {
-      this.onTrace?.({ kind: 'plan_classified', isCandidate: planClassifiedTrace.isCandidate, matchedTemplate: planClassifiedTrace.matchedTemplate })
-    }
-    // An approved plan drives this turn: each of its steps is its own piece of work for the model.
-    if (activePlan && !planQuestionPlan && !setAsidePlan) planStepDescriptions = new Map(initialTasks.map((t) => [t.id, t.description]))
-    // A request split into subtasks without a plan is still ONE answer to the user.
-    shareAnswerAcrossTasks = !activePlan && initialTasks.length > 1
-
-    // Eval harness only — see benchmark-injected-failure.ts. Wraps the one-loop proposer to
-    // force a stall so the Trajectory Supervisor's stall edge is exercised in one turn.
-    if (options.__benchmarkInjectedFailure && oneLoopProposer) {
-      oneLoopProposer = wrapProposerWithInjectedFailure(oneLoopProposer, options.__benchmarkInjectedFailure)
-    }
-
-    try {
-      const outcome = await this.harnessBridge.run({
-        sessionId,
-        userMessage,
-        facts,
-        // Phase 4 of the internal plan: the same
-        // merged lexical+LLM list recordFacts() (called later, in responseService's build*Result)
-        // derives its writes from — computed independently here (both calls are pure given the
-        // same sessionId/userMessage/statedFacts) so the harness's World Model sees a same-turn
-        // LLM-caught fact immediately instead of only after this turn's post-hoc recordFacts call.
-        currentTurnFacts: buildTurnFacts(sessionId, userMessage, classification.statesDurableFacts),
-        draftReply,
-        classification,
-        initialTasks,
-        // Null for a plan question: the harness must not execute, pace or check the plan's tasks.
-        activePlan: planQuestionPlan || setAsidePlan ? null : activePlan,
-        sources,
-        onProgress: options.onProgress,
-        onUsage: accumulateUsage,
-        oneLoopProposer,
-        askModeEnabled,
-        // Trajectory Supervisor GATHER_EVIDENCE host (S5). Bound to this turn's read-only
-        // tools + risk hint; inert unless resolveSupervisorEnabled() also wires a supervisorDecider
-        // (harness-bridge.ts), and then only reached on a real stall edge.
-        runInvestigation: resolveSupervisorEnabled()
-          ? (req) => this.agentLoop.runSupervisorInvestigation(req, { riskHint: classification.riskLevel })
-          : undefined,
-        updateChannel: steeringAdapter?.channel,
-        precomputedHypotheses,
-        optInPlan,
-        onReviewerRevision: (e) => { revisionNotes.push(e.note) },
-        onConstraintRevision: (e) => { revisionNotes.push(`${REVISION_NOTE_PREFIX}${e.note}`) },
-        tokensUsed: () => (usageTotal?.inputTokens ?? 0) + (usageTotal?.outputTokens ?? 0),
-        onSemanticHypothesis: (e) => {
-          if (e.kind === 'generated') hypothesisNotes.push(renderHypothesisNote(e.hypotheses))
-        },
-        onReviewConflict: (e) => {
-          reviewReasons.push(e.reason)
-          reviewNotes.push(`${REVIEW_NOTE_PREFIX}${e.reason}`)
-        },
-        onFailureModeSwitch: (e) => {
-          recoveryNotes.push(`${RECOVERY_NOTE_PREFIX}${recoveryNoteText(e.failure_class, e.strategy)}`)
-        },
-        onLearnedStrategySwitch: (e) => {
-          recoveryNotes.push(`${RECOVERY_NOTE_PREFIX}${learnedRecoveryNoteText(e.failure_class, e.strategy)}`)
-        },
+        }),
+        currentGoalThreadId: ctx.goalThreadId,
+        // A compound-looking request decomposes into multiple tasks, and/or an active/matched durable plan drives this turn's task graph
+        // instead — see TurnInterpreter.resolveTasks.
+        resolveTasks: () => this.turnInterpreter.resolveTasks({ userMessage, sessionId, classification, planForCancelCheck, onUsage: accumulateUsage, planQuestion: planQuestionPlan !== null || setAsidePlan !== null }),
+        trace: (event) => this.onTrace?.(event),
+        planSetAside: planQuestionPlan !== null || setAsidePlan !== null,
+        proposer: ctx.oneLoopProposer,
+        // Eval harness only — see benchmark-injected-failure.ts. Wraps the one-loop proposer to force a stall so the Trajectory Supervisor's
+        // stall edge is exercised in one turn.
+        wrapProposer: injected ? (proposer) => wrapProposerWithInjectedFailure(proposer, injected) : undefined,
       })
-
-      // Only a note no proposer drained needs to reach the user directly — see reviewNotes above.
-      const withReviewNotice = <T extends AssistantTurnResult>(built: T): T =>
-        reviewNotes.length > 0 ? { ...built, reviewNotice: reviewNoticeText(reviewReasons) } : built
-
-      // R3: oneLoopSources is only set on the flag-ON path above, and only gets pushed to once
-      // the harness run just awaited has actually dispatched tool calls through the proposer — so
-      // this can only be read back afterward, unlike the flag-OFF path's `sources`, which is
-      // already known by the time harnessBridge.run() is called.
-      if (oneLoopSources) sources = oneLoopSources.length > 0 ? oneLoopSources : undefined
-      // R4: the batch counterpart to the sources read-back above — only set once the harness run
-      // driven by AgentLoop.createBatchOneLoopProposer has reached its 'synthesize' phase.
-      if (oneLoopBatchBudget) batchBudgetTrace = oneLoopBatchBudget()
-
-      if (outcome.status === 'paused') {
-        return withReviewNotice(await this.responseService.buildPausedResult({
+      ctx.goalThreadId = tasks.goalThreadId
+      if (tasks.planStepDescriptions) ctx.planStepDescriptions = tasks.planStepDescriptions
+      ctx.shareAnswerAcrossTasks = tasks.shareAnswerAcrossTasks
+      ctx.initialTasks = tasks.initialTasks
+      ctx.activePlan = tasks.activePlan
+      ctx.oneLoopProposer = tasks.oneLoopProposer
+      return proceedTurn()
+    },
+    harness: async (ctx) => {
+      const { options, sessionId, transcriptKey, userMessage, accumulateUsage, goalThreadId, facts, classification, initialTasks, activePlan, planQuestionPlan, setAsidePlan, draftReply, askModeEnabled, optInPlan, oneLoopSources, oneLoopBatchBudget, steeringAdapter, notes } = ctx
+      // Shared `harness_stage_ports` part over the turn's reads: what the harness-driven proposer gathered (sources: R3, batch budget: R4) is read
+      // back after the run, and each result builder is given those reads, the usage so far and its sink. The fields below are what every result shares.
+      const built = { sessionId, transcriptKey, userMessage, draftReply, classification, activePlan, goalThreadId }
+      const result = await runHarnessStageWithPorts({
+        reads: { sources: ctx.sources, batchBudgetTrace: ctx.batchBudgetTrace, proposedSources: oneLoopSources, proposedBatchBudget: oneLoopBatchBudget },
+        run: (sources) => this.harnessBridge.run({
           sessionId,
-          transcriptKey,
           userMessage,
+          facts,
+          // Phase 4 of the internal plan: the same merged lexical+LLM list recordFacts() (called later, in responseService's build*Result)
+          // derives its writes from — computed independently here (both calls are pure given the same sessionId/userMessage/statedFacts) so
+          // the harness's World Model sees a same-turn LLM-caught fact immediately instead of only after this turn's post-hoc recordFacts call.
+          currentTurnFacts: buildTurnFacts(sessionId, userMessage, classification.statesDurableFacts),
           draftReply,
           classification,
-          activePlan,
-          checkpoint: outcome.checkpoint,
-          lastVerification: outcome.lastVerification,
-          layerActivity: outcome.layerActivity,
+          initialTasks,
+          // Null for a plan question: the harness must not execute, pace or check the plan's tasks.
+          activePlan: planQuestionPlan || setAsidePlan ? null : activePlan,
           sources,
-          batchBudgetTrace,
-          usageTotal,
+          onProgress: options.onProgress,
           onUsage: accumulateUsage,
-          goalThreadId,
-          taskNotes: outcome.taskNotes,
-        }))
-      }
-
-      return withReviewNotice(await this.responseService.buildSuccessResult({
-        sessionId,
-        transcriptKey,
-        userMessage,
-        draftReply,
-        classification,
-        activePlan,
-        result: outcome.result,
-        lastVerification: outcome.lastVerification,
-        layerActivity: outcome.layerActivity,
-        sources,
-        batchBudgetTrace,
-        usageTotal,
+          oneLoopProposer: ctx.oneLoopProposer,
+          askModeEnabled,
+          // Trajectory Supervisor GATHER_EVIDENCE host (S5). Bound to this turn's read-only tools + risk hint; inert unless
+          // resolveSupervisorEnabled() also wires a supervisorDecider (harness-bridge.ts), and then only reached on a real stall edge.
+          runInvestigation: resolveSupervisorEnabled()
+            ? (req) => this.agentLoop.runSupervisorInvestigation(req, { riskHint: classification.riskLevel })
+            : undefined,
+          updateChannel: steeringAdapter?.channel,
+          precomputedHypotheses: ctx.precomputedHypotheses,
+          optInPlan,
+          tokensUsed: () => {
+            const usageTotal = ctx.usage.total()
+            return (usageTotal?.inputTokens ?? 0) + (usageTotal?.outputTokens ?? 0)
+          },
+          ...notes.callbacks(),
+        }),
+        usageTotal: () => ctx.usage.total(),
         onUsage: accumulateUsage,
-        goalThreadId,
-        taskNotes: outcome.taskNotes,
-      }))
-    } catch (err) {
-      if (err instanceof EscalationHalt) {
-        // Q2 — a populated `blocker.questions` (Q0) with the effective askMode enabled promotes
-        // to needs_clarification instead of the terminal escalated/reply:null path; flag-off or
-        // no `questions` at all falls straight through to buildEscalatedResult, byte-identical to
-        // pre-Q2 output.
-        if (askModeEnabled && err.blocker.questions && err.blocker.questions.length > 0) {
-          return this.askClarification.stageAndRespond({
-            sessionId,
-            transcriptKey,
-            userMessage,
-            questions: err.blocker.questions,
-            classification,
-            activePlan,
-            facts,
-            draftReply,
-          })
-        }
-        return this.responseService.buildEscalatedResult({ sessionId, transcriptKey, userMessage, err, classification })
-      }
-      // R3 of the internal plan: the harness-driven proposer's
-      // counterpart to the flag-OFF loopResult.kind === 'needs_approval'/'escalated' branches
-      // above — execute.ts rethrows a HarnessPauseSignal (which OneLoopPause implements)
-      // unexamined, so it propagates out of harnessBridge.run() as a thrown error rather than a
-      // `{ status: 'paused' }` outcome; caught here instead.
-      if (err instanceof OneLoopPause) {
+        buildPaused: async (base, outcome) => this.responseService.buildPausedResult({
+          ...built, ...base, checkpoint: outcome.checkpoint, lastVerification: outcome.lastVerification, layerActivity: outcome.layerActivity, taskNotes: outcome.taskNotes,
+        }),
+        buildSuccess: async (base, outcome) => this.responseService.buildSuccessResult({
+          ...built, ...base, result: outcome.result, lastVerification: outcome.lastVerification, layerActivity: outcome.layerActivity, taskNotes: outcome.taskNotes,
+        }),
+        // Only a note no proposer drained needs to reach the user directly.
+        undrainedReview: () => (notes.hasUndrainedReview() ? reviewNoticeText(notes.reviewReasons) : undefined),
+        withReviewNotice: (built, reviewNotice) => ({ ...built, reviewNotice }),
+        askModeEnabled,
+        // Q2 — a populated `blocker.questions` (Q0) with the effective askMode enabled promotes to needs_clarification instead of the terminal
+        // escalated/reply:null path; flag-off or no `questions` at all falls straight through to buildEscalatedResult, byte-identical to pre-Q2.
+        stageQuestions: (err) => this.askClarification.stageAndRespond({
+          sessionId, transcriptKey, userMessage, questions: err.blocker.questions ?? [], classification, activePlan, facts, draftReply,
+        }),
+        escalated: (err) => this.responseService.buildEscalatedResult({ sessionId, transcriptKey, userMessage, err, classification }),
+        // R3 of the internal plan: the harness-driven proposer's counterpart to the flag-OFF needs_approval/escalated branches of the draft
+        // stage — execute.ts rethrows a HarnessPauseSignal (which OneLoopPause implements) unexamined, so it propagates out of
+        // harnessBridge.run() as a thrown error rather than a `{ status: 'paused' }` outcome.
+        asLoopStop: (err) => (err instanceof OneLoopPause ? err : undefined),
         // The turn stops here for a staged write/command: put the request's tasks on its goal thread now, or Goals says "no tasks yet".
-        await this.responseService.syncGoalThread(sessionId, goalThreadId, initialTasks, accumulateUsage)
-        // P10: activePlan/err.currentTaskId give buildToolLoopPauseResult what it needs for the
-        // INV-36 trust check — this is the only call site with a real answer for "which task was
-        // RUNNING", since it's reached only once the harness has actually started driving the
-        // plan's task graph (see that method's own doc comment on why the flag-OFF call site
-        // below can't supply either).
-        return this.buildToolLoopPauseResult(sessionId, transcriptKey, userMessage, err.result, classification, activePlan, err.currentTaskId, { onToken: options.onToken, onToolStep: options.onToolStep })
-      }
-      throw err
-    } finally {
-      // R4: whatever steeringAdapter's channel never got around to classifying this turn (the
-      // harness run ended — DONE, paused, or escalated — before the queue drained, or this turn's
-      // harness run threw before ever reaching checkCallerUpdates) goes back onto the caller's own
-      // channel, never dropped. See TurnOptions.steeringChannel's doc comment.
-      if (steeringAdapter && options.steeringChannel) {
-        for (const event of steeringAdapter.drainUnconsumed()) {
-          options.steeringChannel.enqueue(event.message)
-        }
-      }
+        beforeStopResult: () => this.responseService.syncGoalThread(sessionId, goalThreadId, initialTasks, accumulateUsage),
+        // P10: activePlan/err.currentTaskId give buildToolLoopPauseResult what it needs for the INV-36 trust check — this is the only call
+        // site with a real answer for "which task was RUNNING".
+        stopResult: (err) => this.loopPause.buildPauseResult(sessionId, transcriptKey, userMessage, err.result, classification, activePlan, err.currentTaskId, { onToken: options.onToken, onToolStep: options.onToolStep }),
+        // R4: whatever the steering channel never got around to classifying this turn goes back onto the caller's own channel, never dropped.
+        cleanup: () => returnUnconsumedSteering(steeringAdapter, options.steeringChannel),
+      })
+      return finishTurn(result)
+    },
     }
-  }
-
-  /** What ActionApprovalService needs to continue a paused tool loop after an approval: the live callbacks, and how a further pause becomes a turn result. */
-  private loopResumeOptions(
-    sessionId: string,
-    transcriptKey: string,
-    userMessage: string,
-    live: { onToken?: (token: string) => void; onToolStep?: (step: AssistantToolStep) => void },
-    activePlan?: PlanRecord | null,
-    currentTaskId?: string,
-  ): ResumeOptions {
-    return {
-      onToken: live.onToken,
-      onToolStep: live.onToolStep,
-      handleLoopPause: (result) =>
-        this.buildToolLoopPauseResult(sessionId, transcriptKey, userMessage, result, { riskLevel: 'HIGH' }, activePlan, currentTaskId, { ...live, resumed: true }),
-    }
-  }
-
-  /**
-   * Shared by the flag-OFF flat/batch tool loop's own needs_approval/escalated ToolLoopResult and
-   * the flag-ON harness-driven proposer's equivalent OneLoopPause (R3 of
-   * the internal plan, see runTurn's two call sites) — "the model wants
-   * to write/run/send something" or "the tool loop gave up" means the same thing to the caller
-   * regardless of which loop discovered it.
-   */
-  private async buildToolLoopPauseResult(
-    sessionId: string,
-    transcriptKey: string,
-    userMessage: string,
-    loopResult: Extract<ToolLoopResult, { kind: 'needs_approval' | 'escalated' }>,
-    classification: Pick<TurnIntentClassification, 'riskLevel'>,
-    // P10: only ever supplied by the flag-ON OneLoopPause catch below, which is the only call
-    // site with a real "which plan task was RUNNING" answer — the flag-OFF flat/batch loop calls
-    // this before any plan task has been selected at all (see runTurn's own call site), so trust
-    // mode structurally never applies there (currentTaskId stays undefined, INV-36's match always
-    // fails). activePlan defaults to undefined/null rather than being required so that call site
-    // doesn't need to thread through a value it doesn't have.
-    activePlan?: PlanRecord | null,
-    currentTaskId?: string,
-    live: { onToken?: (token: string) => void; onToolStep?: (step: AssistantToolStep) => void; resumed?: boolean } = {},
-  ): Promise<AssistantTurnResult> {
-    // A pause reached again while resuming an earlier one (the approved action's result went back
-    // into the loop, which then asked for another approval) belongs to a turn whose user message
-    // the first pause already recorded.
-    if (!live.resumed) await this.session.appendTranscriptMessage(sessionId, transcriptKey, { role: 'user', content: userMessage })
-    if (loopResult.kind === 'needs_approval') {
-      this.onDebugLog?.({ kind: 'approval_request', sessionId, content: `${loopResult.pendingActionKind} ${loopResult.pendingActionId}: ${loopResult.reason}` })
-      classifyAndTraceExecutionMode(this.onTrace, { isPlanCancelBypass: false, isBatchResearch: false, isTrivial: false, requiresApproval: true })
-      // dangerouslySkipPermissions auto-applies the staged action the same way a second turn()
-      // call with `approved: true` would — resolvePendingAction is exactly that path, just
-      // invoked immediately instead of waiting for the caller to resume it.
-      if (this.dangerouslySkipPermissions) {
-        return this.actionApproval.resolvePendingAction(sessionId, transcriptKey, loopResult.pendingActionId, true, userMessage, this.loopResumeOptions(sessionId, transcriptKey, userMessage, live, activePlan, currentTaskId))
-      }
-      // INV-36 (plan mode's P10): the one narrow, per-plan opt-in exception to the same rule —
-      // auto-apply only a write/shell/email action proposed while executing the specific task
-      // that is this trust-approved plan's currently RUNNING one (not any task, not any plan).
-      // 'batch' pendingActionKind is excluded — it's a search-cost pacing confirmation, not an
-      // ActionApprovalService-style consequential action, and was never in scope for trust mode.
-      if (
-        loopResult.pendingActionKind !== 'batch' &&
-        activePlan?.trustApprovedSteps === true &&
-        currentTaskId !== undefined &&
-        activePlan.tasks.some((t) => t.id === currentTaskId)
-      ) {
-        this.onTrace?.({ kind: 'plan_trust_auto_applied', pendingActionKind: loopResult.pendingActionKind, taskId: currentTaskId })
-        return this.actionApproval.resolvePendingAction(sessionId, transcriptKey, loopResult.pendingActionId, true, userMessage, this.loopResumeOptions(sessionId, transcriptKey, userMessage, live, activePlan, currentTaskId))
-      }
-      return {
-        status: 'needs_approval',
-        reply: null,
-        reason: loopResult.reason,
-        // A write_file/run_shell_command call is consequential regardless of what the classifier
-        // made of the message text — this is a tool-call-level gate, not the message-level one.
-        riskLevel: 'HIGH',
-        pendingActionId: loopResult.pendingActionId,
-        pendingActionKind: loopResult.pendingActionKind,
-      }
-    }
-    this.onTrace?.({ kind: 'escalation', reason: loopResult.reason })
-    return { status: 'escalated', reply: null, reason: loopResult.reason, riskLevel: classification.riskLevel }
   }
 }

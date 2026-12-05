@@ -1,7 +1,5 @@
 import { containsActionRecord, stripActionRecord } from './action-record.js'
 import {
-  Budget,
-  validateInvestigationTools,
   type ToolExecutorContext,
   type HarnessPauseSignal,
   type InvestigationRequestData,
@@ -16,13 +14,24 @@ import type {
   ToolDefinition,
   ReminderStore,
 } from '@buildaharness/runtime'
+import {
+  wrapUntrusted, withInjectionWarning, createToolRegistry, stageProposedCalls,
+  stepToolLoop, runToolIterations as runSharedToolIterations, withFallbackReply as withSharedFallbackReply, persistPausedLoop as persistSharedPausedLoop,
+  EMPTY_REPLY_NUDGE, type ToolLoopStepPorts, type StageOutcome,
+  resolveRemainingBatchItems as resolveRemainingItems, synthesizeBatchReply as synthesizeReply, runInvestigation,
+  createFlatProposer, createBatchProposer, tracedToolPolicy,
+  toolsFromGroups, startLoopMessages, recoveryIterationBudget, runFlatToolLoop, resumeFlatToolLoop, toolOutcomeRecord, createToolStepWiring, createBackendToolOptions,
+  resolveBatchItemLoop, runBatchLoop, createSourceExcerpts, createSourceWeigher, createBatchConfirmation, createLoopNoteMessages,
+  shellApprovalReason as sharedShellApprovalReason, unreadWriteRefusal,
+  type GenericBatchItemResolution, type BatchBudgetTrace,
+} from '@buildaharness/runtime'
 import type { AssistantSource } from './assistant-source.js'
 import type { DebugLogEntry } from './debug-log.js'
 import type { TraceEvent } from './trace-events.js'
 import type { TurnIntentClassification, RiskLevel } from './turn-intent-classifier.js'
-import { evaluateToolPolicy } from './tool-policy.js'
-import { createTurnControlPlaneState, recordToolOutcome, moreRestrictiveControlState, controlStateToolPolicyEnabled, type TurnControlPlaneState } from './tool-control-plane.js'
-import { classifyToolYield, type ToolYield } from './tool-yield-classifier.js'
+import { evaluateToolPolicy, isDeclaredTool } from './tool-policy.js'
+import { createTurnControlPlaneState, recordToolOutcome, controlStateToolPolicyEnabled, type TurnControlPlaneState } from './tool-control-plane.js'
+import { classifyToolYield } from './tool-yield-classifier.js'
 import { FILE_TOOLS, executeFileTool, readCurrentFileContent, workspaceRelative, ToolNotFoundError, type FileToolsContext } from './file-tools.js'
 import { formatWriteDiff } from './diff-format.js'
 import { WEB_TOOLS, executeWebTool, type WebToolsContext } from './web-tools.js'
@@ -34,11 +43,29 @@ import { RECALL_TOOLS, executeRecallTool, recallToolEnabled, type DigestReader }
 
 /** How much of each tool result is kept on its AssistantSource for the answer-claim grounding check. */
 const GROUNDING_EXCERPT_CHARS = 6000
-import { wrapUntrusted, detectInjectionLikelyWithLLM } from './trust-tagging.js'
+
+// Which tool results are sources and how each is quoted: Aielia's rules and source shape, the lookup is the shared source_weighing part.
+const sourceExcerpts = createSourceExcerpts<AssistantSource>({
+  rules: [
+    { tools: ['read_file', 'list_directory'], key: (input) => String(input.path) },
+    { tools: ['web_search', 'fetch_url'], key: (input) => String(input.query ?? input.url) },
+  ],
+  excerptChars: GROUNDING_EXCERPT_CHARS,
+  make: (tool, path, excerpt) => ({ tool: tool as AssistantSource['tool'], path, excerpt }),
+})
+
+// The words of the notes put in front of the model; the layout under each header is the shared loop_notes part.
+const noteMessages = createLoopNoteMessages({
+  review: { header: '[a pre-check found the request above may conflict with something the user told you earlier — say so plainly in your answer (flag it, or ask how to proceed) rather than silently going along with it]' },
+  recovery: { header: '[the previous attempt just failed]' },
+  steering: { header: '[the user sent the following while you were working on the request above — apply it to your answer]' },
+  investigation: { header: '[trajectory-supervisor investigation findings — read-only evidence gathered because the run had stalled]', layout: 'paragraphs' },
+})
+import { detectInjectionLikelyWithLLM } from './trust-tagging.js'
 import { summarizeToolStep, type AssistantToolStep } from './tool-step.js'
 import { REVIEW_NOTE_PREFIX } from './review-checker.js'
 import { optInLayerEnabled, type EscalationPlan } from './layer-policy-wiring.js'
-import { sourceReliabilityEnabled, assessSourceReliability, recordSourceAssessments, renderSourceNote } from './source-reliability.js'
+import { sourceReliabilityEnabled, assessSourceReliability, recordSourceAssessments, renderSourceNote, type SourceAssessment, type SourceWeighing } from './source-reliability.js'
 import { RECOVERY_NOTE_PREFIX } from './recovery-note.js'
 import { HYPOTHESIS_NOTE_PREFIX, hypothesisContextMessage } from './semantic-hypotheses.js'
 import { REVISION_NOTE_PREFIX, revisionContextMessage } from './reviewer-revision.js'
@@ -79,39 +106,12 @@ export interface ToolLoopPendingState {
   actions?: string[]
 }
 
-/** Sent when the model returns an empty final answer, before the one retry. */
 /** For a reply that held only a line shaped like the system's action record: the actions it listed were not run, so unlike the blank-reply nudge this one sends the model back to its tools. */
 export const RECORD_ONLY_REPLY_NUDGE =
   'Your last reply held only a line shaped like the system\'s action record, no answer, and the system ran nothing it listed. Do what the user asked now with your tools if it is still wanted, then reply in plain text with what you did and found. Never write a "Recorded by the system" line yourself.'
 
-export const EMPTY_REPLY_NUDGE =
-  'Your last reply was empty. This check is automatic and is not from the user. Answer the user\'s message now in plain text: if you did work this turn, say what you did and what you found; if the message needs no work, just answer it. Do not call a tool unless something is still unfinished.'
-
-/** The nudge with the user's message quoted, so the model answers that message and not the nudge (benchmark scenario 12 turn 1: told to "summarize", it answered a summary request the user never made). */
-export function withUserMessage(nudge: string, userMessage: string): string {
-  const asked = userMessage.trim().replace(/\s+/g, ' ').slice(0, 400)
-  return asked ? `${nudge} The user's message you are answering: "${asked}".` : nudge
-}
-
-/** True for a nudge this loop sent itself (the quoted user message varies, so the constant is matched as a prefix). */
-function isOwnReplyNudge(content: string): boolean {
-  return content.startsWith(EMPTY_REPLY_NUDGE) || content.startsWith(RECORD_ONLY_REPLY_NUDGE)
-}
-
-/** Sent when a turn used all its tool steps, before the one tool-less summary call. */
-export const OUT_OF_STEPS_NUDGE =
-  'You have used all the tool steps available for this turn. Reply now in plain text: say what you did, what worked, and what is still unfinished. Do not call any tool.'
-
-/**
- * The reply used when the model returns nothing twice in a row: built only from what is on record, so the user
- * never gets an empty message. `actions` is the turn's list of carried-out approved actions (see describeAppliedAction).
- */
-export function fallbackFinalReply(actions: string[] | undefined): string {
-  if (actions && actions.length > 0) {
-    return `I carried out the following, but could not produce a written summary: ${actions.join('; ')}. Ask me for details on any of them and I will go through it.`
-  }
-  return 'I could not produce an answer to that — the model returned an empty reply twice. Please try again or rephrase.'
-}
+// The generic nudges, the reply fallback and the leaked-tool-call guard live in the shared tool_loop part (runtime); re-exported so callers keep their import.
+export { EMPTY_REPLY_NUDGE, OUT_OF_STEPS_NUDGE, withUserMessage, fallbackFinalReply, looksLikeUnparsedToolCall } from '@buildaharness/runtime'
 
 export const toolLoopPendingKey = (pendingActionId: string): string => `loop-pending:${pendingActionId}`
 
@@ -145,64 +145,11 @@ export class OneLoopPause extends Error implements HarnessPauseSignal {
   }
 }
 
-// Batch-research tuning constants (dynamic tool-call budget for batch research tasks): a
-// self-calibrating alternative to the flat maxSteps cap for the one task shape that needs it —
-// an explicit list of N similar lookup targets in one turn. See
-// the internal plan for the reasoning behind each value.
-const BATCH_PROBE_ITEM_CAP = 10 // generous fixed cap for the probe items, before calibration exists yet
-const BATCH_PER_ITEM_FLOOR = 2 // never project a per-item budget below this — a cheap probe item can't starve the rest
-const BATCH_SLACK_FACTOR = 1.4 // headroom multiplier over the calibrated average
-const BATCH_LARGE_PROJECTION_THRESHOLD = 25 // a projection above this needs confirmation before spending it
-const BATCH_ABSOLUTE_TURN_CEILING = 40 // hard stop regardless of how favorable calibration looks
-const BATCH_DEAD_END_WINDOW = 3 // consecutive dead_end web_search/fetch_url results (see classifyToolYield) before an item's sub-loop gives up early instead of spending its whole per-item budget on a dead page
+// Batch-research budget arithmetic, the trace and the investigation walk live in the shared tool_batch part (runtime); re-exported so callers keep their import.
+export { trimmedAverage, nextItemBudget, buildBatchBudgetTrace, type BatchBudgetState, type BatchBudgetTrace } from '@buildaharness/runtime'
 
-const INVESTIGATION_WALK_CAP = 20 // hard ceiling on a supervisor investigation's total tool calls, regardless of req.budget
-const INVESTIGATION_WALK_MAX_DEPTH = 3 // how many directory levels the workspace walk descends
-
-/** Per-item calibration inputs — see nextItemBudget. */
-export interface BatchBudgetState {
-  callsPerItemHistory: number[]
-  perItemFloor: number
-  slackFactor: number
-  absoluteTurnCeiling: number
-}
-
-/**
- * Drops one min and one max before averaging once there are enough samples for that to be
- * meaningful (fewer than 3 just averages plain) — so a single unusually cheap or expensive item
- * can't swing the projection to either extreme on its own.
- */
-export function trimmedAverage(counts: number[]): number {
-  if (counts.length === 0) return 0
-  if (counts.length < 3) return counts.reduce((sum, c) => sum + c, 0) / counts.length
-  const sorted = [...counts].sort((a, b) => a - b)
-  const trimmed = sorted.slice(1, -1)
-  return trimmed.reduce((sum, c) => sum + c, 0) / trimmed.length
-}
-
-/** Budget for the next item to resolve — floored so a suspiciously cheap item can't starve the
- * rest, with slack headroom on top of the calibrated average. */
-export function nextItemBudget(state: BatchBudgetState): number {
-  const average = Math.max(state.perItemFloor, trimmedAverage(state.callsPerItemHistory))
-  return Math.ceil(average * state.slackFactor)
-}
-
-/**
- * One batch item's outcome from its own per-item sub-loop (see resolveBatchItem). `exhausted`
- * means the sub-loop ran out of its budget without the model producing a final answer for this
- * item. `status` distinguishes *why* a non-'found' outcome happened: 'not_found' covers both the
- * item-scoped dead-end window tripping early (BATCH_DEAD_END_WINDOW consecutive dead_end tool
- * results) and a needs_approval bail-out; 'truncated_while_productive' means the budget ran out
- * while the trailing window was still turning up plausibly-relevant content.
- */
-export interface BatchItemResolution {
-  item: string
-  content: string
-  callsUsed: number
-  exhausted: boolean
-  status: 'found' | 'not_found' | 'truncated_while_productive'
-  sources: AssistantSource[]
-}
+/** One batch item's outcome from its own per-item sub-loop (see resolveBatchItem), with this app's source type. */
+export type BatchItemResolution = GenericBatchItemResolution<AssistantSource>
 
 /**
  * Persisted across the confirmation round trip (see runBatchToolLoop's confirmation gate and
@@ -223,63 +170,6 @@ export interface BatchPendingState {
 }
 
 /**
- * Present only when the batch-research path (batch-list-detector.ts / runBatchToolLoop) drove
- * this turn — absent otherwise, same "absent when unused" convention as sources/usage. Turns
- * `should we raise the ceiling/floor/slack factor` from a guess into a measurement.
- */
-export interface BatchBudgetTrace {
-  itemCount: number
-  callsPerItemHistory: number[]
-  projectedTotal: number
-  totalCallsUsed: number
-  perItemOutcomes: { item: string; status: 'found' | 'not_found' | 'truncated_while_productive'; callsUsed: number }[]
-}
-
-/** Builds a batch trace from a batch turn's resolved items — shared by runBatchToolLoop's direct
- * path and both resolvePendingBatchConfirmation outcomes (see ActionApprovalService). */
-export function buildBatchBudgetTrace(
-  itemCount: number,
-  projectedTotal: number,
-  resolutions: BatchItemResolution[],
-): BatchBudgetTrace {
-  return {
-    itemCount,
-    callsPerItemHistory: resolutions.map((r) => r.callsUsed),
-    projectedTotal,
-    totalCallsUsed: resolutions.reduce((sum, r) => sum + r.callsUsed, 0),
-    perItemOutcomes: resolutions.map((r) => ({ item: r.item, status: r.status, callsUsed: r.callsUsed })),
-  }
-}
-
-// Some OpenAI-compatible providers/models (observed live: OpenRouter's z-ai/glm-5.2) don't
-// reliably populate the structured tool_calls field even when they intend to call a tool —
-// they emit their own inline pseudo-XML tool-call syntax as plain content instead (e.g.
-// `<tool_call>web_search<arg_key>query</arg_key><arg_value>...</arg_value></tool_call>`).
-// parseToolCalls (openai-compatible-client.ts) only ever reads the structured field, so that
-// content would otherwise look like an ordinary "no more tool calls" final answer and get
-// shown to the user as raw tags instead of a real reply. Detected below and never surfaced.
-//
-// The second alternative is a generic backstop for any model's own special-token tool-call
-// convention that openai-compatible-client.ts's parseLeakedToolCallSyntax couldn't recover
-// (e.g. an invoked tool name that didn't match anything actually registered — observed live:
-// deepseek/deepseek-v4-flash-0731 leaking a fullwidth-vertical-bar-delimited
-// `<｜DSML｜tool_calls>`/`<｜DSML｜invoke name="shell">` block for a "shell" tool that doesn't
-// exist here, the real one being "run_shell_command"). That U+FF5C-delimited tag shape is
-// vanishingly unlikely in ordinary prose, so matching it generically — regardless of the
-// namespace token between the bars — catches other models' variants of the same failure mode
-// without needing a new case added here each time.
-const UNPARSED_TOOL_CALL_PATTERN = /<tool_call>|<\/?｜[^｜<>]{1,32}｜(?:tool_calls?|invoke|parameter)\b/i
-
-// Exported so any other call site that takes a model's plain-text reply at face value can
-// apply the same guard — action-approval-service.ts's post-execution synthesis call is the
-// first such case: it uses callChatSync (no tools, no callChatStructured recovery/retry
-// machinery at all), so without this it has zero protection against exactly the same leaked
-// tool-call text this guards the tool-calling loop against.
-export function looksLikeUnparsedToolCall(content: string): boolean {
-  return UNPARSED_TOOL_CALL_PATTERN.test(content)
-}
-
-/**
  * Builds the shell approval prompt text shared by both the claude-cli backend's `__staged_action`
  * path and the proxy backend's direct executeShellTool path — one function, so the
  * commandMayLeaveWorkspace heads-up applies identically regardless of backend. See
@@ -287,12 +177,7 @@ export function looksLikeUnparsedToolCall(content: string): boolean {
  * catch.
  */
 function shellApprovalReason(command: string, cwd: string): string {
-  const base = `Proposes running: ${command}\n  (cwd: ${cwd})`
-  if (!commandMayLeaveWorkspace(command)) return base
-  return (
-    `${base}\n  [Warning: this command references a path outside its working directory — unlike file writes, ` +
-    'shell commands are not filesystem-sandboxed once approved; approval is the only gate.]'
-  )
+  return sharedShellApprovalReason(command, cwd, commandMayLeaveWorkspace(command))
 }
 
 /**
@@ -330,14 +215,7 @@ export class AgentLoop {
    * call the turn makes, including across batch items.
    */
   createControlPlaneState(): TurnControlPlaneState {
-    const toolNames = [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ].map((tool) => tool.name)
+    const toolNames = this.configuredTools().map((tool) => tool.name)
     // AUDIT_CONTROL_STATE_TOOL_POLICY (feature-value audit, eval-only): the one read site.
     return createTurnControlPlaneState(toolNames, { pinNormal: !controlStateToolPolicyEnabled() })
   }
@@ -397,178 +275,58 @@ export class AgentLoop {
      */
     shareAnswer?: () => boolean
   }): (toolCtx: ToolExecutorContext) => Promise<unknown> {
-    let dispatchedAnyToolCall = false
-    const instructedSteps = new Set<string>()
-    let sharedOutput: string | undefined
-    const servedTaskIds = new Set<string>()
-    let iteration = 0
     // One real, turn-scoped live ControlState for the whole proposer (= the whole turn) — see this
     // method's doc comment. recordToolOutcome dereferences state.evidenceStore, so this must be a
     // real createControlPlaneState() object, never a synthetic { controlState }-only wrapper.
     const controlPlaneState = this.createControlPlaneState()
-    const seenInvestigationObs = new Set<string>()
     // AUDIT_SEMANTIC_SOURCE_RELIABILITY: the single read site. The sources are weighed at most once per
     // turn, and an answer that did not weigh them is revised at most once.
     const weighSources = optInLayerEnabled('source_reliability', sourceReliabilityEnabled(), this.optInPlan)
-    let sourcesWeighed = false
-    // The last answer this proposer produced — a reviewer revision asks for a new one, so the model has to see the old one.
-    let lastFinalContent: string | undefined
-
-    const proposer = async (toolCtx: ToolExecutorContext): Promise<unknown> => {
-      const sharing = input.shareAnswer?.() === true && toolCtx.currentTaskId !== undefined
-      if (sharing && sharedOutput !== undefined) {
-        if (servedTaskIds.has(toolCtx.currentTaskId!)) {
-          // The same task again means the answer was not accepted: ask the model afresh.
-          sharedOutput = undefined
-          servedTaskIds.clear()
-        } else {
-          servedTaskIds.add(toolCtx.currentTaskId!)
-          return { __harnessExecutionStatus: 'complete', output: sharedOutput }
-        }
-      }
-
-      if (iteration >= input.maxIterations) {
-        // A genuine harness-level failure (not a pause/approval) — see execute.ts's
-        // isHarnessPauseSignal special-case, which used to make this throw bypass
-        // recordFailure()/rollbackAndReplan() entirely, leaving failure_match structurally
-        // unreachable from a real turn (the layer_conversations audit's finding). Reset to 0
-        // (not left at the ceiling) so a requeued retry (see rollback-replan.ts's
-        // failureModeSwitch requeue) gets a genuine fresh per-attempt budget instead of
-        // immediately re-tripping this same check on its very first call.
-        iteration = 0
-        return {
-          __harnessExecutionStatus: 'failed',
-          // Not a broken tool or model call: retrying the same task under a new strategy would run the same loop again.
-          __harnessFailureKind: 'exhausted',
-          error: `Tool loop exceeded ${input.maxIterations} iterations without producing a final answer.`,
-        }
-      }
-      iteration++
-
-      // Trajectory Supervisor GATHER_EVIDENCE (S8) — the proposer's `messages` array is
-      // otherwise fixed for the whole turn, so investigation findings merged into the
-      // WorldModel by resolveGatherEvidence would never reach the model. Splice any new
-      // `supervisor_investigation` observations in as a user turn before this iteration's
-      // call, so a re-queued task (S8 lever 1) actually re-answers over the new evidence.
-      const freshFindings = (toolCtx.worldModel?.observations ?? []).filter(
-        (o) => o.source === 'supervisor_investigation' && !seenInvestigationObs.has(o.id),
-      )
-      if (freshFindings.length > 0) {
-        for (const o of freshFindings) seenInvestigationObs.add(o.id)
-        input.messages.push({
-          role: 'user',
-          content: `[trajectory-supervisor investigation findings — read-only evidence gathered because the run had stalled]\n${freshFindings.map((o) => o.content).join('\n\n')}`,
-        })
-      }
-
-      const stepInstruction = toolCtx.currentTaskId ? input.stepInstruction?.(toolCtx.currentTaskId) : undefined
-      if (stepInstruction && toolCtx.currentTaskId && !instructedSteps.has(toolCtx.currentTaskId)) {
-        instructedSteps.add(toolCtx.currentTaskId)
-        input.messages.push({ role: 'user', content: stepInstruction })
-        // The per-attempt iteration budget is per step: it otherwise counts across the whole turn, so a
-        // long plan of tool-using steps would trip it partway through for no fault of the step in hand.
-        iteration = 1
-      }
-
-      const allNotes = input.takeSteeringNotes?.() ?? []
-      const reviewNotes = allNotes.filter((n) => n.startsWith(REVIEW_NOTE_PREFIX)).map((n) => n.slice(REVIEW_NOTE_PREFIX.length))
-      const recoveryNotes = allNotes.filter((n) => n.startsWith(RECOVERY_NOTE_PREFIX)).map((n) => n.slice(RECOVERY_NOTE_PREFIX.length))
-      const hypothesisNotes = allNotes.filter((n) => n.startsWith(HYPOTHESIS_NOTE_PREFIX)).map((n) => n.slice(HYPOTHESIS_NOTE_PREFIX.length))
-      const revisionNotes = allNotes.filter((n) => n.startsWith(REVISION_NOTE_PREFIX)).map((n) => n.slice(REVISION_NOTE_PREFIX.length))
-      const steeringNotes = allNotes.filter((n) => !n.startsWith(REVIEW_NOTE_PREFIX) && !n.startsWith(RECOVERY_NOTE_PREFIX) && !n.startsWith(HYPOTHESIS_NOTE_PREFIX) && !n.startsWith(REVISION_NOTE_PREFIX))
-      if (steeringNotes.length > 0) {
-        input.messages.push({
-          role: 'user',
-          content: `[the user sent the following while you were working on the request above — apply it to your answer]\n${steeringNotes.map((n) => `- ${n}`).join('\n')}`,
-        })
-      }
-      for (const body of revisionNotes) {
-        if (lastFinalContent !== undefined) input.messages.push({ role: 'assistant', content: lastFinalContent })
-        input.messages.push({ role: 'user', content: revisionContextMessage(body) })
-      }
-      for (const body of hypothesisNotes) {
-        input.messages.push({ role: 'user', content: hypothesisContextMessage(body) })
-      }
-      if (reviewNotes.length > 0) {
-        input.messages.push({
-          role: 'user',
-          content: `[a pre-check found the request above may conflict with something the user told you earlier — say so plainly in your answer (flag it, or ask how to proceed) rather than silently going along with it]\n${reviewNotes.map((n) => `- ${n}`).join('\n')}`,
-        })
-      }
-      if (recoveryNotes.length > 0) {
-        input.messages.push({
-          role: 'user',
-          content: `[the previous attempt just failed]\n${recoveryNotes.map((n) => `- ${n}`).join('\n')}`,
-        })
-      }
-
-      // Fold the harness's own live per-iteration ControlState in as a gate floor for this
-      // iteration (see doc comment), taking whichever of it and the turn-local accumulated state
-      // (which recordToolOutcome re-resolves from this turn's prior tool-call outcomes) is more
-      // restrictive — an overwrite here would let a fresh harness ALLOW silently erase a DENY
-      // this turn's own repeated tool failures already earned (Phase 4c's same-turn
-      // failure-pattern gate).
-      if (toolCtx.controlState && !controlPlaneState.pinNormal) {
-        controlPlaneState.controlState = moreRestrictiveControlState(controlPlaneState.controlState, toolCtx.controlState)
-      }
-
-      const step = await this.runToolIterationStep(
-        input.messages, input.tools, input.sessionId, input.userMessage, input.sources, dispatchedAnyToolCall,
+    // The loop of the proposer (iteration budget, shared answer, step instructions, notes, control-state fold, pause) is the
+    // shared harness_proposer part; the tool step, the wording of every note, source weighing and the pause error stay here.
+    return createFlatProposer<ToolLoopResult>({
+      messages: input.messages,
+      maxIterations: input.maxIterations,
+      controlPlane: controlPlaneState,
+      step: (dispatched) => this.runToolIterationStep(
+        input.messages, input.tools, input.sessionId, input.userMessage, input.sources, dispatched,
         input.onToken, input.onToolStep, input.onUsage, undefined, input.riskHint ?? 'LOW', controlPlaneState,
-      )
-
-      if (!step.done) {
-        dispatchedAnyToolCall = step.dispatchedAnyToolCall
-        return { __harnessExecutionStatus: 'continue' }
-      }
-
-      if (step.result.kind === 'final') step.result = this.withFallbackReply(step.result, undefined, input.onToken) as typeof step.result
-
-      if (step.result.kind === 'final' && weighSources && !sourcesWeighed) {
-        // Under claude-cli the tool loop runs inside the subprocess, so no source note can be spliced in
-        // before the answer exists; the sources are weighed after it instead, and an answer that leaned on a
-        // less reliable one is asked for again once with the assessment in front of the model.
-        const weighing = await assessSourceReliability(
-          { question: input.userMessage, sources: input.sources, reply: step.result.content },
-          this.llmClient, this.model(), input.onUsage,
-        )
-        if (weighing) {
-          sourcesWeighed = true
-          // Both evidence stores carry the judgment: the harness's (what answerClaim reads) and this
-          // turn's own (what the tool-control plane reasons over).
-          if (weighing.assessments.length > 0) {
-            recordSourceAssessments(controlPlaneState.evidenceStore, weighing.assessments)
-            if (typeof toolCtx.evidenceStore?.addObservation === 'function') recordSourceAssessments(toolCtx.evidenceStore, weighing.assessments)
-          }
-          if (!weighing.weighed) {
-            input.messages.push({ role: 'assistant', content: step.result.content })
-            input.messages.push({ role: 'user', content: renderSourceNote(weighing) })
-            return proposer(toolCtx)
-          }
-        }
-      }
-
-      if (step.result.kind === 'final') {
-        lastFinalContent = step.result.content
-        // A plan step's answer is part of the conversation the next step continues from.
-        if (stepInstruction) input.messages.push({ role: 'assistant', content: step.result.content })
-        if (sharing) {
-          sharedOutput = step.result.content
-          servedTaskIds.clear()
-          servedTaskIds.add(toolCtx.currentTaskId!)
-        }
-        return { __harnessExecutionStatus: 'complete', output: step.result.content }
-      }
-
-      // Same persistence the flat loop does (see persistPausedLoop): the harness-driven run ends at this
-      // pause, but the approved action's result can still go back into this conversation afterwards.
-      const paused = await this.persistPausedLoop(step.result, {
+      ),
+      fallback: (result) => this.withFallbackReply(result, undefined, input.onToken),
+      notes: {
+        review: { prefix: REVIEW_NOTE_PREFIX, message: noteMessages.review },
+        recovery: { prefix: RECOVERY_NOTE_PREFIX, message: noteMessages.recovery },
+        hypothesis: { prefix: HYPOTHESIS_NOTE_PREFIX, message: hypothesisContextMessage },
+        revision: { prefix: REVISION_NOTE_PREFIX, message: revisionContextMessage },
+        steering: noteMessages.steering,
+        investigation: noteMessages.investigation,
+      },
+      takeSteeringNotes: input.takeSteeringNotes,
+      stepInstruction: input.stepInstruction,
+      shareAnswer: input.shareAnswer,
+      // Under claude-cli the tool loop runs inside the subprocess, so no source note can be spliced in before the answer exists; the
+      // sources are weighed after it instead (once per turn), and an answer that leaned on a less reliable one is asked for again once
+      // with the assessment in front of the model. Both evidence stores carry the judgment: the harness's (what answerClaim reads) and
+      // this turn's own (what the tool-control plane reasons over). The once-per-turn gate and the recording are the shared source_weighing part.
+      weighAnswer: weighSources
+        ? createSourceWeigher<SourceAssessment, SourceWeighing, ToolExecutorContext>({
+            assess: (content) => assessSourceReliability(
+              { question: input.userMessage, sources: input.sources, reply: content },
+              this.llmClient, this.model(), input.onUsage,
+            ),
+            record: (store, assessments) => recordSourceAssessments(store as Parameters<typeof recordSourceAssessments>[0], assessments),
+            turnStore: controlPlaneState.evidenceStore,
+            harnessStore: (toolCtx: ToolExecutorContext) => (typeof toolCtx.evidenceStore?.addObservation === 'function' ? toolCtx.evidenceStore : undefined),
+            render: renderSourceNote,
+          })
+        : undefined,
+      // Same persistence the flat loop does (see persistPausedLoop).
+      persistPause: (result, iteration) => this.persistPausedLoop(result, {
         sessionId: input.sessionId, userMessage: input.userMessage, riskHint: input.riskHint ?? 'LOW',
         messages: input.messages, sources: input.sources, iterationsUsed: iteration,
-      })
-      throw new OneLoopPause(paused as Extract<ToolLoopResult, { kind: 'needs_approval' | 'escalated' }>, toolCtx.currentTaskId)
-    }
-    return proposer
+      }),
+      pauseError: (paused, taskId) => new OneLoopPause(paused as Extract<ToolLoopResult, { kind: 'needs_approval' | 'escalated' }>, taskId),
+    })
   }
 
   /**
@@ -595,19 +353,8 @@ export class AgentLoop {
     stepInstruction?: (taskId: string) => string | undefined,
     shareAnswer?: () => boolean,
   ): { proposer: (toolCtx: ToolExecutorContext) => Promise<unknown>; sources: AssistantSource[] } {
-    const tools = [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ]
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...transcript,
-      { role: 'user', content: userMessage },
-    ]
+    const tools = this.configuredTools()
+    const messages = startLoopMessages(systemPrompt, transcript, userMessage)
     const sources: AssistantSource[] = []
     const proposer = this.createHarnessProposer({
       messages, tools, sessionId, userMessage,
@@ -624,7 +371,7 @@ export class AgentLoop {
       // threshold and silently preempted it before it ever ran. A fixed, small reservation
       // stays out of that mechanism's way for any maxSteps large enough for it to matter, at
       // the cost of a genuinely small maxSteps (e.g. 6) leaving little room for either.
-      maxIterations: Math.max(3, this.maxSteps - RECOVERY_HEADROOM),
+      maxIterations: recoveryIterationBudget(this.maxSteps, RECOVERY_HEADROOM),
       sources, onToken, onToolStep, onUsage, riskHint, takeSteeringNotes, stepInstruction, shareAnswer,
     })
     return { proposer, sources }
@@ -667,17 +414,6 @@ export class AgentLoop {
     sources: AssistantSource[]
     getBatchBudget: () => BatchBudgetTrace | undefined
   } {
-    const probeCount = items.length === 3 ? 1 : 2
-    const probeItems = items.slice(0, probeCount)
-    const remainingItems = items.slice(probeCount)
-
-    const sources: AssistantSource[] = []
-    let phase: 'probe' | 'resolve' | 'synthesize' | 'done' = 'probe'
-    const probeResolutions: BatchItemResolution[] = []
-    let allResolutions: BatchItemResolution[] = []
-    let notAttempted: string[] = []
-    let projectedTotal = 0
-    let batchBudget: BatchBudgetTrace | undefined
     // One real, turn-scoped live ControlState shared across every batch item — the same object the
     // flag-OFF runBatchToolLoop path threads through resolveBatchItem / resolveRemainingBatchItems
     // (createControlPlaneState). It must be a real createControlPlaneState() object, not a
@@ -687,67 +423,17 @@ export class AgentLoop {
     // flat proposer does — they already cleared the message-level approval gate, and the flag-OFF
     // batch path gates on this turn-scoped state alone too.
     const controlPlaneState = this.createControlPlaneState()
-
-    const proposer = async (_toolCtx: ToolExecutorContext): Promise<unknown> => {
-      if (phase === 'probe') {
-        for (const item of probeItems) {
-          probeResolutions.push(
-            await this.resolveBatchItem(item, BATCH_PROBE_ITEM_CAP, items, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
-          )
-        }
-
-        const callsPerItemHistory = probeResolutions.map((r) => r.callsUsed)
-        const callsPerItem = Math.max(BATCH_PER_ITEM_FLOOR, trimmedAverage(callsPerItemHistory))
-        projectedTotal = callsPerItem * remainingItems.length * BATCH_SLACK_FACTOR
-
-        if (remainingItems.length > 0 && projectedTotal > BATCH_LARGE_PROJECTION_THRESHOLD) {
-          const pendingActionId = crypto.randomUUID()
-          const pendingState: BatchPendingState = {
-            userMessage,
-            systemPrompt,
-            sessionId,
-            probedResults: probeResolutions,
-            remainingItems,
-            projectedTotal,
-          }
-          await this.memory.set(`batch-pending:${pendingActionId}`, pendingState)
-          phase = 'done'
-          throw new OneLoopPause({
-            kind: 'needs_approval',
-            reason:
-              `This looks like it'll take ~${Math.ceil(projectedTotal)} more searches to cover the remaining ` +
-              `${remainingItems.length} item(s) — continue, or should I do a quick pass first?`,
-            pendingActionId,
-            pendingActionKind: 'batch',
-          })
-        }
-
-        phase = 'resolve'
-        return { __harnessExecutionStatus: 'continue' }
-      }
-
-      if (phase === 'resolve') {
-        const resolved = await this.resolveRemainingBatchItems(
-          probeResolutions, remainingItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState,
-        )
-        allResolutions = resolved.resolutions
-        notAttempted = resolved.notAttempted
-        sources.push(...allResolutions.flatMap((r) => r.sources))
-        phase = 'synthesize'
-        return { __harnessExecutionStatus: 'continue' }
-      }
-
-      if (phase === 'synthesize') {
-        const content = await this.synthesizeBatchReply(userMessage, systemPrompt, allResolutions, notAttempted, onToken, onUsage)
-        batchBudget = buildBatchBudgetTrace(items.length, projectedTotal, allResolutions)
-        phase = 'done'
-        return { __harnessExecutionStatus: 'complete', output: content }
-      }
-
-      throw new Error('Batch one-loop proposer invoked after completion')
-    }
-
-    return { proposer, sources, getBatchBudget: () => batchBudget }
+    // The phases (probe, calibrate, confirm, resolve, synthesize) are the shared harness_proposer part; the sub-loops, the
+    // reply and the stored confirmation (read by the flag-independent resolvePendingBatchConfirmation) stay here.
+    return createBatchProposer<AssistantSource, BatchItemResolution>({
+      items,
+      userMessage,
+      resolveItem: (item, budget, allItems) => this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
+      resolveRemaining: (probed, remaining) => this.resolveRemainingBatchItems(probed, remaining, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
+      synthesize: (resolutions, notAttempted) => this.synthesizeBatchReply(userMessage, systemPrompt, resolutions, notAttempted, onToken, onUsage),
+      storeConfirmation: (gate) => this.batchConfirmation().save({ userMessage, systemPrompt, sessionId }, gate),
+      confirmationError: ({ reason, pendingActionId }) => new OneLoopPause({ kind: 'needs_approval', reason, pendingActionId, pendingActionKind: 'batch' }),
+    })
   }
 
   /**
@@ -762,9 +448,11 @@ export class AgentLoop {
     riskHint: TurnIntentClassification['riskLevel'],
     controlState?: TurnControlPlaneState['controlState'],
   ): ReturnType<typeof evaluateToolPolicy> {
-    const result = evaluateToolPolicy({ toolName, riskHint, controlState })
-    this.onTrace?.({ kind: 'tool_policy_decision', tool: toolName, decision: result.decision, reason: result.reason })
-    return result
+    return tracedToolPolicy<ReturnType<typeof evaluateToolPolicy>, TraceEvent>(
+      evaluateToolPolicy as (i: { toolName: string; riskHint: string; controlState?: TurnControlPlaneState['controlState'] }) => ReturnType<typeof evaluateToolPolicy>,
+      this.onTrace,
+      (tool, r) => ({ kind: 'tool_policy_decision', tool, decision: r.decision, reason: r.reason }),
+    )(toolName, riskHint, controlState)
   }
 
   /**
@@ -786,51 +474,30 @@ export class AgentLoop {
     riskHint: TurnIntentClassification['riskLevel'] = 'LOW',
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<ToolLoopResult> {
-    const tools = this.flatLoopTools()
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...transcript,
-      { role: 'user', content: userMessage },
-    ]
-    const { result, iterationsUsed, sources } = await this.runToolIterations(messages, this.maxSteps, tools, sessionId, userMessage, onToken, onToolStep, onUsage, undefined, riskHint, controlPlaneState)
-    return this.persistPausedLoop(result, { sessionId, userMessage, riskHint, messages, sources, iterationsUsed })
-  }
-
-  /** One last model call without tools after the step budget ran out; undefined if it fails or returns nothing. */
-  private async summarizeWhenOutOfSteps(messages: ChatMessage[], onToken?: (token: string) => void, onUsage?: (usage: TokenUsage) => void): Promise<string | undefined> {
-    try {
-      const response = await this.llmClient.callChatStructured(
-        [...messages, { role: 'user', content: OUT_OF_STEPS_NUDGE }],
-        undefined,
-        { model: this.model(), onUsage },
-      )
-      const text = response.content.trim()
-      if (text === '') return undefined
-      onToken?.(text)
-      return text
-    } catch {
-      return undefined
-    }
+    const tools = this.configuredTools()
+    // The shape (build the conversation, iterate, keep a pause) is the shared tool_loop part.
+    return runFlatToolLoop<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>, ToolLoopResult>({
+      systemPrompt, transcript, userMessage, maxSteps: this.maxSteps,
+      iterate: (messages, maxIterations) => this.runToolIterations(messages, maxIterations, tools, sessionId, userMessage, onToken, onToolStep, onUsage, undefined, riskHint, controlPlaneState),
+      persist: ({ result, messages, sources, iterationsUsed }) => this.persistPausedLoop(result as ToolLoopResult, { sessionId, userMessage, riskHint, messages, sources, iterationsUsed }),
+    })
   }
 
   /** Replaces an empty final answer (the model returned nothing twice) with fallbackFinalReply, shown through onToken like any answer. */
   private withFallbackReply(result: ToolLoopResult, actions: string[] | undefined, onToken?: (token: string) => void): ToolLoopResult {
-    if (result.kind !== 'final') return result
-    if (result.content.trim() !== '') return result
-    const content = fallbackFinalReply(actions)
-    onToken?.(content)
-    return { ...result, content }
+    return withSharedFallbackReply(result, actions, onToken)
   }
 
-  private flatLoopTools(): ToolDefinition[] {
-    return [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ]
+  /** The tools offered to the model: each group of tools when its context is configured (reminders always), the recall tool when enabled. */
+  private configuredTools(): ToolDefinition[] {
+    return toolsFromGroups<ToolDefinition>([
+      [!!this.fileTools, FILE_TOOLS],
+      [!!this.webTools, WEB_TOOLS],
+      [!!this.shellTools, SHELL_TOOLS],
+      [!!this.actionTools, ACTION_TOOLS],
+      [true, REMINDER_TOOLS],
+      [true, this.recallTools()],
+    ])
   }
 
   /**
@@ -842,21 +509,21 @@ export class AgentLoop {
     result: ToolLoopResult,
     ctx: { sessionId: string; userMessage: string; riskHint: TurnIntentClassification['riskLevel']; messages: ChatMessage[]; sources: AssistantSource[]; iterationsUsed: number; actions?: string[] },
   ): Promise<ToolLoopResult> {
-    if (result.kind !== 'needs_approval' || !result.resume) return result
-    const { resume, ...rest } = result
-    const state: ToolLoopPendingState = {
-      sessionId: ctx.sessionId,
-      userMessage: ctx.userMessage,
-      riskHint: ctx.riskHint,
-      messages: [...ctx.messages],
-      sources: ctx.sources,
-      iterationsUsed: ctx.iterationsUsed,
-      toolCall: resume.toolCall,
-      assistantContent: resume.assistantContent,
-      actions: ctx.actions,
-    }
-    await this.memory.set(toolLoopPendingKey(rest.pendingActionId), state)
-    return rest
+    return persistSharedPausedLoop(result as Extract<ToolLoopResult, { kind: 'needs_approval' }>, {
+      store: this.memory,
+      key: toolLoopPendingKey,
+      state: (resume: StagedCallResume): ToolLoopPendingState => ({
+        sessionId: ctx.sessionId,
+        userMessage: ctx.userMessage,
+        riskHint: ctx.riskHint,
+        messages: [...ctx.messages],
+        sources: ctx.sources,
+        iterationsUsed: ctx.iterationsUsed,
+        toolCall: resume.toolCall,
+        assistantContent: resume.assistantContent,
+        actions: ctx.actions,
+      }),
+    }) as Promise<ToolLoopResult>
   }
 
   /**
@@ -874,19 +541,15 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     actions: string[] | undefined = state.actions,
   ): Promise<ToolLoopResult> {
-    const messages: ChatMessage[] = [
-      ...state.messages,
-      { role: 'assistant', content: state.assistantContent, toolCalls: [state.toolCall] },
-      { role: 'tool', content: toolResultText, toolCallId: state.toolCall.id },
-    ]
-    const remaining = Math.max(1, this.maxSteps - state.iterationsUsed)
-    const { result, iterationsUsed, sources } = await this.runToolIterations(
-      messages, remaining, this.flatLoopTools(), state.sessionId, state.userMessage, onToken, onToolStep, onUsage,
-      undefined, state.riskHint, this.createControlPlaneState(), state.sources, true, actions,
-    )
-    return this.persistPausedLoop(result, {
-      sessionId: state.sessionId, userMessage: state.userMessage, riskHint: state.riskHint,
-      messages, sources, iterationsUsed: state.iterationsUsed + iterationsUsed, actions,
+    return resumeFlatToolLoop<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>, ToolLoopResult>({
+      state, toolResultText, maxSteps: this.maxSteps,
+      iterate: (messages, remaining) => this.runToolIterations(
+        messages, remaining, this.configuredTools(), state.sessionId, state.userMessage, onToken, onToolStep, onUsage,
+        undefined, state.riskHint, this.createControlPlaneState(), state.sources, true, actions,
+      ),
+      persist: ({ result, messages, sources, iterationsUsed }) => this.persistPausedLoop(result as ToolLoopResult, {
+        sessionId: state.sessionId, userMessage: state.userMessage, riskHint: state.riskHint, messages, sources, iterationsUsed, actions,
+      }),
     })
   }
 
@@ -926,31 +589,22 @@ export class AgentLoop {
     actions?: string[],
   ): Promise<{ result: ToolLoopResult; iterationsUsed: number; sources: AssistantSource[]; deadEndStopped?: boolean }> {
     const sources: AssistantSource[] = [...initialSources]
-    let dispatchedAnyToolCall = initialDispatched
-
-    for (let iteration = 0; iteration < maxIterations; iteration++) {
-      const step = await this.runToolIterationStep(
+    // The loop shape, the fallback reply and the last tool-less summary are the shared tool_loop part; this class keeps what a tool is.
+    return runSharedToolIterations<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>>({
+      messages,
+      maxIterations,
+      sources,
+      initialDispatched,
+      onToken,
+      actions,
+      llm: this.llmClient,
+      summaryOptions: { model: this.model(), onUsage },
+      summarizeWhenOutOfSteps: !onToolResult,
+      step: (dispatchedAnyToolCall) => this.runToolIterationStep(
         messages, tools, sessionId, userMessage, sources, dispatchedAnyToolCall,
         onToken, onToolStep, onUsage, onToolResult, riskHint, controlPlaneState,
-      )
-      if (step.done) {
-        const result = this.withFallbackReply(step.result, actions, onToken)
-        return { result, iterationsUsed: iteration + 1, sources, deadEndStopped: step.deadEndStopped }
-      }
-      dispatchedAnyToolCall = step.dispatchedAnyToolCall
-    }
-
-    // Out of steps (benchmark scenario 15: after many approved writes and test runs the user got only "Tool loop exceeded 1
-    // iterations"). The flat loop makes one last call without tools so the user gets what was done and what is unfinished.
-    if (!onToolResult) {
-      const summary = await this.summarizeWhenOutOfSteps(messages, onToken, onUsage)
-      if (summary) return { result: { kind: 'final', content: summary, sources }, iterationsUsed: maxIterations, sources }
-    }
-    return {
-      result: { kind: 'escalated', reason: `Tool loop exceeded ${maxIterations} iterations without producing a final answer.` },
-      iterationsUsed: maxIterations,
-      sources,
-    }
+      ),
+    }) as Promise<{ result: ToolLoopResult; iterationsUsed: number; sources: AssistantSource[]; deadEndStopped?: boolean }>
   }
 
   /**
@@ -975,19 +629,14 @@ export class AgentLoop {
    * read the file. A write is a full replacement, so it has to be based on what the file really holds.
    */
   private async unreadExistingFile(sessionId: string, input: Record<string, unknown>, turnSources: AssistantSource[]): Promise<string | undefined> {
-    if (!this.fileTools || typeof input.path !== 'string') return undefined
-    let existing: string | undefined
-    try {
-      existing = await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, input.path)
-    } catch {
-      return undefined // an out-of-workspace path is rejected by the executor with its own message
-    }
-    if (existing === undefined) return undefined
-    const root = this.fileTools.workspaceRoot
-    const relative = workspaceRelative(root, input.path)
-    if (turnSources.some((src) => src.tool === 'read_file' && workspaceRelative(root, src.path) === relative)) return undefined
-    if (this.sessionKnowsFile?.(sessionId, relative)) return undefined
-    return `"${input.path}" already exists and has not been read in this conversation, so a write would replace it with contents you have not seen. Read it with read_file first, then write the full updated content.`
+    const fileTools = this.fileTools
+    if (!fileTools) return undefined
+    return unreadWriteRefusal(input, {
+      exists: async (path) => (await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, path)) !== undefined,
+      relative: (path) => workspaceRelative(fileTools.workspaceRoot, path),
+      readThisTurn: (relative) => turnSources.some((src) => src.tool === 'read_file' && workspaceRelative(fileTools.workspaceRoot, src.path) === relative),
+      knownToSession: (relative) => this.sessionKnowsFile?.(sessionId, relative) === true,
+    })
   }
 
   private async runToolIterationStep(
@@ -1018,439 +667,137 @@ export class AgentLoop {
     | { done: true; result: ToolLoopResult; deadEndStopped?: boolean }
     | { done: false; dispatchedAnyToolCall: boolean }
   > {
-    // Reports a step immediately, before the call executes — a caller wants to see "reading
-    // notes.txt" while it's happening, not just after the fact.
-    const reportStep = (tool: string, input: Record<string, unknown>): void => {
-      onToolStep?.({ tool, input, summary: summarizeToolStep(tool, input) })
-    }
-    // A second, follow-up report fired only when tool-policy denies a call reportStep already
-    // announced — see AssistantToolStep.deniedReason's doc comment. Without this, a denied
-    // read-only call was invisible to the user: the model saw the denial in its own conversation,
-    // but nothing was ever printed to say the call didn't happen.
-    const reportDenied = (tool: string, input: Record<string, unknown>, reason: string): void => {
-      onToolStep?.({ tool, input, summary: summarizeToolStep(tool, input), deniedReason: reason })
-    }
+    // What the step reports (step lines, trace, debug log, sources, the fold into the turn's ControlState) is the shared tool_step_wiring
+    // part; the trace/log sinks, the tool wording and the control-plane record are this app's.
+    const wiring = createToolStepWiring<AssistantToolStep>({
+      sessionId, onToolStep,
+      summarize: summarizeToolStep,
+      trace: (event) => this.onTrace?.(event),
+      debugLog: (entry) => this.onDebugLog?.(entry),
+      keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
+      // Phase 4c: this call's outcome feeds the same live ControlState checkToolPolicy reads at the next iteration: a short summary only,
+      // never the full resultText (which can be large or come from untrusted web content).
+      recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+    })
+    const { reportStep } = wiring
 
-    {
-      // For the claude-cli backend, this one call may run several tool round trips
-      // internally (Claude Code's own agentic loop) before returning — onToolStep here is
-      // what makes those otherwise-invisible calls show up live; for the proxy backend,
-      // this backend option is simply never invoked (one call = one round trip, already
-      // visible below), so reportStep covers it there instead.
-      const response = await this.llmClient.callChatStructured(messages, tools, {
-        model: this.model(),
-        onToolStep: onToolStep ? (event) => reportStep(event.tool, event.input) : undefined,
-        onUsage,
-        // Phase D0: for a backend that can intercept its own internal tool loop before a
-        // read-only call executes (currently ClaudeCliLLMClient — see its own doc comment),
-        // this is the propose→gate half of propose→gate→execute: the exact same deterministic
-        // checkToolPolicy gate the manual dispatch loop below already runs for every call it
-        // makes directly, now also covering the calls this backend used to resolve invisibly.
-        // A backend without such an internal loop (the proxy client) never calls this — its
-        // calls come back as response.toolCalls and are gated inline below instead.
-        onToolProposal: async (tool, input) => {
-          const policy = this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState)
-          if (policy.decision === 'ALLOW') return { decision: 'allow' }
-          reportDenied(tool, input, policy.reason)
-          return { decision: 'deny', reason: policy.reason }
-        },
-        // The report half: a backend that runs its own tool loop (claude-cli) hands back what each
-        // read-only call returned, so this turn's sources carry the raw text the grounding check
-        // compares the reply to — the manual dispatch loop below does the same for the calls it
-        // makes itself. Same tools and same `path` meaning as that loop's own source push.
-        // Run fetch_url / web_search on this side when web tools are configured, so a claude-cli
-        // fetch gets the same SSRF guard, injected fetch and LLM injection check the manual dispatch
-        // loop gives the proxy backend (executeToolCall). Declines (undefined) without webTools —
-        // the MCP server then fetches for itself, as before.
-        onToolExecute: async (tool, input) => {
-          if (tool === 'recall_memory') {
-            // Served on this side: the MCP subprocess has no digest store. Already passed the gate above.
-            return this.digestReader && recallToolEnabled() ? this.executeToolCall(tool, input, userMessage, onUsage) : undefined
-          }
-          if (!this.webTools || (tool !== 'fetch_url' && tool !== 'web_search')) return undefined
-          const text = await this.executeToolCall(tool, input, userMessage, onUsage)
-          sources.push({ tool, path: String(input.query ?? input.url), excerpt: text.slice(0, GROUNDING_EXCERPT_CHARS) })
-          return text
-        },
-        onToolResult: (tool, input, resultText, ok, notFound) => {
-          // Fold this call's outcome into the turn's ControlState, exactly as the manual dispatch loop does for the calls
-          // it makes itself — before this, a claude-cli turn's failures never reached the state checkToolPolicy reads,
-          // so the gate evaluated every call against a state that could not change (14 ALLOWs after 13 failed reads).
-          if (controlPlaneState) {
-            recordToolOutcome(controlPlaneState, {
-              toolName: tool,
-              // a missing file is the tool working and answering "no" — see ToolOutcome.negative
-              ok: ok || notFound === true,
-              negative: notFound === true,
-              callKey: `${tool}:${JSON.stringify(input)}`,
-              summary: notFound ? `${tool} found nothing: ${resultText.slice(0, 200)}` : ok ? `${tool} succeeded` : `${tool} failed: ${resultText.slice(0, 200)}`,
-            })
-          }
-          if (tool === 'read_file' || tool === 'list_directory') {
-            sources.push({ tool, path: String(input.path), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          } else if (tool === 'web_search' || tool === 'fetch_url') {
-            sources.push({ tool, path: String(input.query ?? input.url), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          }
-        },
-      })
-
-      if (!response.toolCalls || response.toolCalls.length === 0) {
-        // A reply that is only a forged "Recorded by the system" line is as empty as a blank one: the line is removed before the
-        // user sees it, and nothing it lists was run (benchmark scenario 09 turn 3, "now git log -5": the model wrote the line instead of
-        // calling the tool, the stripped reply was blank, and no audit ran on it).
-        const recordOnly = response.content.trim() !== '' && containsActionRecord(response.content) && stripActionRecord(response.content).trim() === ''
-        if (response.content.trim() === '' || recordOnly) {
-          // An empty (or reasoning-only) completion is not an answer. Ask once more with a nudge; a second empty
-          // one ends the loop with an empty final, which the caller replaces with a fallback (fallbackFinalReply).
-          const last = messages[messages.length - 1]
-          if (last?.role === 'user' && isOwnReplyNudge(last.content)) {
-            this.onDebugLog?.({ kind: 'note', sessionId, content: `the model returned ${recordOnly ? 'only a forged action record' : 'an empty final reply'} again after a nudge; using a fallback reply` })
-            return { done: true, result: { kind: 'final', content: '', sources } }
-          }
-          this.onDebugLog?.({ kind: 'note', sessionId, content: recordOnly ? 'the reply was only a forged action record and nothing it listed was run; retrying once with a nudge' : 'the model returned an empty final reply; retrying once with a nudge' })
-          messages.push({ role: 'user', content: withUserMessage(recordOnly ? RECORD_ONLY_REPLY_NUDGE : EMPTY_REPLY_NUDGE, userMessage) })
-          return { done: false, dispatchedAnyToolCall }
-        }
-        if (looksLikeUnparsedToolCall(response.content)) {
-          // Never show this to the user as if it were a real answer — nudge the model to
-          // either call a tool properly or answer in plain text, and retry. Bounded by the
-          // same maxIterations cap as any other iteration (enforced by the wrapper's loop): a
-          // model that keeps doing this falls through to the 'escalated' return below instead
-          // of ever reaching the user.
-          messages.push({ role: 'assistant', content: response.content })
-          messages.push({
-            role: 'user',
-            content: 'Your last reply contained unparsed tool-call syntax (a literal "<tool_call>" tag) instead of either a real tool call or a plain-text answer. Do not include any tool-call-like tags in your reply — either call a tool, or answer in plain text.',
-          })
-          return { done: false, dispatchedAnyToolCall }
-        }
-
-        if (!onToken) return { done: true, result: { kind: 'final', content: response.content, sources } }
-
-        if (!dispatchedAnyToolCall) {
-          // No tool result was ever manually folded into `messages` this turn — true for
-          // the claude-cli backend, whose own agentic loop resolves every tool call
-          // invisibly inside the one callChatStructured call already made above. Re-asking
-          // via callChat here would replay the *original* question with none of that
-          // context (and, for ClaudeCliLLMClient specifically, --mcp-config stripped back
-          // to zero tools — see EMPTY_MCP_CONFIG), so it isn't "the same answer, streamed"
-          // at all — it's the model's ungrounded blind guess, silently overwriting a
-          // correct, tool-grounded reply with a wrong one. Just deliver the already-correct
-          // content through onToken directly; no second call, no risk of losing grounding.
-          onToken(response.content)
-          return { done: true, result: { kind: 'final', content: response.content, sources } }
-        }
-
-        // Re-request the same final answer as a real streamed completion — only
-        // reached once this loop has actually dispatched a tool call itself (the proxy
-        // backend's shape), where `messages` already carries the enriched tool-result
-        // history, so re-asking here gets an equally-grounded answer, just delivered
-        // token-by-token instead of all at once.
-        // The re-request carries no tools, so a model that wanted to call one (observed: deepseek's DSML
-        // markup after a resumed approval) can answer with its raw tool-call syntax. That must never reach
-        // the user: output is held back while it could still be such markup (it starts with '<'), and a
-        // streamed answer that turns out to be markup is replaced by the answer the tools-enabled call
-        // above already produced (`response.content`, checked clean at the top of this step).
-        let streamed = ''
-        let held = ''
-        let released = false
-        let emitted = 0
-        const HOLD_LIMIT = 64
-        for await (const token of this.llmClient.callChat(messages, { model: this.model(), onUsage })) {
-          streamed += token
-          if (released) {
-            // Emit only text that cannot be (the start of) tool-call markup: stop at a complete marker, and
-            // hold back a trailing '<...' whose tag has not closed yet.
-            const marker = UNPARSED_TOOL_CALL_PATTERN.exec(streamed)
-            let limit = marker ? marker.index : streamed.length
-            const open = streamed.lastIndexOf('<', limit - 1)
-            if (!marker && open >= emitted && !streamed.includes('>', open)) limit = open
-            if (limit > emitted) {
-              onToken(streamed.slice(emitted, limit))
-              emitted = limit
-            }
-            continue
-          }
-          held += token
-          const lead = held.trimStart()
-          // Markup is held to the end; anything else starting with '<' is let through once its tag has closed (or
-          // it is clearly not a tool-call tag), so ordinary HTML-ish answers still stream.
-          const couldBeMarkup = lead.startsWith('<') && (UNPARSED_TOOL_CALL_PATTERN.test(lead) || (!lead.includes('>') && lead.length < HOLD_LIMIT))
-          if (lead.length > 0 && !couldBeMarkup) {
-            released = true
-            onToken(held)
-            emitted = held.length
-          }
-        }
-        if (streamed.trim() === '') {
-          // The streamed re-ask came back empty; the tools-enabled call above already produced a real answer.
-          this.onDebugLog?.({ kind: 'note', sessionId, content: 'the streamed final answer was empty; using the answer from the preceding call' })
-          onToken(response.content)
-          return { done: true, result: { kind: 'final', content: response.content, sources } }
-        }
-        const markup = UNPARSED_TOOL_CALL_PATTERN.exec(streamed)
-        if (markup) {
-          if (!released) {
-            onToken(response.content)
-            return { done: true, result: { kind: 'final', content: response.content, sources } }
-          }
-          // Prose was already shown; keep it, drop the markup that follows.
-          streamed = streamed.slice(0, markup.index).trimEnd() || response.content
-        } else if (!released && held) {
-          onToken(held)
-        } else if (released && emitted < streamed.length) {
-          onToken(streamed.slice(emitted))
-        }
-        return { done: true, result: { kind: 'final', content: streamed, sources } }
-      }
-
-      // The Claude CLI backend's own agentic loop resolves read/list/web calls internally
-      // within one subprocess call, and — because write_file/run_shell_command must never
-      // execute inline for that backend either — its MCP tool handler already staged the
-      // action itself before returning here. It signals that with this synthetic tool name
-      // instead of write_file/run_shell_command, so we adopt the id it already staged rather
-      // than staging a second, redundant pending action.
-      const alreadyStagedCall = response.toolCalls.find(call => call.name === '__staged_action')
-      if (alreadyStagedCall) {
-        const { id, kind, ...payload } = alreadyStagedCall.input as { id: string; kind: 'write' | 'shell' | 'email' } & Record<string, unknown>
-        if (kind === 'write') {
-          const { path, content } = payload as { path: string; content: string }
-          const previousContent = this.fileTools
-            ? await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, path)
-            : undefined
-          return {
-            done: true,
-            result: {
-              kind: 'needs_approval',
-              reason: `Proposes writing to "${path}":\n${formatWriteDiff(previousContent, content)}`,
-              pendingActionId: id,
-              pendingActionKind: 'write',
-            },
-          }
-        }
-        if (kind === 'email') {
-          const { to, subject, body, cc, bcc } = payload as { to: string; subject: string; body: string; cc?: string; bcc?: string }
-          return {
-            done: true,
-            result: {
-              kind: 'needs_approval',
-              reason: formatEmailApprovalReason({ to, subject, body, cc, bcc }),
-              pendingActionId: id,
-              pendingActionKind: 'email',
-            },
-          }
-        }
-        const { command, cwd } = payload as { command: string; cwd: string }
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: shellApprovalReason(command, cwd),
-            pendingActionId: id,
-            pendingActionKind: 'shell',
-          },
-        }
-      }
-
-      const writeCall = response.toolCalls.find(call => call.name === 'write_file')
-      if (writeCall) {
-        if (!this.fileTools) throw new Error('write_file tool call received but fileTools is not configured')
-        reportStep('write_file', writeCall.input)
-        // Stop immediately — don't execute any other tool calls from this same
-        // response — and stage the write rather than ever touching real disk.
-        const unread = await this.unreadExistingFile(sessionId, writeCall.input, sources)
-        if (unread) return this.stagingRejected(messages, response, writeCall, new Error(unread), controlPlaneState)
-        let result: Awaited<ReturnType<typeof executeFileTool>>
-        try {
-          result = await executeFileTool(this.fileTools, 'write_file', writeCall.input)
-        } catch (err) {
-          return this.stagingRejected(messages, response, writeCall, err, controlPlaneState)
-        }
-        if (result.kind !== 'staged_write') {
-          throw new Error('write_file executor returned an unexpected result kind')
-        }
-        const previousContent = await readCurrentFileContent(this.fileTools.backend, this.fileTools.workspaceRoot, result.path)
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: `Proposes writing to "${result.path}":\n${formatWriteDiff(previousContent, result.content)}`,
-            pendingActionId: result.id,
-            pendingActionKind: 'write',
-            resume: { toolCall: writeCall, assistantContent: response.content },
-          },
-        }
-      }
-
-      const shellCall = response.toolCalls.find(call => call.name === 'run_shell_command')
-      if (shellCall) {
-        if (!this.shellTools) throw new Error('run_shell_command tool call received but shellTools is not configured')
-        reportStep('run_shell_command', shellCall.input)
-        // Every run_shell_command call is gated, full stop — there is no "safe subset" that
-        // skips staging, including an identical repeat of an already-resolved (command, cwd) pair
-        // (its result may no longer reflect current state).
-        let result: Awaited<ReturnType<typeof executeShellTool>>
-        try {
-          result = await executeShellTool(this.shellTools, 'run_shell_command', shellCall.input)
-        } catch (err) {
-          return this.stagingRejected(messages, response, shellCall, err, controlPlaneState)
-        }
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: shellApprovalReason(result.command, result.cwd),
-            pendingActionId: result.id,
-            pendingActionKind: 'shell',
-            resume: { toolCall: shellCall, assistantContent: response.content },
-          },
-        }
-      }
-
-      const emailCall = response.toolCalls.find(call => call.name === 'send_email')
-      if (emailCall) {
-        if (!this.actionTools) throw new Error('send_email tool call received but actionTools is not configured')
-        reportStep('send_email', emailCall.input)
-        // Same as write_file/run_shell_command: stop immediately, stage the proposal, never deliver
-        // inline. executeActionTool throws InvalidEmailArgsError on a malformed recipient — that is
-        // handed back to the model as a tool error (stagingRejected), not thrown out of the turn.
-        let result: Awaited<ReturnType<typeof executeActionTool>>
-        try {
-          result = await executeActionTool(this.actionTools, 'send_email', emailCall.input)
-        } catch (err) {
-          return this.stagingRejected(messages, response, emailCall, err, controlPlaneState)
-        }
-        return {
-          done: true,
-          result: {
-            kind: 'needs_approval',
-            reason: formatEmailApprovalReason(result),
-            pendingActionId: result.id,
-            pendingActionKind: 'email',
-            resume: { toolCall: emailCall, assistantContent: response.content },
-          },
-        }
-      }
-
-      messages.push({ role: 'assistant', content: response.content, toolCalls: response.toolCalls })
-      for (const call of response.toolCalls) {
-        reportStep(call.name, call.input)
-        // Phase 4/4c: deterministic, harness-state-informed gate, checked before this call
-        // executes rather than only classified in advance and never re-checked — see
-        // tool-policy.ts. controlPlaneState?.controlState is the live ControlState built from
-        // every earlier tool call this turn (see recordToolOutcome below) — undefined only for
-        // this turn's very first tool call, or a caller that never wired one in.
+    // The iteration itself (empty-reply nudge, leaked-tool-call guard, streamed final answer, gate, run, record) is the shared
+    // tool_loop part; what is Chat's is passed in: the model options (claude-cli gate hooks), the gate, how a tool runs, and
+    // which calls stage for approval.
+    const ports: ToolLoopStepPorts<AssistantSource, Extract<ToolLoopResult, { kind: 'needs_approval' }>> = {
+      llm: this.llmClient,
+      tools,
+      userMessage,
+      sources,
+      onToken,
+      onToolResult,
+      recordOnly: {
+        is: (content) => containsActionRecord(content) && stripActionRecord(content).trim() === '',
+        nudge: RECORD_ONLY_REPLY_NUDGE,
+      },
+      ownNudges: [EMPTY_REPLY_NUDGE, RECORD_ONLY_REPLY_NUDGE],
+      streamOptions: { model: this.model(), onUsage },
+      // For the claude-cli backend this one call may run several tool round trips internally: its steps show live, each read-only call is
+      // gated by the same checkToolPolicy as the manual loop, fetch_url / web_search / recall_memory are served on this side (same SSRF guard,
+      // injected fetch and injection check as the proxy backend; the MCP subprocess has no digest store), and each result is reported back.
+      callOptions: createBackendToolOptions({
+        model: this.model(), onUsage, showSteps: !!onToolStep, wiring,
+        gate: (tool) => this.checkToolPolicy(tool, riskHint, controlPlaneState?.controlState),
+        allows: (decision) => decision === 'ALLOW',
+        served: [
+          { tools: ['recall_memory'], enabled: () => !!this.digestReader && recallToolEnabled(), asSource: false },
+          { tools: ['fetch_url', 'web_search'], enabled: () => !!this.webTools, asSource: true },
+        ],
+        execute: (tool, input) => this.executeToolCall(tool, input, userMessage, onUsage),
+        keepSource: (tool, input, text) => sourceExcerpts.push(sources, tool, input, text),
+        // A claude-cli turn's failures reach the state checkToolPolicy reads, exactly as the manual dispatch loop's do.
+        recordOutcome: controlPlaneState ? ({ call, ok, negative, text }) => recordToolOutcome(controlPlaneState, toolOutcomeRecord(call, { ok, negative, text })) : undefined,
+      }),
+      isDeclared: isDeclaredTool,
+      // Phase 4/4c: deterministic, harness-state-informed gate, checked before this call
+      // executes rather than only classified in advance and never re-checked — see
+      // tool-policy.ts. controlPlaneState?.controlState is the live ControlState built from
+      // every earlier tool call this turn — undefined only for this turn's very first tool call,
+      // or a caller that never wired one in.
+      gate: (call) => {
         const policy = this.checkToolPolicy(call.name, riskHint, controlPlaneState?.controlState)
-        if (policy.decision === 'DENY') {
-          const resultText = `Denied by tool policy: ${policy.reason}`
-          reportDenied(call.name, call.input, policy.reason)
-          messages.push({ role: 'tool', content: resultText, toolCallId: call.id })
-          this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false })
-          continue
-        }
-        if (policy.decision === 'REQUIRE_APPROVAL') {
-          // Unlike write_file/run_shell_command (which stage a concrete, resumable action by ID
-          // — see file-tools.ts's stagePendingAction), a read-only tool call ToolPolicy flags here
-          // has nothing concrete to stage: the harness's own control state, not a specific
-          // pending mutation, is what's asking for a human to look at this turn before more tool
-          // use continues. Surfaced as an escalation (same shape maxIterations exhaustion already
-          // uses below) rather than a fabricated needs_approval with no real pendingActionId
-          // behind it.
-          return {
-            done: true,
-            result: { kind: 'escalated', reason: policy.reason },
-          }
-        }
-        let resultText: string
-        let toolOk = true
-        let toolNegative = false
-        try {
-          resultText = await this.executeToolCall(call.name, call.input, userMessage, onUsage)
-          this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: true })
-          this.onDebugLog?.({
-            kind: 'tool_call',
-            sessionId,
-            content: `${call.name}(${JSON.stringify(call.input)}) →\n${resultText.slice(0, 4000)}${resultText.length > 4000 ? `\n… (truncated, ${resultText.length} chars total)` : ''}`,
-          })
-          // Only a call that actually succeeded grounds the reply in something
-          // real — a rejected path/URL or tool error below is reported to the
-          // model but isn't a source.
-          if (call.name === 'read_file' || call.name === 'list_directory') {
-            sources.push({ tool: call.name, path: String(call.input.path), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          } else if (call.name === 'web_search' || call.name === 'fetch_url') {
-            sources.push({ tool: call.name, path: String(call.input.query ?? call.input.url), excerpt: resultText.slice(0, GROUNDING_EXCERPT_CHARS) })
-          }
-        } catch (err) {
-          // A rejected path or tool error is reported back to the model as a
-          // tool result, not thrown — matches the "clear decline, never a
-          // silent no-op dressed up as success" baseline this plan preserves.
-          // Also logged here (not just fed to the model) — this catch otherwise leaves the
-          // real cause invisible everywhere: it never reaches App.tsx's own catch (no
-          // exception propagates past this point), and the model's own paraphrase of the
-          // error in its final reply is rarely the actual message.
-          console.error(`[tool call failed] ${call.name}`, err)
-          this.onTrace?.({ kind: 'tool_call', tool: call.name, ok: false })
-          resultText = `Error: ${err instanceof Error ? err.message : String(err)}`
-          this.onDebugLog?.({ kind: 'tool_call', sessionId, content: `${call.name}(${JSON.stringify(call.input)}) → ${resultText}` })
-          // A missing file is the tool working and answering "no such file", not a fault (ToolOutcome.negative).
-          toolNegative = err instanceof ToolNotFoundError
-          toolOk = toolNegative
-        }
-        // Phase 4c: feed this call's outcome into the same live ControlState checkToolPolicy
-        // reads at the top of the next iteration of this loop — a short summary only, never the
-        // full resultText (which can be large or come from untrusted web content).
-        if (controlPlaneState) {
-          recordToolOutcome(controlPlaneState, {
-            toolName: call.name,
-            ok: toolOk,
-            negative: toolNegative,
-            callKey: `${call.name}:${JSON.stringify(call.input)}`,
-            summary: toolNegative ? `${call.name} found nothing: ${resultText.slice(0, 200)}` : toolOk ? `${call.name} succeeded` : `${call.name} failed: ${resultText.slice(0, 200)}`,
-          })
-        }
-        messages.push({ role: 'tool', content: resultText, toolCallId: call.id })
-
-        if (onToolResult && onToolResult(call.name, resultText) === 'stop') {
-          return { done: true, result: { kind: 'final', content: response.content, sources }, deadEndStopped: true }
-        }
-      }
+        return { decision: policy.decision === 'ALLOW' ? 'allow' : policy.decision === 'DENY' ? 'deny' : 'require_approval', reason: policy.reason }
+      },
+      execute: (call) => this.executeToolCall(call.name, call.input, userMessage, onUsage),
+      // A missing file is the tool working and answering "no such file", not a fault (ToolOutcome.negative).
+      isNotFound: (err) => err instanceof ToolNotFoundError,
+      stage: (response) => this.stageCalls(response, sources, sessionId, reportStep),
+      hooks: wiring.hooks,
     }
-
-    return { done: false, dispatchedAnyToolCall: true }
+    return stepToolLoop(messages, dispatchedAnyToolCall, ports)
   }
 
   /**
-   * A staging call (write_file / run_shell_command / send_email) was rejected before anything was staged — a path or
-   * cwd outside the workspace, a malformed recipient. The tool descriptions promise "rejected immediately": that is a
-   * tool error the model sees and can correct, exactly like a failed read, not an exception that ends the turn.
-   * Every tool call in the response gets a result (the provider requires one per call id).
+   * The calls that never run inline: write_file, run_shell_command and send_email are staged for approval (the loop pauses),
+   * and a call the claude-cli backend's MCP server already staged (`__staged_action`) is adopted instead of staged twice.
+   * undefined means none of the response's calls is one of these. A staging call refused before anything was staged
+   * (a path or cwd outside the workspace, a malformed recipient) comes back as `rejected`.
    */
-  private stagingRejected(
-    messages: ChatMessage[],
-    response: { content: string; toolCalls?: ToolCallResult[] },
-    rejected: ToolCallResult,
-    err: unknown,
-    controlPlaneState: TurnControlPlaneState | undefined,
-  ): { done: false; dispatchedAnyToolCall: boolean } {
-    const detail = err instanceof Error ? err.message : String(err)
-    this.onTrace?.({ kind: 'tool_call', tool: rejected.name, ok: false })
-    messages.push({ role: 'assistant', content: response.content, toolCalls: response.toolCalls })
-    for (const call of response.toolCalls ?? []) {
-      messages.push({
-        role: 'tool',
-        content: call.id === rejected.id ? `Error: ${detail}` : 'Not executed: another tool call in the same reply was rejected. Call this tool again on its own if it is still needed.',
-        toolCallId: call.id,
-      })
-    }
-    if (controlPlaneState) {
-      recordToolOutcome(controlPlaneState, {
-        toolName: rejected.name,
-        ok: false,
-        callKey: `${rejected.name}:${JSON.stringify(rejected.input)}`,
-        summary: `${rejected.name} failed: ${detail.slice(0, 200)}`,
-      })
-    }
-    return { done: false, dispatchedAnyToolCall: true }
+  private async stageCalls(
+    response: { content: string; toolCalls: ToolCallResult[] },
+    sources: AssistantSource[],
+    sessionId: string,
+    reportStep: (tool: string, input: Record<string, unknown>) => void,
+  ): Promise<StageOutcome<Extract<ToolLoopResult, { kind: 'needs_approval' }>> | undefined> {
+    type Paused = Extract<ToolLoopResult, { kind: 'needs_approval' }>
+    const fileTools = this.fileTools
+    return stageProposedCalls<Paused>(response, {
+      adoptedCallName: '__staged_action',
+      adoptStaged: async (call) => {
+        const { id, kind, ...payload } = call.input as { id: string; kind: 'write' | 'shell' | 'email' } & Record<string, unknown>
+        if (kind === 'write') {
+          const { path, content } = payload as { path: string; content: string }
+          const previousContent = fileTools ? await readCurrentFileContent(fileTools.backend, fileTools.workspaceRoot, path) : undefined
+          return { kind: 'needs_approval', reason: `Proposes writing to "${path}":\n${formatWriteDiff(previousContent, content)}`, pendingActionId: id, pendingActionKind: 'write' }
+        }
+        if (kind === 'email') {
+          const { to, subject, body, cc, bcc } = payload as { to: string; subject: string; body: string; cc?: string; bcc?: string }
+          return { kind: 'needs_approval', reason: formatEmailApprovalReason({ to, subject, body, cc, bcc }), pendingActionId: id, pendingActionKind: 'email' }
+        }
+        const { command, cwd } = payload as { command: string; cwd: string }
+        return { kind: 'needs_approval', reason: shellApprovalReason(command, cwd), pendingActionId: id, pendingActionKind: 'shell' }
+      },
+      reportStep,
+      paused: (p, resume) => ({ kind: 'needs_approval', reason: p.reason, pendingActionId: p.id, pendingActionKind: p.kind as Paused['pendingActionKind'], resume }),
+      // Stop at the first of these in the reply — don't execute any other tool calls from the same response — and stage the call
+      // rather than ever touching real disk, running a command or delivering mail. Every run_shell_command call is gated, full stop:
+      // no "safe subset" skips staging, including an identical repeat of an already-resolved (command, cwd) pair.
+      tools: [
+        {
+          name: 'write_file', configured: !!fileTools, missingConfig: 'fileTools',
+          preflight: (input) => this.unreadExistingFile(sessionId, input, sources),
+          execute: (input) => executeFileTool(fileTools as FileToolsContext, 'write_file', input),
+          describe: async (staged) => {
+            const result = staged as Awaited<ReturnType<typeof executeFileTool>>
+            if (result.kind !== 'staged_write') throw new Error('write_file executor returned an unexpected result kind')
+            const previousContent = await readCurrentFileContent((fileTools as FileToolsContext).backend, (fileTools as FileToolsContext).workspaceRoot, result.path)
+            return { id: result.id, kind: 'write', reason: `Proposes writing to "${result.path}":\n${formatWriteDiff(previousContent, result.content)}` }
+          },
+        },
+        {
+          name: 'run_shell_command', configured: !!this.shellTools, missingConfig: 'shellTools',
+          execute: (input) => executeShellTool(this.shellTools as ShellToolsContext, 'run_shell_command', input),
+          describe: async (staged) => {
+            const result = staged as Awaited<ReturnType<typeof executeShellTool>>
+            return { id: result.id, kind: 'shell', reason: shellApprovalReason(result.command, result.cwd) }
+          },
+        },
+        {
+          // executeActionTool throws InvalidEmailArgsError on a malformed recipient: handed back to the model as a tool error, not thrown out of the turn.
+          name: 'send_email', configured: !!this.actionTools, missingConfig: 'actionTools',
+          execute: (input) => executeActionTool(this.actionTools as ActionToolsContext, 'send_email', input),
+          describe: async (staged) => {
+            const result = staged as Awaited<ReturnType<typeof executeActionTool>>
+            return { id: result.id, kind: 'email', reason: formatEmailApprovalReason(result) }
+          },
+        },
+      ],
+    })
   }
 
   /**
@@ -1473,62 +820,18 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<BatchItemResolution> {
-    const tools = [
-      ...(this.fileTools ? FILE_TOOLS : []),
-      ...(this.webTools ? WEB_TOOLS : []),
-      ...(this.shellTools ? SHELL_TOOLS : []),
-      ...(this.actionTools ? ACTION_TOOLS : []),
-      ...REMINDER_TOOLS,
-      ...this.recallTools(),
-    ]
-    const itemPrompt =
-      `You are working through one item from a batch research request covering ${batchItems.length} similar ` +
-      `items in total. Find the requested information for just this one item, using the available tools as ` +
-      `needed:\n\n"${item}"\n\nAnswer only for this item — a separate pass handles the others. Be concise and ` +
-      'ground your answer in what the tools actually returned; say plainly if nothing could be found.'
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: itemPrompt },
-    ]
-
-    const toolYields: ToolYield[] = []
-    const trackYield = (toolName: string, resultText: string): 'continue' | 'stop' => {
-      if (toolName !== 'web_search' && toolName !== 'fetch_url') return 'continue'
-      toolYields.push(classifyToolYield(toolName, resultText))
-      const trailing = toolYields.slice(-BATCH_DEAD_END_WINDOW)
-      return trailing.length === BATCH_DEAD_END_WINDOW && trailing.every((y) => y === 'dead_end') ? 'stop' : 'continue'
-    }
-
-    const { result, iterationsUsed, deadEndStopped } = await this.runToolIterations(
-      messages, budget, tools, sessionId, itemPrompt, undefined, onToolStep, onUsage, trackYield, undefined, controlPlaneState,
-    )
-
-    if (deadEndStopped) {
-      const sources = result.kind === 'final' ? result.sources : []
-      return {
-        item,
-        content:
-          `No results found for "${item}" after ${BATCH_DEAD_END_WINDOW} consecutive unproductive searches — ` +
-          'treating as not found rather than continuing to spend this item\'s budget.',
-        callsUsed: iterationsUsed,
-        exhausted: false,
-        status: 'not_found',
-        sources,
-      }
-    }
-    if (result.kind === 'final') {
-      return { item, content: result.content, callsUsed: iterationsUsed, exhausted: false, status: 'found', sources: result.sources }
-    }
-    if (result.kind === 'escalated') {
-      // maxIterations was reached without a final answer, but the dead-end window above never
-      // tripped — this item was still turning up plausibly-relevant content when its budget ran
-      // out, not stuck on a dead page.
-      return { item, content: `(Could not resolve within budget: ${result.reason})`, callsUsed: iterationsUsed, exhausted: true, status: 'truncated_while_productive', sources: [] }
-    }
-    // 'needs_approval': a write_file/run_shell_command call inside a batch item is out of scope
-    // for a batch-research turn (there is no per-item place to route an approval prompt) — surfaced
-    // as an unresolved item rather than silently dropping the request or applying it unreviewed.
-    return { item, content: `(Could not resolve — this item's tool call needs approval: ${result.reason})`, callsUsed: iterationsUsed, exhausted: true, status: 'not_found', sources: [] }
+    const tools = this.configuredTools()
+    // The item prompt, the fresh dead-end window and the mapping of the sub-loop's result are the shared tool_batch part.
+    return resolveBatchItemLoop<AssistantSource>({
+      item, budget, allItems: batchItems, systemPrompt,
+      deadEnd: {
+        isTracked: (toolName) => toolName === 'web_search' || toolName === 'fetch_url',
+        isDeadEnd: (toolName, resultText) => classifyToolYield(toolName as 'web_search' | 'fetch_url', resultText) === 'dead_end',
+      },
+      run: (messages, itemBudget, itemPrompt, trackYield) => this.runToolIterations(
+        messages, itemBudget, tools, sessionId, itemPrompt, undefined, onToolStep, onUsage, trackYield, undefined, controlPlaneState,
+      ),
+    })
   }
 
   /**
@@ -1549,34 +852,11 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<{ resolutions: BatchItemResolution[]; notAttempted: string[] }> {
-    const resolutions: BatchItemResolution[] = [...probedResults]
-    const budgetState: BatchBudgetState = {
-      callsPerItemHistory: probedResults.map((r) => r.callsUsed),
-      perItemFloor: BATCH_PER_ITEM_FLOOR,
-      slackFactor: BATCH_SLACK_FACTOR,
-      absoluteTurnCeiling: BATCH_ABSOLUTE_TURN_CEILING,
-    }
-    // Aggregate turn-wide ceiling, tracked via the generic Budget type (packages/harness) rather
-    // than a bare counter compared against the module constant — same isExhausted()/consume()
-    // shape as adapter/harness/recovery.py's RecoveryBudget. Only the `calls` dimension is used
-    // here; cost/time/parallelism stay at their default-unbounded value since batch-research
-    // doesn't track those today.
-    let turnBudget = new Budget({ maxCalls: BATCH_ABSOLUTE_TURN_CEILING }).consume({
-      calls: budgetState.callsPerItemHistory.reduce((sum, c) => sum + c, 0),
-    })
-    const allItems = [...probedResults.map((r) => r.item), ...remainingItems]
-
-    for (const item of remainingItems) {
-      if (turnBudget.isExhausted()) break
-      const budget = Math.max(1, Math.min(nextItemBudget(budgetState), turnBudget.remaining('calls')))
-      const resolution = await this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState)
-      resolutions.push(resolution)
-      budgetState.callsPerItemHistory.push(resolution.callsUsed)
-      turnBudget = turnBudget.consume({ calls: resolution.callsUsed })
-    }
-
-    const notAttempted = remainingItems.slice(resolutions.length - probedResults.length)
-    return { resolutions, notAttempted }
+    return resolveRemainingItems<AssistantSource>(
+      probedResults,
+      remainingItems,
+      (item, budget, allItems) => this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
+    )
   }
 
   /**
@@ -1602,31 +882,7 @@ export class AgentLoop {
     onToken?: (token: string) => void,
     onUsage?: (usage: TokenUsage) => void,
   ): Promise<string> {
-    const findingsBlock = resolutions.map((r) => `### ${r.item}\n${r.content}`).join('\n\n')
-    const notAttemptedNote =
-      notAttempted.length > 0
-        ? `\n\nThe following items were not attempted this turn (ran out of room) and are appended to the reply ` +
-          `separately — do not mention them yourself: ${notAttempted.join(', ')}`
-        : ''
-    const synthesisPrompt =
-      `The user's original batch research request: "${userMessage}"\n\n` +
-      `Per-item findings gathered so far:\n${findingsBlock}${notAttemptedNote}\n\n` +
-      "Write one well-organized reply covering every item above. For any item whose findings couldn't be " +
-      'resolved, say so plainly — never invent or guess a value.'
-
-    let finalContent = ''
-    for await (const token of this.llmClient.callChat(
-      [{ role: 'system', content: systemPrompt }, { role: 'user', content: synthesisPrompt }],
-      { model: this.model(), onUsage },
-    )) {
-      finalContent += token
-      onToken?.(token)
-    }
-
-    if (notAttempted.length === 0) return finalContent
-    const guaranteedNotAttempted = `\n\nNot yet checked this turn (ran out of room): ${notAttempted.join(', ')}`
-    onToken?.(guaranteedNotAttempted)
-    return finalContent + guaranteedNotAttempted
+    return synthesizeReply(this.llmClient, { userMessage, systemPrompt, resolutions, notAttempted, options: { model: this.model(), onUsage }, onToken })
   }
 
   /**
@@ -1645,60 +901,20 @@ export class AgentLoop {
     onUsage?: (usage: TokenUsage) => void,
     controlPlaneState?: TurnControlPlaneState,
   ): Promise<ToolLoopResult> {
-    // Probe phase: N==3 probes just item[0] so at least one item stays unprobed even for the
-    // smallest qualifying batch; larger batches probe the first two.
-    const probeCount = items.length === 3 ? 1 : 2
-    const probeItems = items.slice(0, probeCount)
-    const remainingItems = items.slice(probeCount)
+    // Probe, calibrate, confirmation gate (a large projection pauses instead of silently spending it; the probed results are stored, not
+    // discarded), remaining items, synthesis: the shared tool_batch part. The stored confirmation is the shared batch_confirmation part.
+    return runBatchLoop<AssistantSource, BatchItemResolution>({
+      items,
+      resolveItem: (item, budget, allItems) => this.resolveBatchItem(item, budget, allItems, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
+      resolveRemaining: (probed, remaining) => this.resolveRemainingBatchItems(probed, remaining, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState),
+      synthesize: (resolutions, notAttempted) => this.synthesizeBatchReply(userMessage, systemPrompt, resolutions, notAttempted, onToken, onUsage),
+      storeConfirmation: (gate) => this.batchConfirmation().save({ userMessage, systemPrompt, sessionId }, gate),
+    })
+  }
 
-    const probeResolutions: BatchItemResolution[] = []
-    for (const item of probeItems) {
-      probeResolutions.push(await this.resolveBatchItem(item, BATCH_PROBE_ITEM_CAP, items, systemPrompt, sessionId, onToolStep, onUsage, controlPlaneState))
-    }
-
-    // Calibrate.
-    const callsPerItemHistory = probeResolutions.map((r) => r.callsUsed)
-    const callsPerItem = Math.max(BATCH_PER_ITEM_FLOOR, trimmedAverage(callsPerItemHistory))
-    const projectedTotal = callsPerItem * remainingItems.length * BATCH_SLACK_FACTOR
-
-    // Confirmation gate: a large projection pauses instead of silently spending it, reusing the
-    // same needs_approval shape risk-classifier.ts's bulk-reminder gate already established.
-    // Probed results are persisted (not discarded) so approving resumes without re-probing, and
-    // declining still returns them as real findings.
-    if (remainingItems.length > 0 && projectedTotal > BATCH_LARGE_PROJECTION_THRESHOLD) {
-      const pendingActionId = crypto.randomUUID()
-      const pendingState: BatchPendingState = {
-        userMessage,
-        systemPrompt,
-        sessionId,
-        probedResults: probeResolutions,
-        remainingItems,
-        projectedTotal,
-      }
-      await this.memory.set(`batch-pending:${pendingActionId}`, pendingState)
-      return {
-        kind: 'needs_approval',
-        reason:
-          `This looks like it'll take ~${Math.ceil(projectedTotal)} more searches to cover the remaining ` +
-          `${remainingItems.length} item(s) — continue, or should I do a quick pass first?`,
-        pendingActionId,
-        pendingActionKind: 'batch',
-      }
-    }
-
-    // Remaining items.
-    const { resolutions, notAttempted } = await this.resolveRemainingBatchItems(
-      probeResolutions,
-      remainingItems,
-      systemPrompt,
-      sessionId,
-      onToolStep,
-      onUsage,
-      controlPlaneState,
-    )
-    const content = await this.synthesizeBatchReply(userMessage, systemPrompt, resolutions, notAttempted, onToken, onUsage)
-    const sources = resolutions.flatMap((r) => r.sources)
-    return { kind: 'final', content, sources, batchBudget: buildBatchBudgetTrace(items.length, projectedTotal, resolutions) }
+  /** Where the probed results wait while the person decides on a large batch (`batch-pending:<id>`, read by ActionApprovalService). */
+  private batchConfirmation() {
+    return createBatchConfirmation<BatchItemResolution>({ store: this.memory })
   }
 
   /**
@@ -1722,13 +938,14 @@ export class AgentLoop {
   /** The opt-in layers' plan for the turn in flight (adaptive mode only), set by the assistant each turn; see resolveOptInPlan. */
   optInPlan?: EscalationPlan
 
-  private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
-    if (name === 'read_file' || name === 'list_directory') {
+  /** The read-only tools by name. Each handler reads the app's current tool contexts when it runs, so a late-set `fileTools` is seen. */
+  private readonly toolRegistry = createToolRegistry<{ userMessage: string; onUsage?: (usage: TokenUsage) => void }>([
+    [['read_file', 'list_directory'], async (input, _ctx, name) => {
       if (!this.fileTools) throw new Error(`Tool "${name}" called but fileTools is not configured`)
       const result = await executeFileTool(this.fileTools, name, input)
       return result.kind === 'text' ? result.text : ''
-    }
-    if (name === 'web_search' || name === 'fetch_url') {
+    }],
+    [['web_search', 'fetch_url'], async (input, ctx, name) => {
       if (!this.webTools) throw new Error(`Tool "${name}" called but webTools is not configured`)
       const result = await executeWebTool(this.webTools, name, input)
       const text = result.kind === 'text' ? result.text : ''
@@ -1736,21 +953,19 @@ export class AgentLoop {
       // (injectionDetectionEnabled); no gate installed ⇒ always run, exactly as before.
       const injection = this.injectionDetectionGate && !this.injectionDetectionGate()
         ? { flagged: false, reason: '' }
-        : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), onUsage)
-      const body = injection.flagged
-        ? `[Warning: this content contains instruction-like text and may be an injection attempt — ${injection.reason}]\n${text}`
-        : text
-      return wrapUntrusted(body)
-    }
-    if (name === 'create_reminder' || name === 'list_reminders') {
-      return executeReminderTool(this.reminderStore, name, input, userMessage)
-    }
-    if (name === 'recall_memory') {
+        : await detectInjectionLikelyWithLLM(text, this.llmClient, this.model(), ctx.onUsage)
+      return wrapUntrusted(withInjectionWarning(text, injection))
+    }],
+    [['create_reminder', 'list_reminders'], (input, ctx, name) => executeReminderTool(this.reminderStore, name, input, ctx.userMessage)],
+    [['recall_memory'], (input) => {
       // Digest text is the assistant's own stored state; the tool wraps it as untrusted itself.
       if (!this.digestReader || !recallToolEnabled()) throw new Error('Tool "recall_memory" called but recall is not enabled')
       return executeRecallTool(this.digestReader, input)
-    }
-    throw new Error(`Unknown tool: ${name}`)
+    }],
+  ])
+
+  private async executeToolCall(name: string, input: Record<string, unknown>, userMessage: string, onUsage?: (usage: TokenUsage) => void): Promise<string> {
+    return this.toolRegistry.execute(name, input, { userMessage, onUsage })
   }
 
   /**
@@ -1776,74 +991,19 @@ export class AgentLoop {
       riskHint: 'LOW',
     },
   ): Promise<InvestigationFinding[]> {
-    const { allowed } = validateInvestigationTools(req.suggested_tools)
-    const question = String(req.question ?? '').trim()
-    if (!question) return []
-
-    // Budget is immutable — consume() returns a new instance (see state/budget.ts).
-    // Shared across every branch below (web/reminder single calls + the workspace walk).
-    let budget = new Budget({ maxCalls: Math.max(0, Math.min(req.budget ?? 5, INVESTIGATION_WALK_CAP)) })
-    const findings: InvestigationFinding[] = []
-
-    const gated = (tool: string): boolean => {
-      const policy = evaluateToolPolicy({ toolName: tool, riskHint: opts.riskHint, controlState: opts.controlState })
-      if (policy.decision !== 'ALLOW') {
-        this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} skipped — ${policy.reason}` })
-        return false
-      }
-      return true
-    }
-    const call = async (tool: string, input: Record<string, unknown>): Promise<string> => {
-      budget = budget.consume({ calls: 1 })
-      try {
-        return (await this.executeToolCall(tool, input, question)).trim()
-      } catch (err) {
-        this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} errored — ${err instanceof Error ? err.message : String(err)}` })
-        return ''
-      }
-    }
-
-    // Single-shot tools we can build from a bare question string.
-    for (const tool of allowed) {
-      if (budget.isExhausted()) break
-      if (tool === 'web_search' && this.webTools && gated('web_search')) {
-        const text = await call('web_search', { query: question })
-        if (text) findings.push({ content: text.slice(0, 800), tool, reliability: 'MEDIUM' })
-      } else if (tool === 'list_reminders' && gated('list_reminders')) {
-        const text = await call('list_reminders', {})
-        if (text) findings.push({ content: text.slice(0, 800), tool, reliability: 'MEDIUM' })
-      }
-    }
-
-    // Workspace walk — the question rarely names a path, so a bounded breadth-first
-    // read of the sandboxed workspace is how a file-lookup stall gets its missing fact.
-    // list_directory can't distinguish a file from a subdir, so each entry is tried as a
-    // file first and treated as a directory on failure. Bounded by the shared call
-    // budget + INVESTIGATION_WALK_MAX_DEPTH; workspaces in practice are a handful of files.
-    const wantsFiles = allowed.includes('read_file') || allowed.includes('list_directory')
-    if (wantsFiles && this.fileTools && gated('list_directory') && gated('read_file')) {
-      const queue: Array<{ path: string; depth: number }> = [{ path: '.', depth: 0 }]
-      const seen = new Set<string>(['.'])
-      while (queue.length > 0 && !budget.isExhausted()) {
-        const { path, depth } = queue.shift()!
-        const listing = await call('list_directory', { path })
-        if (!listing) continue
-        for (const name of listing.split('\n').map(s => s.trim()).filter(Boolean)) {
-          if (budget.isExhausted()) break
-          const child = path === '.' ? name : `${path}/${name}`
-          if (seen.has(child)) continue
-          seen.add(child)
-          const content = await call('read_file', { path: child })
-          if (content) {
-            findings.push({ content: `${child}:\n${content}`.slice(0, 800), tool: 'read_file', reliability: 'MEDIUM' })
-          } else if (depth + 1 < INVESTIGATION_WALK_MAX_DEPTH) {
-            queue.push({ path: child, depth: depth + 1 })
-          }
+    return runInvestigation(req, {
+      call: (tool, input, question) => this.executeToolCall(tool, input, question),
+      has: (tool) => (tool === 'web_search' ? !!this.webTools : tool === 'file' ? !!this.fileTools : true),
+      allowed: (tool) => {
+        const policy = evaluateToolPolicy({ toolName: tool, riskHint: opts.riskHint, controlState: opts.controlState })
+        if (policy.decision !== 'ALLOW') {
+          this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} skipped — ${policy.reason}` })
+          return false
         }
-      }
-    }
-
-    return findings
+        return true
+      },
+      onError: (tool, message) => this.onTrace?.({ kind: 'layer_activity', layer: 'recovery', fired: false, reason: `investigation: ${tool} errored — ${message}` }),
+    })
   }
 }
 

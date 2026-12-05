@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from maf_adapter import compile_maf
+from compiler import compile_maf
 
 
 def _harness_spec(extra_nodes: list[dict] | None = None) -> dict:

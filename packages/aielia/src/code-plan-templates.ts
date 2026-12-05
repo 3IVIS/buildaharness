@@ -1,5 +1,6 @@
-import { DEFAULT_REGISTRY, TaskGraph, type ProcessConcept } from '@buildaharness/harness'
-import type { PlanTask, PlanTemplate } from './plan-templates/index.js'
+import { DEFAULT_REGISTRY, type ProcessConcept } from '@buildaharness/harness'
+import { conceptToPlanTemplate as sharedConceptToPlanTemplate, conceptPlanTemplates } from '@buildaharness/runtime'
+import type { PlanTemplate } from './plan-templates/index.js'
 
 /**
  * `AUDIT_CODE_PLAN_TEMPLATES` gate. Default **OFF**: the plan templates are the seven general-purpose ones, exactly as
@@ -16,41 +17,11 @@ export function codePlanTemplatesEnabled(env?: Record<string, string | undefined
 }
 
 /**
- * A process concept as a plan template. Step order, dependencies, risk and abstraction level come from the harness's
- * own `seedTaskGraph` (so the level mapping is not copied here); a step's success criteria are appended to its
- * text as "Done when …" because a plan task has no criteria field of its own. Dropped on purpose: the
- * concept's `expectedTools` (their names — `run_tests`, … — are not aielia's tools and would mislead the model) and
- * `strategyHint` (a plan task has nowhere to carry it).
+ * A process concept as a plan template (shared part `process_plan_templates`: step order, dependencies, risk and level from the concept's own
+ * task graph, success criteria appended as "Done when ...", expected tools and strategy hint dropped).
  */
 export function conceptToPlanTemplate(concept: ProcessConcept): PlanTemplate {
-  const graph = new TaskGraph()
-  concept.seedTaskGraph(graph)
-  const prefix = `${concept.id}:`
-  const strip = (id: string): string => (id.startsWith(prefix) ? id.slice(prefix.length) : id)
-  const tasks: PlanTask[] = graph.tasks.map((t, i) => {
-    const step = concept.steps[i]
-    const criteria = step.successCriteria.length > 0 ? ` Done when: ${step.successCriteria.join('; ')}.` : ''
-    const text = `${t.description}${criteria}`
-    return {
-      id: strip(t.id),
-      // plan-drafting-service's seedFromTemplate seeds a plan from `title` ONLY (`description` is never read), so the
-      // step's sentence and its criteria have to ride in the title or they never reach the drafting call or the step prompts.
-      title: text,
-      description: text,
-      depends_on: t.depends_on.map(strip),
-      risk_level: t.risk_level,
-      abstraction_level: t.abstraction_level,
-      parallel_write_domains: [],
-    }
-  })
-  return {
-    name: concept.id,
-    version: concept.schemaVersion,
-    success_criteria: concept.successCriteria.join(' '),
-    tags: ['code', concept.id],
-    tasks,
-    metadata: { source: 'process_concept', description: concept.description },
-  }
+  return sharedConceptToPlanTemplate(concept) as PlanTemplate
 }
 
 let cached: Record<string, PlanTemplate> | undefined
@@ -58,7 +29,7 @@ let cached: Record<string, PlanTemplate> | undefined
 /** The bundled process concepts as plan templates, keyed by concept id. Built once. */
 export function codePlanTemplates(): Record<string, PlanTemplate> {
   if (!cached) {
-    cached = Object.fromEntries(DEFAULT_REGISTRY.listAvailable().map((id) => [id, conceptToPlanTemplate(DEFAULT_REGISTRY.load(id))]))
+    cached = conceptPlanTemplates(DEFAULT_REGISTRY) as Record<string, PlanTemplate>
   }
   return cached
 }

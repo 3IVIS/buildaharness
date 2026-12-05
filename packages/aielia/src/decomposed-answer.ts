@@ -1,3 +1,5 @@
+import { flagDefaultOn } from '@buildaharness/runtime'
+
 /**
  * `AUDIT_DECOMPOSED_ANSWER_ONCE` gate. Default **ON**: an ordinary turn the classifier split into several
  * subtasks answers the user once, and the later subtasks reuse that answer. A falsy value (`0` / `false` /
@@ -11,8 +13,5 @@
  * they are not affected.
  */
 export function decomposedAnswerOnceEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_DECOMPOSED_ANSWER_ONCE ?? '').trim().toLowerCase()
-  if (raw === '') return true
-  return !['0', 'false', 'off', 'no', 'disabled'].includes(raw)
+  return flagDefaultOn('AUDIT_DECOMPOSED_ANSWER_ONCE', env)
 }

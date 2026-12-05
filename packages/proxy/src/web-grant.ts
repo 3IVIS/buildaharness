@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { signFetchTag } from './web-fetch-tag'
 import { getWebRateLimitConfig, grantCounter, HOUR_MS, logWebRequest } from './rate-limit'
-import { assertPublicHttpUrl, PrivateNetworkTargetError } from './web-fetch-core'
+import { assertPublicHttpUrl, PrivateNetworkTargetError } from '@buildaharness/runtime/web'
 import { subjectOf } from './web-quota-middleware'
 
 /**

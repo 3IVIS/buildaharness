@@ -1,0 +1,82 @@
+# @buildaharness/app-generator
+
+Writes a standalone TypeScript app from an **app design file** (`<id>.app.json`, schema and validator in `@buildaharness/flow-spec/design`).
+
+The project it writes is ordinary code over the published libraries `@buildaharness/runtime` and `@buildaharness/app-node`: one short function per action, no flow interpreter at run time, a command line, the screen interface (`createApp(...).session`), settings and identity from the design, and tests that use a scripted model and the design's behaviour cases. Generation is one way: edit the project freely; the generator never overwrites it and never reads it again.
+
+```
+buildaharness-generate packages/doc-triage-reference/design/doc-triage.app.json --out ../doc-triage
+cd ../doc-triage && npm install && npm test
+```
+
+```ts
+import { generateFromFile, writeProject } from '@buildaharness/app-generator'
+const { files } = await generateFromFile('design/doc-triage.app.json')   // nothing is written yet
+await writeProject(files, '../doc-triage')                               // a new or empty folder only
+```
+
+`generateProject(design, { cases })` is the same without the disk: it takes the parsed design and the case files and returns `{ path, content }[]`.
+
+A design with `features` (switches, modes and budgets with a default, who may change them, what each needs and a caution) also gets `src/features.ts`, the commands `features list|on|off|set|reset`, a settings-screen listing (`app.features.settings()`) and a README section, from `parts.features`; actions may declare `needs_features`. See `docs/app-from-parts/README.md`, "Feature switches".
+
+## Options
+
+| | |
+|---|---|
+| `<design.json>` | The design. `cases` in it names a folder of behaviour cases (`@buildaharness/runtime/testkit` format), relative to the project: the design's folder, or its parent when the design sits in a folder called `design`. |
+| `--out <folder>` | A folder that does not exist or is empty. There is no flag to write into anything else. |
+| `--check` | Do everything but write; says whether the design can be generated. |
+
+Exit code: 0 done, 1 refused (nothing was written), 2 the command line was not understood.
+
+## What it writes
+
+```
+package.json  tsconfig.json  tsconfig.build.json  vitest.config.ts  .gitignore  README.md
+design/<id>.app.json            a copy of the design: a record, never read back
+cases/*.json                    the design's cases, as given
+src/identity.ts settings.ts ports.ts model.ts app.ts render.ts cli.ts main.ts index.ts
+src/judgements/<name>.ts        prompt, answer format (zod), what is kept
+src/decisions/<name>.ts         the file mover; approvals.ts holds the approval kinds
+src/actions/<name>.ts           one per action, straight-line code
+test/cases.test.ts cli.test.ts app.test.ts
+```
+
+Every file that can carry a comment starts with one saying it is generated, by which generator version, from which design. `package.json` records the same under `generated`. The same design and generator version give the same bytes (no clock, no random, no machine paths).
+
+## Actions you write
+
+An action declared in `custom_actions` (name, description, `input`, `output`) gets a stub, `src/actions/<name>.ts`, that typechecks, is wired into the app and the command line, and fails with "is not written yet" until you write it. The generator writes only into a new or empty folder, so it never overwrites that file; `--check --out <project>` says whether it is present. A report file from kept answers needs no code: use the `parts.report_file` step (guide: "A report file").
+
+## What it refuses
+
+Always an error with the design path of the cause, never a stub, a silent drop or a partial project. The generator first runs the design validator (unknown parts, unwired inputs, type disagreements, unsupported node types, cycles, a secret in the design, a secret setting with a default, a file change with no approval or no undo, a judgement fed from outside a folder port, a folder port without a size limit, name collisions, a model call without a cap setting, ...). On top of that it refuses what this version has no reviewed code for:
+
+- a hand-written step inside a flow (`app_steps`; declare a `custom_actions` action instead) and an extractor port (Word, PDF)
+- model backends that need more than a key (`proxy`, `claude-cli`)
+- two judgements keeping their answers in one record store; a decision staged by two actions
+- a flow with more than one output node
+- state keys or names that the generated code uses itself, or that would give two things the same name or file
+- cases that do not parse, name an action the design does not have, answer a decision the design does not have, or hold something that looks like a secret
+- an output folder that is not empty, or a file that would land outside it
+
+A last guard scans everything it is about to write for secret-looking values.
+
+## Supported design
+
+Actions of `input`, `registered_node` (`parts.documents` `listDocuments`, `parts.judge_batch` `judgeBatch`), `transform` (mapping) and `condition` (one if/else) nodes; decisions `parts.file_move` `move` and `undo`. See the validator for the exact rules.
+
+## Where the generated app differs from the hand-written reference app
+
+Naming and layout only, except as listed. The tests (`test/behaviour.test.ts`) compare them on every case, on hostile names, on a file changed between staging and approval, on a stop in the middle of a run and on the spending cap.
+
+- Names: dependencies are `docsFolder`, `judgedStore`, `moveMover` (reference: `folder`, `judged`, `mover`); the record type is `NeedsActionRecord` (reference: `Verdict`); the move action is `move` in `src/actions/move.ts` (reference: `plan-move.ts`); the log of moves is kept under `move:` (reference: `moves:`).
+- The command line prints a kept record as `id: field value, field value` (reference: a sentence made for the document app), and an option's help is its input name unless the design gives a `description`.
+- The `move` action also returns `skippedPaths`, because the design says it returns them; the reference leaves them out.
+- The "nothing to move" sentence is built from the plan (`No judged document has needsAction true, ...`); the reference has its own wording.
+- A kept record cuts every free-text field at 500 characters; the reference cuts `due` at 100.
+- Progress label: `Judging needs action` (reference: `Reviewing`). Help texts come from the design as written.
+
+## Tests
+
+`npm test` in this package. `test/fidelity.test.ts` generates the document app into a temporary folder, links the built libraries as `npm install` would, typechecks, builds, runs its own tests and runs the shared case runner against the reference app and the generated one; it does the same for the second design (`examples/notes`). `test/variants.test.ts` does it for designs that use the options the document app does not. The tests need the libraries built (`npm run build -w spec`, then `build:runtime` and `build:app-node`) and say so, skipping, when they are not.

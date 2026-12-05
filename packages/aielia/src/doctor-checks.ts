@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
-import type { FsBackend } from '@buildaharness/runtime'
+import { checkCommand, checkDirectoryExists, checkDirectoryWritable, type CommandProbe, type FsBackend } from '@buildaharness/runtime'
 import { memoryStatusChecks, type DoctorCheck } from './cli-session.js'
 export { checkProxyHealth } from './proxy-health.js'
 import type { MemoryStatus } from './memory-service.js'
@@ -16,31 +16,32 @@ import type { MemoryStatus } from './memory-service.js'
 
 const DOCTOR_CHECK_TIMEOUT_MS = 3000
 
-/** Spawns `<claudePath> --version`, same path resolution ClaudeCliLLMClient uses — hard-timed so a hung/missing binary can't hang /doctor. */
+/** Spawns `<claudePath> --version`, same path resolution ClaudeCliLLMClient uses — hard-timed so a hung/missing binary can't hang /doctor. The spawn (platform) is here; the verdict is the shared `checkCommand`. */
 export function checkClaudeCli(claudePath: string): Promise<DoctorCheck> {
-  const label = `claude binary (${claudePath})`
-  return new Promise((resolvePromise) => {
-    let settled = false
-    const proc = spawn(claudePath, ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] })
-    const timeout = setTimeout(() => {
-      if (settled) return
-      settled = true
-      proc.kill()
-      resolvePromise({ label, ok: false, detail: 'timed out' })
-    }, DOCTOR_CHECK_TIMEOUT_MS)
-    proc.on('error', () => {
-      if (settled) return
-      settled = true
-      clearTimeout(timeout)
-      resolvePromise({ label, ok: false, detail: 'not found' })
+  const probe = () =>
+    new Promise<CommandProbe>((resolvePromise) => {
+      let settled = false
+      const proc = spawn(claudePath, ['--version'], { stdio: ['ignore', 'ignore', 'ignore'] })
+      const timeout = setTimeout(() => {
+        if (settled) return
+        settled = true
+        proc.kill()
+        resolvePromise({ status: 'timeout' })
+      }, DOCTOR_CHECK_TIMEOUT_MS)
+      proc.on('error', () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeout)
+        resolvePromise({ status: 'not_found' })
+      })
+      proc.on('close', (code) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timeout)
+        resolvePromise(code === 0 ? { status: 'ok' } : { status: 'exit', code })
+      })
     })
-    proc.on('close', (code) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timeout)
-      resolvePromise({ label, ok: code === 0, detail: code === 0 ? undefined : `exited with code ${code}` })
-    })
-  })
+  return checkCommand(`claude binary (${claudePath})`, probe)
 }
 
 /** M6: memory store size vs budget, pending count, last consolidation, audit-log size. The rendering is the shared pure `memoryStatusChecks` (chat-ui calls it too). */
@@ -48,25 +49,10 @@ export function checkMemoryHealth(status: MemoryStatus): DoctorCheck[] {
   return memoryStatusChecks(status)
 }
 
-export async function checkWorkspaceRoot(workspaceRoot: string): Promise<DoctorCheck> {
-  const label = `workspace root exists (${workspaceRoot})`
-  try {
-    const info = await stat(workspaceRoot)
-    return info.isDirectory() ? { label, ok: true } : { label, ok: false, detail: 'not a directory' }
-  } catch {
-    return { label, ok: false, detail: 'not found' }
-  }
+export function checkWorkspaceRoot(workspaceRoot: string): Promise<DoctorCheck> {
+  return checkDirectoryExists(`workspace root exists (${workspaceRoot})`, async () => ((await stat(workspaceRoot)).isDirectory() ? 'directory' : 'other'))
 }
 
-export async function checkDataDirWritable(backend: FsBackend, dataDir: string): Promise<DoctorCheck> {
-  const label = `data dir writable (${dataDir})`
-  const probePath = join(dataDir, '.doctor-check')
-  try {
-    await backend.mkdir(dataDir)
-    await backend.writeTextFile(probePath, 'ok')
-    await backend.removeFile(probePath)
-    return { label, ok: true }
-  } catch (err) {
-    return { label, ok: false, detail: err instanceof Error ? err.message : String(err) }
-  }
+export function checkDataDirWritable(backend: FsBackend, dataDir: string): Promise<DoctorCheck> {
+  return checkDirectoryWritable(`data dir writable (${dataDir})`, backend, dataDir, join)
 }

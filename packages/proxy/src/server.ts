@@ -4,6 +4,10 @@
 // so it can be started with `node dist/server.js`.
 import { serve } from '@hono/node-server'
 import app from './index'
+import { createPinnedFetch } from './pinned-fetch'
+import { setWebFetchTransport } from './web-fetch'
+
+setWebFetchTransport(createPinnedFetch())
 
 const port = parseInt(process.env.PORT ?? '8787', 10)
 

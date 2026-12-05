@@ -1,403 +1,43 @@
-import { BULK_CEILING_PER_TURN, EmailActionError, EmailActionLog, applyChange, undoAction, type ActionContext, type EmailAction } from './action-log.js'
-import type { MovePlan } from './filing-review.js'
-import type { Account, FilingRule, Folder, Message, Thread, Triage } from './model.js'
-import type { EmailCache } from './cache.js'
-import type { EmailProvider } from './provider.js'
-import { InMemoryTriageStore, triageThreads, type TriageThread } from './triage.js'
-import { InMemoryJunkStore, classifyJunk, learnJunkSignals, type JunkSignals, type JunkVerdict } from './junk.js'
-import { catchUpParts, estimateCatchUp, runCatchUp, type CatchUpResult } from './catch-up.js'
-import { REVIEW_WINDOWS, daysPhrase, reviewWindowLabel, windowSince, type ReviewWindow, type TaskDays } from './review-window.js'
-import { buildTodoList, type ScoredTodo } from './todo.js'
-import { RuleStore, exactMatch, learnExactRules } from './rules.js'
-import { correspondentsOf, createRuleGate, eligibleMessageIds } from './rule-gate.js'
-import { MAIL_READ_TOOLS, isMailReadTool, runMailReadTool, type MailToolDeps } from './mail-tools.js'
+import { MailWorkbench, type WorkbenchOptions as MailWorkbenchOptions, type WorkbenchToolDeps } from '../mail-contract.js'
+import { MAIL_READ_TOOLS, isMailReadTool, runMailReadTool } from './mail-tools.js'
 import { draftReply, type EmailReplyDraft } from './draft.js'
-import { groupConversations } from './conversation.js'
-import { InMemorySenderStore, SENDER_KINDS, SENDER_KIND_LABEL, buildSenderProfiles, classifySenders, type SenderKind } from './sender-profile.js'
-import { MAIL_UNTRUSTED_PROMPT } from './untrusted.js'
-import { filingSummary, suggestFiling, type FilingView } from './filing-suggestions.js'
-import { parseModelJson } from '../model-json.js'
+import { MAIL_ASK_SYSTEM_PROMPT as shared_MAIL_ASK_SYSTEM_PROMPT } from '../mail-contract.js'
+/** The prompt text is the one in the mail contract; declared here so the spend-type scan sees it. */
+export const MAIL_ASK_SYSTEM_PROMPT = shared_MAIL_ASK_SYSTEM_PROMPT
 
 /**
- * The Email capabilities as one object a screen can drive (plans/aielia_email_capabilities_plan.html): catch up on a window, judge spam, propose
- * rules through the gate, build the to-do list, search, answer a question with the read-only mail tools, and draft a reply. It works over any
- * `EmailProvider` and an already-synced cache, so the desktop app (mail read from Apple Mail), the CLI and the sample use the same code.
- *
- * Read-only by construction: it never moves, flags, sends or saves anything. Spam and rule results are PROPOSALS. Every model call and tool call is
- * reported through `onEvent` (so the screen can show what is happening), with the prompt and the answer. Mail text is untrusted input throughout
- * (it reaches the model only through the shared wrapping). No `node:*` and no DOM imports.
+ * The Email capabilities as one object a screen can drive (plans/aielia_email_capabilities_plan.html). The workbench is the shared part
+ * `mail_workbench` (runtime/mail/mail-workbench.ts, through ../mail-contract.ts); this file keeps the old import path and binds the
+ * app's own ports: the read-only tool runner (this app's tool definitions and policy gate) and the reply drafter (the writer's article model
+ * and claim check, fed the model client the claim check calls). Same names, same behaviour as before. No `node:*` and no DOM imports.
  */
 
-export type ModelFn = (system: string, user: string) => Promise<string>
+export type {
+  ModelFn, WorkbenchEvent, SpamRow, RuleProposal, CatchUpView, SenderRow, SenderGroup, SendersView, SpamView, AskResult, FilingMoveReport, FilingUndoReport,
+} from '../mail-contract.js'
 
-export type WorkbenchEvent =
-  | { kind: 'step' | 'result' | 'error' | 'progress'; text: string }
-  /** A running count for the chat ("Reviewing mail: 120 of 266"): replaced by each newer one, shown while the task runs. */
-  | { kind: 'count'; label: string; done: number; total: number }
-  | { kind: 'model_start'; n: number; label: string; userChars: number }
-  | { kind: 'model_end'; n: number; label: string; ms: number; system: string; prompt: string; response: string }
-  | { kind: 'model_error'; n: number; label: string; error: string }
-  | { kind: 'tool'; name: string; args: string }
-  | { kind: 'tool_result'; name: string; ok: boolean; chars: number; citations: number }
-
-export interface WorkbenchOptions {
-  /** How long to wait for a mail program to write a moved message (tests shorten it). */
-  settle?: ActionContext['settle']
-  provider: EmailProvider
-  /** An already-synced cache of this account (see `syncForWindow`). */
-  cache: EmailCache
-  model: ModelFn
-  window?: ReviewWindow
-  now?: () => string
-  onEvent?: (e: WorkbenchEvent) => void
+export interface WorkbenchOptions extends Omit<MailWorkbenchOptions<EmailReplyDraft>, 'ports'> {
+  /** The model client the claim check calls (the same capped one as `model`). Without it a draft that needs the check says it was not checked. */
+  claimsClient?: Parameters<typeof draftReply>[0]['claimsClient']
+  claimsModel?: string
 }
 
-export interface SpamRow { threadId: string; subject: string; sender: string; reason: string; basis: JunkVerdict['basis'] }
-export interface RuleProposal { rule: FilingRule; folder: string; examples: number; inboxHits: number; heldByGate: number }
-export interface CatchUpView { windowLabel: string; /** Set when the window held no mail. */ note?: string; summary: string[]; needsResponse: Array<{ threadId: string; subject: string; reason: string; /** The folder it sits in, when that is not the inbox. */ folder?: string }> }
-export interface SenderRow { sender: string; name?: string; threads: number; reason: string; basis: 'structure' | 'model' | 'user' }
-export interface SenderGroup { kind: SenderKind; label: string; senders: SenderRow[] }
-export interface SendersView { windowDays: number; total: number; groups: SenderGroup[]; /** Senders the model did not place; asked about again next time. */ unsorted: number; note?: string }
-export interface SpamView { rows: SpamRow[]; windowDays: number; /** Set when there was nothing to judge, so a screen can say so instead of showing an empty result. */ note?: string; threads: number; unsure: number; notSpam: number; failedCalls: number; learned: { senders: number; domains: number; correspondents: number } }
-export interface AskResult { reply: string; steps: number; cited: Array<{ threadId: string; subject: string }> }
-
-/** What a confirmed filing move did. */
-export interface FilingMoveReport {
-  /** Messages that moved, per destination folder. */
-  moved: Array<{ folder: string; messages: number }>
-  total: number
-  /** The logged actions, in the order they ran: what undo takes back. */
-  actionIds: string[]
-  /** Set when it stopped before the end; what moved before that is listed above and can be undone. */
-  error?: string
-}
-export interface FilingUndoReport { restored: number; /** Messages left where they are: changed since the move, or gone. */ left: number; error?: string }
-
-const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
-const MAX_TOOL_STEPS = 5
-/** Model calls in flight at once for the batch reviews: the mail is split into batches of about 20 threads and they are independent. */
-const PARALLEL_CALLS = 3
-
-export class EmailWorkbench {
-  readonly triage = new InMemoryTriageStore()
-  readonly junk = new InMemoryJunkStore()
-  readonly senderStore = new InMemorySenderStore()
-  private rules = new RuleStore()
-  private label = 'idle'
-  private calls = 0
-  readonly stats = { calls: 0, failed: 0, ms: 0 }
-  private items: TriageThread[] = []
-  private all: Message[] = []
-  private folders: Folder[] = []
-  private kindOf = new Map<string, Folder['kind']>()
-  private signals: JunkSignals = { junkSenders: [], junkDomains: [], correspondents: [] }
-  private window: ReviewWindow
-  private readonly actions = new EmailActionLog()
-
-  constructor(private readonly o: WorkbenchOptions) {
-    this.window = o.window ?? 30
-  }
-
-  private get account(): Account { return this.o.provider.account }
-  private now = (): string => (this.o.now ?? (() => new Date().toISOString()))()
-  private emit(e: WorkbenchEvent): void { this.o.onEvent?.(e) }
-
-  /** The model, with every call reported. */
-  private model: ModelFn = async (system, user) => {
-    const n = ++this.calls; const label = this.label; const t = Date.now()
-    this.emit({ kind: 'model_start', n, label, userChars: user.length })
-    try {
-      const text = await this.o.model(system, user)
-      const ms = Date.now() - t
-      this.stats.calls++; this.stats.ms += ms
-      this.emit({ kind: 'model_end', n, label, ms, system: clip(system, 1500), prompt: clip(user, 4000), response: clip(text, 4000) })
-      return text
-    } catch (e) {
-      this.stats.failed++
-      this.emit({ kind: 'model_error', n, label, error: clip(e instanceof Error ? e.message : String(e), 300) })
-      throw e
-    }
-  }
-
-  /** Re-read the cache (call after a sync). */
-  async refresh(): Promise<void> {
-    this.folders = await this.o.cache.getFolders(this.account.id)
-    this.all = (await this.o.cache.queryMessages({}, { offset: 0, limit: 200_000 })).items
-    const threads = (await this.o.cache.listThreads(undefined, { offset: 0, limit: 200_000 })).items
-    const byThread = new Map<string, Message[]>()
-    for (const m of this.all) { const l = byThread.get(m.threadId) ?? []; l.push(m); byThread.set(m.threadId, l) }
-    this.items = threads.map((thread: Thread) => ({ thread, messages: (byThread.get(thread.id) ?? []).sort((a, b) => a.date.localeCompare(b.date)) }))
-    this.kindOf = new Map(this.folders.map((f) => [f.id, f.kind]))
-    this.signals = learnJunkSignals(this.all, this.folders, [this.account.address])
-  }
-
-  private inInbox = (m: Message): boolean => m.folderIds.some((f) => this.kindOf.get(f) === 'inbox')
-  inboxThreads(): TriageThread[] { return this.items.filter((i) => i.messages.some(this.inInbox)) }
-
-  counts(): { messages: number; threads: number; conversations: number; inbox: number } {
-    return { messages: this.all.length, threads: this.items.length, conversations: new Set(groupConversations(this.all).values()).size, inbox: this.inboxThreads().length }
-  }
-
-  /** Review the mail of a window and say what needs a response. Records the reviews; changes no mail. */
-  async catchUp(days: ReviewWindow | 1 = 7): Promise<CatchUpView> {
-    this.label = `catch-up ${days}`
-    const since = windowSince(days, new Date(this.now()))
-    const deps = { account: this.account, cache: this.o.cache, store: this.triage, model: this.model, ...(since ? { since } : {}), batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: (p: { done: number; total: number }) => this.emit({ kind: 'count', label: 'Reviewing mail', done: p.done, total: p.total }) }
-    const est = await estimateCatchUp(deps)
-    this.emit({ kind: 'step', text: `${reviewWindowLabel(days)}: ${est.inWindow} thread(s) in the window, ${est.toReview} to review in ${est.calls} model call(s)` })
-    if (est.inWindow === 0) {
-      const note = `There is no inbox mail in the ${reviewWindowLabel(days).toLowerCase()} in this account, so there is nothing to review. Try a wider window, or another account.`
-      this.emit({ kind: 'result', text: note })
-      return { windowLabel: reviewWindowLabel(days), note, summary: [], needsResponse: [] }
-    }
-    const r: CatchUpResult = await runCatchUp(deps)
-    const p = catchUpParts(r, reviewWindowLabel(days))
-    const view: CatchUpView = { windowLabel: reviewWindowLabel(days), summary: [...p.summary, ...p.closing], needsResponse: r.needsResponse.map((n) => { const folder = this.folderOf(n.threadId); return { threadId: n.threadId, subject: clip(n.subject, 90), reason: n.triage.reason, ...(folder ? { folder } : {}) } }) }
-    this.emit({ kind: 'result', text: view.summary.join(' ') })
-    return view
-  }
-
-  /** The folder a thread sits in when it is NOT in the inbox (its newest message's folder), for showing where a result lives. */
-  private folderOf(threadId: string): string | undefined {
-    const item = this.items.find((i) => i.thread.id === threadId)
-    if (!item || item.messages.some(this.inInbox)) return undefined
-    const f = this.folders.find((x) => item.messages[item.messages.length - 1]?.folderIds.includes(x.id))
-    return f?.name
-  }
-
-  /** Where to open a thread: its newest message and that message's folder (so a thread filed outside the inbox can be opened too). */
-  locate(threadId: string): { messageId: string; folderId: string } | undefined {
-    const item = this.items.find((i) => i.thread.id === threadId)
-    const m = item?.messages[item.messages.length - 1]
-    const folderId = m?.folderIds[0]
-    return m && folderId ? { messageId: m.id, folderId } : undefined
-  }
-
-  /** Settle what kind of sender each recent inbox sender is (structure first, then one model call per batch of senders that structure cannot place). */
-  private async profileSenders(items: readonly TriageThread[]): Promise<{ records: Map<string, { kind: SenderKind; reason: string }>; unsorted: number; profiles: ReturnType<typeof buildSenderProfiles> }> {
-    const own = new Set([this.account.address.toLowerCase()])
-    const wanted = new Set<string>()
-    for (const i of items) for (const m of i.messages) if (!own.has(m.from.address.toLowerCase())) wanted.add(m.from.address.toLowerCase())
-    const profiles = buildSenderProfiles(this.all, this.folders, [this.account.address], this.signals.correspondents).filter((p) => wanted.has(p.sender))
-    this.label = 'sender profiles'
-    const r = await classifySenders(profiles, { account: this.account, folders: this.folders, model: this.model, store: this.senderStore, now: this.now, batchSize: 30, concurrency: PARALLEL_CALLS })
-    this.emit({ kind: 'step', text: `Sender profiles: ${profiles.length} sender(s): ${r.remembered} already known, ${r.fromStructure} placed by structure, ${r.written.length - r.fromStructure} placed by the model in ${Math.ceil(r.asked / 30)} call(s)${r.unanswered.length ? `, ${r.unanswered.length} left unsorted` : ''}` })
-    const records = new Map<string, { kind: SenderKind; reason: string }>()
-    for (const p of profiles) { const rec = await this.senderStore.get(p.sender); if (rec) records.set(p.sender, { kind: rec.kind, reason: rec.reason }) }
-    return { records, unsorted: profiles.length - records.size, profiles }
-  }
-
-  /** The senders of the last `days` days of inbox mail, grouped by what kind of sender they are. */
-  async senders(days: TaskDays = 30): Promise<SendersView> {
-    const since = Date.parse(this.now()) - days * 86_400_000
-    const recent = this.inboxThreads().filter((i) => Date.parse(i.thread.lastMessageAt) >= since)
-    if (recent.length === 0) return { windowDays: days, total: 0, groups: [], unsorted: 0, note: `There is no inbox mail in the last ${daysPhrase(days)} in this account, so there are no senders to sort. Try a wider window, or another account.` }
-    const { profiles, unsorted } = await this.profileSenders(recent)
-    const threadsIn = new Map<string, number>()
-    for (const i of recent) { const s = i.messages.filter((m) => m.from.address.toLowerCase() !== this.account.address.toLowerCase()).pop()?.from.address.toLowerCase(); if (s) threadsIn.set(s, (threadsIn.get(s) ?? 0) + 1) }
-    const groups = new Map<SenderKind, SenderRow[]>()
-    for (const p of profiles) {
-      const n = threadsIn.get(p.sender); if (!n) continue
-      const rec = await this.senderStore.get(p.sender)
-      const kind: SenderKind = rec?.kind ?? 'unknown'
-      groups.set(kind, [...(groups.get(kind) ?? []), { sender: p.sender, ...(p.name ? { name: p.name } : {}), threads: n, reason: rec?.reason ?? 'Not sorted yet.', basis: rec?.basis ?? 'model' }])
-    }
-    const out: SenderGroup[] = SENDER_KINDS.filter((k) => groups.has(k)).map((kind) => ({ kind, label: SENDER_KIND_LABEL[kind], senders: groups.get(kind)!.sort((a, b) => b.threads - a.threads) }))
-    const view: SendersView = { windowDays: days, total: [...groups.values()].reduce((n, g) => n + g.length, 0), groups: out, unsorted }
-    this.emit({ kind: 'result', text: `Senders (last ${daysPhrase(days)}): ${view.total} sender(s): ${out.map((g) => `${g.senders.length} ${g.label.toLowerCase()}`).join(', ')}` })
-    return view
-  }
-
-  /** The to-do list from what has been reviewed. */
-  async todo(): Promise<ScoredTodo[]> {
-    const triage: Triage[] = []
-    for (const i of this.items) { const t = await this.triage.get(i.thread.id); if (t) triage.push(t) }
-    return buildTodoList({ triage, threads: this.items, userAddresses: [this.account.address], now: this.now })
-  }
-
-  /**
-   * Judge the last 30 days of the inbox for spam: learned signals, then the model, then the guards. A thread is first reviewed for replies, because
-   * spam may never be called on mail that needs one. Returns proposals; nothing moves.
-   */
-  async spam(days: TaskDays = 30): Promise<SpamView> {
-    const since = Date.parse(this.now()) - days * 86_400_000
-    const recent = this.inboxThreads().filter((i) => Date.parse(i.thread.lastMessageAt) >= since)
-    if (recent.length === 0) {
-      const note = `There is no inbox mail in the last ${daysPhrase(days)} in this account, so there is nothing to check. Try a wider window, or another account.`
-      this.emit({ kind: 'result', text: note })
-      return { rows: [], windowDays: days, note, threads: 0, unsure: 0, notSpam: 0, failedCalls: 0, learned: { senders: this.signals.junkSenders.length, domains: this.signals.junkDomains.length, correspondents: this.signals.correspondents.length } }
-    }
-    this.emit({ kind: 'step', text: `Spam: ${recent.length} inbox thread(s) in ${daysPhrase(days)}. Senders are profiled first (a genuine business's newsletter is not spam), then only the senders that stay unclear are judged` })
-    const { records } = await this.profileSenders(recent)
-    this.label = 'spam judgement'
-    const res = await classifyJunk(recent, {
-      account: this.account, folders: this.folders, signals: this.signals, model: this.model, store: this.junk, triage: this.triage, now: this.now,
-      profiles: records, skipJudged: true, concurrency: PARALLEL_CALLS, messagesPerThread: 1, maxBodyChars: 600, batchSize: 30,
-      // The owner's Junk folder is NOT shown as examples: it holds ordinary newsletters too, and the model copied that. Only not-junk examples are given.
-      hamExamples: this.all.filter((m) => this.signals.correspondents.includes(m.from.address.toLowerCase())).slice(0, 20),
-      // The reply guard: only the threads called spam are reviewed for replies, in one go.
-      review: async (flagged) => { this.label = 'review of flagged mail'; await triageThreads(flagged, { account: this.account, model: this.model, store: this.triage, concurrency: PARALLEL_CALLS, now: this.now }) },
-    })
-    const vs = (await Promise.all(recent.map((i) => this.junk.get(i.thread.id)))).filter((v): v is JunkVerdict => !!v)
-    const rows: SpamRow[] = vs.filter((v) => v.verdict === 'likely_spam').map((v) => {
-      const it = recent.find((i) => i.thread.id === v.threadId)
-      return { threadId: v.threadId, subject: clip(it?.thread.subject ?? v.threadId, 90), sender: it?.messages[0]?.from.address ?? '', reason: v.reason, basis: v.basis }
-    })
-    const view: SpamView = {
-      rows, windowDays: days, threads: recent.length, unsure: vs.filter((v) => v.verdict === 'unsure').length, notSpam: vs.filter((v) => v.verdict === 'not_spam').length, failedCalls: res.failedCalls,
-      learned: { senders: this.signals.junkSenders.length, domains: this.signals.junkDomains.length, correspondents: this.signals.correspondents.length },
-    }
-    this.emit({ kind: 'result', text: `Spam (last ${daysPhrase(days)}): ${rows.length} probably spam, ${view.unsure} unsure, ${view.notSpam} not spam of ${recent.length}. Nothing was moved.` })
-    return view
-  }
-
-  /**
-   * For the inbox mail of the last `days` days that needs nothing from the user, suggest the folder each thread belongs in. Threads with no review
-   * yet are reviewed first (the same review the catch-up makes), because "informative" is decided from that record in code. Mail that needs a
-   * reply, has a deadline or is urgent is never offered a folder. Proposals only: nothing moves.
-   */
-  async filing(days: TaskDays = 30): Promise<FilingView> {
-    const since = Date.parse(this.now()) - days * 86_400_000
-    const recent = this.inboxThreads().filter((i) => Date.parse(i.thread.lastMessageAt) >= since)
-    if (recent.length === 0) {
-      const note = `There is no inbox mail in the last ${daysPhrase(days)} in this account, so there is nothing to file. Try a wider window, or another account.`
-      this.emit({ kind: 'result', text: note })
-      return { windowDays: days, threads: 0, informative: 0, needAction: 0, undecided: 0, undecidedRows: [], destinations: [], groups: [], failedCalls: 0, note }
-    }
-    const need: TriageThread[] = []
-    for (const i of recent) if (!(await this.triage.get(i.thread.id))) need.push(i)
-    this.emit({ kind: 'step', text: `Filing: ${recent.length} inbox thread(s) in ${daysPhrase(days)}; ${need.length} still to review so it is known which need nothing from you` })
-    this.label = 'review for filing'
-    const count = (label: string) => (done: number, total: number): void => this.emit({ kind: 'count', label, done, total })
-    if (need.length) { count('Reviewing mail')(0, need.length); await triageThreads(need, { account: this.account, folders: this.folders, model: this.model, store: this.triage, batchSize: 20, concurrency: PARALLEL_CALLS, now: this.now, onProgress: count('Reviewing mail') }) }
-    this.label = 'filing suggestions'
-    const view = await suggestFiling(recent, (id) => this.triage.get(id), { account: this.account, folders: this.folders, all: this.all, model: this.model, batchSize: 20, concurrency: PARALLEL_CALLS, onProgress: count('Choosing folders') }, days)
-    this.emit({ kind: 'result', text: `Filing (last ${daysPhrase(days)}): ${filingSummary(view)}` })
-    return view
-  }
-
-  private actionContext(): ActionContext {
-    return { cache: this.o.cache, provider: this.o.provider, log: this.actions, ...(this.o.now ? { now: this.o.now } : {}), ...(this.o.settle ? { settle: this.o.settle } : {}) }
-  }
-
-  /**
-   * Move what the owner confirmed on the review screen. Only the screen calls this: it is not a model tool, so mail text cannot trigger it.
-   * Only a thread's messages that are in the inbox move; its sent and already filed messages stay. More than the ceiling is refused before
-   * anything moves. It stops at the first failure and reports what had moved.
-   */
-  async moveFiled(plan: MovePlan): Promise<FilingMoveReport> {
-    const batches = plan.moves.map((m) => ({ ...m, ids: m.threadIds.flatMap((t) => (this.items.find((i) => i.thread.id === t)?.messages ?? []).filter(this.inInbox).map((x) => x.id)) })).filter((b) => b.ids.length > 0)
-    const report: FilingMoveReport = { moved: [], total: 0, actionIds: [] }
-    const asked = batches.reduce((n, b) => n + b.ids.length, 0)
-    if (asked > BULK_CEILING_PER_TURN) return { ...report, error: `${asked} messages is more than the ${BULK_CEILING_PER_TURN} that can move at once. Untick some and move the rest afterwards.` }
-    const record = (folder: string, action: EmailAction | undefined): void => {
-      if (!action) return
-      report.actionIds.push(action.id)
-      report.moved.push({ folder, messages: action.entries.length })
-      report.total += action.entries.length
-    }
-    for (const b of batches) {
-      try {
-        record(b.folder, await applyChange(this.actionContext(), { type: 'move', folderId: b.folderId }, b.ids, { confirmed: true }))
-      } catch (e) {
-        if (e instanceof EmailActionError) record(b.folder, e.action)
-        report.error = e instanceof Error ? e.message : String(e)
-        break
-      }
-    }
-    await this.refresh()
-    this.emit({ kind: 'result', text: `Filing: ${report.total} message(s) moved${report.error ? ', then stopped on an error' : ''}` })
-    return report
-  }
-
-  /** Put back what `moveFiled` moved, newest first. */
-  async undoMoves(actionIds: readonly string[]): Promise<FilingUndoReport> {
-    const out: FilingUndoReport = { restored: 0, left: 0 }
-    for (const id of [...actionIds].reverse()) {
-      try {
-        const r = await undoAction(this.actionContext(), id)
-        out.restored += r.restored.length
-        out.left += r.conflicts.length
-      } catch (e) {
-        if (e instanceof EmailActionError && e.code === 'already_undone') continue
-        out.error = e instanceof Error ? e.message : String(e)
-        break
-      }
-    }
-    await this.refresh()
-    this.emit({ kind: 'result', text: `Filing undo: ${out.restored} message(s) put back, ${out.left} left` })
-    return out
-  }
-
-  /** Rule proposals from how mail is already filed. Only mail that needs no real action may fall into a rule (the gate). Nothing is applied. */
-  async ruleProposals(): Promise<{ proposals: RuleProposal[]; filed: number; sampled: number; eligible: number }> {
-    const customIds = new Set(this.folders.filter((f) => f.kind === 'custom').map((f) => f.id))
-    const filed = this.all.filter((m) => m.folderIds.some((f) => customIds.has(f)))
-    this.emit({ kind: 'step', text: `Rules: ${customIds.size} folder(s), ${filed.length} filed message(s). Each filed thread is reviewed first so the gate can judge it` })
-    const ids = [...new Set(filed.map((m) => m.threadId))].slice(0, 80)
-    const need: TriageThread[] = []
-    for (const id of ids) { const i = this.items.find((x) => x.thread.id === id); if (i && !(await this.triage.get(id))) need.push(i) }
-    this.label = 'review for the rule gate'
-    if (need.length) await triageThreads(need, { account: this.account, model: this.model, store: this.triage, concurrency: PARALLEL_CALLS, now: this.now })
-    const gate = createRuleGate(this.o.cache, { triage: this.triage, correspondents: await correspondentsOf(this.o.cache, this.account), ownAddresses: [this.account.address] })
-    const sample = filed.filter((m) => ids.includes(m.threadId))
-    const eligible = await eligibleMessageIds(sample, gate)
-    this.rules = new RuleStore()
-    const learned = learnExactRules(this.account, this.folders, sample, this.rules, { eligible: (m) => eligible.has(m.id) }, this.now)
-    const proposals: RuleProposal[] = []
-    for (const rule of learned) {
-      const hits = this.all.filter((x) => exactMatch(rule.match, x) && this.inInbox(x))
-      let held = 0
-      for (const m of hits) if (!(await gate.check(m)).eligible) held++
-      proposals.push({ rule, folder: this.folders.find((f) => f.id === rule.action.target)?.name ?? '', examples: rule.evidenceMessageIds.length, inboxHits: hits.length, heldByGate: held })
-    }
-    this.emit({ kind: 'result', text: `Rules: ${eligible.size} of ${sample.length} sampled filed messages are eligible; ${proposals.length} proposal(s), none applied` })
-    return { proposals, filed: filed.length, sampled: sample.length, eligible: eligible.size }
-  }
-
-  private toolDeps(): MailToolDeps {
-    return {
-      account: this.account, cache: this.o.cache, context: { chips: [] }, provider: this.o.provider, windowSince: windowSince(this.window, new Date(this.now())),
-      summarise: (s, u) => { this.label = 'summarise'; return this.model(s, u) },
-      listTodo: () => this.todo(),
-      catchUp: async (w) => {
-        const days = (w === undefined ? 30 : REVIEW_WINDOWS.find((x) => String(x) === w) ?? 30) as ReviewWindow
-        const v = await this.catchUp(days)
-        return { summary: v.summary, details: [], needsResponse: v.needsResponse.map((n) => ({ threadId: n.threadId, subject: n.subject })) }
+export class EmailWorkbench extends MailWorkbench<EmailReplyDraft> {
+  constructor(o: WorkbenchOptions) {
+    const { claimsClient, claimsModel, ...rest } = o
+    super({
+      ...rest,
+      ports: {
+        readTools: {
+          definitions: MAIL_READ_TOOLS,
+          isTool: isMailReadTool,
+          run: (name: string, args: Record<string, unknown>, deps: WorkbenchToolDeps) => runMailReadTool(name, args, deps),
+        },
+        draft: (input) => draftReply({
+          ...input,
+          ...(claimsClient ? { claimsClient } : {}), ...(claimsModel ? { claimsModel } : {}),
+        }),
       },
-    }
-  }
-
-  /** Answer a question about the mailbox. The model picks read-only mail tools; they run through the same gate and wrapping as everywhere else. */
-  async ask(question: string): Promise<AskResult> {
-    this.label = 'chat'
-    const tools = MAIL_READ_TOOLS.map((t) => `- ${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.input_schema.properties)}`).join('\n')
-    const system = `You answer questions about the user's own mailbox. Tools you can call (read-only):\n${tools}\n\n` +
-      `Each turn reply with JSON only: either {"tool":"<name>","args":{...}} to look something up, or {"answer":"<your answer to the user, naming the subjects you drew on>"} when you have enough. At most ${MAX_TOOL_STEPS} tool calls. ${MAIL_UNTRUSTED_PROMPT}`
-    const transcript = [`Question: ${question}`]
-    const cited = new Map<string, string>()
-    for (let step = 0; step <= MAX_TOOL_STEPS; step++) {
-      const text = await this.model(system, transcript.join('\n\n'))
-      let j: { tool?: unknown; args?: unknown; answer?: unknown }
-      try { j = (parseModelJson(text) ?? {}) as typeof j } catch { j = { answer: text } }
-      if (typeof j.answer === 'string') return { reply: j.answer, steps: step, cited: [...cited].map(([threadId, subject]) => ({ threadId, subject })) }
-      const name = String(j.tool ?? '')
-      if (!isMailReadTool(name)) { transcript.push(`There is no tool ${JSON.stringify(name)}.`); continue }
-      const args = (j.args && typeof j.args === 'object' ? j.args : {}) as Record<string, unknown>
-      this.emit({ kind: 'tool', name, args: clip(JSON.stringify(args), 200) })
-      const r = await runMailReadTool(name, args, this.toolDeps())
-      this.emit({ kind: 'tool_result', name, ok: r.ok, chars: r.text.length, citations: r.citations.length })
-      for (const c of r.citations) cited.set(c.threadId, c.subject)
-      transcript.push(`Tool ${name} ${JSON.stringify(args)} returned:\n${clip(r.text, 6000)}`)
-    }
-    return { reply: `I could not settle that within ${MAX_TOOL_STEPS} lookups. Try a narrower question.`, steps: MAX_TOOL_STEPS, cited: [...cited].map(([threadId, subject]) => ({ threadId, subject })) }
-  }
-
-  /** A reply draft for one thread, for the user to read. It is not saved or sent. */
-  async draft(threadId: string, told = 'Keep it short and polite.'): Promise<{ ok: true; draft: EmailReplyDraft } | { ok: false; reason: string }> {
-    const item = this.items.find((i) => i.thread.id === threadId)
-    if (!item) return { ok: false, reason: 'That thread is not in the loaded mail.' }
-    this.label = 'draft reply'
-    return draftReply({ account: this.account, folders: this.folders, thread: item.messages, model: this.model, told, factsCheck: 'off', now: this.now })
+    })
   }
 }

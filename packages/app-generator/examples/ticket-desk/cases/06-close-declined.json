@@ -1,0 +1,116 @@
+{
+ "name": "close declined changes nothing",
+ "files": {
+  "a.txt": "Printer is on fire, please help now.",
+  "b.txt": "Question about invoice."
+ },
+ "config": {
+  "features": {
+   "close-tools": "on"
+  }
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "tickets",
+     "riskLevel": "MEDIUM",
+     "riskReason": "test",
+     "requiresApproval": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims a ticket was closed"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You judge whether a support ticket is urgent"
+   },
+   "reply": {
+    "json": {
+     "urgent": false,
+     "why": ""
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets",
+    "afterTool": false
+   },
+   "reply": {
+    "toolCalls": [
+     {
+      "id": "c1",
+      "name": "close_ticket",
+      "input": {
+       "id": "b.txt"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets",
+    "afterTool": true
+   },
+   "reply": "Done."
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "close b.txt"
+   }
+  },
+  {
+   "decide": "decline"
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "needs_approval",
+    "risk": "MEDIUM",
+    "approvalRequired": "true"
+   },
+   {
+    "status": "ok",
+    "reply": "Done."
+   }
+  ],
+  "files": {
+   "a.txt": "Printer is on fire, please help now.",
+   "b.txt": "Question about invoice."
+  }
+ },
+ "case_version": "0.1"
+}

@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from maf_adapter import compile_maf
+from compiler import compile_maf
 from tests.conftest import MINIMAL_SPEC
 
 # ─── Fixtures ─────────────────────────────────────────────────────────────────

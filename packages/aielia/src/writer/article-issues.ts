@@ -1,3 +1,4 @@
+import { clipItemLabel, issueCount as countIssues, renderIssueLines, spanTouches } from '@buildaharness/runtime'
 import { currentLookup } from './article-verify.js'
 import type { ArticleMeta, Claim } from './article-model.js'
 import { effectiveSourceStatus } from './article-rules.js'
@@ -45,7 +46,7 @@ const CATEGORY_TITLE: Record<IssueCategory, string> = {
 
 export const ISSUE_CATEGORIES: IssueCategory[] = ['suggestions', 'comments', 'checkable', 'unsupported', 'sections', 'links', 'stale']
 
-const clip = (t: string, n = 90): string => (t.length > n ? `${t.slice(0, n)}…` : t)
+const clip = clipItemLabel
 
 /** The factual claims that can be checked right now: a stored passage is attached and nothing valid has been said about the claim yet. */
 export function checkableClaims(meta: ArticleMeta): Claim[] {
@@ -100,32 +101,20 @@ export function collectIssues(meta: ArticleMeta): IssueBatch[] {
   return all.filter((b) => b.items.length > 0 || (b.needsYourChoice?.length ?? 0) > 0)
 }
 
-export function issueCount(batches: readonly IssueBatch[]): number {
-  return batches.reduce((n, b) => n + b.items.length + (b.needsYourChoice?.length ?? 0), 0)
-}
+export const issueCount = (batches: readonly IssueBatch[]): number => countIssues(batches)
 
 /**
  * What is left before the article is ready, as plain lines for the answering model, so "what is left?" is answered from the article's own
  * records and not from a guess. At most a few items per group; empty when nothing is open.
  */
-export function renderIssuesForChat(meta: ArticleMeta, perGroup = 15): string {
-  const lines: string[] = []
-  for (const batch of collectIssues(meta)) {
-    if (batch.items.length === 0 && !batch.needsYourChoice?.length) continue
-    lines.push(`${batch.title} (${batch.items.length + (batch.needsYourChoice?.length ?? 0)}):`)
-    for (const i of batch.items.slice(0, perGroup)) lines.push(`- ${i.label}${i.detail ? ` — ${i.detail}` : ''}`)
-    if (batch.items.length > perGroup) lines.push(`- … and ${batch.items.length - perGroup} more that are open but not listed here`)
-    for (const i of (batch.needsYourChoice ?? []).slice(0, perGroup)) lines.push(`- needs the writer's choice: ${i.label}${i.detail ? ` — ${i.detail}` : ''}`)
-  }
-  return lines.join('\n')
-}
+export const renderIssuesForChat = (meta: ArticleMeta, perGroup = 15): string => renderIssueLines(collectIssues(meta), "needs the writer's choice: ", perGroup)
 
 /**
  * The article's records cut down to what bears on one piece of text, so `collectIssues` on the result lists only the issues there: suggestions and
  * comments on that text, claims in it, and the section it is in (with the links that start from that section or from a claim in the text).
  */
 export function issuesInRange(meta: ArticleMeta, range: { start: number; end: number }): ArticleMeta {
-  const touches = (a: { start: number; end: number }): boolean => a.start < Math.max(range.end, range.start + 1) && range.start < Math.max(a.end, a.start + 1)
+  const touches = (a: { start: number; end: number }): boolean => spanTouches(range, a)
   const claims = meta.claims.filter((c) => touches({ start: c.position, end: c.position + c.quote.length }))
   const sections = meta.sections.filter((s) => touches(s.span))
   return {

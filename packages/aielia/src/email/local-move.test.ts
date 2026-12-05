@@ -73,7 +73,7 @@ describe('moving mail kept by Apple Mail, where a moved message gets a new id', 
   it('a move that fails before anything happens logs nothing and says why', async () => {
     const { ctx, other, two } = await setup({ failAfter: 0 })
     await expect(applyChange(ctx, { type: 'move', folderId: other.id }, two.map((m) => m.id), { confirmed: true })).rejects.toThrow('Mail stopped answering')
-    expect(ctx.log.list()).toEqual([])
+    expect(await ctx.log.list()).toEqual([])
   })
 })
 

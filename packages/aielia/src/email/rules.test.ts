@@ -127,7 +127,7 @@ describe('no rule acts before approval', () => {
     approveRule(store, rule.id)
     pauseRule(store, rule.id)
     expect((await matchActiveRules(inbox, deps)).byRule.size).toBe(0)
-    expect(d.action.log.list()).toHaveLength(0)
+    expect(await d.action.log.list()).toHaveLength(0)
   })
   it('a model cannot approve: an approved rule needs approveRule', async () => {
     const store = new RuleStore()
@@ -153,7 +153,7 @@ describe('exact rules make no model call', () => {
     expect(res.modelCalls).toBe(0)
     expect(res.applied).toHaveLength(1)
     expect((await c.getMessage(target.id))!.folderIds).toEqual([projects.id])
-    expect(d.action.log.list()).toHaveLength(1)
+    expect(await d.action.log.list()).toHaveLength(1)
     expect(store.filingFor(target.id)?.ruleId).toBe(rule.id)
   })
   it('list header and domain kinds are exact', () => {
@@ -189,7 +189,7 @@ describe('described matches use the model', () => {
     const boom = await applyRulesToNewMail(inbox.slice(0, 2), { account: p.account, gate, folders, store, model: async () => { throw new Error('x') }, organise: d })
     expect(none.applied).toEqual([])
     expect(boom.applied).toEqual([])
-    expect(d.action.log.list()).toHaveLength(0)
+    expect(await d.action.log.list()).toHaveLength(0)
   })
 })
 
@@ -204,7 +204,7 @@ describe('a rule on existing mail goes through the preview', () => {
     const pending = await previewRuleOnExisting(rule.id, inbox, { account: p.account, gate, folders, store, organise: d })
     expect(pending?.reason).toBe('bulk')
     expect(pending!.messageIds.length).toBeGreaterThan(0)
-    expect(d.action.log.list()).toHaveLength(0)
+    expect(await d.action.log.list()).toHaveLength(0)
     const before = (await c.getMessage(pending!.messageIds[0]!))!.folderIds
     expect(before).not.toEqual([projects.id])
     const done = await confirmPending(d, pending!.id)

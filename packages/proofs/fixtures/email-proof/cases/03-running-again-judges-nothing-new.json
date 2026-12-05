@@ -1,0 +1,101 @@
+{
+  "case_version": "0.1",
+  "name": "running again judges nothing new",
+  "config": {
+    "mayReadMail": true
+  },
+  "mailbox": {
+    "folders": [
+      "Inbox",
+      "Projects",
+      "Junk"
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "from": "ann@example.test",
+        "subject": "Lunch friday?",
+        "body": "Are you free for lunch on friday?",
+        "date": "2026-01-02T09:00:00Z"
+      },
+      {
+        "id": "m2",
+        "from": "news@letters.example",
+        "subject": "Weekly digest",
+        "body": "Ten links for you.",
+        "date": "2026-01-02T08:00:00Z"
+      },
+      {
+        "id": "m3",
+        "from": "bob@lumentravel.example.net",
+        "subject": "SENDER-EXCLUDED-SUBJECT",
+        "body": "SENDER-EXCLUDED-BODY",
+        "date": "2026-01-02T07:00:00Z"
+      },
+      {
+        "id": "m4",
+        "from": "cy@example.test",
+        "subject": "FOLDER-EXCLUDED-SUBJECT",
+        "body": "FOLDER-EXCLUDED-BODY",
+        "folder": "Projects",
+        "date": "2026-01-02T06:00:00Z"
+      },
+      {
+        "id": "m5",
+        "from": "dmitri.lindqvist@example.com",
+        "subject": "ADDRESS-EXCLUDED-SUBJECT",
+        "body": "ADDRESS-EXCLUDED-BODY",
+        "date": "2026-01-02T05:00:00Z"
+      }
+    ]
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You triage email threads"
+      },
+      "reply": {
+        "json": {
+          "triage": [
+            {
+              "threadId": "t-m1",
+              "category": "person",
+              "needsReply": true,
+              "priority": "high",
+              "urgency": "soon",
+              "reason": "A friend asks about lunch."
+            },
+            {
+              "threadId": "t-m2",
+              "category": "newsletter",
+              "needsReply": false,
+              "priority": "low",
+              "urgency": "none",
+              "reason": "A weekly list of links."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "catch-up"
+    },
+    {
+      "run": "catch-up"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "t-m1": "written",
+        "t-m2": "written"
+      },
+      {
+        "t-m1": "alreadyDone",
+        "t-m2": "alreadyDone"
+      }
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "case_version": "0.1",
+  "name": "a junk move moves nothing until it is approved; restore puts the messages back at once",
+  "mailbox": {
+    "folders": [
+      "Inbox",
+      "Archive",
+      "Junk"
+    ],
+    "messages": [
+      {
+        "id": "m1",
+        "from": "ann@example.test",
+        "subject": "Lunch friday?",
+        "body": "Are you free for lunch on friday?",
+        "date": "2026-01-02T09:00:00Z"
+      },
+      {
+        "id": "m2",
+        "from": "news@letters.example",
+        "subject": "Weekly digest",
+        "body": "Ten links for you.",
+        "date": "2026-01-02T08:00:00Z"
+      }
+    ]
+  },
+  "model": [],
+  "steps": [
+    {
+      "run": "junk-mail",
+      "input": {
+        "message_ids": "m2"
+      }
+    },
+    {
+      "decide": "approve"
+    },
+    {
+      "run": "restore-mail"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {},
+      {
+        "m2": "moved"
+      },
+      {}
+    ]
+  }
+}

@@ -5,6 +5,7 @@
  * and `opt_in` only. The private part of the kernel (graders, judge, corpus, partition code) lives in
  * the private overlay's advisor tooling; no private-tree paths appear in this file.
  */
+import { advisorLayerSurfaces, findSurfaceIn, isKernelPathIn, kernelOverlapsIn } from '@buildaharness/runtime'
 import { LAYER_SETTINGS } from './layer-settings.js'
 
 /** Layers a suggestion may name. The floor layers (control_state, tool_policy, mandatory_verification, approval_staging, diagnostics, hypothesis) are deliberately absent. */
@@ -59,28 +60,15 @@ export function isAdvisorLayerId(id: string): id is AdvisorLayerId {
   return ADVISOR_LAYER_SET.has(id)
 }
 
-/** Surfaces for the layer on/off flags, derived from `LAYER_SETTINGS`. Floor and flagless layers are skipped. */
+/** Surfaces for the layer on/off flags, derived from `LAYER_SETTINGS` (the runtime part `setting_table_rows`). Floor and flagless layers are skipped. */
 export function layerSurfaces(): SurfaceSpec[] {
-  return LAYER_SETTINGS.flatMap((l): SurfaceSpec[] => {
-    if (l.group === 'floor' || !l.flag || !isAdvisorLayerId(l.id)) return []
-    return [{
-      id: `layer:${l.id}`,
-      class: 'I',
-      slot: l.flag,
-      scope: ['layer_flag'],
-      valueSchema: { kind: 'boolean' },
-      beacon: { kind: 'layer_fired', layerId: l.id },
-      safetyRelevant: SAFETY_RELEVANT.has(l.id),
-      feedsCorrectionSignal: FEEDS_CORRECTION.has(l.id),
-      layerId: l.id,
-    }]
-  })
+  return advisorLayerSurfaces<AdvisorLayerId>(LAYER_SETTINGS, { isId: isAdvisorLayerId, safetyRelevant: SAFETY_RELEVANT, feedsCorrection: FEEDS_CORRECTION })
 }
 
 export const SURFACE_REGISTRY: readonly SurfaceSpec[] = layerSurfaces()
 
 export function findSurface(id: string, registry: readonly SurfaceSpec[] = SURFACE_REGISTRY): SurfaceSpec | undefined {
-  return registry.find((s) => s.id === id)
+  return findSurfaceIn(registry, id)
 }
 
 /** Layers a suggestion may never propose to reduce. Empty by default (decision D13); fire counts are shown instead. */
@@ -94,6 +82,7 @@ export const KERNEL_PATHS: readonly string[] = [
   // Action and risk control
   'packages/aielia/src/tool-policy.ts', 'packages/aielia/src/tool-control-plane.ts', 'packages/aielia/src/action-approval-service.ts',
   'packages/aielia/src/plan-approval-service.ts', 'packages/aielia/src/risk-classifier.ts', 'packages/aielia/src/turn-intent-classifier.ts',
+  'packages/runtime/src/parts/tool-gate.ts',
   // Memory protection (the write gate; the durable-write and audit path lives in memory-service.ts, kept whole)
   'packages/aielia/src/memory-governance.ts', 'packages/aielia/src/memory-service.ts',
   // Answer judges and checks
@@ -107,23 +96,19 @@ export const KERNEL_PATHS: readonly string[] = [
   'adapter/harness/verification.py', 'adapter/harness/contradiction.py', 'adapter/tests/test_harness_invariants.py',
   // The advisor itself
   'packages/aielia/src/harness-surfaces.ts', 'packages/aielia/src/admission-gate.ts', 'packages/aielia/src/advisor-consent.ts', 'packages/aielia/src/advisor-send.ts',
+  // The shared parts the advisor's own checks moved into (the aielia files above are shims over them)
+  'packages/runtime/src/parts/proposal-admission.ts', 'packages/runtime/src/parts/proposal-validator.ts', 'packages/runtime/src/parts/advisor-surfaces.ts',
+  'packages/runtime/src/parts/reply-audit.ts', 'packages/runtime/src/parts/reply-grounding.ts',
   // Always frozen
-  '*.test.ts', '.github/workflows/', 'scripts/check-schema-sync.mjs', 'packages/proxy/',
+  '*.test.ts', '.github/workflows/', 'scripts/check-test-ledger.mjs', 'packages/proxy/',
 ]
-
-function matchesPattern(path: string, pattern: string): boolean {
-  if (pattern.endsWith('/')) return path.startsWith(pattern)
-  if (pattern.startsWith('*')) return path.endsWith(pattern.slice(1))
-  return path === pattern
-}
 
 /** True when `path` (repo-relative, forward slashes) is on the kernel list, optionally extended by the private list. */
 export function isKernelPath(path: string, extra: readonly string[] = []): boolean {
-  const p = path.replace(/^\.\//, '')
-  return KERNEL_PATHS.some((k) => matchesPattern(p, k)) || extra.some((k) => matchesPattern(p, k))
+  return isKernelPathIn(KERNEL_PATHS, path, extra)
 }
 
 /** The registered surfaces whose path is a kernel path; the registry test expects none. */
 export function kernelOverlaps(registry: readonly SurfaceSpec[] = SURFACE_REGISTRY, extra: readonly string[] = []): SurfaceSpec[] {
-  return registry.filter((s) => s.path !== undefined && isKernelPath(s.path, extra))
+  return kernelOverlapsIn(registry, KERNEL_PATHS, extra)
 }

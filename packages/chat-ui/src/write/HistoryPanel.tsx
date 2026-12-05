@@ -1,6 +1,7 @@
 import type { ChangeSummary } from '@buildaharness/aielia'
 import { EditableText } from './EditableText'
 import { Hint } from './Hint'
+import { describeVersionChange as describeChange } from '@buildaharness/runtime'
 import { ICON_PATHS, Icon, IconButton } from './icons'
 
 export interface VersionRow {
@@ -22,12 +23,7 @@ interface Props {
   onRename(index: number, label: string): void
 }
 
-/** How much a version changed, in one short phrase: the lines added and removed, nothing about which sections or claims. */
-export function describeChange(c: ChangeSummary | undefined): string {
-  if (!c) return 'Nothing saved yet'
-  if (c.first) return 'First version'
-  return c.added === 0 && c.removed === 0 ? 'No text changes' : `+${c.added} −${c.removed} lines`
-}
+export { describeChange }
 
 export function HistoryPanel({ versions, working, busy, onSave, onView, onCompare, onRestore, onRename }: Props): React.JSX.Element {
   return (

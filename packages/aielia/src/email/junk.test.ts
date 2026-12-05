@@ -53,6 +53,19 @@ describe('learned junk signals', () => {
     const sig = learnJunkSignals([...s.all, sent], s.folders, [s.account.address])
     expect(sig.junkDomains).not.toContain('prize-desk.example.net')
   })
+  it('leaves out mail Aielia may not read: excluded sent folder adds no correspondent', async () => {
+    const s = await setup()
+    const sentFolder = s.all.find((m) => m.folderIds.includes('fld-sent'))!
+    const secret = { ...sentFolder, id: 'x2', to: [{ address: 'private.person@example.org' }] }
+    const account = { ...s.account, excludedFolders: ['fld-sent'] }
+    const open = learnJunkSignals([secret], s.folders, [s.account.address])
+    expect(open.correspondents).toContain('private.person@example.org')
+    const sig = learnJunkSignals([...s.all, secret], s.folders, [s.account.address], {}, { account })
+    expect(sig.correspondents).not.toContain('private.person@example.org')
+    expect(sig.correspondents).not.toContain('marta.holm@example.com')
+    const off = learnJunkSignals([secret], s.folders, [s.account.address], {}, { account: { ...s.account, aieliaMayRead: false } })
+    expect(off.correspondents).toEqual([])
+  })
   it('a single junk message does not make a sender junk', async () => {
     const s = await setup()
     const junkMsg = s.all.find((m) => m.folderIds.includes('fld-junk'))!

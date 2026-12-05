@@ -108,7 +108,8 @@ async def job(db_engine):
     return job_id, sessions
 
 
-@pytest.mark.parametrize("runner", ["_run_langgraph", "_run_crewai", "_run_maf", "_resume_langgraph", "_resume_maf"])
+# _resume_langgraph is not here: it only resumes a graph the process already holds, and compiles nothing
+@pytest.mark.parametrize("runner", ["_run_langgraph", "_run_crewai", "_run_maf", "_resume_maf"])
 async def test_no_runner_executes_an_unlisted_module(job, marker, runner) -> None:
     job_id, sessions = job
     spec = {**MINIMAL_SPEC, **_transform(f"{MODULE}:transform")}

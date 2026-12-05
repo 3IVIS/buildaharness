@@ -1,0 +1,749 @@
+{
+ "sections": [
+  {
+   "heading": "Post",
+   "level": 1,
+   "start": 0,
+   "end": 40
+  },
+  {
+   "heading": "Latency",
+   "level": 2,
+   "start": 40,
+   "end": 136
+  },
+  {
+   "heading": "Deep",
+   "level": 3,
+   "start": 136,
+   "end": 158
+  },
+  {
+   "heading": "Tail",
+   "level": 2,
+   "start": 158,
+   "end": 172
+  }
+ ],
+ "expand": [
+  [
+   [
+    {
+     "range": {
+      "start": 0,
+      "end": 6
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 0,
+      "end": 6
+     },
+     "unit": "sentence"
+    }
+   ]
+  ],
+  [
+   [
+    {
+     "range": {
+      "start": 52,
+      "end": 70
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 52,
+      "end": 85
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 52,
+      "end": 70
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 52,
+      "end": 85
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    }
+   ]
+  ],
+  [
+   [
+    {
+     "range": {
+      "start": 52,
+      "end": 70
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 52,
+      "end": 85
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 52,
+      "end": 70
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 52,
+      "end": 85
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    }
+   ]
+  ],
+  [
+   [
+    {
+     "range": {
+      "start": 71,
+      "end": 85
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 52,
+      "end": 85
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 71,
+      "end": 85
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 52,
+      "end": 85
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    }
+   ]
+  ],
+  [
+   [
+    {
+     "range": {
+      "start": 87,
+      "end": 109
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 87,
+      "end": 109
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    }
+   ]
+  ],
+  [
+   [
+    {
+     "range": {
+      "start": 117,
+      "end": 130
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 111,
+      "end": 134
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 117,
+      "end": 130
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 111,
+      "end": 134
+     },
+     "unit": "paragraph"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    }
+   ]
+  ],
+  [
+   [
+    {
+     "range": {
+      "start": 146,
+      "end": 156
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 136,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 146,
+      "end": 156
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 136,
+      "end": 156
+     },
+     "unit": "section"
+    },
+    {
+     "range": {
+      "start": 40,
+      "end": 156
+     },
+     "unit": "section"
+    }
+   ]
+  ],
+  [
+   [],
+   []
+  ],
+  [
+   [],
+   []
+  ],
+  [
+   [
+    {
+     "range": {
+      "start": 8,
+      "end": 38
+     },
+     "unit": "sentence"
+    },
+    {
+     "range": {
+      "start": 0,
+      "end": 171
+     },
+     "unit": "section"
+    }
+   ],
+   [
+    {
+     "range": {
+      "start": 8,
+      "end": 38
+     },
+     "unit": "sentence"
+    }
+   ]
+  ]
+ ],
+ "unit": [
+  {
+   "range": {
+    "start": 0,
+    "end": 6
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 52,
+    "end": 70
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 52,
+    "end": 70
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 71,
+    "end": 85
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 87,
+    "end": 109
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 117,
+    "end": 130
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 146,
+    "end": 156
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 167,
+    "end": 171
+   },
+   "unit": "sentence"
+  },
+  {
+   "range": {
+    "start": 0,
+    "end": 171
+   },
+   "unit": "section"
+  },
+  {
+   "range": {
+    "start": 8,
+    "end": 38
+   },
+   "unit": "sentence"
+  }
+ ],
+ "autosave": [
+  {
+   "moment": null,
+   "sentenceStart": null
+  },
+  {
+   "moment": null,
+   "sentenceStart": 0
+  },
+  {
+   "moment": "after",
+   "sentenceStart": 0
+  },
+  {
+   "moment": "before",
+   "sentenceStart": 5
+  },
+  {
+   "moment": null,
+   "sentenceStart": 5
+  },
+  {
+   "moment": "before",
+   "sentenceStart": 0
+  },
+  {
+   "moment": "before",
+   "sentenceStart": 3
+  },
+  {
+   "moment": null,
+   "sentenceStart": 2
+  },
+  {
+   "moment": "after",
+   "sentenceStart": 2
+  },
+  {
+   "moment": null,
+   "sentenceStart": 0
+  },
+  {
+   "moment": "before",
+   "sentenceStart": 0
+  }
+ ],
+ "comments": {
+  "empty": {
+   "ok": false,
+   "reason": "A comment needs some text."
+  },
+  "blank": {
+   "ok": false,
+   "reason": "Click in the text, or highlight what the comment is about."
+  },
+  "r1": {
+   "ok": true,
+   "comment": {
+    "id": "wc1@a-1",
+    "articleId": "a-1",
+    "text": "check",
+    "state": "open",
+    "conflictsWith": [],
+    "origin": "writer",
+    "span": {
+     "start": 12,
+     "end": 30,
+     "quote": "The p99 was 18 ms."
+    },
+    "capturedAt": "T1"
+   },
+   "meta": {
+    "id": "a-1",
+    "comments": [
+     {
+      "id": "wc1@a-1",
+      "articleId": "a-1",
+      "text": "check",
+      "state": "open",
+      "conflictsWith": [],
+      "origin": "writer",
+      "span": {
+       "start": 12,
+       "end": 30,
+       "quote": "The p99 was 18 ms."
+      },
+      "capturedAt": "T1"
+     }
+    ]
+   }
+  },
+  "r2": {
+   "ok": true,
+   "comment": {
+    "id": "wc2@a-1",
+    "articleId": "a-1",
+    "text": "second",
+    "state": "open",
+    "conflictsWith": [],
+    "origin": "writer",
+    "span": {
+     "start": 0,
+     "end": 5,
+     "quote": "Alpha"
+    },
+    "capturedAt": "T2"
+   },
+   "meta": {
+    "id": "a-1",
+    "comments": [
+     {
+      "id": "wc1@a-1",
+      "articleId": "a-1",
+      "text": "check",
+      "state": "open",
+      "conflictsWith": [],
+      "origin": "writer",
+      "span": {
+       "start": 12,
+       "end": 30,
+       "quote": "The p99 was 18 ms."
+      },
+      "capturedAt": "T1"
+     },
+     {
+      "id": "wc2@a-1",
+      "articleId": "a-1",
+      "text": "second",
+      "state": "open",
+      "conflictsWith": [],
+      "origin": "writer",
+      "span": {
+       "start": 0,
+       "end": 5,
+       "quote": "Alpha"
+      },
+      "capturedAt": "T2"
+     }
+    ]
+   }
+  },
+  "inRange": [
+   [
+    {
+     "id": "wc2@a-1",
+     "articleId": "a-1",
+     "text": "second",
+     "state": "open",
+     "conflictsWith": [],
+     "origin": "writer",
+     "span": {
+      "start": 0,
+      "end": 5,
+      "quote": "Alpha"
+     },
+     "capturedAt": "T2"
+    }
+   ],
+   [],
+   []
+  ],
+  "moved": {
+   "id": "a-1",
+   "comments": [
+    {
+     "id": "wc1@a-1",
+     "articleId": "a-1",
+     "text": "check",
+     "state": "open",
+     "conflictsWith": [],
+     "origin": "writer",
+     "span": {
+      "start": 22,
+      "end": 40,
+      "quote": "The p99 was 18 ms."
+     },
+     "capturedAt": "T1",
+     "outdated": null
+    },
+    {
+     "id": "wc2@a-1",
+     "articleId": "a-1",
+     "text": "second",
+     "state": "open",
+     "conflictsWith": [],
+     "origin": "writer",
+     "span": {
+      "start": 10,
+      "end": 15,
+      "quote": "Alpha"
+     },
+     "capturedAt": "T2",
+     "outdated": null
+    }
+   ]
+  },
+  "gone": {
+   "id": "a-1",
+   "comments": [
+    {
+     "id": "wc1@a-1",
+     "articleId": "a-1",
+     "text": "check",
+     "state": "open",
+     "conflictsWith": [],
+     "origin": "writer",
+     "span": {
+      "start": 12,
+      "end": 30,
+      "quote": "The p99 was 18 ms."
+     },
+     "capturedAt": "T1",
+     "outdated": true
+    },
+    {
+     "id": "wc2@a-1",
+     "articleId": "a-1",
+     "text": "second",
+     "state": "open",
+     "conflictsWith": [],
+     "origin": "writer",
+     "span": {
+      "start": 0,
+      "end": 5,
+      "quote": "Alpha"
+     },
+     "capturedAt": "T2",
+     "outdated": true
+    }
+   ]
+  },
+  "back": {
+   "id": "a-1",
+   "comments": [
+    {
+     "id": "wc1@a-1",
+     "articleId": "a-1",
+     "text": "check",
+     "state": "open",
+     "conflictsWith": [],
+     "origin": "writer",
+     "span": {
+      "start": 12,
+      "end": 30,
+      "quote": "The p99 was 18 ms."
+     },
+     "capturedAt": "T1",
+     "outdated": null
+    },
+    {
+     "id": "wc2@a-1",
+     "articleId": "a-1",
+     "text": "second",
+     "state": "open",
+     "conflictsWith": [],
+     "origin": "writer",
+     "span": {
+      "start": 0,
+      "end": 5,
+      "quote": "Alpha"
+     },
+     "capturedAt": "T2",
+     "outdated": null
+    }
+   ]
+  },
+  "same": false,
+  "noSpans": []
+ }
+}

@@ -141,3 +141,39 @@ describe('applyPendingAction — email branch', () => {
     expect(await loadPendingAction(backend, ROOT, id)).toBeDefined()
   })
 })
+
+describe('send_email — text that must not leave as it stands', () => {
+  const ctx = (): ActionStagingContext => ({ backend: makeFakeBackend(ROOT), workspaceRoot: ROOT })
+
+  it('refuses to stage a body with an unfilled gap marker (same check as the Email send path)', async () => {
+    await expect(
+      executeActionTool(ctx(), 'send_email', { to: 'a@example.com', subject: 'Hi', body: 'The price is [[GAP: what is the price?]]' }),
+    ).rejects.toThrow(/gap to fill in: what is the price\?/)
+  })
+
+  it('refuses to stage a subject with an unclosed gap marker', async () => {
+    await expect(
+      executeActionTool(ctx(), 'send_email', { to: 'a@example.com', subject: 'Re [[GAP: which', body: 'ok' }),
+    ).rejects.toBeInstanceOf(InvalidEmailArgsError)
+  })
+
+  it('refuses to stage text marked [unverified: …]', async () => {
+    await expect(
+      executeActionTool(ctx(), 'send_email', { to: 'a@example.com', subject: 'Hi', body: 'We ship on 3 May [unverified: the thread does not back this]' }),
+    ).rejects.toThrow(/unverified/)
+  })
+
+  it('refuses at apply time too, when a record was staged by a path that never ran the check', async () => {
+    const backend = makeFakeBackend(ROOT)
+    const { stagePendingAction } = await import('./file-tools.js')
+    const { id } = await stagePendingAction(backend, ROOT, { kind: 'email', to: 'a@example.com', subject: 'Hi', body: 'x [unverified: no source]' })
+    const sendEmail: SendEmail = vi.fn()
+    await expect(applyPendingAction(backend, ROOT, id, { sendEmail })).rejects.toThrow(/unverified/)
+    expect(sendEmail).not.toHaveBeenCalled()
+  })
+
+  it('still stages a clean message', async () => {
+    const r = await executeActionTool(ctx(), 'send_email', { to: 'a@example.com', subject: 'Hi', body: 'All good.' })
+    expect(r.kind).toBe('staged_email')
+  })
+})

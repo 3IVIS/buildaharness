@@ -11,6 +11,18 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["schema.ts"],
-  "exclude": ["dist", "node_modules"]
+  "include": [
+    "schema.ts",
+    "define.ts",
+    "editor.ts",
+    "editor-types.ts",
+    "support-matrix.ts",
+    "design.ts",
+    "design-schema.ts",
+    "design-validate.ts"
+  ],
+  "exclude": [
+    "dist",
+    "node_modules"
+  ]
 }

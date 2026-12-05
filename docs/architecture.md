@@ -37,10 +37,11 @@ Full mapping (every layer and persistent state object → primitive), the "who w
 ┌─────────────────────────────────────────────────────────────┐
 │  Adapter API  (FastAPI, Python)                             │
 │                                                              │
-│  /compile ──→ langgraph_adapter.py  → Python/LangGraph      │
-│           ──→ crewai_adapter.py     → Python/CrewAI         │
-│           ──→ mastra_adapter.py     → TypeScript/Mastra     │
-│           ──→ maf_adapter.py        → Python/MAF            │
+│  /compile ──→ packages/compiler (TypeScript, run by Node)   │
+│           ──→ langgraph.ts          → Python/LangGraph      │
+│           ──→ crewai.ts             → Python/CrewAI         │
+│           ──→ mastra.ts             → TypeScript/Mastra     │
+│           ──→ maf.ts                → Python/MAF            │
 │                                                              │
 │  /run ────→ async job queue  →  node_events (polled)      │
 │  /deploy ─→ REST + MCP + A2A endpoints                      │
@@ -70,7 +71,7 @@ Full mapping (every layer and persistent state object → primitive), the "who w
 | `redis` | redis:7-alpine | 6379 | JWT blocklist (DB 1) + Langfuse BullMQ (DB 0) |
 | `clickhouse` | clickhouse/clickhouse-server:24.3 | 8123 | Langfuse trace + analytics storage |
 | `litellm` | ghcr.io/berriai/litellm | 4000 | LLM proxy with cost callback to Langfuse |
-| `qdrant` | qdrant/qdrant:v1.13.0 | 6333 | Vector store (coaching KB / RAG) |
+| `qdrant` | qdrant/qdrant:v1.13.0 | 6333 | Vector store (RAG) |
 | `minio` | minio/minio | 9002 (S3 API), 9003 (console) | S3-compatible object storage for Langfuse; `minio-init` is a one-shot bucket-setup job |
 | `langfuse` | langfuse/langfuse:3 | 3001 | Langfuse UI + API |
 | `langfuse-worker` | langfuse/langfuse-worker:3 | — | Async trace persistence (BullMQ consumer) |
@@ -510,7 +511,7 @@ Thin Hono server that issues short-lived (1-hour) JWTs and forwards LLM requests
 
 ## Further reading
 
-- [flowspec.md](./flowspec.md) — complete FlowSpec v1.0.0 field-by-field reference for all 27 node types
+- [flowspec.md](./flowspec.md) — complete FlowSpec v1.0.0 field-by-field reference for all 29 node types
 - [env-vars.md](./env-vars.md) — all environment variables across all services
 - [qdrant.md](./qdrant.md) — Qdrant vector store setup, seeding, and production deployment
 - [plan-visualization.md](./plan-visualization.md) — the read-only plan graph view (`/plan graph`, chat-ui drawer)

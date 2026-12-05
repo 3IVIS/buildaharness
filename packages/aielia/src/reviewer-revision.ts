@@ -1,3 +1,4 @@
+import { flagDefaultOff, revisionNoteFor } from '@buildaharness/runtime'
 import type { ReviewerVerdict } from '@buildaharness/harness'
 import { NON_CHECKABLE_DEFAULT_CRITERION } from './semantic-criterion-coverage.js'
 
@@ -13,9 +14,7 @@ export const REVISION_NOTE_PREFIX = '[revision] '
  * one site: harness-bridge.ts.
  */
 export function reviewerRevisionEnabled(env?: Record<string, string | undefined>): boolean {
-  const source = env ?? (typeof process !== 'undefined' ? process.env : {})
-  const raw = String(source.AUDIT_REVIEWER_REVISION ?? '').trim().toLowerCase()
-  return ['1', 'true', 'on', 'yes', 'enabled'].includes(raw)
+  return flagDefaultOff('AUDIT_REVIEWER_REVISION', env)
 }
 
 /** A success criterion a belief could state or paraphrase — everything except the generic "respond helpfully" default. */
@@ -30,10 +29,7 @@ export function isCheckableCriterion(criterion: string): boolean {
  * run's state, not about what the answer should say, so they are not acted on.
  */
 export function reviewerRevisionNote(verdict: ReviewerVerdict): string | null {
-  if (verdict.severity === 'HIGH' || (verdict.severity === 'MEDIUM' && verdict.lens === 'implementer')) {
-    return `${REVISION_NOTE_PREFIX}${verdict.summary}`
-  }
-  return null
+  return revisionNoteFor(verdict, REVISION_NOTE_PREFIX, { alwaysSeverity: 'HIGH', mediumSeverity: 'MEDIUM', mediumLens: 'implementer' })
 }
 
 /** The user turn the proposer sees for a revision note (the note text without its prefix). */

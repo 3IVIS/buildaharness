@@ -1,6 +1,6 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askJson } from './ask-json.js'
+import { fillEmptyFields, hasWords, readText, wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta, Brief } from './article-model.js'
 import { applyProfile, cleanProfile, setBrief } from './article-style.js'
 
@@ -38,7 +38,7 @@ export interface DerivedStyle {
 }
 
 const FIELDS = ['audience', 'purpose', 'tone', 'length', 'notes'] as const
-const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+const text = readText
 
 export async function deriveStyle(
   input: { meta: ArticleMeta; markdown: string },
@@ -51,26 +51,15 @@ export async function deriveStyle(
   if (!markdown.trim()) return none
   let parsed: Record<string, unknown>
   try {
-    const response = await llmClient.callChatStructured(
-      [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: JSON.stringify({ article: wrapUntrusted(markdown.slice(0, STYLE_DERIVE_MAX_CHARS)) }) }],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    parsed = parseModelJson(response.content) as Record<string, unknown>
+    const answer = await askJson(llmClient, 'style_derive', { system: SYSTEM_PROMPT, input: { article: wrapUntrusted(markdown.slice(0, STYLE_DERIVE_MAX_CHARS)) }, schema: SCHEMA, model, onUsage })
+    parsed = answer as Record<string, unknown>
   } catch (e) {
     return { ...none, reason: e instanceof Error ? e.message : String(e) }
   }
   if (!parsed || typeof parsed !== 'object') return { ...none, reason: 'The answer could not be read.' }
 
-  const filled: string[] = []
-  const brief: Brief = { ...(meta.brief ?? {}) }
-  for (const f of FIELDS) {
-    const v = text(parsed[f])
-    if (v && !brief[f]?.trim()) {
-      brief[f] = v
-      filled.push(f)
-    }
-  }
+  // The rule that only empty fields are filled is the shared `fill_empty` part.
+  const { value: brief, filled } = fillEmptyFields<(typeof FIELDS)[number]>(meta.brief, parsed, FIELDS) as { value: Brief; filled: string[] }
   let next = filled.length > 0 ? setBrief(meta, brief) : meta
   if (!meta.style) {
     const terms = (Array.isArray(parsed.terms) ? (parsed.terms as Record<string, unknown>[]) : []).map((t) => ({ use: text(t?.use), instead: text(t?.instead) || undefined })).filter((t) => t.use)
@@ -89,5 +78,5 @@ export const STYLE_DERIVE_MIN_WORDS = 300
 /** Whether the style sheet should be drawn from the text now: there is a page of text and the writer has set nothing yet. */
 export function shouldDeriveStyle(meta: Pick<ArticleMeta, 'brief' | 'style'>, markdown: string): boolean {
   if (meta.style || FIELDS.some((f) => (meta.brief?.[f] ?? '').trim())) return false
-  return (markdown.match(/\S+/g)?.length ?? 0) >= STYLE_DERIVE_MIN_WORDS
+  return hasWords(markdown, STYLE_DERIVE_MIN_WORDS)
 }

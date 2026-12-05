@@ -1,0 +1,90 @@
+{
+ "name": "operator pin overrides the user's choice",
+ "files": {
+  "a.txt": "Printer is on fire, please help now.",
+  "b.txt": "Question about invoice."
+ },
+ "config": {
+  "features": {
+   "close-tools": "off"
+  },
+  "env": {
+   "TICKETDESK_FEATURE_CLOSE_TOOLS": "on"
+  }
+ },
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "tickets",
+     "riskLevel": "LOW",
+     "riskReason": "test",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims a ticket was closed"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "tool": "close_ticket"
+   },
+   "reply": "close offered"
+  },
+  {
+   "when": {
+    "system": "You help a person work through support tickets"
+   },
+   "reply": "close not offered"
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "close b.txt"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "reply": "close offered",
+    "risk": "LOW",
+    "approvalRequired": "false"
+   }
+  ],
+  "files": {
+   "a.txt": "Printer is on fire, please help now.",
+   "b.txt": "Question about invoice."
+  }
+ },
+ "case_version": "0.1"
+}

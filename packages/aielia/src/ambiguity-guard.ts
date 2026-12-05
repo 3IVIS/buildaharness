@@ -1,4 +1,5 @@
 import type { ChatMessage, ILLMClient, TokenUsage } from '@buildaharness/runtime'
+import { defineJudge, parseModelJson } from '@buildaharness/runtime'
 
 /**
  * AL3a — semantic pre-staging scope check. Root cause it addresses: the classifier gates a
@@ -47,21 +48,32 @@ const AMBIGUITY_SCHEMA = {
 
 const CONTEXT_TURNS = 4
 
+function readAmbiguityCheck(value: unknown): AmbiguityCheck | null {
+  const parsed = value as { ambiguous?: unknown; question?: unknown } | null
+  if (typeof parsed?.ambiguous !== 'boolean') return null
+  const question = typeof parsed.question === 'string' ? parsed.question.trim() : ''
+  // An "ambiguous" verdict with no question can't be acted on — treat as not ambiguous rather than
+  // returning an empty reply to the user.
+  if (parsed.ambiguous && question === '') return { ambiguous: false, question: '' }
+  return { ambiguous: parsed.ambiguous, question }
+}
+
 export function parseAmbiguityCheck(content: string): AmbiguityCheck | null {
-  const match = content.match(/\{[\s\S]*\}/)
-  if (!match) return null
   try {
-    const parsed = JSON.parse(match[0]) as { ambiguous?: unknown; question?: unknown }
-    if (typeof parsed.ambiguous !== 'boolean') return null
-    const question = typeof parsed.question === 'string' ? parsed.question.trim() : ''
-    // An "ambiguous" verdict with no question can't be acted on — treat as not ambiguous rather than
-    // returning an empty reply to the user.
-    if (parsed.ambiguous && question === '') return { ambiguous: false, question: '' }
-    return { ambiguous: parsed.ambiguous, question }
+    return readAmbiguityCheck(parseModelJson(content))
   } catch {
     return null
   }
 }
+
+const ambiguityJudge = defineJudge<string, AmbiguityCheck>({
+  marker: "You decide whether a user's request to an assistant with file and shell tools fully determines the",
+  system: AMBIGUITY_SYSTEM_PROMPT,
+  schema: AMBIGUITY_SCHEMA,
+  input: (userContent) => userContent,
+  read: (parsed) => readAmbiguityCheck(parsed) ?? undefined,
+  unusable: { failOpen: () => ({ ambiguous: false, question: '' }) },
+})
 
 export async function checkRequestAmbiguity(
   message: string,
@@ -70,23 +82,10 @@ export async function checkRequestAmbiguity(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<AmbiguityCheck> {
-  const notAmbiguous: AmbiguityCheck = { ambiguous: false, question: '' }
-  try {
-    const context = recentTranscript
-      .slice(-CONTEXT_TURNS)
-      .map((m) => `${m.role}: ${typeof m.content === 'string' ? m.content : ''}`)
-      .join('\n')
-    const userContent = `${context ? `Recent conversation:\n${context}\n\n` : ''}Current request:\n${message}`
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: AMBIGUITY_SYSTEM_PROMPT },
-        { role: 'user', content: userContent },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: AMBIGUITY_SCHEMA } },
-    )
-    return parseAmbiguityCheck(response.content) ?? notAmbiguous
-  } catch {
-    return notAmbiguous
-  }
+  const context = recentTranscript
+    .slice(-CONTEXT_TURNS)
+    .map((m) => `${m.role}: ${typeof m.content === 'string' ? m.content : ''}`)
+    .join('\n')
+  const userContent = `${context ? `Recent conversation:\n${context}\n\n` : ''}Current request:\n${message}`
+  return ambiguityJudge(userContent, { client: llmClient, model, onUsage })
 }

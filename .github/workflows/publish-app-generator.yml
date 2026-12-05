@@ -1,0 +1,112 @@
+name: Publish @buildaharness/app-generator
+
+# Triggers on tags matching app-generator-v* pushed to the repo.
+#
+#   git tag app-generator-v0.1.0 && git push origin app-generator-v0.1.0
+#
+# The first step refuses a package that still has "private": true (it never gets as far as `npm publish`) and a tag that does not
+# equal the package version.
+#
+# Depends on @buildaharness/flow-spec and @buildaharness/runtime at the ranges in packages/app-generator/package.json, and
+# on @buildaharness/app-node being on the registry (the generated apps depend on it). The workspace builds are re-run here
+# so CI is self-contained.
+
+on:
+  push:
+    tags:
+      - 'app-generator-v*'
+
+jobs:
+  publish:
+    name: Build, test, and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # required for npm provenance attestation
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+          scope: '@buildaharness'
+
+      # Stops before anything is installed or built: a private package must never get as far as `npm publish`.
+      - name: Check version matches tag and the package is public
+        working-directory: packages/app-generator
+        run: |
+          if [ "$(node -p "require('./package.json').private === true")" = "true" ]; then
+            echo "❌  packages/app-generator/package.json has \"private\": true, so this package is not released yet."
+            echo "    The owner removes \"private\" when the release is decided; see plans/step_f_publish_checklist.md."
+            exit 1
+          fi
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#app-generator-v}"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "❌  packages/app-generator/package.json version ($PKG_VERSION) does not match tag ($TAG_VERSION)"
+            exit 1
+          fi
+          echo "✅  Public, and version $PKG_VERSION matches tag"
+
+      - name: Install root deps
+        run: npm ci
+
+      # Workspace dependencies must be built before the generator's own typecheck/build.
+      - name: Build workspace dependencies
+        run: |
+          npm run build --workspace=spec
+          npm run build --workspace=packages/harness
+          npm run build --workspace=packages/runtime
+          npm run build --workspace=packages/nodes
+          npm run build --workspace=packages/app-node
+          npm run build --workspace=packages/compiler
+
+      # parts.json is a copy of packages/nodes/parts.json; a stale copy would generate from an old catalogue.
+      - name: Check parts.json is in sync with the nodes package
+        run: |
+          if ! cmp -s packages/nodes/parts.json packages/app-generator/parts.json; then
+            echo "❌  packages/app-generator/parts.json differs from packages/nodes/parts.json. Run: npm run sync:parts --workspace=packages/app-generator"
+            exit 1
+          fi
+          echo "✅  parts.json is in sync"
+
+      - name: Type-check
+        run: npm run typecheck --workspace=packages/app-generator
+
+      - name: Unit tests
+        run: npm run test --workspace=packages/app-generator
+
+      - name: Build lib
+        run: npm run build --workspace=packages/app-generator
+
+      - name: Check dist artefacts
+        working-directory: packages/app-generator
+        run: |
+          for f in dist/index.js dist/index.d.ts dist/cli.js parts.json; do
+            if [ ! -f "$f" ]; then
+              echo "❌  Missing expected file: $f"
+              exit 1
+            fi
+          done
+          echo "✅  All dist artefacts present"
+
+      # Publishing before its dependencies are on npm would ship a package nobody can install.
+      - name: Check the packages it depends on are published
+        run: |
+          for dep in flow-spec runtime; do
+            RANGE=$(node -p "require('./packages/app-generator/package.json').dependencies['@buildaharness/$dep']")
+            npm view "@buildaharness/$dep@$RANGE" version | grep .
+          done
+          # the range generated apps get for app-node (and runtime) is written in src/version.ts
+          for dep in runtime app-node; do
+            RANGE=$(sed -n "s/^  '@buildaharness\/$dep': '\(.*\)',$/\1/p" packages/app-generator/src/version.ts)
+            [ -n "$RANGE" ] || { echo "❌  no range for @buildaharness/$dep in packages/app-generator/src/version.ts"; exit 1; }
+            npm view "@buildaharness/$dep@$RANGE" version | grep .
+          done
+
+      - name: Publish to npm
+        run: npm publish --workspace=packages/app-generator --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

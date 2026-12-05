@@ -1,0 +1,118 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-condition",
+  "name": "node-condition",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "route",
+      "type": "condition",
+      "branches": [
+        {
+          "condition": {
+            "type": "expr",
+            "expr": "$.state.message == 'yes'"
+          },
+          "target": "a"
+        }
+      ],
+      "default_target": "b",
+      "label": "route",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "a",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "BRANCH-A",
+      "output_key": "answer",
+      "label": "a",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "b",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "BRANCH-B",
+      "output_key": "answer",
+      "label": "b",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 1040,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "route"
+    },
+    {
+      "type": "direct",
+      "from": "route",
+      "to": "a"
+    },
+    {
+      "type": "direct",
+      "from": "route",
+      "to": "b"
+    },
+    {
+      "type": "direct",
+      "from": "a",
+      "to": "done"
+    },
+    {
+      "type": "direct",
+      "from": "b",
+      "to": "done"
+    }
+  ]
+}

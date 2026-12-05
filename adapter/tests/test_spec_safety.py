@@ -13,13 +13,18 @@ from typing import Any
 import pytest
 
 from codegen_guard import UnsafeSpecError, check_expression, prepare_for_codegen
-from crewai_adapter import compile_crewai
-from langgraph_adapter import compile_langgraph
-from maf_adapter import compile_maf
-from mastra_adapter import compile_mastra
+from compiler import (
+    CompilerError,
+    compile_crewai,
+    compile_langgraph,
+    compile_maf,
+    compile_many,
+    compile_mastra,
+)
 
 FLOWS = sorted((Path(__file__).resolve().parents[2] / "flows").glob("*.json"))
-PYTHON_COMPILERS = {"langgraph": compile_langgraph, "crewai": compile_crewai, "maf": compile_maf}
+# The runtimes that generate Python, so their output can be parsed here.
+PYTHON_RUNTIMES = ["langgraph", "crewai", "microsoft_agent_framework"]
 MARKER = "ZZMARKER"
 PAYLOADS = [
     f"{MARKER}()",
@@ -134,20 +139,20 @@ def _marker_is_code(code: str) -> bool:
     )
 
 
-@pytest.mark.parametrize("runtime", PYTHON_COMPILERS)
+@pytest.mark.parametrize("runtime", PYTHON_RUNTIMES)
 def test_no_string_in_a_flow_becomes_code(runtime: str) -> None:
     compiled = 0
     failures: list[str] = []
+    cases = list(_cases())
+    results = compile_many([spec for _, spec in cases], runtime)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        for name, spec in _cases():
-            try:
-                code, _ = PYTHON_COMPILERS[runtime](spec)
-            except Exception:  # noqa: S112 - refusing, or failing to compile, leaves no code to run
+        for (name, _), result in zip(cases, results, strict=True):
+            if isinstance(result, CompilerError):  # refusing, or failing to compile, leaves no code to run
                 continue
             compiled += 1
             try:
-                if _marker_is_code(code):
+                if _marker_is_code(result[0]):
                     failures.append(f"code: {name}")
             except (SyntaxError, ValueError):
                 failures.append(f"does not parse: {name}")
@@ -159,7 +164,7 @@ def test_no_string_in_a_flow_becomes_code(runtime: str) -> None:
 def test_every_compiler_refuses_an_unsafe_spec(compiler) -> None:
     spec = json.loads(FLOWS[1].read_text())
     spec["nodes"][0]["id"] = "a')\nraise SystemExit\n#"
-    with pytest.raises(UnsafeSpecError):
+    with pytest.raises(CompilerError, match=r"cannot be compiled safely|not allowed|must"):
         compiler(spec)
 
 
@@ -212,16 +217,40 @@ def test_an_mcp_address_may_name_environment_variables() -> None:
     assert prepare_for_codegen(spec) == spec
 
 
-@pytest.mark.parametrize("source", ["process.env.OPENAI_API_KEY", "$.state.a[process.env.KEY]", "globalThis.process"])
-def test_a_mapping_source_that_is_not_a_state_path_is_text(source: str) -> None:
-    nodes = [{"id": "in", "type": "input"}, {"id": "t", "type": "transform", "mapping": [{"from": source, "to": "x"}]}]
+def _mapped(mapping: list[dict[str, str]]) -> str:
+    nodes = [{"id": "in", "type": "input"}, {"id": "t", "type": "transform", "mapping": mapping}]
     code, _ = compile_mastra({"id": "f", "nodes": nodes, "edges": [{"from": "in", "to": "t"}]})
-    assert f'out["x"] = {json.dumps(source)}' in code
+    return code
+
+
+@pytest.mark.parametrize("source", ["process.env.OPENAI_API_KEY", "globalThis.process"])
+def test_a_mapping_source_that_is_not_a_state_path_is_text(source: str) -> None:
+    assert f'out["x"] = {json.dumps(source)}' in _mapped([{"from": source, "to": "x"}])
+
+
+def test_a_mapping_path_only_reads_quoted_properties_of_the_state() -> None:
+    code = _mapped([{"from": "$.state.a[process.env.KEY]", "to": "x"}])
+    assert 'out["x"] = (state?.["a"]?.["process"]?.["env"]?.["KEY"] ?? null)' in code
 
 
 def test_a_mapping_source_that_is_a_state_path_is_read() -> None:
-    mapping = [{"from": "$.state.a.b", "to": "x"}, {"from": "$.output.x", "to": "$.output.y"}]
-    nodes = [{"id": "in", "type": "input"}, {"id": "t", "type": "transform", "mapping": mapping}]
-    code, _ = compile_mastra({"id": "f", "nodes": nodes, "edges": [{"from": "in", "to": "t"}]})
-    assert 'out["x"] = state.a.b' in code
-    assert 'out["y"] = out.x' in code
+    code = _mapped([{"from": "$.state.a.b", "to": "x"}, {"from": "$.output.x", "to": "$.output.y"}])
+    assert 'out["x"] = (state?.["a"]?.["b"] ?? null)' in code
+    assert 'out["y"] = (out?.["x"] ?? null)' in code
+
+
+@pytest.mark.parametrize("value", [[["a"]], ["a"], {"a": "b"}])
+@pytest.mark.parametrize("field", ["output_key", "store_id", "flow_ref", "fn_ref", "tool_ref", "expr"])
+def test_a_setting_that_names_one_thing_takes_no_list_or_object(field: str, value: object) -> None:
+    with pytest.raises(UnsafeSpecError, match="must be a single value"):
+        prepare_for_codegen({"nodes": [{"id": "n", "type": "llm_call", field: value}]})
+
+
+def test_a_nested_list_of_names_is_checked_item_by_item() -> None:
+    with pytest.raises(UnsafeSpecError, match="not allowed"):
+        prepare_for_codegen({"nodes": [{"id": "n", "type": "parallel_join", "wait_for": [["a\nb"]]}]})
+
+
+def test_a_schema_may_have_a_property_with_a_setting_name() -> None:
+    spec = {"state_schema": {"properties": {"output_key": {"type": "string"}}}}
+    assert prepare_for_codegen(spec) == spec

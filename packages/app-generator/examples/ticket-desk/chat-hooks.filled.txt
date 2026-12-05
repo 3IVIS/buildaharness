@@ -1,0 +1,45 @@
+// The only hand-written file of the ticket desk: the two tool bodies. Closing a ticket (the held move, its yes, its undo entry), the reply
+// check with one correction, the spending cap, the settings and the command line are all generated from design/ticket-desk.app.json.
+
+import { AppActionError, proceedTurn, type FsBackend, type SettingsStore } from '@buildaharness/runtime'
+import type { ChatHooks } from './chat.js'
+import { createJudges } from './judges.js'
+import type { Model } from './model.js'
+import type { Config } from './settings.js'
+
+export interface ChatHooksDeps {
+  config: Config
+  fs: FsBackend
+  settings: SettingsStore
+  model: () => Promise<Model>
+}
+
+const safeName = (id: unknown): string => {
+  const name = typeof id === 'string' ? id.trim() : ''
+  if (!name || name.includes('/') || name.includes('\\') || name.startsWith('.')) throw new AppActionError(`"${String(id)}" is not a ticket file name.`)
+  return name
+}
+
+export function createChatHooks(deps: ChatHooksDeps): ChatHooks {
+  const folder = (): string => {
+    if (!deps.config.ticketsFolder) throw new AppActionError('No tickets folder is set. Run: ticket-desk config set ticketsFolder <path>')
+    return deps.config.ticketsFolder.replace(/\/$/, '')
+  }
+  return {
+    tools: {
+      list_tickets: async () => {
+        const names = (await deps.fs.readDir(folder())).filter((n) => !n.startsWith('.') && n !== 'closed').sort()
+        return names.length ? names.join('\n') : '(no tickets)'
+      },
+      read_ticket: async (input) => {
+        const name = safeName(input.id)
+        const text = await deps.fs.readTextFile(`${folder()}/${name}`)
+        if (text === undefined) throw new AppActionError(`There is no ticket ${name}.`)
+        const verdict = await createJudges({ llm: (await deps.model()).llm }).urgency(text)
+        return verdict.urgent ? `[URGENT: ${verdict.why}]\n${text}` : text
+      },
+    },
+    // The stage the design names for the judge: the judge is asked inside read_ticket, so the stage has nothing more to do.
+    stages: { urgency: async () => proceedTurn() },
+  }
+}

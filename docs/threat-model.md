@@ -96,14 +96,13 @@ unconditional; the *flagging* is a speed bump, not a filter:
 
 Content is always still returned to the model, flagged or not.
 
-- Enforced: `wrapUntrusted` / `detectInjectionLikely` (`trust-tagging.ts`),
-  mirrored in `file-tools-mcp-server.mjs`.
-- Tested: `trust-tagging.test.ts`, `file-tools-mcp-server.test.ts`.
+- Enforced: `wrapUntrusted` (`packages/runtime/src/parts/untrusted.ts`) and
+  `detectInjectionLikely` (`trust-tagging.ts`), mirrored in `file-tools-mcp-server.mjs`.
+- Tested: `parts/untrusted.test.ts`, `trust-tagging.test.ts`, `file-tools-mcp-server.test.ts`.
 
 ### 5. SSRF guard on URL fetches
 
-`assertPublicHttpUrl` (implemented in `web-fetch-core.ts`, re-exported from
-`web-tools.ts`) rejects, before any DNS call, non-http(s) schemes, URLs with
+`assertPublicHttpUrl` (one implementation, `@buildaharness/runtime/web`) rejects, before any DNS call, non-http(s) schemes, URLs with
 credentials, ports other than 80/443 and raw IP literals; it then resolves the
 hostname and refuses private, loopback, link-local, carrier-grade-NAT, multicast
 and cloud-metadata addresses, including IPv4-mapped/NAT64 IPv6 forms. Every
@@ -111,16 +110,17 @@ redirect hop is re-checked (a public URL that 302s to `169.254.169.254` or
 `127.0.0.1` is refused mid-fetch), redirects are capped, and the body size,
 content type and total time are bounded. The desktop HTTP plugin is told not to
 follow redirects itself (`maxRedirections: 0`) so it cannot skip the per-hop
-check. The same guard (kept in sync by hand) runs in `@buildaharness/proxy`'s
-`/web/fetch`, and the claude-cli MCP server has its own mirrored copy.
+check. The same code runs in the assistant, the claude-cli MCP server and
+`@buildaharness/proxy`'s `/web/fetch`.
 
-The check and the connection resolve DNS separately, so a hostname that answers
-publicly to the guard and privately to the connection (DNS rebinding) is **not**
-caught; see the open limitations below.
+In Node (CLI, MCP server, self-hosted proxy) the connection goes only to an
+address that passed the check. Where name lookup cannot be hooked, the check and
+the connection resolve separately; see the open limitations below.
 
-- Enforced: `assertPublicHttpUrl` (`web-tools.ts`, `web-fetch-core.ts`), mirrored in
-  `file-tools-mcp-server.mjs` and `packages/proxy/src/web-fetch-core.ts`.
-- Tested: `web-tools.test.ts`, `web-fetch-core.test.ts` (aielia and proxy).
+- Enforced: `assertPublicHttpUrl` (`packages/runtime/src/web-address.ts`), the fetch loop (`web-fetch.ts`)
+  and the pinned transport (`web-pinned.ts`).
+- Tested: `web-fetch.test.ts` (runtime), `web-tools.test.ts`, `web-fetch-pinned.test.ts`,
+  `fetch-guard-parity.test.ts` (aielia and proxy).
 
 ### 6. Approved shell commands run with a stripped env and contained network
 
@@ -129,7 +129,7 @@ hard timeout that `SIGKILL`s the process group, output truncated to a byte cap,
 and:
 
 - **Env allowlist** — only `PATH`, `HOME`, `LANG` (`ALLOWED_ENV_VARS` in
-  `shell-executor.ts`). `ANTHROPIC_API_KEY`, `ASSISTANT_PROXY_TOKEN`, and every
+  `packages/app-node/src/shell.ts`). `ANTHROPIC_API_KEY`, `ASSISTANT_PROXY_TOKEN`, and every
   other parent-process secret is absent from the child.
 - **Network containment** — `HTTP(S)_PROXY` is forced at a loopback-only proxy
   (`network-containment.ts`) that relays only to hosts on
@@ -140,9 +140,9 @@ and:
   `HTTP(S)_PROXY`/`ALL_PROXY` variables at a closed loopback port, so proxy-aware
   clients fail closed, and `shellNetworkAllowlist` is not honoured there.
 
-- Enforced: `allowlistedEnv` (`shell-executor.ts`),
-  `getNetworkContainmentProxy` (`network-containment.ts`).
-- Tested: `shell-executor.test.ts` ("an injected secret env var never reaches the
+- Enforced: `allowlistedEnv` (`shell.ts`),
+  `getNetworkContainmentProxy` (`network-containment.ts`), both in `packages/app-node/src`.
+- Tested: `shell.test.ts` ("an injected secret env var never reaches the
   command"), `network-containment.test.ts` ("an empty allowlist denies every
   host").
 
@@ -219,11 +219,11 @@ Decision 6. Reporting one of these as a vulnerability will get a pointer here.
 These are known weaknesses in the current code that we have not closed. Treat them as
 real when deciding how to deploy.
 
-- **DNS rebinding in the SSRF guards.** `assertPublicHttpUrl` resolves the hostname to
-  check it, then the HTTP client resolves it again to connect. A hostname whose DNS
-  answers publicly to the first lookup and privately to the second passes the guard.
-  The guards do not pin the connection to the checked address. This applies to
-  `fetch_url` in aielia (CLI, browser, desktop) and to the proxy's `/web/fetch`.
+- **DNS rebinding where name lookup cannot be hooked.** In the browser, the desktop
+  app and the Cloudflare Worker proxy, `assertPublicHttpUrl` resolves the hostname to
+  check it and the HTTP client resolves it again to connect. A hostname whose DNS
+  answers publicly to the first lookup and privately to the second passes there. The
+  Node paths (CLI, MCP server, self-hosted proxy) pin the connection to the checked address.
 - **The desktop shell has no real network allowlist.** Unlike the CLI there is no
   containment proxy on desktop: network denial relies on proxy-aware clients honouring
   a closed-port proxy variable, and `shellNetworkAllowlist` is ignored. Any client that

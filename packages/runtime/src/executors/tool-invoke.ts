@@ -3,17 +3,8 @@ import type { FlowState } from '../state'
 import type { ExecutionContext } from '../context'
 import type { ExecutorOutput } from './index'
 import { resolveValue } from '../template'
-
-function navigatePath(obj: unknown, path: string): unknown {
-  if (path === '') return obj
-  const parts = path.split('.')
-  let current = obj
-  for (const part of parts) {
-    if (current === null || current === undefined) return undefined
-    current = (current as Record<string, unknown>)[part]
-  }
-  return current
-}
+import { mapOutput } from '../output-map'
+import { callTool } from './call-tool'
 
 export async function toolInvokeExecutor(
   node: Node,
@@ -33,19 +24,15 @@ export async function toolInvokeExecutor(
     }
   }
 
-  // Invoke tool (may throw UnknownToolError)
-  const result = await context.toolRegistry.invoke(node.id, node.tool_id, args)
+  // Invoke tool, once policy allows (may throw UnknownToolError or ToolRefusedError)
+  const result = await callTool(context, node.id, node.tool_id, args, {
+    asking: () => context.run?.setPhase('awaiting_approval'),
+    starting: () => context.run?.setPhase('running'),
+  })
 
-  // Build stateUpdate from output_map
-  const stateUpdate: Record<string, unknown> = {}
-  if (node.output_map && Object.keys(node.output_map).length > 0) {
-    for (const [stateKey, outputPath] of Object.entries(node.output_map)) {
-      stateUpdate[stateKey] = navigatePath(result, outputPath)
-    }
-  } else {
-    // No output_map: write entire result to state[tool_id]
-    stateUpdate[node.tool_id] = result
-  }
+  // Build stateUpdate from output_map; without one the whole result goes to state[tool_id]
+  const stateUpdate: Record<string, unknown> =
+    node.output_map && Object.keys(node.output_map).length > 0 ? mapOutput(result, node.output_map) : { [node.tool_id]: result }
 
   const durationMs = Date.now() - start
 

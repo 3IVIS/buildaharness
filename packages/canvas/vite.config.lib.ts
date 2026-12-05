@@ -24,9 +24,9 @@ export default defineConfig({
       fileName: (format) => (format === 'es' ? 'index.js' : 'index.cjs'),
     },
 
-    // Keep peer deps out of the bundle — consumers provide them.
+    // Keep peer deps and the shared schema package out of the bundle — consumers install them.
     rollupOptions: {
-      external: ['react', 'react-dom', 'react/jsx-runtime', '@xyflow/react'],
+      external: ['react', 'react-dom', 'react/jsx-runtime', '@xyflow/react', /^@buildaharness\/flow-spec(\/.*)?$/],
       output: {
         // Put CSS assets where package.json exports expects them.
         assetFileNames: (assetInfo) =>

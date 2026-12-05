@@ -6,7 +6,147 @@ Format: [Semantic Versioning](https://semver.org). Schema changes in minor versi
 
 ---
 
-## [Unreleased]
+## [1.2.0] — 2026-12-04
+
+### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
+
+- `turn.*.steering` (`{ note, goal_identity? }`): messages sent while a turn runs are accepted at once and judged when the harness polls (the shared
+  scope and urgency judgement and the goal steering of `parts.goal_tree`; a cancel tells the harness), and `goal_identity` finds the goal a message
+  belongs to (a goal whose tasks all finished is done). `turn.*.grounding` (`{ feature? }`) with a stage `grounding`: the reply compared with what the
+  tools returned (`parts.reply_grounding`, one model call, not a harness layer). `turn.*.classifier.fact_evidence` (the person's own words and the
+  redacted text of a fact, kept with it; `fact_keys` already carried the key). `harness.recovery` (`status` and `clear` of the run a crash left behind,
+  `onDiscarded`; the resume attempts and their cap of 2 are `parts.harness_turn`'s). `decisions.<name>.result` on the write, shell and email decisions
+  (the words the model reads after an approval: line count without the final newline, the command's status line with its duration, no-output words, the
+  untrusted wrap and the app's injection check, the email line). All optional and additive: a design without them generates the same files as before;
+  exports refuse them with their sections.
+
+- `judges` (`<name>: { system, marker, input, untrusted_input?, answer, verdict, fail_safe, skip?, max_tokens?, temperature?, used_by }`): fixed questions
+  put to a model over `parts.judge`, with the data form of `read` (the answer's fields, each checked for its kind; the whole answer or one field is the
+  verdict), the stated fail-safe verdict (`open` or `closed`, never defaulted), a `skip` for a blank text, and the `app:` turn stages that call each
+  (`used_by`). The validator refuses a marker not in the prompt, a fail-safe or skip verdict of the wrong shape, an untrusted or skipped input that is not
+  text, a stage that does not exist or is built in, and a design with no `model`. The generator writes `src/judges.ts` and `test/judges.test.ts`. Optional and
+  additive; exports refuse it.
+
+- `transcript` (`{ store, backfill? }`): the conversation kept per session with a searchable index of its messages (`transcript-msg:<session>:<n>`,
+  the layout Aielia writes) and a `history` port for the turn's guard (`parts.transcript_index`); `memory.digest.session_edge` / `flush` (the digest
+  at the end of a conversation, and the flush of what a fold is about to drop, through the write route with the gate forced on); `memory.reviewer.staging`
+  (the shared reviewer over the memory, staged by default); `turn.*.guard.history.summarizer` (`model`: the shared model summariser), `guard.history.flush`
+  and `guard.review`. All optional and additive: a design without them generates the same files as before; exports refuse `transcript`.
+
+- `chat_app` (`{ turn, workspace_setting? }`): the chat entry point written over the design's turn, loops and memory (`ask`, answers to held
+  calls, facts waiting for a yes, the command line for them, a stub for the tool bodies); and `memory.feature`, a switch that turns the whole
+  memory on. Both optional and additive; exports refuse `chat_app`. A design with a tool whose `enabled_by` feature is off now has the call to it
+  refused by the generated loop (it was held for approval).
+
+- `custom_actions` (an action written by hand: name, description, `input`, `output`; the generator writes a stub that is never
+  overwritten; exports refuse it) and, for the step config of a part's code template, the kinds `setting`, `text`,
+  `list_field` and `group_field` and a list of `optional` keys (used by `parts.report_file`). Both additive.
+
+### Added — mail keys in the app design file (Email proof, waves 6 to 9)
+
+- Mailbox port (`kind: mailbox`): `route`, `read_setting`, `exclude_folders`, `exclude_senders`, `folder`, `window_days`, `maxThreads`; since wave 8
+  `all_folders_except` (`sent|drafts|trash|junk`: read every folder but those kinds, a thread once; not with `folder`); wave 9 `list_withheld`
+  (list the threads the privacy gate withholds too; for a judgement with `chunk_before_render`).
+- Mail decisions (`operation: send|organise|junk_move|restore`, part `parts.mail_send` or `parts.mail_change`): `port`, `send_setting`
+  (must default off), `delay_seconds`, `ceiling` (1 to 200), `irreversible`; wave 8 `organise.apply_without_asking: {feature}` (one change applies at
+  once, logged and restorable; bulk still asks), `restore.of` as a list (one restore for several decisions), `restore.undo: immediate`
+  (put back at once), `restore.change_log: exposed` (the app gives `changeLog()` to its host). The runtime follows since wave 9
+  (`exceptKinds`, `immediateRestore`, `applyWithoutAsking`, `changes()`, `logStore`).
+- Judgement over a mailbox: wave 8 `own_untrusted_notice`, `record_fields` (`{clock: true}` or `{value}`), `normalise` (`iso_instant`), `pin`
+  `{field, equals}`, a nested flat object in the entry (`waitingOn`); wave 9 `chunk_before_render` (cut the listing into batches, then drop withheld
+  threads: Aielia's 16 + 4). Model: `cap: optional` (no default; wave 8).
+- Exports refuse every one of the new keys (`all_folders_except`, `list_withheld`, `apply_without_asking`, restore `undo`/`change_log`,
+  `own_untrusted_notice`, `record_fields`, `normalise`, `pin`, `chunk_before_render`, an optional cap). All additive: a design without them
+  generates the same files.
+
+### Added — loops, memory, plans, goals, turn and commands in the app design file (G, chat sections)
+
+- Six optional top-level sections and one field. `tools.<name>.input` (what the model passes, scalar properties); `loops` (a tool-calling
+  loop: `system`, `tools`, `max_steps`, `gate.control_state`, `guards.on_out_of_steps`, `pause.records`); `memory` (`store`, `write_mode`
+  `auto|staged|user_only` default `staged`, `write_mode_feature`, `write_gate`, `budget_chars`, `audit_log`, `digest`, `reviewer`; the write
+  gate and audit log default off, a digest or reviewer needs a feature that is off by default); `plans` (`store`, `feature`, `max_tasks`);
+  `goals` (`store`, `feature`); `turn` (a map of turns: `classifier`, `audit`, ordered `stages` that `use` `classify`, `loop:<name>`, `memory`,
+  `plans`, `goals`, `audit` or `app:<name>`, each with the `pauses` it may end the turn with); `commands` (`surfaces`, a command `table` with
+  `both` or `<surface>-only` and a reason, `providers`, `first_run`, `consent`). The validator checks that every reference exists (tools,
+  decisions, features, record stores that persist, loops), that an outward tool has a gate and a staged tool a pause store, that a feature is
+  the right kind, and that the parts named are described. Exports refuse a design that uses any of them (the parts are `support: missing`). All
+  additive: a design without them is unchanged and generates the same files. The generator writes `src/loops.ts`, `memory.ts`, `plans.ts`,
+  `goals.ts`, `turn.ts`, `commands.ts` and a test for each.
+
+### Added — `features` in the app design file (G1)
+
+- Top-level `features`: a list of switches, modes (`choices`) and budgets (`min`, `max`, optionally `integer`), each with an `id`
+  (kebab or identifier), `description`, `default` (a switch is off unless it says true), `who` (`user` or `operator`), and optionally
+  `requires` (switches that must be on), `caution`, `locked` (always its default) and `env` (the operator's variable that pins it).
+  Actions and custom actions may declare `needs_features`. The validator checks unique ids, defaults that fit the kind, no
+  circle in `requires`, that referenced ids exist and are switches, that a locked feature has a default and no `env`, that an
+  operator feature has an `env`, and that exports refuse a design with `features`. All additive: a design without them is unchanged,
+  and the generator writes the same files for it. Part descriptions may carry a code template of `use: "wiring"`
+  (`parts.features`, `wiring.features`).
+
+### Added — texts, claims, config, harness and the rest of the design keys since 1.1.0 (waves 10 to 20)
+
+Every new key is optional and additive: a 1.1.0 design validates and generates the same files. Exports refuse each of them unless said otherwise.
+
+- New top-level sections: `config` (the typed settings table with its views, `positive_keys`, and `layers`, the reasoning layers one row each);
+  `harness` (`description`, `checkpoint`, `max_steps`, `recovery`, `layers`: the layers and the checkpoint a turn runs through); `texts` (a store
+  of texts with suggestions, comments and saved versions: `store`, `noun`, `unreadable`, `id_prefix`, `stored_at`, `format`, `files`, `passages`,
+  `keys`, `sections`, `follow`, `comments`, `id_migrations`, `suggestions`, `snapshots`, `queue`, `feature_keys`, `read_tools`, `name`, `versions`,
+  `seed_versions`, `schema`); `claims` (claims of a text with the passage each cites, checked by a judge: `list`, `text_field`, `passage_field`,
+  `id_prefix`, `judge`, `verdict_field`, `supported`, `reason_field`, `unchecked`); `ask_and_apply` (a tool through which the model proposes an
+  edit that a yes applies: `tool`, `by`, `system`, `waits`, `applied`); and, from earlier in this entry, `features`, `tools`, `loops`, `memory`,
+  `transcript`, `plans`, `goals`, `turn`, `commands`, `chat_app`, `judges`, `custom_actions`.
+- `identity`: `homepage`, `legacy`. `model.cap` (`optional`).
+- `settings.<name>`: `env_exact`, `build_env`, `build_env_display_only`, `read_only`, `choices_error`, `hooks` (the last of these generate
+  `src/setting-hooks.ts`); all need `config`.
+- `tools.<name>`: `description`, `effect`, `harness_class`, `output` (`untrusted`), `enabled_by`, `stage`, `use`, `folder` (a folder-listing body the
+  generator writes), `input`, `strict_input`.
+- `memory`: `feature`, `record`, `project_scope`, `supersession` (with the keys listed above); `turn`: `description`, `classifier`, `audit`, `gate`,
+  `system_blocks`, `guard`, `steering`, `grounding`, `stages`; `commands`: `surfaces`, `table`, `providers`, `first_run`, `consent`, `cli_help`
+  (`table` or `invocation`); `chat_app.gates`; `plans.max_tasks`; `custom_actions.<name>`: `stop`, `body` (over `texts` and `claims`).
+- Judgements over a mailbox: `thread_view` (what a model sees of a thread), `junk` (the junk pipeline, `parts.mail_junk`), `entry` (nested lists and
+  length limits); `record_fields`, `normalise`, `pin`, `own_untrusted_notice`, `chunk_before_render`.
+- Decisions: `file_property`, `to_folder` (a held file move that never overwrites), `pending_dir`, `undo_dir`, `preview` (`diff` or `content`), `result`,
+  `hook` (the function the app supplies to send mail), plus the mail keys above (`send_setting`, `delay_seconds`, `ceiling`, `undo`, `change_log`,
+  `apply_without_asking`).
+- Mailbox ports: `route`, `read_setting`, `exclude_folders`, `exclude_senders`, `folder`, `window_days`, `maxThreads`, `all_folders_except`,
+  `list_withheld`. Actions: `needs_features`.
+- `design.schema.json` is regenerated from these (`node scripts/gen-design-schema.mjs`); `design-validate.ts` checks the references of every one.
+- No change to FlowSpec (`schema.json`) and no removed or renamed key.
+
+---
+
+## [1.1.0] — 2026-12-02
+
+### Added — the app design file (`@buildaharness/flow-spec/design`, `design.schema.json`)
+
+- `<id>.app.json`: an app as data. It contains flows (FlowSpec, unchanged) and adds what a flow cannot say: actions,
+  settings, folder and extractor ports, records, judgements, decisions that need a person's yes, hand-written steps.
+  Every object is strict (an unknown key is an error). `validateDesign(raw, catalogue)` also checks references against
+  the part descriptions and accepts only straight-line and if/else actions of shared parts. No change to FlowSpec.
+
+### Added — `map_nodes`
+
+- Runs a chain of registered nodes once for each item of a list: `over`, `steps` (each a node with `input_map` from
+  `$.item`, `$.steps.<id>` or `$.state`), optional `concurrency`, and `output_key`, which receives one entry per item in
+  order. A failing item is recorded and the others carry on. The browser runtime runs it; no export implements it yet.
+
+### Added — `registered_node`
+
+- One node type for every node of the node registry (`@buildaharness/nodes`): `node_id`, `node_version`, and optional
+  `config`, `input_map`, `output_map`. A new registered node needs no schema change. The browser runtime runs it; no
+  export implements it yet, so the support matrix says `missing` and every compiler refuses a flow that has one.
+
+### Changed — one definition, two entry points (package 1.1.0)
+
+- The shapes are defined once in `define.ts`. `@buildaharness/flow-spec` stays the strict published contract;
+  `@buildaharness/flow-spec/editor` is the lenient view the canvas apps and the client runtime use (it replaces their
+  three hand-kept copies).
+- Added to the published schema: `tool_invoke.fail_branch` and `verification_gate.harness_config.result_key` (both
+  already read by the compilers).
+- Editor view: now accepts `dapr` and `orleans` checkpoint backends, and keeps `runtime_hints.python_version`,
+  `runtime_hints.node_version` and `harness_meta.process_concept_id` instead of silently dropping them.
+- Fixed the package's ESM build, which held CommonJS code.
 
 ### Added — fields the adapter already reads but the schema didn't type
 

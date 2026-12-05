@@ -1,0 +1,26 @@
+{
+ "case_version": "0.1",
+ "name": "seeded claims are checked one by one, and a judge that fails leaves the next unchecked",
+ "seed": {
+  "texts": [
+   {
+    "id": "a-7",
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n",
+    "claims": [
+     { "text": "Oaks are tall", "passage": "Oaks reach 30 metres." },
+     { "text": "Oaks are blue", "passage": "Oak leaves are green." }
+    ]
+   }
+  ]
+ },
+ "model": [
+  { "when": { "system": "You check a claim against a source passage", "user": "Oaks are tall" }, "reply": { "json": { "verdict": "supported", "why": "30 metres" } } },
+  { "when": { "system": "You check a claim against a source passage", "user": "Oaks are blue" }, "reply": { "fail": "judge down" } }
+ ],
+ "steps": [{ "run": "check", "input": { "article": "a-7" } }],
+ "expect": {
+  "outcomes": [{ "lines": "c1 supported: 30 metres\nc2 unchecked" }],
+  "texts": { "a-7#claims": "2" }
+ }
+}

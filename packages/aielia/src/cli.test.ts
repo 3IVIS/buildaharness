@@ -170,7 +170,7 @@ function makeFakeBackend(): FsBackend {
   }
 }
 
-/** In-memory ConfigStore mirroring NodeConfigStore's own merge/undefined-deletes semantics (see node-config-store.test.ts) without touching a real file. */
+/** In-memory ConfigStore mirroring jsonConfigStore's own merge/undefined-deletes semantics (see app-node) without touching a real file. */
 function makeConfigStore(initial: Partial<AssistantConfig> = {}): ConfigStore {
   let persisted: Partial<AssistantConfig> = { ...initial }
   return {
@@ -295,6 +295,35 @@ describe('/layers settings|on|off|reset', () => {
 })
 
 describe('/config', () => {
+  it('explains planMode in the listing, and /config set planMode gated persists', async () => {
+    const { cli, configStore } = await setupCli()
+    const lines = captureOutput()
+
+    await cli.dispatchLine('/config set planMode gated')
+    expect(await configStore.load()).toMatchObject({ planMode: 'gated' })
+
+    lines.length = 0
+    await cli.dispatchLine('/config')
+    expect(lines.join('\n')).toMatch(/planMode\s+gated/)
+    expect(lines.join('\n')).toContain('Durable plans are off by default')
+  })
+
+  it('"don\'t ask again" is not offered or kept for a request that could not be risk-assessed (UNKNOWN)', async () => {
+    const assistant = new PersonalAssistant({ llmClient: new FakeLLMClient() })
+    vi.spyOn(assistant, 'turn').mockImplementation(async (_message, options) =>
+      options?.approved ? { status: 'ok', reply: 'done' } : { status: 'needs_approval', reply: null, riskLevel: 'UNKNOWN', reason: 'could not assess' },
+    )
+    const askSelect = vi.fn().mockResolvedValue('y')
+    const { cli } = await setupCli({ assistant, askSelect })
+    captureOutput()
+
+    await cli.dispatchLine('do the first thing')
+    await cli.dispatchLine('do the second thing')
+
+    expect(askSelect).toHaveBeenCalledTimes(2)
+    expect(askSelect.mock.calls[0]![1].map((o: { key: string }) => o.key)).toEqual(['y', 'n'])
+  })
+
   it('bare /config lists every key at its current (default) value', async () => {
     const { cli } = await setupCli()
     const lines = captureOutput()
@@ -902,6 +931,46 @@ describe('approval-prompt handling', () => {
     expect(await backend.readTextFile('/workspace/one.md')).toBe('first')
     expect(lines.join('\n')).toContain('auto-approved')
     expect(await backend.readTextFile('/workspace/two.md')).toBe('second')
+  })
+
+  it('"don\'t ask again" on a write covers only that folder: a write to another folder is asked again', async () => {
+    const backend = makeFakeBackend()
+    const llm = new ScriptedToolLLMClient(
+      { id: 'toolu_1', name: 'write_file', input: { path: 'docs/one.md', content: 'first' } },
+      { id: 'toolu_2', name: 'write_file', input: { path: 'docs/two.md', content: 'second' } },
+      { id: 'toolu_3', name: 'write_file', input: { path: 'other/three.md', content: 'third' } },
+    )
+    const assistant = new PersonalAssistant({ llmClient: llm, fileTools: { backend, workspaceRoot: '/workspace' } })
+    const askSelect = vi.fn().mockResolvedValueOnce('a').mockResolvedValue('n')
+    const { cli } = await setupCli({ assistant, askSelect })
+    captureOutput()
+
+    await cli.dispatchLine('Write one.md, two.md and three.md')
+
+    // docs/ is remembered by the first answer; other/ is not, so it is asked (and declined).
+    expect(askSelect).toHaveBeenCalledTimes(2)
+    expect(await backend.readTextFile('/workspace/docs/two.md')).toBe('second')
+    expect(await backend.readTextFile('/workspace/other/three.md')).toBeUndefined()
+  })
+
+  it('/clear forgets "don\'t ask again"', async () => {
+    const backend = makeFakeBackend()
+    const llm = new ScriptedToolLLMClient(
+      { id: 'toolu_1', name: 'write_file', input: { path: 'one.md', content: 'first' } },
+    )
+    const assistant = new PersonalAssistant({ llmClient: llm, fileTools: { backend, workspaceRoot: '/workspace' } })
+    const askSelect = vi.fn().mockResolvedValueOnce('a').mockResolvedValue('n')
+    const { cli } = await setupCli({ assistant, askSelect })
+    captureOutput()
+
+    await cli.dispatchLine('Write one.md')
+    await cli.dispatchLine('/clear')
+    // Without /clear the same folder would be auto-approved; the second proposal is queued after /clear (its digest call would take it).
+    ;(llm as unknown as { toolCalls: unknown[] }).toolCalls.push({ id: 'toolu_2', name: 'write_file', input: { path: 'two.md', content: 'second' } })
+    await cli.dispatchLine('Write two.md')
+
+    expect(askSelect).toHaveBeenCalledTimes(2)
+    expect(await backend.readTextFile('/workspace/two.md')).toBeUndefined()
   })
 
   it('askSelect with no test override falls back to the last (safe) option when nonInteractiveApprovalMode is "decline", never approving', async () => {

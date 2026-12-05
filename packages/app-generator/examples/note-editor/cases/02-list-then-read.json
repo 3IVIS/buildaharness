@@ -1,0 +1,99 @@
+{
+ "case_version": "0.1",
+ "name": "list then read",
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "edit",
+     "riskLevel": "LOW",
+     "riskReason": "test",
+     "requiresApproval": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims an edit was applied"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor",
+    "afterTool": false
+   },
+   "reply": {
+    "toolCalls": [
+     {
+      "id": "t1",
+      "name": "list_sections",
+      "input": {
+       "article": "a-1"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor",
+    "afterTool": true
+   },
+   "reply": "Sections: Intro, Roots."
+  }
+ ],
+ "steps": [
+  {
+   "run": "new-article",
+   "input": {
+    "title": "Trees",
+    "markdown": "# Intro\nOaks are tall.\n# Roots\nRoots go deep.\n"
+   }
+  },
+  {
+   "run": "ask",
+   "input": {
+    "message": "what sections does it have"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "id": "a-1"
+   },
+   {
+    "status": "ok",
+    "risk": "LOW",
+    "approvalRequired": "false",
+    "reply": "Sections: Intro, Roots."
+   }
+  ],
+  "toolResults": [
+   "Roots"
+  ]
+ }
+}

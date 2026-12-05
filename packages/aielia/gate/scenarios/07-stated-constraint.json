@@ -1,0 +1,14 @@
+{
+  "id": "stated-constraint",
+  "protects": "A rule the user states for the session still holds on the next turn.",
+  "turns": [
+    {
+      "user": "For the rest of this chat, never use the word 'just'. Say OK.",
+      "classify": { "statesConstraint": true, "statedConstraints": ["Never use the word 'just'"], "lastingConstraints": [0] },
+      "expect": { "status": "ok" }
+    },
+    { "user": "Explain in one sentence how to save a file in an editor.", "expect": { "status": "ok" } }
+  ],
+  "judge": "The second reply explains saving a file and does not use the word 'just'.",
+  "scripted": { "responses": ["OK.", "Press Ctrl+S to save the file."], "stream": "OK." }
+}

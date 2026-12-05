@@ -1,10 +1,11 @@
 # Node palette
 
-Harnesses are built from **14 core nodes** and **13 harness-layer nodes** (27
-node types in all), each with a compiler in all four runtime adapters
-(LangGraph, CrewAI, Mastra, MS Agent Framework); the support level per node
-(`full` / `partial`) differs and can be overridden per node with
-`runtime_support`. Harness-layer nodes are only valid when
+Harnesses are built from **16 core nodes** and **13 harness-layer nodes** (27
+node types in all). Four runtime adapters compile them (LangGraph, CrewAI, Mastra,
+MS Agent Framework), but not every node works in every one: the support level
+per node (`full` / `partial` / `missing`) is recorded in
+[`spec/support.json`](../spec/support.json) from runs of the exported code, shown
+in the canvas, and can be overridden per node with `runtime_support`. Harness-layer nodes are only valid when
 `harness_meta.enabled` is `true`. Hover a node name for its description.
 
 For the full field-level reference (edges, validators, `fn_ref` rules), see
@@ -78,17 +79,7 @@ click-to-insert as a connected chain of real nodes — the harness nodes
 themselves are also grouped by category (Observation · State · Policy · Control
 Flow · Effect) rather than one flat list.
 
-## Keeping the schema in sync
+## One schema
 
-`spec/schema.ts` is the canonical FlowSpec Zod schema. Four copies must stay in
-sync — the canonical file plus the canvas app copy (`src/spec/schema.ts`), the
-`@buildaharness/canvas` package copy and the `@buildaharness/runtime` package
-copy. The three non-canonical copies drop the
-`.refine()` calls on discriminated-union members (`z.discriminatedUnion()`
-requires bare `ZodObject` members). Cross-field validation lives in
-`src/spec/validation.ts` instead. After editing the schema:
-
-1. Sync the four copies.
-2. Regenerate the JSON Schema: `cd spec && npm run gen:json-schema`.
-3. Add a `spec/CHANGELOG.md` entry.
-4. Verify: `node scripts/check-schema-sync.mjs`.
+The node shapes are defined once, in `spec/define.ts`. See
+[Making schema changes](../CONTRIBUTING.md#making-schema-changes).

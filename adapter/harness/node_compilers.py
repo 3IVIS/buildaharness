@@ -283,6 +283,8 @@ def compile_verification_gate_node(
     assumptions_var: str = "assumptions",
     task_risk_var: str = "task_risk",
     output_var: str = "verify_result",
+    evidence_store_var: str | None = None,
+    world_model_var: str | None = None,
 ) -> str:
     """Generate code for a verification_gate canvas node.
 
@@ -298,11 +300,17 @@ def compile_verification_gate_node(
         "_full_vr = _verify(",
         f"    {result_var}, {success_criteria_var}, {assumptions_var},",
         f"    {tool_manifest_var}, {task_risk_var},",
-        ")",
     ]
+    if evidence_store_var:
+        lines.append(f"    evidence_store={evidence_store_var},")
+    if world_model_var:
+        lines.append(f"    world_model={world_model_var},")
+    lines.append(")")
 
     if enabled_layers is not None:
-        enabled_repr = repr(set(enabled_layers))
+        lines.insert(2, "from harness.verification import LAYER_TIER as _LAYER_TIER")
+        # written in the order the flow names them: the repr of a set differs between runs
+        enabled_repr = "{" + ", ".join(map(repr, dict.fromkeys(enabled_layers))) + "}" if enabled_layers else "set()"
         lines += [
             f"_enabled_layers = {enabled_repr}",
             "_filtered = [lr for lr in _full_vr.layer_results if lr.layer in _enabled_layers]",
@@ -310,6 +318,8 @@ def compile_verification_gate_node(
             "    layer_results=_filtered,",
             "    has_critical_failure=any(lr.status == 'FAIL' for lr in _filtered),",
             "    adversarial_passed=_full_vr.adversarial_passed,",
+            "    critical_failure_tiers={_LAYER_TIER.get(lr.layer, 'mechanical')"
+            " for lr in _filtered if lr.status == 'FAIL'},",
             ")",
         ]
     else:
@@ -428,11 +438,14 @@ def compile_reviewer_pass_node(
     task_graph_var: str = "task_graph",
     hypothesis_set_var: str = "hypothesis_set",
     output_var: str = "reviewer_result",
+    failure_diagnostics_var: str = "_FailureDiagnostics()",
+    diagnostics_var: str = "_Diagnostics()",
+    evidence_store_var: str = "_EvidenceStore()",
 ) -> str:
     """Generate code for a reviewer_pass canvas node.
 
-    Emits a call to reviewer_pass() from P9.2 with default scratch state for the parts a canvas node does not
-    carry, then wires the reopened task ids to a loop re-entry signal for the run engine.
+    Emits a call to reviewer_pass() from P9.2, with scratch state for whatever the caller names no variable for,
+    then wires the reopened task ids to a loop re-entry signal for the run engine.
     """
     return (
         "from harness.belief_graph import BeliefDepGraph as _BeliefDepGraph\n"
@@ -445,13 +458,13 @@ def compile_reviewer_pass_node(
         f"{output_var} = _reviewer_pass(\n"
         f"    {world_model_var},\n"
         f"    [],\n"
-        f"    _FailureDiagnostics(),\n"
+        f"    {failure_diagnostics_var},\n"
         f"    _BeliefDepGraph(),\n"
         f"    _DepGraphBudget(),\n"
         f"    {hypothesis_set_var},\n"
         f"    {task_graph_var},\n"
-        f"    _Diagnostics(),\n"
-        f"    _EvidenceStore(),\n"
+        f"    {diagnostics_var},\n"
+        f"    {evidence_store_var},\n"
         f"    _PropagationQueue(),\n"
         f")\n"
         f"_tasks_reopened = bool({output_var}.reopened_task_ids)\n"

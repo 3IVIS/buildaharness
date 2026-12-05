@@ -1,0 +1,96 @@
+{
+  "spec_version": "0.2.0",
+  "id": "node-subgraph",
+  "name": "node-subgraph",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "child_answer": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "child",
+      "type": "subgraph",
+      "flow_ref": "node-llm-call",
+      "input_map": {
+        "message": "$.state.message"
+      },
+      "output_map": {
+        "answer": "child_answer"
+      },
+      "label": "child",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "after",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "CHILD={{$.state.child_answer}}",
+      "output_key": "answer",
+      "label": "after",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "child"
+    },
+    {
+      "type": "direct",
+      "from": "child",
+      "to": "after"
+    },
+    {
+      "type": "direct",
+      "from": "after",
+      "to": "done"
+    }
+  ]
+}

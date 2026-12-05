@@ -1,0 +1,104 @@
+{
+  "spec_version": "0.2.0",
+  "id": "compiler-condition-default-only",
+  "name": "compiler-condition-default-only",
+  "description": "Export baseline fixture.",
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "answer": {
+        "type": "string"
+      },
+      "other": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "message"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "label": "start",
+      "position": {
+        "x": 80,
+        "y": 200
+      }
+    },
+    {
+      "id": "only",
+      "type": "condition",
+      "branches": [
+        {
+          "condition": {
+            "type": "expr",
+            "expr": "$.state.message == 'x'"
+          },
+          "target": "done"
+        }
+      ],
+      "default_target": "b",
+      "label": "only",
+      "position": {
+        "x": 320,
+        "y": 200
+      }
+    },
+    {
+      "id": "b",
+      "type": "llm_call",
+      "system_prompt": "Answer briefly.",
+      "prompt_template": "B",
+      "output_key": "answer",
+      "label": "b",
+      "position": {
+        "x": 560,
+        "y": 200
+      }
+    },
+    {
+      "id": "done",
+      "type": "output",
+      "label": "done",
+      "position": {
+        "x": 800,
+        "y": 200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "only"
+    },
+    {
+      "type": "direct",
+      "from": "only",
+      "to": "done"
+    },
+    {
+      "type": "direct",
+      "from": "only",
+      "to": "b"
+    },
+    {
+      "type": "direct",
+      "from": "b",
+      "to": "done"
+    }
+  ]
+}

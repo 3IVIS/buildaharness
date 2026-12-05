@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
-import { fetchTextSafely, PrivateNetworkTargetError, UnsupportedContentTypeError, type DnsResolver } from './web-fetch-core'
+import { fetchTextSafely, PrivateNetworkTargetError, UnsupportedContentTypeError, UpstreamServerError, type DnsResolver } from '@buildaharness/runtime/web'
+import { systemResolver } from './dns'
 import { verifyFetchTag } from './web-fetch-tag'
 import { byteCounter, fetchConcurrency, getWebRateLimitConfig, hostCounter, HOUR_MS, logWebRequest, recordGuardRejection } from './rate-limit'
 import { subjectOf } from './web-quota-middleware'
@@ -17,31 +18,22 @@ function hostOf(url: string): string | undefined {
   }
 }
 
-/** The upstream site answered with an HTTP 5xx — a server fault, not page content. */
-export class UpstreamServerError extends Error {
-  constructor(readonly status: number) {
-    super(`upstream responded HTTP ${status}`)
-    this.name = 'UpstreamServerError'
-  }
+export { UpstreamServerError }
+
+// DNS-rebinding note: the check resolves the name and the connection resolves it again. The Node entry point (server.ts)
+// closes that gap by installing pinned-fetch.ts; the Cloudflare Worker cannot hook name lookup, so the gap remains there.
+const USER_AGENT = 'buildaharness-proxy-fetch/1.0'
+
+let nodeTransport: typeof fetch | undefined
+
+/** Installed by the Node entry point (see pinned-fetch.ts); unset on Workers, which use the platform fetch. */
+export function setWebFetchTransport(transport: typeof fetch | undefined): void {
+  nodeTransport = transport
 }
 
-/**
- * fetchTextSafely returns whatever body was served, whatever the status, so a 503 used to come back to the caller as
- * a 200 carrying the error page's text — indistinguishable from content, and counted as a success by the caller's
- * own tool-failure accounting. A 5xx is turned into an error here (a 4xx page stays content). The status of the final
- * response is read through a wrapped fetch so the guard/redirect core stays byte-identical with the aielia copy.
- */
-export async function fetchTextRejectingServerErrors(url: string, opts: { fetchImpl?: typeof fetch; dns?: DnsResolver } = {}) {
-  const fetchImpl = opts.fetchImpl ?? fetch
-  let lastStatus = 200
-  const wrapped = (async (...args: Parameters<typeof fetch>) => {
-    const response = await fetchImpl(...args)
-    lastStatus = response.status
-    return response
-  }) as typeof fetch
-  const result = await fetchTextSafely({ url, fetchImpl: wrapped, dns: opts.dns })
-  if (lastStatus >= 500) throw new UpstreamServerError(lastStatus)
-  return result
+/** The shared guarded fetch with this server's resolver, transport and User-Agent. An upstream 5xx throws UpstreamServerError. */
+export function fetchPage(url: string, opts: { fetchImpl?: typeof fetch; dns?: DnsResolver } = {}) {
+  return fetchTextSafely({ url, resolve: opts.dns ?? systemResolver, fetch: opts.fetchImpl ?? nodeTransport, userAgent: USER_AGENT })
 }
 
 export async function handleWebFetch(c: Context): Promise<Response> {
@@ -92,14 +84,15 @@ export async function handleWebFetch(c: Context): Promise<Response> {
   }
 
   try {
-    const result = await fetchTextRejectingServerErrors(body.url)
-    byteCounter.consume(byteQuotaKey, new TextEncoder().encode(result.text).length, config.bytesPerHour, HOUR_MS)
-    logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 200, bytes: new TextEncoder().encode(result.text).length })
-    return c.json(result)
+    const { text, finalUrl, truncated } = await fetchPage(body.url)
+    const bytes = new TextEncoder().encode(text).length
+    byteCounter.consume(byteQuotaKey, bytes, config.bytesPerHour, HOUR_MS)
+    logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 200, bytes })
+    return c.json({ text, finalUrl, truncated })
   } catch (err) {
     if (err instanceof UpstreamServerError) {
       logWebRequest({ ts: new Date().toISOString(), sub, route: '/web/fetch', host, status: 502 })
-      return c.json({ error: err.message }, 502)
+      return c.json({ error: `upstream responded HTTP ${err.status}` }, 502)
     }
     if (err instanceof PrivateNetworkTargetError) {
       recordGuardRejection(sub, config.guardRejectAlertThreshold)

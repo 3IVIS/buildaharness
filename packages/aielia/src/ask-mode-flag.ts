@@ -11,9 +11,14 @@
  * path — AskClarificationService is never reached. 'enabled' lets a populated
  * `EscalationHalt.blocker.questions` promote to `needs_clarification` instead.
  */
+import { modeReaders } from '@buildaharness/runtime'
+import { MODE_FEATURES } from './mode-switch-table.js'
+
 export type AskMode = 'enabled' | 'disabled'
 
-export const DEFAULT_ASK_MODE: AskMode = 'disabled'
+const READERS = modeReaders<AskMode>(MODE_FEATURES.askMode)
+
+export const DEFAULT_ASK_MODE: AskMode = READERS.default
 
 /**
  * Value-level resolver, shared by every surface: `resolveAskMode` (CLI, reads
@@ -23,13 +28,6 @@ export const DEFAULT_ASK_MODE: AskMode = 'disabled'
  * warning naming `varName` — same typo-tolerance-with-a-warning convention
  * `normalizeOneLoopMode` uses, since a silently-misread flag here is safety-relevant.
  */
-export function normalizeAskMode(raw: string | undefined, varName = 'ASSISTANT_ASK_MODE'): AskMode {
-  if (raw === undefined || raw === '') return DEFAULT_ASK_MODE
-  if (raw === 'enabled' || raw === 'disabled') return raw
-  console.error(`[warning] ${varName}="${raw}" is not "enabled" or "disabled" — using the default (${DEFAULT_ASK_MODE}).`)
-  return DEFAULT_ASK_MODE
-}
+export const normalizeAskMode = READERS.normalize
 
-export function resolveAskMode(env: NodeJS.ProcessEnv): AskMode {
-  return normalizeAskMode(env.ASSISTANT_ASK_MODE)
-}
+export const resolveAskMode = READERS.resolve

@@ -1,0 +1,47 @@
+{
+  "case_version": "0.1",
+  "name": "plain answer",
+  "model": [
+    {
+      "when": {
+        "system": "Decide what the message asks"
+      },
+      "reply": {
+        "json": {
+          "intent": "chat",
+          "riskLevel": "LOW",
+          "riskReason": "ok",
+          "requiresApproval": false
+        }
+      }
+    },
+    {
+      "when": {
+        "system": "You are desk-helper"
+      },
+      "reply": "Hello!"
+    }
+  ],
+  "steps": [
+    {
+      "run": "ask",
+      "input": {
+        "message": "hi"
+      }
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "status": "ok",
+        "reply": "Hello!",
+        "risk": "LOW",
+        "approvalRequired": "false"
+      }
+    ],
+    "calls": [
+      {},
+      {}
+    ]
+  }
+}

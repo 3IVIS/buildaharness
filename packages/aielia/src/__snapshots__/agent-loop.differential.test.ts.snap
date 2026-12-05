@@ -1,0 +1,7541 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`tool loop differential snapshots > REQUIRE_APPROVAL on a read-only call ends the loop as an escalation > require-approval-escalates 1`] = `
+"{
+ "result": {
+  "kind": "escalated",
+  "reason": "risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety"
+ },
+ "run": {
+  "tokens": [],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "notes.txt"
+    },
+    "summary": "Reading notes.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "REQUIRE_APPROVAL",
+    "reason": "risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > a made-up tool name goes back to the model as an error and is not a policy question > made-up-tool 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "sorry",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "sorry"
+  ],
+  "steps": [
+   {
+    "tool": "teleport",
+    "input": {
+     "to": "mars"
+    },
+    "summary": "Calling teleport"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "teleport",
+       "input": {
+        "to": "mars"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Unknown tool: teleport",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "teleport",
+       "input": {
+        "to": "mars"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Unknown tool: teleport",
+     "toolCallId": "t1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "teleport",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "teleport({\\"to\\":\\"mars\\"}) → Error: Unknown tool: teleport"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > a missing file is a negative answer, a thrown tool error is a failure; both reach the model as results > tool-errors 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "neither exists",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "neither exists"
+  ],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "nope.txt"
+    },
+    "summary": "Reading nope.txt"
+   },
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "../outside.txt"
+    },
+    "summary": "Reading ../outside.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "nope.txt"
+       }
+      },
+      {
+       "id": "t2",
+       "name": "read_file",
+       "input": {
+        "path": "../outside.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: File not found: nope.txt",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "tool",
+     "content": "Error: Path \\"../outside.txt\\" resolves outside the workspace root.",
+     "toolCallId": "t2"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "nope.txt"
+       }
+      },
+      {
+       "id": "t2",
+       "name": "read_file",
+       "input": {
+        "path": "../outside.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: File not found: nope.txt",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "tool",
+     "content": "Error: Path \\"../outside.txt\\" resolves outside the workspace root.",
+     "toolCallId": "t2"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "read_file",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "read_file({\\"path\\":\\"nope.txt\\"}) → Error: File not found: nope.txt"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "read_file",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "read_file({\\"path\\":\\"../outside.txt\\"}) → Error: Path \\"../outside.txt\\" resolves outside the workspace root."
+   }
+  }
+ ],
+ "outcomes": "present"
+}"
+`;
+
+exports[`tool loop differential snapshots > a model call that throws propagates > model-throws 1`] = `
+"{
+ "result": "network down",
+ "run": "__undefined__",
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > a reply that is only a forged action record is nudged back to the tools > record-only-nudge 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "Recorded by the system: wrote a.txt",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "Recorded by the system: wrote a.txt"
+  ],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > a staging call outside the workspace is rejected back to the model > write-outside-rejected 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "ok",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "ok"
+  ],
+  "steps": [
+   {
+    "tool": "write_file",
+    "input": {
+     "path": "../x.txt",
+     "content": "x"
+    },
+    "summary": "Proposing a write to ../x.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "w1",
+       "name": "write_file",
+       "input": {
+        "path": "../x.txt",
+        "content": "x"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Path \\"../x.txt\\" resolves outside the workspace root.",
+     "toolCallId": "w1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "w1",
+       "name": "write_file",
+       "input": {
+        "path": "../x.txt",
+        "content": "x"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Path \\"../x.txt\\" resolves outside the workspace root.",
+     "toolCallId": "w1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "write_file",
+    "ok": false
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > a streamed re-ask that turns into tool-call markup is replaced by the tools-enabled answer > stream-markup-replaced 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "clean answer",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "clean answer"
+  ],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > a streamed re-ask with prose then markup keeps the prose > stream-prose-then-markup 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "Here is it. More text now.",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "Here is it. ",
+   "More text now. "
+  ],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > a tool call denied by the live control state is reported and answered with a denial result > denied-by-gate 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "could not read",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "could not read"
+  ],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "notes.txt"
+    },
+    "summary": "Reading notes.txt"
+   },
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "notes.txt"
+    },
+    "summary": "Reading notes.txt",
+    "deniedReason": "harness control state denies action this turn"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "DENY",
+    "reason": "harness control state denies action this turn"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "read_file",
+    "ok": false
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > a write_file call without file tools configured throws > write-unconfigured-throws 1`] = `
+"{
+ "result": "write_file tool call received but fileTools is not configured",
+ "run": "__undefined__",
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > an empty reply is nudged once, then a real answer is accepted > empty-nudge-then-answer 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "now an answer",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "now an answer"
+  ],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "user",
+     "content": "Your last reply was empty. This check is automatic and is not from the user. Answer the user's message now in plain text: if you did work this turn, say what you did and what you found; if the message needs no work, just answer it. Do not call a tool unless something is still unfinished. The user's message you are answering: \\"do the thing\\"."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "debug": {
+    "kind": "note",
+    "sessionId": "sess",
+    "content": "the model returned an empty final reply; retrying once with a nudge"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > an empty streamed re-ask falls back to the earlier answer > stream-empty 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "earlier answer",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "earlier answer"
+  ],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  },
+  {
+   "debug": {
+    "kind": "note",
+    "sessionId": "sess",
+    "content": "the streamed final answer was empty; using the answer from the preceding call"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > an html-ish streamed answer is let through once its tag closes > stream-html-ok 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "<b>bold</b> text",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "<b>",
+   "bold",
+   "</b> text"
+  ],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > batch research: items that use tools and a budget; per-item sub-loops share the control plane > batch-with-tools 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "",
+  "sources": [
+   {
+    "tool": "read_file",
+    "path": "notes.txt",
+    "excerpt": "hello notes"
+   }
+  ],
+  "batchBudget": {
+   "itemCount": 3,
+   "callsPerItemHistory": [
+    2,
+    2,
+    1
+   ],
+   "projectedTotal": 5.6,
+   "totalCallsUsed": 5,
+   "perItemOutcomes": [
+    {
+     "item": "one",
+     "status": "found",
+     "callsUsed": 2
+    },
+    {
+     "item": "two",
+     "status": "found",
+     "callsUsed": 2
+    },
+    {
+     "item": "three",
+     "status": "found",
+     "callsUsed": 1
+    }
+   ]
+  }
+ },
+ "run": {
+  "tokens": [
+   ""
+  ],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   },
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "notes.txt"
+    },
+    "summary": "Reading notes.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"one\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"one\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "a1",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "a1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"two\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"two\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "b1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "hello notes",
+     "toolCallId": "b1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"three\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "The user's original batch research request: \\"look up\\"\\n\\nPer-item findings gathered so far:\\n### one\\none found\\n\\n### two\\ntwo found\\n\\n### three\\nthree found\\n\\nWrite one well-organized reply covering every item above. For any item whose findings couldn't be resolved, say so plainly — never invent or guess a value."
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "read_file",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "read_file({\\"path\\":\\"notes.txt\\"}) →\\nhello notes"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > batch research: three items, probes then remaining, synthesized reply > batch-three-items 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "",
+  "sources": [],
+  "batchBudget": {
+   "itemCount": 3,
+   "callsPerItemHistory": [
+    1,
+    1,
+    1
+   ],
+   "projectedTotal": 5.6,
+   "totalCallsUsed": 3,
+   "perItemOutcomes": [
+    {
+     "item": "one",
+     "status": "found",
+     "callsUsed": 1
+    },
+    {
+     "item": "two",
+     "status": "found",
+     "callsUsed": 1
+    },
+    {
+     "item": "three",
+     "status": "found",
+     "callsUsed": 1
+    }
+   ]
+  }
+ },
+ "run": {
+  "tokens": [
+   ""
+  ],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"one\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"two\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "You are working through one item from a batch research request covering 3 similar items in total. Find the requested information for just this one item, using the available tools as needed:\\n\\n\\"three\\"\\n\\nAnswer only for this item — a separate pass handles the others. Be concise and ground your answer in what the tools actually returned; say plainly if nothing could be found."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "The user's original batch research request: \\"look up one two three\\"\\n\\nPer-item findings gathered so far:\\n### one\\nitem one found\\n\\n### two\\nitem two found\\n\\n### three\\nitem three found\\n\\nWrite one well-organized reply covering every item above. For any item whose findings couldn't be resolved, say so plainly — never invent or guess a value."
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > claude-cli shape: 13 failed reports close the gate, the model sees the denial, the denial is reported > claude-cli-deny-after-failures 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "stopped",
+  "sources": [
+   {
+    "tool": "read_file",
+    "path": "m0",
+    "excerpt": "File not found: m0"
+   },
+   {
+    "tool": "read_file",
+    "path": "m1",
+    "excerpt": "File not found: m1"
+   },
+   {
+    "tool": "read_file",
+    "path": "m2",
+    "excerpt": "File not found: m2"
+   },
+   {
+    "tool": "read_file",
+    "path": "m3",
+    "excerpt": "File not found: m3"
+   },
+   {
+    "tool": "read_file",
+    "path": "m4",
+    "excerpt": "File not found: m4"
+   },
+   {
+    "tool": "read_file",
+    "path": "m5",
+    "excerpt": "File not found: m5"
+   },
+   {
+    "tool": "read_file",
+    "path": "m6",
+    "excerpt": "File not found: m6"
+   },
+   {
+    "tool": "read_file",
+    "path": "m7",
+    "excerpt": "File not found: m7"
+   },
+   {
+    "tool": "read_file",
+    "path": "m8",
+    "excerpt": "File not found: m8"
+   },
+   {
+    "tool": "read_file",
+    "path": "m9",
+    "excerpt": "File not found: m9"
+   },
+   {
+    "tool": "read_file",
+    "path": "m10",
+    "excerpt": "File not found: m10"
+   },
+   {
+    "tool": "read_file",
+    "path": "m11",
+    "excerpt": "File not found: m11"
+   },
+   {
+    "tool": "read_file",
+    "path": "m12",
+    "excerpt": "File not found: m12"
+   }
+  ]
+ },
+ "run": {
+  "tokens": [
+   "stopped"
+  ],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "next"
+    },
+    "summary": "Reading next",
+    "deniedReason": "harness control state denies action this turn"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "hook": {
+    "gate": {
+     "decision": "deny",
+     "reason": "harness control state denies action this turn"
+    }
+   }
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "DENY",
+    "reason": "harness control state denies action this turn"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > claude-cli shape: UNKNOWN risk denies a proposal > claude-cli-unknown-risk 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "ok",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "ok"
+  ],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "x"
+    },
+    "summary": "Reading x",
+    "deniedReason": "risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "hook": {
+    "gate": {
+     "decision": "deny",
+     "reason": "risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety"
+    }
+   }
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "REQUIRE_APPROVAL",
+    "reason": "risk classification failed (fail-safe UNKNOWN) — requiring approval rather than assuming safety"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > claude-cli shape: adopted shell and email > adopted-shell-email 1`] = `
+"{
+ "result": [
+  {
+   "kind": "needs_approval",
+   "reason": "Proposes running: cat /etc/passwd\\n  (cwd: /workspace)",
+   "pendingActionId": "pending-2",
+   "pendingActionKind": "shell"
+  },
+  {
+   "kind": "needs_approval",
+   "reason": "Proposes sending an email:\\n  To: a@b.co\\n  Cc: c@d.co\\n  Subject: S\\n\\nB",
+   "pendingActionId": "pending-3",
+   "pendingActionKind": "email"
+  }
+ ],
+ "run": {
+  "tokens": [],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [],
+ "second": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > claude-cli shape: an adopted __staged_action (write) pauses without a resume handle > adopted-write 1`] = `
+"{
+ "result": {
+  "kind": "needs_approval",
+  "reason": "Proposes writing to \\"n.txt\\":\\nzz",
+  "pendingActionId": "pending-1",
+  "pendingActionKind": "write"
+ },
+ "run": {
+  "tokens": [],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > claude-cli shape: gate hooks run inside the model call (allow, deny, report, execute) > claude-cli-hooks 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "answer after hooks",
+  "sources": [
+   {
+    "tool": "read_file",
+    "path": "a.txt",
+    "excerpt": "content of a"
+   },
+   {
+    "tool": "fetch_url",
+    "path": "https://x.test",
+    "excerpt": "page text"
+   },
+   {
+    "tool": "read_file",
+    "path": "gone.txt",
+    "excerpt": "File not found: gone.txt"
+   }
+  ]
+ },
+ "run": {
+  "tokens": [
+   "answer after hooks"
+  ],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "a.txt"
+    },
+    "summary": "Reading a.txt"
+   },
+   {
+    "tool": "write_file",
+    "input": {
+     "path": "w"
+    },
+    "summary": "Proposing a write to w",
+    "deniedReason": "write_file is a consequential tool — always staged for approval, independent of risk classification or control state"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "hook": {
+    "allow": {
+     "decision": "allow"
+    }
+   }
+  },
+  {
+   "hook": {
+    "execute": "__undefined__"
+   }
+  },
+  {
+   "hook": {
+    "recallUnavailable": "__undefined__"
+   }
+  },
+  {
+   "hook": {
+    "unknown": {
+     "decision": "deny",
+     "reason": "write_file is a consequential tool — always staged for approval, independent of risk classification or control state"
+    }
+   }
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "write_file",
+    "decision": "REQUIRE_APPROVAL",
+    "reason": "write_file is a consequential tool — always staged for approval, independent of risk classification or control state"
+   }
+  }
+ ],
+ "negativeCount": "ALLOW"
+}"
+`;
+
+exports[`tool loop differential snapshots > final answer delivered once through onToken when no tool was dispatched here (claude-cli shape) > final-direct-token 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "grounded answer",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "grounded answer"
+  ],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > final answer, no tools, no streaming consumer > final-no-token 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "plain answer",
+  "sources": []
+ },
+ "run": {
+  "tokens": [],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > leaked tool-call syntax is never shown; the model is told and retries > leaked-tool-call 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "plain text instead",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "plain text instead"
+  ],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "<tool_call>web_search<arg_key>q</arg_key></tool_call>"
+    },
+    {
+     "role": "user",
+     "content": "Your last reply contained unparsed tool-call syntax (a literal \\"<tool_call>\\" tag) instead of either a real tool call or a plain-text answer. Do not include any tool-call-like tags in your reply — either call a tool, or answer in plain text."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > max iterations when the summary call throws escalates > max-iterations-summary-throws 1`] = `
+"{
+ "result": {
+  "kind": "escalated",
+  "reason": "Tool loop exceeded 1 iterations without producing a final answer."
+ },
+ "run": {
+  "tokens": [],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "a",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "a"
+    },
+    {
+     "role": "user",
+     "content": "You have used all the tool steps available for this turn. Reply now in plain text: say what you did, what worked, and what is still unfinished. Do not call any tool."
+    }
+   ],
+   "tools": "__undefined__",
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > max iterations with an empty summary escalates > max-iterations-escalates 1`] = `
+"{
+ "result": {
+  "kind": "escalated",
+  "reason": "Tool loop exceeded 2 iterations without producing a final answer."
+ },
+ "run": {
+  "tokens": [],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   },
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "a",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "a"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "a",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "a"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "b",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "b"
+    },
+    {
+     "role": "user",
+     "content": "You have used all the tool steps available for this turn. Reply now in plain text: say what you did, what worked, and what is still unfinished. Do not call any tool."
+    }
+   ],
+   "tools": "__undefined__",
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > max iterations: a last tool-less summary call is made > max-iterations-summary 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "summary of work",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "summary of work"
+  ],
+  "steps": [
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   },
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "a",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "a"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "a",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "a"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "b",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "b"
+    },
+    {
+     "role": "user",
+     "content": "You have used all the tool steps available for this turn. Reply now in plain text: say what you did, what worked, and what is still unfinished. Do not call any tool."
+    }
+   ],
+   "tools": "__undefined__",
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > one tool call, then a streamed re-asked final answer > one-tool-streamed 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "it says hello",
+  "sources": [
+   {
+    "tool": "read_file",
+    "path": "notes.txt",
+    "excerpt": "hello notes"
+   }
+  ]
+ },
+ "run": {
+  "tokens": [
+   "it says ",
+   "hello"
+  ],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "notes.txt"
+    },
+    "summary": "Reading notes.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "hello notes",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "hello notes",
+     "toolCallId": "t1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "read_file",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "read_file({\\"path\\":\\"notes.txt\\"}) →\\nhello notes"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > repeated failures pile up in the control state until the gate refuses the next call > failures-then-deny 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "gave up",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "gave up"
+  ],
+  "steps": [
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/0"
+    },
+    "summary": "Fetching https://example.test/0"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/1"
+    },
+    "summary": "Fetching https://example.test/1"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/2"
+    },
+    "summary": "Fetching https://example.test/2"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/3"
+    },
+    "summary": "Fetching https://example.test/3"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/4"
+    },
+    "summary": "Fetching https://example.test/4"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/5"
+    },
+    "summary": "Fetching https://example.test/5"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/6"
+    },
+    "summary": "Fetching https://example.test/6"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/7"
+    },
+    "summary": "Fetching https://example.test/7"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/8"
+    },
+    "summary": "Fetching https://example.test/8"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/8"
+    },
+    "summary": "Fetching https://example.test/8",
+    "deniedReason": "harness control state denies action this turn"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/9"
+    },
+    "summary": "Fetching https://example.test/9"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/9"
+    },
+    "summary": "Fetching https://example.test/9",
+    "deniedReason": "harness control state denies action this turn"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/10"
+    },
+    "summary": "Fetching https://example.test/10"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/10"
+    },
+    "summary": "Fetching https://example.test/10",
+    "deniedReason": "harness control state denies action this turn"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/11"
+    },
+    "summary": "Fetching https://example.test/11"
+   },
+   {
+    "tool": "fetch_url",
+    "input": {
+     "url": "https://example.test/11"
+    },
+    "summary": "Fetching https://example.test/11",
+    "deniedReason": "harness control state denies action this turn"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t6",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/6"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t6"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t6",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/6"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t6"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t7",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/7"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t7"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t6",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/6"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t6"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t7",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/7"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t7"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t8",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/8"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t8"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t6",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/6"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t6"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t7",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/7"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t7"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t8",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/8"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t8"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t9",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/9"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t9"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t6",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/6"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t6"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t7",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/7"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t7"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t8",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/8"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t8"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t9",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/9"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t9"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t10",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/10"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t10"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t6",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/6"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t6"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t7",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/7"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t7"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t8",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/8"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t8"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t9",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/9"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t9"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t10",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/10"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t10"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t11",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/11"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t11"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t0",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/0"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t0"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/1"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t2",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/2"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t3",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/3"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t3"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t4",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/4"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t4"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t5",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/5"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t5"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t6",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/6"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t6"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t7",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/7"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: Tool \\"fetch_url\\" called but webTools is not configured",
+     "toolCallId": "t7"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t8",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/8"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t8"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t9",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/9"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t9"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t10",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/10"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t10"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t11",
+       "name": "fetch_url",
+       "input": {
+        "url": "https://example.test/11"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Denied by tool policy: harness control state denies action this turn",
+     "toolCallId": "t11"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/0\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/1\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/2\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/3\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/4\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/5\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=NORMAL)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/6\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "ALLOW",
+    "reason": "harness control state permits (execution_mode=CAUTIOUS)"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "fetch_url({\\"url\\":\\"https://example.test/7\\"}) → Error: Tool \\"fetch_url\\" called but webTools is not configured"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "DENY",
+    "reason": "harness control state denies action this turn"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "DENY",
+    "reason": "harness control state denies action this turn"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "DENY",
+    "reason": "harness control state denies action this turn"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "fetch_url",
+    "decision": "DENY",
+    "reason": "harness control state denies action this turn"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "ok": false
+   }
+  }
+ ],
+ "finalPermission": "DENY"
+}"
+`;
+
+exports[`tool loop differential snapshots > run_shell_command stages and pauses > shell-pauses 1`] = `
+"{
+ "result": {
+  "kind": "needs_approval",
+  "reason": "Proposes running: ls\\n  (cwd: /workspace)",
+  "pendingActionId": "<uuid>",
+  "pendingActionKind": "shell"
+ },
+ "run": {
+  "tokens": [],
+  "steps": [
+   {
+    "tool": "run_shell_command",
+    "input": {
+     "command": "ls",
+     "cwd": "/workspace"
+    },
+    "summary": "Proposing to run: ls"
+   }
+  ],
+  "usage": []
+ },
+ "pending": {
+  "sessionId": "sess",
+  "userMessage": "do the thing",
+  "riskHint": "LOW",
+  "messages": [
+   {
+    "role": "system",
+    "content": "SYSTEM"
+   },
+   {
+    "role": "user",
+    "content": "earlier"
+   },
+   {
+    "role": "assistant",
+    "content": "earlier reply"
+   },
+   {
+    "role": "user",
+    "content": "do the thing"
+   }
+  ],
+  "sources": [],
+  "iterationsUsed": 1,
+  "toolCall": {
+   "id": "s1",
+   "name": "run_shell_command",
+   "input": {
+    "command": "ls",
+    "cwd": "/workspace"
+   }
+  },
+  "assistantContent": "",
+  "actions": "__undefined__"
+ },
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "run_shell_command",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > send_email stages and pauses > email-pauses 1`] = `
+"{
+ "result": {
+  "kind": "needs_approval",
+  "reason": "Proposes sending an email:\\n  To: a@b.co\\n  Subject: Hi\\n\\nText",
+  "pendingActionId": "<uuid>",
+  "pendingActionKind": "email"
+ },
+ "run": {
+  "tokens": [],
+  "steps": [
+   {
+    "tool": "send_email",
+    "input": {
+     "to": "a@b.co",
+     "subject": "Hi",
+     "body": "Text"
+    },
+    "summary": "Calling send_email"
+   }
+  ],
+  "usage": []
+ },
+ "pending": {
+  "sessionId": "sess",
+  "userMessage": "do the thing",
+  "riskHint": "LOW",
+  "messages": [
+   {
+    "role": "system",
+    "content": "SYSTEM"
+   },
+   {
+    "role": "user",
+    "content": "earlier"
+   },
+   {
+    "role": "assistant",
+    "content": "earlier reply"
+   },
+   {
+    "role": "user",
+    "content": "do the thing"
+   }
+  ],
+  "sources": [],
+  "iterationsUsed": 1,
+  "toolCall": {
+   "id": "e1",
+   "name": "send_email",
+   "input": {
+    "to": "a@b.co",
+    "subject": "Hi",
+    "body": "Text"
+   }
+  },
+  "assistantContent": "",
+  "actions": "__undefined__"
+ },
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "send_email",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > several tool calls in one response, executed in order, results folded > several-tools 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "done",
+  "sources": [
+   {
+    "tool": "read_file",
+    "path": "notes.txt",
+    "excerpt": "hello notes"
+   },
+   {
+    "tool": "list_directory",
+    "path": ".",
+    "excerpt": "notes.txt"
+   }
+  ]
+ },
+ "run": {
+  "tokens": [
+   "done"
+  ],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "notes.txt"
+    },
+    "summary": "Reading notes.txt"
+   },
+   {
+    "tool": "list_directory",
+    "input": {
+     "path": "."
+    },
+    "summary": "Listing ."
+   },
+   {
+    "tool": "list_reminders",
+    "input": {},
+    "summary": "Listing reminders"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      },
+      {
+       "id": "t2",
+       "name": "list_directory",
+       "input": {
+        "path": "."
+       }
+      },
+      {
+       "id": "t3",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "hello notes",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "tool",
+     "content": "notes.txt",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t3"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "t1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      },
+      {
+       "id": "t2",
+       "name": "list_directory",
+       "input": {
+        "path": "."
+       }
+      },
+      {
+       "id": "t3",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "hello notes",
+     "toolCallId": "t1"
+    },
+    {
+     "role": "tool",
+     "content": "notes.txt",
+     "toolCallId": "t2"
+    },
+    {
+     "role": "tool",
+     "content": "No reminders yet.",
+     "toolCallId": "t3"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "read_file",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "read_file({\\"path\\":\\"notes.txt\\"}) →\\nhello notes"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_directory",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_directory",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_directory({\\"path\\":\\".\\"}) →\\nnotes.txt"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "list_reminders",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "list_reminders",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "list_reminders({}) →\\nNo reminders yet."
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > two empty replies in a row end in the fallback reply > empty-twice-fallback 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "I could not produce an answer to that — the model returned an empty reply twice. Please try again or rephrase.",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "I could not produce an answer to that — the model returned an empty reply twice. Please try again or rephrase."
+  ],
+  "steps": [],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "user",
+     "content": "Your last reply was empty. This check is automatic and is not from the user. Answer the user's message now in plain text: if you did work this turn, say what you did and what you found; if the message needs no work, just answer it. Do not call a tool unless something is still unfinished. The user's message you are answering: \\"do the thing\\"."
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "debug": {
+    "kind": "note",
+    "sessionId": "sess",
+    "content": "the model returned an empty final reply; retrying once with a nudge"
+   }
+  },
+  {
+   "debug": {
+    "kind": "note",
+    "sessionId": "sess",
+    "content": "the model returned an empty final reply again after a nudge; using a fallback reply"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > write_file after reading the file in the same turn stages > write-after-read 1`] = `
+"{
+ "result": {
+  "kind": "needs_approval",
+  "reason": "Proposes writing to \\"notes.txt\\":\\n  1 -hello notes\\n  1 +new",
+  "pendingActionId": "<uuid>",
+  "pendingActionKind": "write"
+ },
+ "run": {
+  "tokens": [],
+  "steps": [
+   {
+    "tool": "read_file",
+    "input": {
+     "path": "notes.txt"
+    },
+    "summary": "Reading notes.txt"
+   },
+   {
+    "tool": "write_file",
+    "input": {
+     "path": "notes.txt",
+     "content": "new"
+    },
+    "summary": "Proposing a write to notes.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": {
+  "sessionId": "sess",
+  "userMessage": "do the thing",
+  "riskHint": "LOW",
+  "messages": [
+   {
+    "role": "system",
+    "content": "SYSTEM"
+   },
+   {
+    "role": "user",
+    "content": "earlier"
+   },
+   {
+    "role": "assistant",
+    "content": "earlier reply"
+   },
+   {
+    "role": "user",
+    "content": "do the thing"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "toolCalls": [
+     {
+      "id": "r1",
+      "name": "read_file",
+      "input": {
+       "path": "notes.txt"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "hello notes",
+    "toolCallId": "r1"
+   }
+  ],
+  "sources": [
+   {
+    "tool": "read_file",
+    "path": "notes.txt",
+    "excerpt": "hello notes"
+   }
+  ],
+  "iterationsUsed": 2,
+  "toolCall": {
+   "id": "w1",
+   "name": "write_file",
+   "input": {
+    "path": "notes.txt",
+    "content": "new"
+   }
+  },
+  "assistantContent": "",
+  "actions": "__undefined__"
+ },
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "r1",
+       "name": "read_file",
+       "input": {
+        "path": "notes.txt"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "hello notes",
+     "toolCallId": "r1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_policy_decision",
+    "tool": "read_file",
+    "decision": "ALLOW",
+    "reason": "no harness control state resolved yet this turn — allowed at the pre-evidence baseline"
+   }
+  },
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "read_file",
+    "ok": true
+   }
+  },
+  {
+   "debug": {
+    "kind": "tool_call",
+    "sessionId": "sess",
+    "content": "read_file({\\"path\\":\\"notes.txt\\"}) →\\nhello notes"
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > write_file over an existing unread file is rejected as a tool error > write-unread-rejected 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "read first",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "read first"
+  ],
+  "steps": [
+   {
+    "tool": "write_file",
+    "input": {
+     "path": "notes.txt",
+     "content": "new"
+    },
+    "summary": "Proposing a write to notes.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "w1",
+       "name": "write_file",
+       "input": {
+        "path": "notes.txt",
+        "content": "new"
+       }
+      },
+      {
+       "id": "w2",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: \\"notes.txt\\" already exists and has not been read in this conversation, so a write would replace it with contents you have not seen. Read it with read_file first, then write the full updated content.",
+     "toolCallId": "w1"
+    },
+    {
+     "role": "tool",
+     "content": "Not executed: another tool call in the same reply was rejected. Call this tool again on its own if it is still needed.",
+     "toolCallId": "w2"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "w1",
+       "name": "write_file",
+       "input": {
+        "path": "notes.txt",
+        "content": "new"
+       }
+      },
+      {
+       "id": "w2",
+       "name": "list_reminders",
+       "input": {}
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Error: \\"notes.txt\\" already exists and has not been read in this conversation, so a write would replace it with contents you have not seen. Read it with read_file first, then write the full updated content.",
+     "toolCallId": "w1"
+    },
+    {
+     "role": "tool",
+     "content": "Not executed: another tool call in the same reply was rejected. Call this tool again on its own if it is still needed.",
+     "toolCallId": "w2"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": [
+  {
+   "trace": {
+    "kind": "tool_call",
+    "tool": "write_file",
+    "ok": false
+   }
+  }
+ ]
+}"
+`;
+
+exports[`tool loop differential snapshots > write_file stages and pauses; resumeToolLoop folds the result in and finishes > write-pauses 1`] = `
+"{
+ "result": {
+  "kind": "needs_approval",
+  "reason": "Proposes writing to \\"out.txt\\":\\ndata",
+  "pendingActionId": "<uuid>",
+  "pendingActionKind": "write"
+ },
+ "run": {
+  "tokens": [],
+  "steps": [
+   {
+    "tool": "write_file",
+    "input": {
+     "path": "out.txt",
+     "content": "data"
+    },
+    "summary": "Proposing a write to out.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": {
+  "sessionId": "sess",
+  "userMessage": "do the thing",
+  "riskHint": "LOW",
+  "messages": [
+   {
+    "role": "system",
+    "content": "SYSTEM"
+   },
+   {
+    "role": "user",
+    "content": "earlier"
+   },
+   {
+    "role": "assistant",
+    "content": "earlier reply"
+   },
+   {
+    "role": "user",
+    "content": "do the thing"
+   }
+  ],
+  "sources": [],
+  "iterationsUsed": 1,
+  "toolCall": {
+   "id": "w1",
+   "name": "write_file",
+   "input": {
+    "path": "out.txt",
+    "content": "data"
+   }
+  },
+  "assistantContent": "",
+  "actions": "__undefined__"
+ },
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;
+
+exports[`tool loop differential snapshots > write_file stages and pauses; resumeToolLoop folds the result in and finishes > write-resumed 1`] = `
+"{
+ "result": {
+  "kind": "final",
+  "content": "written",
+  "sources": []
+ },
+ "run": {
+  "tokens": [
+   "written"
+  ],
+  "steps": [
+   {
+    "tool": "write_file",
+    "input": {
+     "path": "out.txt",
+     "content": "data"
+    },
+    "summary": "Proposing a write to out.txt"
+   }
+  ],
+  "usage": []
+ },
+ "pending": "__undefined__",
+ "model": [
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult",
+    "onToolStep",
+    "onUsage"
+   ]
+  },
+  {
+   "call": "callChatStructured",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "w1",
+       "name": "write_file",
+       "input": {
+        "path": "out.txt",
+        "content": "data"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Wrote out.txt",
+     "toolCallId": "w1"
+    }
+   ],
+   "tools": [
+    "read_file",
+    "list_directory",
+    "write_file",
+    "create_reminder",
+    "list_reminders"
+   ],
+   "options": [
+    "model",
+    "onToolExecute",
+    "onToolProposal",
+    "onToolResult"
+   ]
+  },
+  {
+   "call": "callChat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "SYSTEM"
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    },
+    {
+     "role": "assistant",
+     "content": "earlier reply"
+    },
+    {
+     "role": "user",
+     "content": "do the thing"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "toolCalls": [
+      {
+       "id": "w1",
+       "name": "write_file",
+       "input": {
+        "path": "out.txt",
+        "content": "data"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "Wrote out.txt",
+     "toolCallId": "w1"
+    }
+   ],
+   "options": [
+    "model",
+    "onUsage"
+   ]
+  }
+ ],
+ "events": []
+}"
+`;

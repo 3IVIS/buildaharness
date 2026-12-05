@@ -2,7 +2,7 @@ import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
 import { listTemplateNames } from './plan-templates/index.js'
 import type { DecomposedTaskSpec } from './decomposition-classifier.js'
 import { classifyError } from './error-classifier.js'
-import { parseModelJson } from './model-json.js'
+import { classifyIntent, failSafeRisk, buildIntentPromptFromNotes, failSafeJudgements, intentContextCounts, judgementSchema, readJudgements, type IntentContextNote, type IntentRiskLevel, type JudgementSpec } from '@buildaharness/runtime'
 import { memoryBudgetedRenderEnabled } from './memory-service.js'
 
 /**
@@ -11,7 +11,7 @@ import { memoryBudgetedRenderEnabled } from './memory-service.js'
  * fail-safe value, so callers can route a classifier failure to their most conservative branch
  * instead of silently treating it as LOW risk. See failSafeClassification's doc comment.
  */
-export type RiskLevel = 'LOW' | 'MEDIUM' | 'HIGH' | 'UNKNOWN'
+export type RiskLevel = IntentRiskLevel
 
 /** Only meaningful for `source: 'model_inferred'` facts — see fact-extraction.ts's `UserFact`. */
 export type FactConfidence = 'high' | 'medium' | 'low'
@@ -195,29 +195,11 @@ const FAIL_SAFE_REASON = 'Risk could not be determined — classification failed
  */
 function failSafeClassification(cause?: unknown): TurnIntentClassification {
   return {
-    riskLevel: 'UNKNOWN',
-    riskReason: cause === undefined ? FAIL_SAFE_REASON : `${FAIL_SAFE_REASON} (${classifyError(cause).message})`,
-    requiresApproval: true,
-    isTrivial: false,
-    decomposedTasks: null,
-    isReminderRequest: false,
-    isBulkReminderRequest: false,
-    isAbandonRequest: false,
-    isPlanQuestion: false,
-    isUnderdetermined: false,
-    matchedPlanTemplate: null,
-    needsMultiStepPlan: false,
-    statesDurableFacts: [],
-    // AL5a: the careful side of each signal — a classifier failure means we don't know, so a
-    // grounding need is assumed and ambiguity/posture are 'unknown'. pushback/constraint stay
-    // false: asserting either would fabricate a correction or a rule the user never gave.
-    needsGrounding: true,
-    ambiguity: 'unknown',
-    userPosture: 'unknown',
-    pushbackOnPriorTurn: false,
-    statesConstraint: false,
-    statedConstraints: [],
-    liftedConstraints: [],
+    ...failSafeRisk(FAIL_SAFE_REASON, cause, (c) => classifyError(c).message),
+    // AL5a: the careful side of each signal (the fallbacks declared in turnJudgements) — a classifier failure means we don't know,
+    // so a grounding need is assumed and ambiguity/posture are 'unknown'. pushback/constraint stay false: asserting either would
+    // fabricate a correction or a rule the user never gave.
+    ...(failSafeJudgements(turnJudgements()) as unknown as Omit<TurnIntentClassification, 'riskLevel' | 'riskReason' | 'requiresApproval'>),
   }
 }
 
@@ -238,85 +220,88 @@ export function classificationForAuditRetry(prior: TurnIntentClassification): Tu
   }
 }
 
-const TASK_SCHEMA = {
-  type: 'object',
-  properties: {
-    id: { type: 'string' },
-    description: { type: 'string' },
-    depends_on: { type: 'array', items: { type: 'string' } },
-    riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
-  },
-  required: ['id', 'description', 'depends_on', 'riskLevel'],
-}
-
 const FACT_CATEGORIES = ['identity', 'health', 'preference', 'location', 'occupation', 'relationships', 'project', 'other']
 
-const STATED_FACT_SCHEMA = {
-  type: 'object',
-  properties: {
-    text: { type: 'string' },
-    durable: { type: 'boolean' },
-    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
-    category: { type: 'string', enum: FACT_CATEGORIES },
-    key: { type: 'string' },
-    containsSecret: { type: 'boolean' },
-    redactedText: { type: 'string' },
-    looksLikeInstruction: { type: 'boolean' },
-    evidence: { type: 'string' },
-  },
-  // M2: the write gate fails closed on a missing judgement, so a model that leaves these optional fields out (observed in the M7 pilot:
-  // all four facts of a paste came back without them) silently keeps every fact session-only. They are required so the model always answers.
-  required: ['text', 'durable', 'confidence', 'category', 'containsSecret', 'looksLikeInstruction'],
-}
-
-const STATES_DURABLE_FACTS_SCHEMA = { type: 'array', items: STATED_FACT_SCHEMA }
-
 // The plan-template list depends on AUDIT_CODE_PLAN_TEMPLATES, which callers (and the eval arms) may set after this module
-// is imported — so the schema and prompt carry a token and the real list is filled in per call (see below).
+// is imported — so the prompt carries a token and the real list is filled in per call (see below).
 const PLAN_TEMPLATE_NAMES_TOKEN = '<<plan-template-names>>'
 
-const TURN_INTENT_SCHEMA = {
-  type: 'object',
-  properties: {
-    riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] },
-    riskReason: { type: 'string' },
-    isTrivial: { type: 'boolean' },
-    decomposedTasks: { type: 'array', items: TASK_SCHEMA },
-    isReminderRequest: { type: 'boolean' },
-    isBulkReminderRequest: { type: 'boolean' },
-    isAbandonRequest: { type: 'boolean' },
-    isPlanQuestion: { type: 'boolean' },
-    continuesPlan: { type: 'boolean' },
-    isUnderdetermined: { type: 'boolean' },
-    matchedPlanTemplate: { type: ['string', 'null'], enum: [PLAN_TEMPLATE_NAMES_TOKEN, null] },
-    needsMultiStepPlan: { type: 'boolean' },
-    statesDurableFacts: STATES_DURABLE_FACTS_SCHEMA,
-    needsGrounding: { type: 'boolean' },
-    ambiguity: { type: 'string', enum: [...AMBIGUITY_VALUES] },
-    userPosture: { type: 'string', enum: [...POSTURE_VALUES] },
-    pushbackOnPriorTurn: { type: 'boolean' },
-    statesConstraint: { type: 'boolean' },
-    statedConstraints: { type: 'array', items: { type: 'string' } },
-    lastingConstraints: { type: 'array', items: { type: 'integer' } },
-    liftedConstraints: { type: 'array', items: { type: 'integer' } },
+/**
+ * The fields of the answer after the risk level and its reason, as the shared part's declared judgements (`JudgementSpec`): the
+ * answer schema, the rules each field is read by and the careful answer of a failed call all come from this one list. The
+ * order is the order of the schema and of the result. A field listed as required in the schema but `lenient` degrades to its
+ * fallback instead of discarding the classification; the others make an unusable answer unusable. The plan-template names are
+ * read per call (AUDIT_CODE_PLAN_TEMPLATES).
+ */
+function turnJudgements(): JudgementSpec[] {
+  return [
+    { id: 'isTrivial', kind: 'flag', required: true, when: { low_risk: true } },
+    { id: 'decomposedTasks', kind: 'tasks', required: true, lenient: true },
+    { id: 'isReminderRequest', kind: 'flag', required: true },
+    { id: 'isBulkReminderRequest', kind: 'flag', required: true, when: { flag: 'isReminderRequest' } },
+    { id: 'isAbandonRequest', kind: 'flag', required: true, when: { plan: true } },
+    { id: 'isPlanQuestion', kind: 'flag', when: { plan: true, unless: 'isAbandonRequest' } },
+    { id: 'continuesPlan', kind: 'flag', optional: true, when: { plan: true, unless: 'isAbandonRequest' } },
+    { id: 'isUnderdetermined', kind: 'flag' },
+    { id: 'matchedPlanTemplate', kind: 'name', required: true, choices: listTemplateNames(), when: { plan: false } },
+    { id: 'needsMultiStepPlan', kind: 'flag', required: true, when: { plan: false, unless: 'matchedPlanTemplate' } },
+    {
+      id: 'statesDurableFacts',
+      kind: 'records',
+      required: true,
+      lenient: true,
+      fields: [
+        { id: 'text', type: 'string', required: true, strict: true, nonempty: true },
+        { id: 'durable', type: 'boolean', required: true, strict: true },
+        { id: 'confidence', type: 'choice', choices: ['high', 'medium', 'low'], required: true, strict: true },
+        { id: 'category', type: 'choice', choices: FACT_CATEGORIES, required: true, strict: true },
+        { id: 'key', type: 'string' },
+        { id: 'containsSecret', type: 'boolean', required: true },
+        { id: 'redactedText', type: 'string' },
+        { id: 'looksLikeInstruction', type: 'boolean', required: true },
+        { id: 'evidence', type: 'string' },
+      ],
+    },
+    { id: 'needsGrounding', kind: 'flag', required: true, lenient: true, fallback: true },
+    { id: 'ambiguity', kind: 'choice', required: true, lenient: true, choices: [...AMBIGUITY_VALUES], fallback: 'unknown' },
+    { id: 'userPosture', kind: 'choice', required: true, lenient: true, choices: [...POSTURE_VALUES], fallback: 'unknown' },
+    { id: 'pushbackOnPriorTurn', kind: 'flag', required: true, lenient: true },
+    { id: 'statesConstraint', kind: 'flag', required: true, lenient: true },
+    { id: 'statedConstraints', kind: 'strings', limit: MAX_STATED_CONSTRAINTS, when: { flag: 'statesConstraint' } },
+    { id: 'lastingConstraints', kind: 'indices', of: 'statedConstraints', optional: true, when: { flag: 'statesConstraint' } },
+    { id: 'liftedConstraints', kind: 'indices', of: 'standing_constraints' },
+  ]
+}
+
+/** What the classifier is told about the session besides the message: a plan, the constraints stated earlier, the facts already stored. */
+const TURN_INTENT_NOTES: IntentContextNote[] = [
+  { id: 'plan', source: 'plan', active: 'An active multi-step plan is currently running for this user.', inactive: 'No plan is currently active for this user.' },
+  {
+    id: 'standing_constraints',
+    source: 'standing_constraints',
+    lead: '\n\nConstraints the user stated earlier in this conversation (numbered):\n',
+    tail:
+      '\nIf the message withdraws or relaxes one of them ("tabs are fine now", "ignore the word limit"), put its number in ' +
+      'liftedConstraints. Otherwise liftedConstraints is empty. Do not list a lifted rule in statedConstraints.',
   },
-  required: [
-    'riskLevel',
-    'riskReason',
-    'isTrivial',
-    'decomposedTasks',
-    'isReminderRequest',
-    'isBulkReminderRequest',
-    'isAbandonRequest',
-    'matchedPlanTemplate',
-    'needsMultiStepPlan',
-    'statesDurableFacts',
-    'needsGrounding',
-    'ambiguity',
-    'userPosture',
-    'pushbackOnPriorTurn',
-    'statesConstraint',
-  ],
+  {
+    id: 'known_fact_keys',
+    source: 'known_fact_keys',
+    lead: '\n\nFacts already stored, as key: text:\n',
+    tail:
+      '\nWhen a fact in statesDurableFacts gives a new value for the SAME attribute as one of these (even if worded differently, ' +
+      'e.g. a new city for a stored home city), reuse that exact key. Use a new key only for an attribute not listed here.',
+  },
+]
+
+/** The answer schema: the risk level and reason, then the declared judgements. */
+function turnIntentSchema(): Record<string, unknown> {
+  const judged = judgementSchema(turnJudgements())
+  return {
+    type: 'object',
+    properties: { riskLevel: { type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH'] }, riskReason: { type: 'string' }, ...judged.properties },
+    required: ['riskLevel', 'riskReason', ...judged.required],
+  }
 }
 
 /**
@@ -438,205 +423,19 @@ const TURN_INTENT_SYSTEM_PROMPT =
   '"corrective", "pushbackOnPriorTurn": boolean, "statesConstraint": boolean, "statedConstraints": [string], ' +
   '"lastingConstraints": [integer], "liftedConstraints": [integer]}'
 
-interface RawTurnIntent {
-  riskLevel?: unknown
-  riskReason?: unknown
-  isTrivial?: unknown
-  decomposedTasks?: unknown
-  isReminderRequest?: unknown
-  isBulkReminderRequest?: unknown
-  isAbandonRequest?: unknown
-  isPlanQuestion?: unknown
-  continuesPlan?: unknown
-  isUnderdetermined?: unknown
-  matchedPlanTemplate?: unknown
-  needsMultiStepPlan?: unknown
-  statesDurableFacts?: unknown
-  needsGrounding?: unknown
-  ambiguity?: unknown
-  userPosture?: unknown
-  pushbackOnPriorTurn?: unknown
-  statesConstraint?: unknown
-  statedConstraints?: unknown
-  lastingConstraints?: unknown
-  liftedConstraints?: unknown
-}
-
-const FACT_CATEGORY_VALUES = new Set(FACT_CATEGORIES)
-
-/** Same tolerance sanitizeDependsOn/isDecomposedTaskSpec apply to decomposedTasks — drop a malformed entry, don't discard the whole array over one bad element. */
-function isStatedFact(value: unknown): value is StatedFact {
-  if (typeof value !== 'object' || value === null) return false
-  const v = value as Record<string, unknown>
-  return (
-    typeof v.text === 'string' &&
-    v.text !== '' &&
-    typeof v.durable === 'boolean' &&
-    (v.confidence === 'high' || v.confidence === 'medium' || v.confidence === 'low') &&
-    typeof v.category === 'string' &&
-    FACT_CATEGORY_VALUES.has(v.category) &&
-    (v.key === undefined || typeof v.key === 'string') &&
-    (v.containsSecret === undefined || typeof v.containsSecret === 'boolean') &&
-    (v.redactedText === undefined || typeof v.redactedText === 'string') &&
-    (v.looksLikeInstruction === undefined || typeof v.looksLikeInstruction === 'boolean') &&
-    (v.evidence === undefined || typeof v.evidence === 'string')
-  )
-}
-
-function isDecomposedTaskSpec(value: unknown): value is DecomposedTaskSpec {
-  if (typeof value !== 'object' || value === null) return false
-  const v = value as Record<string, unknown>
-  return (
-    typeof v.id === 'string' &&
-    typeof v.description === 'string' &&
-    (v.riskLevel === 'LOW' || v.riskLevel === 'MEDIUM' || v.riskLevel === 'HIGH') &&
-    Array.isArray(v.depends_on) &&
-    v.depends_on.every((d) => typeof d === 'string')
-  )
-}
-
-/**
- * Drops any `depends_on` reference that doesn't name another task actually present in this same
- * decomposedTasks array — found live (convB, batch 93): the LLM returned a task "3" depending on
- * task "2" while never actually emitting a task "2" (either it never generated one, or
- * isDecomposedTaskSpec's shape filter just above dropped a malformed one that other tasks still
- * referenced by id). Left unsanitized, that dangling reference reached HarnessRuntime.run()'s
- * initialTasks unchanged, and validateTaskGraph (packages/harness) threw InvalidTaskGraphError —
- * which crashed the ENTIRE turn's finalization (transcript write, fact recording, plan update)
- * via assistant.ts's catch-and-rethrow, even though the draft reply had already been generated
- * and streamed correctly to the user. The user saw a fully correct answer immediately followed by
- * "Something went wrong ... Type the message again to retry", and nothing about that turn was
- * actually persisted. Dropping the dangling id (rather than discarding the whole decomposition)
- * is safe here specifically because every task in a decomposed turn executes against the same
- * single draftReply (see assistant.ts's toolExecutors comment) — depends_on only shapes the
- * harness's tracked task graph, not which content actually gets produced.
- */
-function sanitizeDependsOn(tasks: DecomposedTaskSpec[]): DecomposedTaskSpec[] {
-  // A repeated id would make the graph ambiguous: keep the first, drop the rest.
-  const seen = new Set<string>()
-  const unique = tasks.filter((t) => (seen.has(t.id) ? false : (seen.add(t.id), true)))
-  // Dangling references and self-references both crash the harness's graph check.
-  const cleaned = unique.map((t) => {
-    const deps = [...new Set(t.depends_on.filter((d) => seen.has(d) && d !== t.id))]
-    return deps.length === t.depends_on.length ? t : { ...t, depends_on: deps }
-  })
-  // A dependency cycle (a model slip) would throw GraphCycleError deep inside the run. Fall back to the listed
-  // order, which the prompt defines as the intended sequence.
-  return hasDependencyCycle(cleaned) ? cleaned.map((t, i) => ({ ...t, depends_on: i === 0 ? [] : [cleaned[i - 1].id] })) : cleaned
-}
-
-function hasDependencyCycle(tasks: DecomposedTaskSpec[]): boolean {
-  const byId = new Map(tasks.map((t) => [t.id, t]))
-  const state = new Map<string, 1 | 2>()
-  const visit = (id: string): boolean => {
-    if (state.get(id) === 2) return false
-    if (state.get(id) === 1) return true
-    state.set(id, 1)
-    for (const d of byId.get(id)?.depends_on ?? []) if (visit(d)) return true
-    state.set(id, 2)
-    return false
-  }
-  return tasks.some((t) => visit(t.id))
-}
-
-function parseTurnIntent(content: string, context: TurnIntentContext): TurnIntentClassification | null {
-  const parsed = parseModelJson(content) as RawTurnIntent
+/** The risk level must be one the model may give; every other field is read by the declared judgements (a malformed list entry is dropped, not the whole answer). */
+function readTurnIntent(value: unknown, context: TurnIntentContext): TurnIntentClassification | null {
+  const parsed = value as { riskLevel?: unknown; riskReason?: unknown }
   if (parsed.riskLevel !== 'HIGH' && parsed.riskLevel !== 'MEDIUM' && parsed.riskLevel !== 'LOW') return null
-  if (typeof parsed.isTrivial !== 'boolean') return null
-  if (typeof parsed.isReminderRequest !== 'boolean') return null
-  if (typeof parsed.isBulkReminderRequest !== 'boolean') return null
-  if (typeof parsed.isAbandonRequest !== 'boolean') return null
-  if (parsed.matchedPlanTemplate !== null && typeof parsed.matchedPlanTemplate !== 'string') return null
-  if (typeof parsed.needsMultiStepPlan !== 'boolean') return null
-
+  const judged = readJudgements(value, turnJudgements(), { hasActivePlan: context.hasActivePlan, riskLevel: parsed.riskLevel, listed: intentContextCounts(context) })
+  if (judged === null) return null
   const riskReason = typeof parsed.riskReason === 'string' && parsed.riskReason.trim() ? parsed.riskReason : `LLM classified this as ${parsed.riskLevel} risk.`
-  const decomposedTasksRaw = Array.isArray(parsed.decomposedTasks) ? parsed.decomposedTasks.filter(isDecomposedTaskSpec) : []
-  const decomposedTasksSanitized = decomposedTasksRaw.length > 1 ? sanitizeDependsOn(decomposedTasksRaw) : null
-  const decomposedTasks = decomposedTasksSanitized && decomposedTasksSanitized.length > 1 ? decomposedTasksSanitized : null
-
-  const isTrivial = parsed.riskLevel === 'LOW' && parsed.isTrivial
-  const isBulkReminderRequest = parsed.isReminderRequest && parsed.isBulkReminderRequest
-  const isAbandonRequest = context.hasActivePlan && parsed.isAbandonRequest
-  // Tolerant like the other additive signals: absent or malformed is false (an active plan drives the turn, as before).
-  const isPlanQuestion = context.hasActivePlan && !isAbandonRequest && parsed.isPlanQuestion === true
-  const continuesPlan = context.hasActivePlan && !isAbandonRequest && typeof parsed.continuesPlan === 'boolean' ? parsed.continuesPlan : undefined
-  // Tolerant like the other additive signals: absent or malformed is false.
-  const isUnderdetermined = parsed.isUnderdetermined === true
-  const matchedPlanTemplate =
-    !context.hasActivePlan && typeof parsed.matchedPlanTemplate === 'string' && listTemplateNames().includes(parsed.matchedPlanTemplate)
-      ? parsed.matchedPlanTemplate
-      : null
-  const needsMultiStepPlan = !context.hasActivePlan && matchedPlanTemplate === null && parsed.needsMultiStepPlan === true
-
-  const statesDurableFacts = Array.isArray(parsed.statesDurableFacts) ? parsed.statesDurableFacts.filter(isStatedFact) : []
-
-  // AL5a: a missing or malformed signal degrades to its fail-safe value rather than discarding an
-  // otherwise valid classification — these fields are additive and nothing gates on them yet.
-  const needsGrounding = typeof parsed.needsGrounding === 'boolean' ? parsed.needsGrounding : true
-  const ambiguity = (AMBIGUITY_VALUES as readonly unknown[]).includes(parsed.ambiguity) ? (parsed.ambiguity as TurnAmbiguityLevel) : 'unknown'
-  const userPosture = (POSTURE_VALUES as readonly unknown[]).includes(parsed.userPosture) ? (parsed.userPosture as TurnPosture) : 'unknown'
-  const pushbackOnPriorTurn = parsed.pushbackOnPriorTurn === true
-  const statesConstraint = parsed.statesConstraint === true
-  const statedConstraints = statesConstraint && Array.isArray(parsed.statedConstraints)
-    ? (parsed.statedConstraints as unknown[])
-        .filter((c): c is string => typeof c === 'string' && c.trim() !== '')
-        .map((c) => c.trim())
-        .slice(0, MAX_STATED_CONSTRAINTS)
-    : []
-  const lastingConstraints = statesConstraint && Array.isArray(parsed.lastingConstraints)
-    ? [...new Set((parsed.lastingConstraints as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= statedConstraints.length))]
-    : undefined
-  const shown = context.standingConstraints?.length ?? 0
-  const liftedConstraints = Array.isArray(parsed.liftedConstraints)
-    ? [...new Set((parsed.liftedConstraints as unknown[]).filter((n): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= shown))]
-    : []
-
   return {
     riskLevel: parsed.riskLevel,
     riskReason,
-    requiresApproval: parsed.riskLevel === 'HIGH' || isBulkReminderRequest,
-    isTrivial,
-    decomposedTasks,
-    isReminderRequest: parsed.isReminderRequest,
-    isBulkReminderRequest,
-    isAbandonRequest,
-    isPlanQuestion,
-    ...(continuesPlan !== undefined ? { continuesPlan } : {}),
-    isUnderdetermined,
-    matchedPlanTemplate,
-    needsMultiStepPlan,
-    statesDurableFacts,
-    needsGrounding,
-    ambiguity,
-    userPosture,
-    pushbackOnPriorTurn,
-    statesConstraint,
-    statedConstraints,
-    ...(lastingConstraints !== undefined ? { lastingConstraints } : {}),
-    liftedConstraints,
+    requiresApproval: parsed.riskLevel === 'HIGH' || judged.isBulkReminderRequest === true,
+    ...(judged as unknown as Omit<TurnIntentClassification, 'riskLevel' | 'riskReason' | 'requiresApproval'>),
   }
-}
-
-/**
- * Runs the single consolidated LLM call every turn (replacing the old lexical-gate-then-maybe-
- * LLM-call chain) and derives all seven downstream judgments from one structured response. Falls
- * back to failSafeClassification's conservative defaults on any parse failure or LLM error:
- * UNKNOWN risk requiring approval / not trivial / no decomposition / no abandon / no template
- * match / no stated fact — i.e. "do the careful thing" (run the full harness, require approval
- * rather than guessing LOW, don't auto-abandon, return no stated facts when the call failed).
- * Per-task riskLevel (Phase 1 of the internal plan) is this call's
- * LLM-backed backstop for what used to be a pure-lexical, no-fallback judgment —
- * risk-classifier.ts's standalone per-task classifyRisk — which stays as the free, zero-latency
- * first check; this call is only trusted when it finds nothing (see assistant.ts's call site).
- * statesDurableFacts (Phase 1 of
- * the internal plan) is, as of that plan, the
- * *primary* fact-extraction path rather than a fallback — see that plan for how memory-service.ts
- * merges it with fact-extraction.ts's regex backstop.
- */
-/** The schema with the current plan-template names in `matchedPlanTemplate`'s enum. */
-function turnIntentSchema(): typeof TURN_INTENT_SCHEMA {
-  const properties = { ...TURN_INTENT_SCHEMA.properties, matchedPlanTemplate: { type: ['string', 'null'], enum: [...listTemplateNames(), null] } }
-  return { ...TURN_INTENT_SCHEMA, properties } as unknown as typeof TURN_INTENT_SCHEMA
 }
 
 /**
@@ -658,6 +457,22 @@ const turnIntentSystemPrompt = (): string => {
   return base.replace(PLAN_TEMPLATE_NAMES_TOKEN, listTemplateNames().join(', '))
 }
 
+/**
+ * Runs the single consolidated LLM call every turn (replacing the old lexical-gate-then-maybe-
+ * LLM-call chain) and derives all seven downstream judgments from one structured response. Falls
+ * back to failSafeClassification's conservative defaults on any parse failure or LLM error:
+ * UNKNOWN risk requiring approval / not trivial / no decomposition / no abandon / no template
+ * match / no stated fact — i.e. "do the careful thing" (run the full harness, require approval
+ * rather than guessing LOW, don't auto-abandon, return no stated facts when the call failed).
+ * Per-task riskLevel (Phase 1 of the internal plan) is this call's
+ * LLM-backed backstop for what used to be a pure-lexical, no-fallback judgment —
+ * risk-classifier.ts's standalone per-task classifyRisk — which stays as the free, zero-latency
+ * first check; this call is only trusted when it finds nothing (see assistant.ts's call site).
+ * statesDurableFacts (Phase 1 of
+ * the internal plan) is, as of that plan, the
+ * *primary* fact-extraction path rather than a fallback — see that plan for how memory-service.ts
+ * merges it with fact-extraction.ts's regex backstop.
+ */
 export async function classifyTurnIntent(
   message: string,
   llmClient: ILLMClient,
@@ -665,37 +480,14 @@ export async function classifyTurnIntent(
   model?: string,
   onUsage?: (usage: TokenUsage) => void,
 ): Promise<TurnIntentClassification> {
-  try {
-    const contextNote = context.hasActivePlan
-      ? 'An active multi-step plan is currently running for this user.'
-      : 'No plan is currently active for this user.'
-    const standing = context.standingConstraints ?? []
-    const standingNote = standing.length > 0
-      ? '\n\nConstraints the user stated earlier in this conversation (numbered):\n' +
-        standing.map((c, i) => `${i + 1}. ${c}`).join('\n') +
-        '\nIf the message withdraws or relaxes one of them ("tabs are fine now", "ignore the word limit"), put its number in ' +
-        'liftedConstraints. Otherwise liftedConstraints is empty. Do not list a lifted rule in statedConstraints.'
-      : ''
-    const known = context.knownFactKeys ?? []
-    const knownKeysNote = known.length > 0
-      ? '\n\nFacts already stored, as key: text:\n' +
-        known.map((k) => `- ${k.key}: ${k.text}`).join('\n') +
-        '\nWhen a fact in statesDurableFacts gives a new value for the SAME attribute as one of these (even if worded differently, ' +
-        'e.g. a new city for a stored home city), reuse that exact key. Use a new key only for an attribute not listed here.'
-      : ''
-    const ask = () => llmClient.callChatStructured(
-      [
-        { role: 'system', content: `${turnIntentSystemPrompt()}\n\n${contextNote}${standingNote}${knownKeysNote}` },
-        { role: 'user', content: message },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: turnIntentSchema() } },
-    )
-    // A stalled call is asked once more by the assistant's side-call policy (side-call-policy.ts), not here: a second retry in this
-    // function would multiply the waits. A failure that gets this far falls back to the UNKNOWN gate.
-    const response = await ask()
-    return parseTurnIntent(response.content, context) ?? failSafeClassification()
-  } catch (err) {
-    return failSafeClassification(err)
-  }
+  return classifyIntent<TurnIntentClassification>({
+    client: llmClient,
+    message,
+    system: () => buildIntentPromptFromNotes(turnIntentSystemPrompt(), TURN_INTENT_NOTES, context),
+    schema: turnIntentSchema,
+    read: (parsed) => readTurnIntent(parsed, context),
+    failSafe: failSafeClassification,
+    model,
+    onUsage,
+  })
 }

@@ -1,4 +1,5 @@
 import type { Task } from '@buildaharness/harness'
+import { toTaskList, toTaskRiskLevel as sharedTaskRiskLevel } from '@buildaharness/runtime'
 import { classifyRisk } from './risk-classifier.js'
 import type { TurnIntentClassification } from './turn-intent-classifier.js'
 
@@ -27,16 +28,7 @@ export function toHarnessTasks(
   tasks: { id: string; description: string; depends_on: string[]; status?: Task['status']; riskLevel?: Task['risk_level'] }[],
   fallbackRiskLevel: Task['risk_level'] | ((description: string) => Task['risk_level']),
 ): Task[] {
-  return tasks.map((t): Task => ({
-    id: t.id,
-    description: t.description,
-    status: t.status ?? 'PENDING',
-    risk_level: t.riskLevel ?? (typeof fallbackRiskLevel === 'function' ? fallbackRiskLevel(t.description) : fallbackRiskLevel),
-    depends_on: t.depends_on,
-    parallel_write_domains: [],
-    abstraction_level: 0,
-    assigned_strategy: null,
-  }))
+  return toTaskList(tasks, fallbackRiskLevel)
 }
 
 /**
@@ -49,7 +41,7 @@ export function toHarnessTasks(
  * packages/harness-typed field (task-interpreter.ts and harness-bridge.ts).
  */
 export function toTaskRiskLevel(riskLevel: TurnIntentClassification['riskLevel']): Task['risk_level'] {
-  return riskLevel === 'UNKNOWN' ? 'HIGH' : riskLevel
+  return sharedTaskRiskLevel(riskLevel)
 }
 
 /** Lexical fallback for a durable plan's steps that were persisted before per-task riskLevel existed (see toHarnessTasks) — reuses classifyRisk's own keyword patterns against each step's own description. */

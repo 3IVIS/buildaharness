@@ -1,0 +1,59 @@
+{
+  "spec_version": "1.0.0",
+  "id": "list",
+  "name": "list",
+  "model_defaults": {
+    "model": "gpt-5-mini"
+  },
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "documents": {
+        "type": "array"
+      },
+      "skippedPaths": {
+        "type": "array"
+      },
+      "truncated": {
+        "type": "string"
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "list",
+      "type": "registered_node",
+      "node_id": "doc-triage.docs.list",
+      "node_version": 1,
+      "output_map": {
+        "documents": "documents",
+        "skipped": "skippedPaths",
+        "truncated": "truncated"
+      }
+    },
+    {
+      "id": "done",
+      "type": "output"
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "list"
+    },
+    {
+      "type": "direct",
+      "from": "list",
+      "to": "done"
+    }
+  ]
+}

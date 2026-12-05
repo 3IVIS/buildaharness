@@ -1,0 +1,84 @@
+{
+  "spec_version": "1.0.0",
+  "id": "apply-undo",
+  "name": "apply_undo",
+  "model_defaults": {
+    "model": "gpt-5-mini"
+  },
+  "state_schema": {
+    "type": "object",
+    "properties": {
+      "pendingId": {
+        "type": "string"
+      },
+      "fingerprint": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      },
+      "result": {
+        "type": "object"
+      }
+    }
+  },
+  "nodes": [
+    {
+      "id": "start",
+      "type": "input",
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "pendingId": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pendingId",
+          "fingerprint"
+        ]
+      }
+    },
+    {
+      "id": "apply",
+      "type": "registered_node",
+      "node_id": "doc-triage.undo.apply",
+      "node_version": 1,
+      "input_map": {
+        "pendingId": "$.state.pendingId",
+        "fingerprint": "$.state.fingerprint"
+      },
+      "output_map": {
+        "status": "status",
+        "reason": "reason",
+        "error": "error",
+        "result": "result"
+      }
+    },
+    {
+      "id": "done",
+      "type": "output"
+    }
+  ],
+  "edges": [
+    {
+      "type": "direct",
+      "from": "start",
+      "to": "apply"
+    },
+    {
+      "type": "direct",
+      "from": "apply",
+      "to": "done"
+    }
+  ]
+}

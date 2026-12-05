@@ -1,0 +1,458 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "doc-triage",
+    "name": "Document triage",
+    "version": "0.1.0",
+    "envPrefix": "DOCTRIAGE"
+  },
+  "model": {
+    "backends": [
+      "anthropic",
+      "openai",
+      "openrouter"
+    ],
+    "backend_setting": "backend",
+    "key_setting": "apiKey",
+    "cap_setting": "capUsd",
+    "export_model": "gpt-5-mini"
+  },
+  "settings": {
+    "folder": {
+      "type": "string",
+      "env": "DOCTRIAGE_FOLDER",
+      "help": "The folder of documents."
+    },
+    "backend": {
+      "type": "enum",
+      "choices": [
+        "anthropic",
+        "openai",
+        "openrouter"
+      ],
+      "default": "anthropic",
+      "env": "DOCTRIAGE_BACKEND",
+      "help": "Which model provider to use."
+    },
+    "apiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "DOCTRIAGE_API_KEY",
+      "help": "The provider's API key."
+    },
+    "capUsd": {
+      "type": "positive",
+      "default": 1,
+      "env": "DOCTRIAGE_CAP_USD",
+      "help": "No model call starts once this much has been spent, in dollars."
+    }
+  },
+  "ports": {
+    "docs": {
+      "kind": "folder",
+      "root_setting": "folder",
+      "extensions": [
+        ".txt",
+        ".md",
+        ".markdown"
+      ],
+      "maxFileBytes": 100000,
+      "maxChars": 12000,
+      "maxFiles": 500,
+      "maxDepth": 4,
+      "skipFolders": [
+        "needs-action",
+        "node_modules",
+        ".git",
+        ".pending-actions",
+        ".undo-log",
+        ".changes"
+      ]
+    }
+  },
+  "records": {
+    "judged": {
+      "persist": true
+    }
+  },
+  "judgements": {
+    "needs_action": {
+      "system": "You review documents for a person who wants to know which of them need action from them. Each document is shown as \"Document: <path>\" followed by its text. For every document, say whether the person has to do something (reply, pay, sign, decide, attend, follow up) and why, in one short sentence. Give the due date as the document writes it when there is one. Answer with JSON only, no other text: {\"judged\": [{\"documentId\": \"<the path exactly as shown after Document:>\", \"needsAction\": true or false, \"reason\": \"<one sentence>\", \"due\": \"<date as written>\"}]}. Give one entry for each document, in any order, and leave out \"due\" when there is none.",
+      "source": {
+        "port": "docs"
+      },
+      "records": "judged",
+      "list_key": "judged",
+      "id_field": "documentId",
+      "entry": {
+        "type": "object",
+        "required": [
+          "documentId",
+          "needsAction",
+          "reason"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "needsAction": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "due": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "batch_size": 10,
+      "max_tokens": 2048,
+      "temperature": 0
+    }
+  },
+  "decisions": {
+    "move": {
+      "part": "parts.file_move@1",
+      "operation": "move",
+      "needs": "approval",
+      "port": "docs",
+      "fingerprint": "text",
+      "maxMoves": 100,
+      "plan": {
+        "from_state": "documents",
+        "records": "judged",
+        "where": {
+          "field": "needsAction",
+          "equals": true
+        },
+        "to": "needs-action/{id}"
+      }
+    },
+    "undo": {
+      "part": "parts.file_move@1",
+      "operation": "undo",
+      "needs": "approval",
+      "of": "move"
+    }
+  },
+  "actions": {
+    "review": {
+      "description": "Judge which documents need action. Running it again judges only what is new or changed.",
+      "stop": "soft",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "review",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "again": {
+              "type": "boolean"
+            },
+            "documents": {
+              "type": "array"
+            },
+            "skippedPaths": {
+              "type": "array"
+            },
+            "truncated": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "written": {
+              "type": "array"
+            },
+            "alreadyDone": {
+              "type": "array"
+            },
+            "notJudged": {
+              "type": "array"
+            },
+            "unanswered": {
+              "type": "array"
+            },
+            "failed": {
+              "type": "array"
+            },
+            "notAsked": {
+              "type": "array"
+            },
+            "failedCalls": {
+              "type": "number"
+            },
+            "firstError": {
+              "type": "object"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "again": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          {
+            "id": "list",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "docs"
+            },
+            "output_map": {
+              "documents": "documents",
+              "skipped": "skippedPaths",
+              "truncated": "truncated"
+            }
+          },
+          {
+            "id": "judge",
+            "type": "registered_node",
+            "node_id": "parts.judge_batch",
+            "node_version": 1,
+            "config": {
+              "operation": "judgeBatch",
+              "judgement": "needs_action"
+            },
+            "input_map": {
+              "items": "$.state.documents",
+              "again": "$.state.again"
+            },
+            "output_map": {
+              "status": "status",
+              "written": "written",
+              "alreadyDone": "alreadyDone",
+              "skipped": "notJudged",
+              "unanswered": "unanswered",
+              "failed": "failed",
+              "notAsked": "notAsked",
+              "failedCalls": "failedCalls",
+              "firstError": "firstError"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "list"
+          },
+          {
+            "type": "direct",
+            "from": "list",
+            "to": "judge"
+          },
+          {
+            "type": "direct",
+            "from": "judge",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "status",
+        "written",
+        "alreadyDone",
+        "notJudged",
+        "unanswered",
+        "failed",
+        "notAsked",
+        "failedCalls",
+        "firstError",
+        "skippedPaths",
+        "truncated"
+      ]
+    },
+    "list": {
+      "description": "The documents found in the folder and what was left out.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "list",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "documents": {
+              "type": "array"
+            },
+            "skippedPaths": {
+              "type": "array"
+            },
+            "truncated": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "id": "list",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "docs"
+            },
+            "output_map": {
+              "documents": "documents",
+              "skipped": "skippedPaths",
+              "truncated": "truncated"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "list"
+          },
+          {
+            "type": "direct",
+            "from": "list",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "documents",
+        "skippedPaths",
+        "truncated"
+      ]
+    },
+    "move": {
+      "description": "Plan moving the documents that need action into needs-action/. Nothing moves until a person approves.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "move",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "documents": {
+              "type": "array"
+            },
+            "skippedPaths": {
+              "type": "array"
+            },
+            "truncated": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "id": "list",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "docs"
+            },
+            "output_map": {
+              "documents": "documents",
+              "skipped": "skippedPaths",
+              "truncated": "truncated"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "list"
+          },
+          {
+            "type": "direct",
+            "from": "list",
+            "to": "done"
+          }
+        ]
+      },
+      "decision": "move",
+      "returns": [
+        "skippedPaths"
+      ]
+    },
+    "undo": {
+      "description": "Plan moving the last move back. Nothing moves until a person approves.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "undo",
+        "state_schema": {
+          "type": "object",
+          "properties": {}
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "done"
+          }
+        ]
+      },
+      "decision": "undo"
+    }
+  },
+  "cases": "cases/",
+  "exports": [
+    "langgraph",
+    "crewai",
+    "mastra",
+    "microsoft_agent_framework"
+  ]
+}

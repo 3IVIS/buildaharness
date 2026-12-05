@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useReducer } from 'react'
 import type { TranscriptSearchHit } from '@buildaharness/aielia'
 import { formatTimestamp } from '../format-timestamp'
+import { highlightSegments, initialSearchState, searchPanelReducer, canSubmitSearch, noResultsText, searchHitView, runSearchFlow } from '@buildaharness/runtime'
 
 interface Props {
   /** Bound to assistant.searchTranscript — cross-session by design, same as the CLI's /search (see assistant.ts's doc comment on searchTranscript). */
@@ -8,47 +9,13 @@ interface Props {
   onCancel: () => void
 }
 
-/** Display name for a transcript role: the assistant is shown by its product name, the stored role value stays 'assistant'. */
-function roleLabel(role: string): string {
-  return role === 'assistant' ? 'Aielia' : role === 'user' ? 'You' : role
-}
-
-/** Drops markdown syntax (table pipes and separator rows, bold/italic markers, backticks, heading hashes) so snippets read as plain text. */
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*\|?\s*$/gm, ' ')
-    .replace(/\|/g, ' ')
-    .replace(/(\*\*|__|`)/g, '')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/** Cuts at a word boundary and marks the cut, so a long message never ends mid-word ("anywhere el") with no sign that more follows. */
-function clipAtWord(text: string, max: number): string {
-  if (text.length <= max) return text
-  const cut = text.slice(0, max)
-  const lastSpace = cut.lastIndexOf(' ')
-  return `${(lastSpace > max / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`
-}
-
-function escapeRegExp(term: string): string {
-  return term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 /**
- * Bolds the same query tokens scoring.ts's tokenizer would have matched on (lowercased
- * [a-z0-9]+ runs) — so what's highlighted here is never a promise the underlying ranking
- * didn't actually make. Deliberately not reusing formatSearchResults' snippet-centering: this
- * renders full/near-full content as real React nodes (for <mark> highlighting), not a single
- * plain-text line, so it isn't a fit for that CLI-oriented formatter.
+ * Bolds the query tokens the ranking would have matched on (see the runtime view_text `highlightSegments`), as real
+ * React nodes for <mark> highlighting.
  */
 function highlightMatches(content: string, query: string): React.ReactNode {
-  const terms = Array.from(new Set(query.toLowerCase().match(/[a-z0-9]+/g) ?? []))
-  if (terms.length === 0) return content
-  const pattern = new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'gi')
-  const parts = content.split(pattern)
-  return parts.map((part, i) => (terms.includes(part.toLowerCase()) ? <mark key={i}>{part}</mark> : <span key={i}>{part}</span>))
+  if (!/[a-z0-9]/.test(query.toLowerCase())) return content
+  return highlightSegments(content, query).map((seg, i) => (seg.match ? <mark key={i}>{seg.text}</mark> : <span key={i}>{seg.text}</span>))
 }
 
 /**
@@ -65,25 +32,17 @@ function highlightMatches(content: string, query: string): React.ReactNode {
  * closest read-only-navigation equivalent that fits today's single-session architecture.
  */
 export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
-  const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<TranscriptSearchHit[] | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
+  const [state, dispatch] = useReducer(searchPanelReducer<TranscriptSearchHit>, undefined, initialSearchState<TranscriptSearchHit>)
+  const { query, hits, searching, expandedIndex } = state
 
   async function handleSearch(e: React.FormEvent): Promise<void> {
     e.preventDefault()
-    const trimmed = query.trim()
-    if (!trimmed) {
-      setHits(null)
-      return
-    }
-    setSearching(true)
-    setExpandedIndex(null)
-    try {
-      setHits(await search(trimmed))
-    } finally {
-      setSearching(false)
-    }
+    await runSearchFlow(query, search, {
+      clear: () => dispatch({ type: 'clear' }),
+      start: () => dispatch({ type: 'start' }),
+      done: (found) => dispatch({ type: 'done', hits: found }),
+      failed: () => dispatch({ type: 'failed' }),
+    })
   }
 
   return (
@@ -100,30 +59,29 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
             aria-label="Search past messages"
             placeholder="Search past messages…"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => dispatch({ type: 'query', query: e.target.value })}
             autoFocus
           />
-          <button type="submit" disabled={searching || !query.trim()}>
+          <button type="submit" disabled={!canSubmitSearch(state)}>
             {searching ? 'Searching…' : 'Search'}
           </button>
         </form>
 
         {hits !== null && hits.length === 0 && (
-          <div className="search-panel__empty">No results for &quot;{query.trim()}&quot;.</div>
+          <div className="search-panel__empty">{noResultsText(query)}</div>
         )}
 
         {hits !== null && hits.length > 0 && (
           <ul className="search-panel__results">
             {hits.map((hit, i) => {
-              const content = stripMarkdown(hit.content)
-              const when = formatTimestamp(hit.at)
+              const { content, when, roleText, label, snippet } = searchHitView(hit, formatTimestamp)
               return (
               <li key={i} className="search-panel__result">
                 <button
                   type="button"
                   className="search-panel__result-row"
                   title={`Session ${hit.sessionId}`}
-                  onClick={() => setExpandedIndex((prev) => (prev === i ? null : i))}
+                  onClick={() => dispatch({ type: 'toggle', index: i })}
                   aria-expanded={expandedIndex === i}
                   // Explicit, plain-text accessible name — the <mark> highlighting inside is
                   // decorative-only. Letting the browser compute the name from that markup
@@ -132,14 +90,14 @@ export function SearchPanel({ search, onCancel }: Props): React.JSX.Element {
                   // spec's name-from-content algorithm, each child's own contribution is trimmed
                   // before concatenation, so "about " immediately followed by <mark>garden</mark>
                   // collapses to "aboutgarden" with no space at all.
-                  aria-label={`${roleLabel(hit.role)} message, ${when}: ${content}`}
+                  aria-label={label}
                 >
                   <span className="search-panel__result-meta" aria-hidden="true">
-                    <span className="search-panel__result-role" data-role={hit.role}>{roleLabel(hit.role)}</span>{' '}
+                    <span className="search-panel__result-role" data-role={hit.role}>{roleText}</span>{' '}
                     <span className="search-panel__result-at">{when}</span>
                   </span>{' '}
                   <span className="search-panel__result-snippet" aria-hidden="true">
-                    {highlightMatches(clipAtWord(content, 160), query)}
+                    {highlightMatches(snippet, query)}
                   </span>
                 </button>
                 {expandedIndex === i && (

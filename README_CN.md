@@ -9,7 +9,7 @@
 [![License](https://img.shields.io/badge/许可证-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Version](https://img.shields.io/badge/版本-v0.8.0-brightgreen.svg)](https://github.com/3IVIS/buildaharness/releases)
 [![Status](https://img.shields.io/badge/状态-公开测试版-orange.svg)](https://github.com/3IVIS/buildaharness)
-[![Tests](https://img.shields.io/badge/测试-8%2C106%20通过-brightgreen.svg)](#)
+[![Tests](https://img.shields.io/badge/测试-13%2C894%20通过-brightgreen.svg)](#)
 [![GitHub Stars](https://img.shields.io/github/stars/3IVIS/buildaharness?style=social)](https://github.com/3IVIS/buildaharness/stargazers)
 [![PRs Welcome](https://img.shields.io/badge/欢迎-PR贡献-brightgreen.svg)](CONTRIBUTING.md)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-339933.svg?logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -49,14 +49,14 @@
 | 输出 | **恢复** + **内存** — 6 种策略 · 压缩 |
 | | **学习** — 经验存储 · 热启动 *（可选）* |
 | | **输出 & 审查员通过** — 合约 · 三镜头审查 |
-| *提示输入 → 答案输出* | *27 个节点 · 11 层* |
+| *提示输入 → 答案输出* | *29 个节点 · 11 层* |
 
 <table>
 <tr valign="top">
 <td width="50%">
 
 **画布与执行层**
-- ✅ 画布，含 27 种节点类型（14 个执行节点 + 13 个线束节点）
+- ✅ 画布，含 29 种节点类型（16 个执行节点 + 13 个线束节点）
 - ✅ 4 个框架适配器 — LangGraph、CrewAI、Mastra、MAF
 - ✅ Langfuse 可观测性 — 线束追踪覆盖所有运行时
 - ✅ HITL 暂停/恢复 · REST / MCP / A2A 部署

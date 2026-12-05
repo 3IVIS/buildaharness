@@ -1,4 +1,5 @@
-import { groupConversations, type BulkPreview, type EmailChange, type Message, type Triage } from '@buildaharness/aielia'
+import { groupListRows, itemIndices, nextActive, rangeKeys, scrollToRow, todayOrEarlier, windowRange, type ListRow as RuntimeListRow, type NavKey, type WindowRange } from '@buildaharness/runtime'
+import { describeChange, groupConversations, type BulkPreview, type Message, type Triage } from '@buildaharness/aielia'
 
 /** One line of the message list: a message, or the thread it stands for when the list is threaded. */
 export interface ListItem {
@@ -13,7 +14,7 @@ export interface ListItem {
   messageIds: string[]
 }
 
-export type ListRow = { kind: 'header'; key: string; label: string } | { kind: 'item'; key: string; item: ListItem }
+export type ListRow = RuntimeListRow<ListItem>
 
 const byNewest = (a: Message, b: Message): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1)
 
@@ -35,65 +36,17 @@ export function buildItems(messages: readonly Message[], threaded: boolean): Lis
   }))
 }
 
-const dayKey = (iso: string): string => iso.slice(0, 10)
-
 /** Today, then Earlier. Header rows are part of the row sequence so the window counts them. */
 export function groupRows(items: readonly ListItem[], now: Date): ListRow[] {
-  const today = dayKey(now.toISOString())
-  const rows: ListRow[] = []
-  let current: string | undefined
-  for (const item of items) {
-    const g = dayKey(item.latest.date) >= today ? 'Today' : 'Earlier'
-    if (g !== current) { rows.push({ kind: 'header', key: `h:${g}`, label: g }); current = g }
-    rows.push({ kind: 'item', key: item.id, item })
-  }
-  return rows
+  return groupListRows(items, (item) => todayOrEarlier(item.latest.date, now), (item) => item.id)
 }
 
-export interface WindowRange { start: number; end: number }
-
-/** The rows to render for a scroll position: the visible ones plus a little over. Bounded by the viewport, not by the total. */
-export function windowRange(scrollTop: number, viewport: number, rowHeight: number, total: number, overscan = 6): WindowRange {
-  if (total <= 0 || rowHeight <= 0) return { start: 0, end: 0 }
-  const first = Math.floor(Math.max(0, scrollTop) / rowHeight)
-  const last = Math.ceil((Math.max(0, scrollTop) + Math.max(0, viewport)) / rowHeight)
-  return { start: Math.max(0, first - overscan), end: Math.min(total, last + overscan) }
-}
-
-/** Keeps a row in view: the scrollTop that shows row `index` with the least movement. */
-export function scrollToRow(scrollTop: number, viewport: number, rowHeight: number, index: number): number {
-  const top = index * rowHeight
-  if (top < scrollTop) return top
-  if (top + rowHeight > scrollTop + viewport) return top + rowHeight - viewport
-  return scrollTop
-}
-
-/** Index of the item rows within `rows`, in order; keyboard movement skips headers. */
-export function itemIndices(rows: readonly ListRow[]): number[] {
-  const out: number[] = []
-  rows.forEach((r, i) => { if (r.kind === 'item') out.push(i) })
-  return out
-}
-
-export type NavKey = 'ArrowDown' | 'ArrowUp' | 'Home' | 'End'
-
-/** The next active row index (into `rows`) for a navigation key, skipping header rows. */
-export function nextActive(rows: readonly ListRow[], active: number | undefined, key: NavKey): number | undefined {
-  const idx = itemIndices(rows)
-  if (idx.length === 0) return undefined
-  if (key === 'Home') return idx[0]
-  if (key === 'End') return idx[idx.length - 1]
-  const pos = active === undefined ? -1 : idx.indexOf(active)
-  if (key === 'ArrowDown') return idx[Math.min(idx.length - 1, pos + 1)]
-  return idx[Math.max(0, pos < 0 ? 0 : pos - 1)]
-}
+export { windowRange, scrollToRow, itemIndices, nextActive }
+export type { WindowRange, NavKey }
 
 /** Ids of the item rows between two row indexes, inclusive (a shift-extended selection). */
 export function rangeIds(rows: readonly ListRow[], a: number, b: number): string[] {
-  const [lo, hi] = a <= b ? [a, b] : [b, a]
-  const out: string[] = []
-  for (let i = lo; i <= hi; i++) { const r = rows[i]; if (r?.kind === 'item') out.push(r.item.id) }
-  return out
+  return rangeKeys(rows, a, b, (item) => item.id)
 }
 
 /** The word on a row for its triage: the one thing the user most needs to know. */
@@ -105,15 +58,7 @@ export function triageLabel(t: Triage | undefined): string | undefined {
   return t.category === 'person' || t.category === 'other' ? undefined : t.category[0].toUpperCase() + t.category.slice(1)
 }
 
-/** A sentence for what a change does, for the bulk-preview bar and for Aielia's marks. */
-export function describeChange(c: EmailChange, folderName: (id: string) => string = (id) => id): string {
-  switch (c.type) {
-    case 'move': return `move to ${folderName(c.folderId)}`
-    case 'label': return `${c.add ? 'add' : 'remove'} the label ${folderName(c.folderId)}`
-    case 'flag': return c.starred ? 'star' : 'remove the star from'
-    case 'read': return c.read ? 'mark as read' : 'mark as unread'
-  }
-}
+export { describeChange }
 
 /** Ids of the list items a preview touches (a threaded row is touched when any of its messages is). */
 export function highlightedItemIds(preview: BulkPreview | undefined, items: readonly ListItem[]): Set<string> {

@@ -15,8 +15,7 @@ v0.8.0 — fully implemented. All four adapter runtimes are executable. Full 11-
 - npm packages: `@buildaharness/harness`, `@buildaharness/runtime`, `@buildaharness/react`, `@buildaharness/canvas`, `@buildaharness/aielia`, `@buildaharness/proxy`
 
 **Not in this repo:** a few pieces referenced in internal docs are maintained in a private overlay
-and aren't part of this public clone — most visibly the coaching agent (its tool implementations,
-example flow, persona/prompt fixtures, and session-runner tooling), the planner agent's Python
+and aren't part of this public clone — most visibly the planner agent's Python
 implementation and canonical plan templates, and a deeper pseudo-code/state-model architecture
 write-up (the public [docs/architecture.md](docs/architecture.md) covers the same system at a level
 intended for external contributors). `packages/aielia`'s TypeScript plan templates are self-contained
@@ -100,37 +99,47 @@ before starting.
 
 ## Making schema changes
 
-`spec/schema.ts` is the canonical source of truth. `spec/schema.json` is derived — never edit it directly.
+The FlowSpec shapes are defined once, in `spec/define.ts` (package `@buildaharness/flow-spec`). `spec/schema.ts` (the
+published contract, with cross-field rules) and `spec/editor.ts` (what the canvas apps and the client runtime hold while
+a flow is being built) are built from it; `src/spec/schema.ts`, `packages/canvas/src/spec/schema.ts` and
+`packages/runtime/src/spec/schema.ts` only re-export it. `spec/schema.json` is derived; never edit it.
 
 Every schema PR must include:
 
-1. **`spec/schema.ts`** — the change with a `describe()` string explaining field semantics
-2. **`src/spec/schema.ts`** — kept in sync (omit `.refine()` calls on discriminated union members)
-3. **`packages/canvas/src/spec/schema.ts`** — same sync, same rule
-4. **`packages/runtime/src/spec/schema.ts`** — same sync, same rule (runtime's own copy — see that file's header comment for why it doesn't just depend on `@buildaharness/canvas` or `@buildaharness/flow-spec`)
-5. **`spec/schema.json`** — regenerated
-6. **`spec/CHANGELOG.md`** — one entry under the appropriate version header
-7. **At least one example flow** in `flows/` demonstrating the change
+1. **`spec/define.ts`** — the change, with a `describe()` string explaining field semantics
+2. **`spec/schema.json`** — regenerated: `npm run build -w spec && npm run gen:json-schema -w spec`
+3. **`spec/CHANGELOG.md`** — one entry under the appropriate version header
+4. **At least one example flow** in `flows/` demonstrating the change
 
-Run `node scripts/check-schema-sync.mjs` to verify all copies are aligned.
+Other packages import the built schema, so run `npm run build -w spec` after editing it (`npm ci` does this for you).
 
 Spec version follows semver. Minor versions are additive only (new optional fields). Removing or renaming fields requires a major bump and a migration note in `CHANGELOG.md`.
 
 ---
 
+## The Python server is frozen
+
+The server is moving to TypeScript. Under `adapter/`, fix what keeps
+the API working, but do not add harness, memory or API features, and do not add Python files:
+`node scripts/check-frozen-python.mjs` (in CI) fails on one that is not in `scripts/frozen-python.json`. Tests are not
+frozen. When you delete a file, take it off that list.
+
 ## Writing an adapter
 
-An adapter is a Python module with one public function:
+A compiler turns a FlowSpec into code for one runtime. They live in `packages/compiler/src`, one file per runtime,
+and export one function:
 
-```python
-def compile_<runtime>(spec: dict) -> tuple[str, list[str]]:
-    """
-    Returns (code: str, warnings: list[str]).
-    Warnings are returned in `CompileResponse.warnings` by `POST /compile`.
-    """
+```ts
+(spec: RawSpec) => { code: string; warnings: string[] }   // warnings reach CompileResponse.warnings
 ```
 
-Register it in `adapter/main.py` (`SUPPORTED_RUNTIMES` + compile dispatch) and in `adapter/run_api.py` if execution is also supported, and declare what it really supports in `adapter/capability_manifest.py` (`/compile` returns 422 for a missing capability and a warning for a partial one).
+The input is the spec as written, not as a schema would normalise it. Every flow value ends up in code that gets
+executed, so a compiler calls `checkShape` and `prepareForCodegen` (`codegen-guard.ts`) before anything else.
+
+Register it in `compile.ts` (`COMPILERS`, `RUNTIMES`), in `adapter/compiler.py`, in `adapter/main.py`
+(`SUPPORTED_RUNTIMES` and the compile dispatch) and in `adapter/run_api.py` if execution is also supported, and declare
+what it really supports in `adapter/capability_manifest.py` (`/compile` returns 422 for a missing capability and a
+warning for a partial one).
 
 If execution requires a sidecar (like Mastra's Node.js runner), add it to `docker-compose.yml` and document the protocol.
 
@@ -139,46 +148,38 @@ If execution requires a sidecar (like Mastra's Node.js runner), add it to `docke
 | Field | Contract |
 |---|---|
 | `output_key` | Node returns `{output_key: result}`. If absent on `llm_call`, return `{}` and log a warning. |
-| `query_expr` / `key_expr` / `value_expr` | Bare JSONPath (`$.state.field`). Implement `_resolve(expr, state)` — see `langgraph_adapter.py`. |
+| `query_expr` / `key_expr` / `value_expr` | Bare JSONPath (`$.state.field`). Implement `_resolve(expr, state)` — see `packages/compiler/src/langgraph.ts`. |
 | `context_from` on edges | Map to the runtime's native context mechanism. Generate a descriptive comment block if no native equivalent exists. |
 | `memory_write.tier` | Map to the runtime's memory tier API. Generate a comment if no native tier system exists. |
 
-### NODE_SUPPORT_MATRIX — mark compat for all four runtimes
+### Support levels — measured, not declared
 
-Every node type has an entry in `NODE_SUPPORT_MATRIX` (`src/spec/schema.ts`) with a level for `langgraph`, `crewai`, `mastra` and `microsoft_agent_framework`. Mark full / partial / missing for each. The canvas shows a warning badge when the selected runtime has partial support.
+`spec/support.json` holds, for every node type and runtime, the level and the result of running the exported code.
+`node spec/gen-support.mjs` generates the canvas's `NODE_SUPPORT_MATRIX` and the adapter's capability table from it. A
+level is claimed only as far as `adapter/tests/test_export_support.py` shows it: add a case in
+`adapter/tests/exports/baseline.py` for a new node type, and run it with `EXPORT_BASELINE=1`.
 
 ### Testing your adapter
 
-All 5 reference flows must produce syntactically valid output:
+Golden files in `packages/compiler/fixtures/golden/<runtime>/` hold the output for every flow in `flows/` and
+`packages/compiler/fixtures/flows/`; a `*.golden.test.ts` beside each compiler requires it to stay byte-identical.
 
-```python
-import json, pytest
-from <runtime>_adapter import compile_<runtime>
-
-@pytest.mark.parametrize("flow_path", [
-    "flows/01-rag-agent-flow.json",
-    "flows/02-content-moderation-hitl-flow.json",
-    "flows/03-parallel-risk-assessment-flow.json",
-    "flows/04-research-crew-flow.json",
-    "flows/05-debate-agent-a2a-flow.json",
-])
-def test_all_flows_compile(flow_path):
-    spec = json.loads(open(flow_path).read())
-    code, warnings = compile_<runtime>(spec)
-    assert code
-    compile(code, "<test>", "exec")  # Python; use tsc for TypeScript adapters
+```bash
+npm run bundle -w packages/compiler            # the API and the Python tests run this bundle
+npx vitest run packages/compiler
+UPDATE_GOLDENS=1 pytest adapter/tests/test_export_golden.py   # after an intended change, then review the diff
 ```
 
 ---
 
 ## Adding a node type
 
-Touches nine places:
+Touches these places:
 
-1. **`spec/schema.ts`** — Zod schema entry with `describe()` strings
-2. **`src/spec/schema.ts`** — canvas copy (omit `.refine()` calls)
-3. **`packages/canvas/src/spec/schema.ts`** — canvas package copy (same rule)
-4. **`packages/runtime/src/spec/schema.ts`** — runtime's own copy (same rule); also add/skip an executor in `packages/runtime/src/executors/` depending on whether runtime should execute the new type or treat it as a passthrough stub
+1. **`spec/define.ts`** — Zod schema entry with `describe()` strings, added to `nodeMembers` (or `HarnessNode`)
+2. **`spec/support.json`** — a support row, backed by a case in `adapter/tests/exports/baseline.py`
+3. **`packages/runtime/src/executors/`** — add or skip an executor, depending on whether the client runtime runs the type or passes it through
+4. **`packages/canvas/src/canvas/nodes/BaseNode.tsx`** — icon, colour and label for the embeddable canvas
 5. **`src/store/index.ts`** — `NODE_DEFAULTS` entry
 6. **`src/canvas/nodes/NodeComponents.tsx`** — the React component, exported by name
 7. **`src/canvas/nodes/index.ts`** — add to the `nodeTypes` export map
@@ -192,7 +193,8 @@ Harness nodes (those inside `src/canvas/nodes/harness/`) need two additional ste
 9. **`adapter/harness/node_compilers.py`** — add a `compile_<type>_node(node)` function and register it in `HARNESS_NODE_COMPILERS`
 10. **`adapter/harness/__init__.py`** — export the new compile function and update `HARNESS_NODE_COMPILERS`
 
-The harness node is then available to all four adapters automatically via `gen_harness_preamble()`.
+The Python targets share the code in `packages/compiler/src/harness-nodes.ts`; add the new type there too, kept equal
+to `node_compilers.py` by `adapter/tests/test_harness_node_golden.py`.
 
 ---
 
@@ -283,6 +285,41 @@ run `node scripts/gen-stats.mjs` (CI runs `--check`).
 
 ---
 
+## Dependency direction
+
+```
+spec < harness < runtime < nodes < aielia < chat-ui
+```
+
+A package imports only what is to its left. `react` sits beside the stack (it may use `runtime` and below); `canvas`, the
+canvas app in `src/` and `compiler` may use `spec` and `nodes`; `app-generator` (writes an app from a design file) reads `spec`, `runtime` and `nodes`, and what it writes depends only on the published libraries; `proxy` and `desktop` import no other package. The
+sources of `harness`, `runtime` and `nodes` also import no Node built-ins, because they run in the browser: take the
+platform service as an argument.
+
+`npm run lint` enforces this (CI runs it). The table is `scripts/eslint-layers.mjs`; a new package needs a row there.
+If an import is rejected, move the shared part down a layer or pass it in. Do not disable the rule.
+
+---
+
+## Aielia's behaviour gate
+
+Aielia is the product the shared packages are built for, so a change to `spec`, `harness`, `runtime` or `nodes` is
+accepted only if Aielia still behaves.
+
+| Check | What it is | When |
+|---|---|---|
+| Unit tests | `npm test` in the changed package, `packages/aielia` and `packages/chat-ui` (build the changed package first: the others import its `dist`) | Every change; CI |
+| CLI / chat app parity | `assistant-options.test.ts`, `commands.test.ts`, the dispatch table in `cli.test.ts` and `turn-presentation.test.ts` (aielia); `composer-commands.test.ts` (chat-ui); `e2e/parity.spec.ts` (browser workflow) | Every change; CI |
+| Scenarios, scripted model | `packages/aielia/gate/`: a small fixed set, free to run | Every change; CI |
+| Scenarios, real model | The same set with a real model and a judge, compared with a recorded baseline | Changes that can alter what a model is told, or what is done with its answer |
+
+The first three must pass. For the real run, the proposed rule is: a scenario that passed in every baseline run and
+fails twice in a row with the change blocks it; record the result and cost in the pull request. It spends money, so ask a
+maintainer first. The runner is `packages/aielia/gate/real-run.ts` (see its README); the baseline records are kept by
+the maintainers. **The pass rule is not confirmed yet.**
+
+---
+
 ## Publishing a marketplace component
 
 ```bash
@@ -329,6 +366,7 @@ Example flows live in `flows/`. A valid flow must:
 ## Adapter test suite
 
 ```bash
+npm ci    # the adapter compiles with packages/compiler; this builds it
 # Main suite (SQLite in-memory, no stack required)
 pytest adapter/tests/ -v
 pytest adapter/tests/test_maf_adapter.py -v    # MAF suite

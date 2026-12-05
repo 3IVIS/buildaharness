@@ -1,7 +1,8 @@
+import { yieldOfToolResult, type ToolYield } from '@buildaharness/runtime'
 import { getDeadEndMarkers, testAny } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
 
-export type ToolYield = 'productive' | 'dead_end'
+export type { ToolYield }
 
 // The literal string web-tools.ts's own executor returns for a zero-result search
 // (see web-tools.ts's executeWebTool, web_search branch) — an unambiguous automatic dead_end,
@@ -24,11 +25,9 @@ const DEAD_END_MARKERS = getDeadEndMarkers()
  * DEAD_END_MARKERS' comment for why that asymmetry is deliberate.
  */
 export function classifyToolYield(toolName: 'web_search' | 'fetch_url', resultText: string): ToolYield {
-  // .includes(), not exact equality: callers in the real pipeline (see assistant.ts's
-  // resolveBatchItem) classify the result *after* executeToolCall has run it through
-  // wrapUntrusted (and, rarely, an injection-warning prefix) — the literal marker is a substring
-  // of that wrapped text, never the whole of it.
-  if (toolName === 'web_search' && resultText.includes(NO_RESULTS_LITERAL)) return 'dead_end'
-  if (lexicalActive('tool-yield') && testAny(DEAD_END_MARKERS, resultText)) return 'dead_end'
-  return 'productive'
+  // .includes() inside the part, not equality: the result arrives after executeToolCall wrapped it (wrapUntrusted, rarely an injection warning).
+  return yieldOfToolResult(toolName, resultText, {
+    emptySearchLiteral: NO_RESULTS_LITERAL,
+    looksLikeDeadEnd: (text) => lexicalActive('tool-yield') && testAny(DEAD_END_MARKERS, text),
+  })
 }

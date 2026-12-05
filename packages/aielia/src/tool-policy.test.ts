@@ -54,8 +54,18 @@ describe('evaluateToolPolicy', () => {
   })
 
   it('allows a read-only tool at the pre-evidence baseline (no control state yet)', () => {
-    const result = evaluateToolPolicy({ toolName: 'list_files', riskHint: 'MEDIUM' })
+    const result = evaluateToolPolicy({ toolName: 'list_directory', riskHint: 'MEDIUM' })
     expect(result.decision).toBe('ALLOW')
+  })
+
+  it.each(['delete_everything', 'post_message', 'constructor', 'toString', ''])('requires approval for the undeclared tool "%s"', (toolName) => {
+    const result = evaluateToolPolicy({ toolName, riskHint: 'LOW', controlState: { permission: 'ALLOW', execution_mode: 'NORMAL', escalation: 'NONE' } })
+    expect(result.decision).toBe('REQUIRE_APPROVAL')
+  })
+
+  it('still denies an undeclared tool when the control state denies', () => {
+    const result = evaluateToolPolicy({ toolName: 'delete_everything', riskHint: 'LOW', controlState: { permission: 'DENY', execution_mode: 'RECOVERY', escalation: 'NONE' } })
+    expect(result.decision).toBe('DENY')
   })
 
   it('allows a read-only tool when the control state permits it', () => {
@@ -74,5 +84,23 @@ describe('evaluateToolPolicy', () => {
       controlState: { permission: 'DENY', execution_mode: 'RECOVERY', escalation: 'NONE' },
     })
     expect(result.decision).toBe('DENY')
+  })
+})
+
+describe('the chat tools come from the design description', () => {
+  it('equals the table the policy used before it read data', async () => {
+    const { CHAT_TOOL_MANIFEST } = await import('./tool-policy.js')
+    expect(CHAT_TOOL_MANIFEST).toEqual({
+      read_file: { effect: 'read', effectClass: 'read' },
+      list_directory: { effect: 'read', effectClass: 'read' },
+      list_reminders: { effect: 'read', effectClass: 'read' },
+      recall_memory: { effect: 'read', effectClass: 'read' },
+      web_search: { effect: 'read', effectClass: 'network' },
+      fetch_url: { effect: 'read', effectClass: 'network' },
+      write_file: { effect: 'outward', effectClass: 'write' },
+      create_reminder: { effect: 'local', effectClass: 'write' },
+      send_email: { effect: 'outward', effectClass: 'write' },
+      run_shell_command: { effect: 'outward', effectClass: 'execute' },
+    })
   })
 })

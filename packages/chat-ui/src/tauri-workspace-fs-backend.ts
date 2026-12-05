@@ -5,7 +5,8 @@ import type { FsBackend } from '@buildaharness/runtime'
  * Workspace-root-scoped FsBackend for the desktop build's file/shell tools (read_file/
  * list_directory/write_file/run_shell_command, and the `.pending-actions` staging both
  * share) — backed by new Rust commands (src-tauri/src/lib.rs's workspace_* family) that do
- * raw std::fs I/O with their own path-containment check, not @tauri-apps/plugin-fs.
+ * raw std::fs I/O with their own path-containment check, not @tauri-apps/plugin-fs. The workspace folder is held by
+ * the Rust side (see tauri-host-settings.ts), so no call here names it.
  *
  * tauri-fs-backend.ts (createTauriFsBackend) stays correctly scoped to $APPLOCALDATA via a
  * static capability grant, for transcripts/config/experience — that scope can never cover
@@ -21,29 +22,53 @@ import type { FsBackend } from '@buildaharness/runtime'
 /** The workspace backend plus a read-only listing that marks each entry as a file or a folder (Write's repository reader walks down with it). */
 export type TauriWorkspaceFsBackend = FsBackend & { listDir(path: string): Promise<{ name: string; directory: boolean }[]> }
 
-export function createTauriWorkspaceFsBackend(workspaceRoot: string): TauriWorkspaceFsBackend {
+/**
+ * With no argument: the workspace. With `pickedFolder` (a folder from the `pick_workspace_directory` dialog): a
+ * read-only backend over that folder, which the host allows for folders picked since the app started.
+ */
+export function createTauriWorkspaceFsBackend(pickedFolder?: string): TauriWorkspaceFsBackend {
+  if (pickedFolder !== undefined) return pickedFolderBackend(pickedFolder)
   return {
     async listDir(path) {
-      return await invoke<{ name: string; directory: boolean }[]>('workspace_list_dir', { workspaceRoot, path })
+      return await invoke<{ name: string; directory: boolean }[]>('workspace_list_dir', { path })
     },
     async readTextFile(path) {
-      const contents = await invoke<string | null>('workspace_read_text_file', { workspaceRoot, path })
+      const contents = await invoke<string | null>('workspace_read_text_file', { path })
       return contents ?? undefined
     },
     async writeTextFile(path, contents) {
-      await invoke('workspace_write_text_file', { workspaceRoot, path, contents })
+      await invoke('workspace_write_text_file', { path, contents })
     },
     async removeFile(path) {
-      await invoke('workspace_remove_file', { workspaceRoot, path })
+      await invoke('workspace_remove_file', { path })
     },
     async mkdir(path) {
-      await invoke('workspace_mkdir', { workspaceRoot, path })
+      await invoke('workspace_mkdir', { path })
     },
     async readDir(path) {
-      return await invoke<string[]>('workspace_read_dir', { workspaceRoot, path })
+      return await invoke<string[]>('workspace_read_dir', { path })
     },
     async realpath(path) {
-      return await invoke<string>('workspace_realpath', { workspaceRoot, path })
+      return await invoke<string>('workspace_realpath', { path })
     },
+  }
+}
+
+function pickedFolderBackend(folder: string): TauriWorkspaceFsBackend {
+  const readOnly = async (): Promise<never> => {
+    throw new Error('A picked folder can only be read.')
+  }
+  const listDir = (path: string) => invoke<{ name: string; directory: boolean }[]>('picked_folder_list_dir', { folder, path })
+  return {
+    listDir,
+    async readTextFile(path) {
+      return (await invoke<string | null>('picked_folder_read_text_file', { folder, path })) ?? undefined
+    },
+    async readDir(path) {
+      return (await listDir(path)).filter((e) => !e.directory).map((e) => e.name)
+    },
+    writeTextFile: readOnly,
+    removeFile: readOnly,
+    mkdir: readOnly,
   }
 }

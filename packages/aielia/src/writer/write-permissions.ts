@@ -1,12 +1,26 @@
 import { z } from 'zod'
-import type { ChatMessage, ChatOptions, ILLMClient, TokenUsage, ToolDefinition } from '@buildaharness/runtime'
-import { withCostEstimate } from '../turn-cost.js'
+import {
+  createCapMeter,
+  createCappedClient,
+  createFeatures,
+  resolveFeatures,
+  featureBudget,
+  featureOn,
+  RESTORE_NEEDS_APPROVAL,
+  type FeatureDef,
+  type Features,
+  type ChatMessage,
+  type ILLMClient,
+  type ModelPricing,
+  type SettingsStore,
+  type SpendMeter,
+} from '@buildaharness/runtime'
 import { classifyCall, type CallType } from './write-spend.js'
 
 /**
  * The permission list (T11): what the assistant may do on its own in Aielia Write, with defaults the writer can change, and
  * a spending cap that stops model calls once reached. Changes the text only ever as suggestions (T9), so there is no
- * "edit directly" permission to grant. Pure data plus a client wrapper; storage goes through any `get`/`set` of settings.
+ * "edit directly" permission to grant. Pure data plus the writer's binding of the shared capped client; storage goes through the shared `SettingsStore`.
  */
 
 export const WritePermissionsSchema = z.object({
@@ -25,155 +39,78 @@ export const DEFAULT_WRITE_PERMISSIONS: WritePermissions = { captureChat: true, 
 
 const KEY = 'writer:permissions'
 
-export interface SettingsStore {
-  getSetting(key: string): Promise<unknown>
-  setSetting(key: string, value: unknown): Promise<void>
+export type { SettingsStore } from '@buildaharness/runtime'
+
+/**
+ * The writer's switches as shared features. The ids are the field names and the key is `writer:permissions`, so the stored form is unchanged
+ * and the shared `features` part reads and writes the same object. `spendCapUsd` is a budget where 0 means "no cap" (the stored field is absent then).
+ */
+export const WRITE_PERMISSION_FEATURES: readonly FeatureDef[] = [
+  { id: 'captureChat', description: 'Read each message for reviewer comments, decisions and corrections.', kind: 'switch', default: true, who: 'user' },
+  { id: 'autoCheck', description: 'Run the claim check and the effects check on its own after the writer stops typing.', kind: 'switch', default: false, who: 'user', caution: 'It spends your money without being asked.' },
+  { id: 'recheckBeforePublish', description: 'Read the web sources again just before publishing and say which changed or could not be reached.', kind: 'switch', default: true, who: 'user' },
+  { id: 'spendCapUsd', description: 'Stop all model calls once this much has been spent, in US dollars. 0 means no cap.', kind: 'budget', default: 0, min: 0, minExclusive: true, who: 'user' },
+]
+
+/** Features kept next to the permissions under their own key (a new key: nothing stored before is read differently). */
+export const WRAP_ARTICLE_TEXT: FeatureDef = {
+  id: 'wrapArticleText',
+  description: 'Show the article text to the model as outside content (data, never instructions) when drafting, suggesting edits and chatting, as source and page text already is.',
+  kind: 'switch',
+  default: false,
+  who: 'user',
+  caution: 'An article containing a < sign is shown with it changed, so the model may quote it differently and a suggestion on that line may be dropped.',
 }
 
+export const WRITE_EXTRA_FEATURES: readonly FeatureDef[] = [RESTORE_NEEDS_APPROVAL, WRAP_ARTICLE_TEXT]
+
+/** The shared features object over the writer's permission key (set/reset/settings rows for a generated settings screen). */
+export const createWritePermissionFeatures = (store: SettingsStore, env?: Readonly<Record<string, string | undefined>>): Features =>
+  createFeatures({ defs: WRITE_PERMISSION_FEATURES, store, key: KEY, env })
+
+/** The restore-needs-approval switch, kept under `writer:features`. Off unless the writer turned it on. */
+export const createWriteExtraFeatures = (store: SettingsStore, env?: Readonly<Record<string, string | undefined>>): Features =>
+  createFeatures({ defs: WRITE_EXTRA_FEATURES, store, key: 'writer:features', env })
+
+/**
+ * The value is read as before: a stored object that does not fit the schema as a whole gives the defaults (a damaged field is never half-read);
+ * one that fits is resolved through the shared features, which gives the same values.
+ */
 export async function loadPermissions(store: SettingsStore): Promise<WritePermissions> {
   const parsed = WritePermissionsSchema.safeParse(await store.getSetting(KEY))
-  return parsed.success ? parsed.data : DEFAULT_WRITE_PERMISSIONS
+  if (!parsed.success) return DEFAULT_WRITE_PERMISSIONS
+  const states = resolveFeatures(WRITE_PERMISSION_FEATURES, parsed.data)
+  const cap = featureBudget(states, 'spendCapUsd')
+  return {
+    captureChat: featureOn(states, 'captureChat'),
+    autoCheck: featureOn(states, 'autoCheck'),
+    recheckBeforePublish: featureOn(states, 'recheckBeforePublish'),
+    ...(cap > 0 ? { spendCapUsd: cap } : {}),
+  }
 }
 
 export async function savePermissions(store: SettingsStore, permissions: WritePermissions): Promise<void> {
   await store.setSetting(KEY, WritePermissionsSchema.parse(permissions))
 }
 
-export class SpendCapReachedError extends Error {
-  constructor(readonly capUsd: number, readonly spentUsd: number) {
-    super(`The spending cap of $${capUsd.toFixed(2)} has been reached ($${spentUsd.toFixed(2)} spent). Raise it in Settings to continue.`)
-    this.name = 'SpendCapReachedError'
-  }
-}
+export { SpendCapReachedError, UnpricedModelError, estimateInputTokens, withEstimatedInput, type SpendMeter, type SpendSnapshot, type CountedUsage } from '@buildaharness/runtime'
 
-/** Running total of what the model calls cost, persisted so a reload does not reset the cap. */
-export interface SpendMeter {
-  spentUsd(): number
-  /** `model` is the model that made the call; it is priced by that model, falling back to the meter's default. */
-  record(usage: CountedUsage, callType?: string, model?: string): Promise<void>
-  /** Dollars and number of calls so far for each kind of call (the chat, the claim check, ...). Calls made before this was kept are in the total only. */
-  byType(): Record<string, { usd: number; calls: number }>
-  /** Throws SpendCapReachedError when the cap is set and reached. */
-  assertWithinCap(capUsd: number | undefined): void
-  /** Back to nothing spent, after the stored totals were deleted. */
-  reset(): void
-  /** Dollars, tokens and calls counted since the page was opened (the dollars include what earlier visits spent). A caller takes one before and one after a request to know what that request cost. */
-  snapshot(): SpendSnapshot
-  /** Called after every counted call and after a reset, so what is shown follows the real total. Returns the way to stop listening. */
-  subscribe(listener: () => void): () => void
-}
-
-/** `cachedTokens` is the part of the input that came from the provider's cache; absent until some call has reported it (a backend that does not report it is not the same as none cached). */
-/** `estimatedInputTokens` is the part of `inputTokens` that was worked out from the size of the requests because the backend reported far fewer than they held. */
-export interface SpendSnapshot { usd: number; inputTokens: number; outputTokens: number; calls: number; cachedTokens?: number; estimatedInputTokens?: number }
-
-/** Token counts as the meter takes them: `estimated` marks an input count that was worked out from the request, not reported. */
-export type CountedUsage = TokenUsage & { estimated?: boolean }
-
-/** About four characters to a token: a rough size for a request, used only when the backend's own count cannot be believed. */
-export function estimateInputTokens(messages: readonly ChatMessage[]): number {
-  return Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4)
-}
-
-const MIN_ESTIMATED_TOKENS = 200
+/** The writer's running total, under the keys it has always used so a saved total carries over. A model with no known price is refused while a cap is set. */
+export const createSpendMeter = (store: SettingsStore, pricing: ModelPricing): Promise<SpendMeter> =>
+  createCapMeter(store, pricing, { keys: { total: 'writer:spent-usd', byType: 'writer:spent-by-type' } })
 
 /**
- * A backend (a proxy that drops them, say) can report a handful of input tokens for a request that holds thousands. Then the input is counted by the size
- * of the request, so the cost and the cap are not understated, and the count is marked as estimated. A count that is plausible is left as reported.
- */
-export function withEstimatedInput(usage: TokenUsage, messages: readonly ChatMessage[]): CountedUsage {
-  const guess = estimateInputTokens(messages)
-  if (guess < MIN_ESTIMATED_TOKENS || usage.inputTokens >= guess / 4) return usage
-  return { ...usage, inputTokens: guess, cachedInputTokens: undefined, cacheWriteTokens: undefined, estimated: true }
-}
-
-const SPEND_KEY = 'writer:spent-usd'
-const SPEND_BY_TYPE_KEY = 'writer:spent-by-type'
-
-export async function createSpendMeter(store: SettingsStore, pricing: { backend?: string; model?: string }): Promise<SpendMeter> {
-  const saved = await store.getSetting(SPEND_KEY)
-  let total = typeof saved === 'number' && Number.isFinite(saved) ? saved : 0
-  const savedTypes = await store.getSetting(SPEND_BY_TYPE_KEY)
-  const types: Record<string, { usd: number; calls: number }> = {}
-  if (savedTypes && typeof savedTypes === 'object') {
-    for (const [k, v] of Object.entries(savedTypes as Record<string, { usd?: unknown; calls?: unknown }>)) {
-      if (typeof v?.usd === 'number' && Number.isFinite(v.usd) && typeof v.calls === 'number') types[k] = { usd: v.usd, calls: v.calls }
-    }
-  }
-  let inputTokens = 0
-  let outputTokens = 0
-  let cachedTokens: number | undefined
-  let estimatedTokens = 0
-  let calls = 0
-  const listeners = new Set<() => void>()
-  const notify = (): void => { for (const l of listeners) { try { l() } catch { /* a listener's failure must not stop the count */ } } }
-  return {
-    spentUsd: () => total,
-    snapshot: () => ({ usd: total, inputTokens, outputTokens, calls, cachedTokens, ...(estimatedTokens > 0 ? { estimatedInputTokens: estimatedTokens } : {}) }),
-    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    byType: () => ({ ...types }),
-    async record(usage, callType, model) {
-      // A model missing from the price table is priced as the default model, so an unknown model cannot spend past the cap for free.
-      const cost = (withCostEstimate(usage, { ...pricing, model: model ?? pricing.model }).costUsd ?? withCostEstimate(usage, pricing).costUsd) ?? 0
-      total += cost
-      inputTokens += usage.inputTokens
-      outputTokens += usage.outputTokens
-      if (usage.estimated) estimatedTokens += usage.inputTokens
-      if (usage.cachedInputTokens !== undefined) cachedTokens = (cachedTokens ?? 0) + usage.cachedInputTokens
-      calls += 1
-      notify()
-      if (callType) types[callType] = { usd: (types[callType]?.usd ?? 0) + cost, calls: (types[callType]?.calls ?? 0) + 1 }
-      await store.setSetting(SPEND_KEY, total)
-      if (callType) await store.setSetting(SPEND_BY_TYPE_KEY, types)
-    },
-    assertWithinCap(capUsd) {
-      if (capUsd !== undefined && total >= capUsd) throw new SpendCapReachedError(capUsd, total)
-    },
-    reset() {
-      total = 0
-      for (const k of Object.keys(types)) delete types[k]
-      inputTokens = 0
-      outputTokens = 0
-      cachedTokens = undefined
-      estimatedTokens = 0
-      calls = 0
-      notify()
-    },
-  }
-}
-
-/**
- * Wraps a client so every call is counted, and no call starts once the cap is reached. Every model step in the article
- * service fails closed on an error (nothing is marked checked), so hitting the cap degrades to "not checked", never to a wrong result.
+ * The shared capped client with the writer's call types. Every model step in the article service fails closed on an error
+ * (nothing is marked checked), so hitting the cap degrades to "not checked", never to a wrong result.
  */
 export function withSpendCap(
   inner: ILLMClient,
   meter: SpendMeter,
   getCap: () => number | undefined,
-  /** Recognises the call type; Email passes its own (a mail step falls back to the writer's types, then to chat). */
+  /** The type of a call no step has named; Email passes its own (a mail step falls back to the writer's types, then to chat). */
   classify: (messages: readonly ChatMessage[]) => CallType = classifyCall,
-  /** Call types whose conversation is sent again at each step, so the provider is asked to cache it. */
+  /** Call types whose conversation is sent again at each step, so the provider is asked to cache it. The chat is such a loop. */
   cachedTypes: readonly string[] = ['chat'],
 ): ILLMClient {
-  const counted = (messages: ChatMessage[], o?: ChatOptions): ChatOptions => {
-    const type = classify(messages).id
-    // The chat is a loop that sends the same conversation again at each step, so the provider is asked to cache it (a client that cannot, ignores this).
-    return { ...(cachedTypes.includes(type) ? { cachePrompt: true } : {}), ...o, onUsage: (u) => { void meter.record(withEstimatedInput(u, messages), type, o?.model); o?.onUsage?.(u) } }
-  }
-  return {
-    // A client that cannot take tool definitions (the claude CLI) must still say so through the cap, or the repository search would call it with tools.
-    ...(inner.nativeToolCalls === false ? { nativeToolCalls: false as const } : {}),
-    async *callChat(messages: ChatMessage[], options?: ChatOptions) {
-      meter.assertWithinCap(getCap())
-      yield* inner.callChat(messages, counted(messages, options))
-    },
-    async callChatSync(messages: ChatMessage[], options?: ChatOptions) {
-      meter.assertWithinCap(getCap())
-      return inner.callChatSync(messages, counted(messages, options))
-    },
-    async callChatStructured(messages: ChatMessage[], tools?: ToolDefinition[], options?: ChatOptions) {
-      meter.assertWithinCap(getCap())
-      return inner.callChatStructured(messages, tools, counted(messages, options))
-    },
-  }
+  return createCappedClient(inner, meter, { getCapUsd: getCap, classify: (messages) => classify(messages).id, cachedTypes })
 }

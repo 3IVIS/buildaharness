@@ -192,7 +192,7 @@ describe('claude-cli gate coverage for registered MCP tools', () => {
     const readOnly = registered.filter((n) => !STAGING.has(n))
     expect(readOnly.length).toBeGreaterThan(5)
     for (const name of readOnly) {
-      expect(src, `${name} is registered but not gated`).toContain(`requestToolGate('${name}'`)
+      expect(src.includes(`requestToolGate('${name}'`) || src.includes(`gated('${name}'`), `${name} is registered but not gated`).toBe(true)
     }
   })
 

@@ -1,0 +1,218 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "mail-triage",
+    "name": "Mail triage",
+    "version": "0.1.0",
+    "envPrefix": "MAILTRIAGE"
+  },
+  "model": {
+    "backends": [
+      "anthropic",
+      "openai",
+      "openrouter"
+    ],
+    "backend_setting": "provider",
+    "key_setting": "apiKey",
+    "cap_setting": "budgetUsd",
+    "export_model": "gpt-5-mini"
+  },
+  "settings": {
+    "mayReadMail": {
+      "type": "boolean",
+      "default": false,
+      "env": "MAILTRIAGE_MAY_READ",
+      "help": "Let a model read the mail in the inbox. Off until you say so."
+    },
+    "provider": {
+      "type": "enum",
+      "choices": [
+        "anthropic",
+        "openai",
+        "openrouter"
+      ],
+      "default": "anthropic",
+      "env": "MAILTRIAGE_PROVIDER",
+      "help": "Which model provider to use."
+    },
+    "apiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "MAILTRIAGE_API_KEY",
+      "help": "The provider's API key."
+    },
+    "budgetUsd": {
+      "type": "positive",
+      "default": 0.5,
+      "env": "MAILTRIAGE_BUDGET_USD",
+      "help": "No model call starts once this much has been spent, in dollars."
+    }
+  },
+  "ports": {
+    "inbox": {
+      "kind": "mailbox",
+      "route": "imap",
+      "read_setting": "mayReadMail",
+      "exclude_folders": [
+        "Private"
+      ],
+      "exclude_senders": [
+        "@blocked.example",
+        "alerts@bank.example"
+      ],
+      "maxThreads": 50
+    }
+  },
+  "records": {
+    "triage": {
+      "persist": true
+    }
+  },
+  "judgements": {
+    "triage": {
+      "system": "You triage mail threads. Each thread is shown as \"Thread: <id>\" followed by its subject and messages. For every thread give its category, whether it needs a reply, and one short reason. Answer with JSON only: {\"triage\": [{\"threadId\": \"<the id exactly as shown>\", \"category\": \"person|newsletter|receipt|other\", \"needsReply\": true, \"reason\": \"<at most 120 characters>\"}]}. One entry per thread.",
+      "source": {
+        "port": "inbox"
+      },
+      "records": "triage",
+      "list_key": "triage",
+      "id_field": "threadId",
+      "entry": {
+        "type": "object",
+        "required": [
+          "threadId",
+          "category",
+          "needsReply",
+          "reason"
+        ],
+        "properties": {
+          "threadId": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "person",
+              "newsletter",
+              "receipt",
+              "other"
+            ]
+          },
+          "needsReply": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "batch_size": 5,
+      "max_tokens": 1024,
+      "temperature": 0
+    }
+  },
+  "actions": {
+    "catch-up": {
+      "description": "Read the inbox threads the privacy settings allow and sort each: category, whether it needs a reply, why. Reads only; nothing is moved, flagged or sent. Running it again judges only new or changed threads.",
+      "stop": "soft",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "catch-up",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "again": {
+              "type": "boolean"
+            },
+            "status": {
+              "type": "string"
+            },
+            "written": {
+              "type": "array"
+            },
+            "alreadyDone": {
+              "type": "array"
+            },
+            "unanswered": {
+              "type": "array"
+            },
+            "failed": {
+              "type": "array"
+            },
+            "notAsked": {
+              "type": "array"
+            },
+            "firstError": {
+              "type": "object"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "again": {
+                  "type": "boolean",
+                  "description": "judge threads that already have an answer too"
+                }
+              }
+            }
+          },
+          {
+            "id": "ask",
+            "type": "registered_node",
+            "node_id": "parts.judge_batch",
+            "node_version": 1,
+            "config": {
+              "operation": "judgeBatch",
+              "judgement": "triage"
+            },
+            "input_map": {
+              "again": "$.state.again"
+            },
+            "output_map": {
+              "status": "status",
+              "written": "written",
+              "alreadyDone": "alreadyDone",
+              "unanswered": "unanswered",
+              "failed": "failed",
+              "notAsked": "notAsked",
+              "firstError": "firstError"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "ask"
+          },
+          {
+            "type": "direct",
+            "from": "ask",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "status",
+        "written",
+        "alreadyDone",
+        "unanswered",
+        "failed",
+        "notAsked",
+        "firstError"
+      ]
+    }
+  },
+  "cases": "cases/"
+}

@@ -122,3 +122,18 @@ describe('staged send', () => {
     await expect(createProviderSender(p)({ to: 'bad', subject: 'S', body: 'B' })).rejects.toBeInstanceOf(EmailSendError)
   })
 })
+
+describe('text marked unverified', () => {
+  const marked = 'We ship on 3 May [unverified: the thread does not back this]'
+  it('cannot be staged, restaged or sent through the provider sender until the mark is removed', async () => {
+    const p = new FakeEmailProvider()
+    const c = new SendCoordinator(p)
+    await expect(c.stage(msg({ textBody: marked }))).rejects.toMatchObject({ code: 'unverified_text' })
+    const staged = await c.stage(msg())
+    await expect(c.restage(staged.id, msg({ textBody: marked }))).rejects.toMatchObject({ code: 'unverified_text' })
+    await expect(createProviderSender(p)({ to: 'a@example.org', subject: 'x', body: marked })).rejects.toMatchObject({ code: 'unverified_text' })
+    // The person edits the mark out: that is the confirmation.
+    const edited = await c.restage(staged.id, msg({ textBody: 'We ship on 3 May' }))
+    expect((await c.approve(edited.id, edited.fingerprint)).status).toBe('sent')
+  })
+})

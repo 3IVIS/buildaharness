@@ -1,6 +1,5 @@
 import type { ILLMClient, TokenUsage } from '@buildaharness/runtime'
-import { parseModelJson } from '../model-json.js'
-import { wrapUntrusted } from '../trust-tagging.js'
+import { askAndApply, wrapUntrusted } from '@buildaharness/runtime'
 import type { ArticleMeta } from './article-model.js'
 import { setSectionReview } from './article-rules.js'
 
@@ -55,44 +54,33 @@ export async function checkConsistency(
   if (meta.sections.length === 0 || !markdown.trim()) return none
   if (markdown.length > CONSISTENCY_MAX_ARTICLE_CHARS) return { status: 'too_long', meta, findings: [] }
 
-  let parsed: { findings?: unknown }
-  try {
-    const response = await llmClient.callChatStructured(
-      [
-        { role: 'system', content: SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: JSON.stringify({
-            sections: meta.sections.map((s) => ({ id: s.id, heading: s.heading, text: wrapUntrusted(markdown.slice(s.span.start, s.span.end)) })),
-            sources: meta.sources
-              .filter((s) => s.passage?.trim())
-              .map((s) => ({ id: s.id, what: `${s.kind}${s.address ? ` ${s.address}` : ''}`, text: wrapUntrusted((s.passage as string).slice(0, MAX_PASSAGE_CHARS)) })),
-          }),
-        },
-      ],
-      undefined,
-      { model, onUsage, structuredOutput: { schema: SCHEMA } },
-    )
-    parsed = parseModelJson(response.content) as { findings?: unknown }
-  } catch {
-    return none
-  }
-  if (!parsed || !Array.isArray(parsed.findings)) return none
-
-  let next = meta
-  const findings: ConsistencyFinding[] = []
-  for (const f of parsed.findings as Record<string, unknown>[]) {
-    if (findings.length >= MAX_FINDINGS) break
-    const section = meta.sections.find((s) => s.id === f?.sectionId)
-    const quote = typeof f?.quote === 'string' ? f.quote.trim() : ''
-    const reason = typeof f?.reason === 'string' ? f.reason.trim() : ''
-    const kind = f?.kind === 'overreach' ? 'overreach' : f?.kind === 'conflict' ? 'conflict' : undefined
-    // A finding is kept only when it points at text that is really there.
-    if (!section || !kind || !reason || !quote || !markdown.slice(section.span.start, section.span.end).includes(quote)) continue
-    findings.push({ sectionId: section.id, kind, quote, reason })
-    const label = kind === 'conflict' ? 'Does not fit the rest' : 'Goes further than the sources'
-    const r = setSectionReview(next, section.id, 'needs_review', `${label}: ${reason}`, 'resolver', now)
-    if (r.ok) next = r.meta
-  }
-  return { status: 'checked', meta: next, findings }
+  return askAndApply<{ findings: unknown[] }, ConsistencyResult>({
+    client: llmClient, callType: 'consistency', system: SYSTEM_PROMPT, schema: SCHEMA, model, onUsage,
+    input: {
+      sections: meta.sections.map((s) => ({ id: s.id, heading: s.heading, text: wrapUntrusted(markdown.slice(s.span.start, s.span.end)) })),
+      sources: meta.sources
+        .filter((s) => s.passage?.trim())
+        .map((s) => ({ id: s.id, what: `${s.kind}${s.address ? ` ${s.address}` : ''}`, text: wrapUntrusted((s.passage as string).slice(0, MAX_PASSAGE_CHARS)) })),
+    },
+    read: (parsed) => (parsed && Array.isArray((parsed as { findings?: unknown }).findings) ? (parsed as { findings: unknown[] }) : undefined),
+    failed: () => none,
+    apply: (parsed) => {
+      let next = meta
+      const findings: ConsistencyFinding[] = []
+      for (const f of parsed.findings as Record<string, unknown>[]) {
+        if (findings.length >= MAX_FINDINGS) break
+        const section = meta.sections.find((s) => s.id === f?.sectionId)
+        const quote = typeof f?.quote === 'string' ? f.quote.trim() : ''
+        const reason = typeof f?.reason === 'string' ? f.reason.trim() : ''
+        const kind = f?.kind === 'overreach' ? 'overreach' : f?.kind === 'conflict' ? 'conflict' : undefined
+        // A finding is kept only when it points at text that is really there.
+        if (!section || !kind || !reason || !quote || !markdown.slice(section.span.start, section.span.end).includes(quote)) continue
+        findings.push({ sectionId: section.id, kind, quote, reason })
+        const label = kind === 'conflict' ? 'Does not fit the rest' : 'Goes further than the sources'
+        const r = setSectionReview(next, section.id, 'needs_review', `${label}: ${reason}`, 'resolver', now)
+        if (r.ok) next = r.meta
+      }
+      return { status: 'checked', meta: next, findings }
+    },
+  })
 }

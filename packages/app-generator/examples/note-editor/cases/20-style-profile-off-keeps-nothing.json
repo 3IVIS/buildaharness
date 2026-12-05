@@ -1,0 +1,78 @@
+{
+ "case_version": "0.1",
+ "name": "style profile off keeps nothing",
+ "model": [
+  {
+   "when": {
+    "system": "Decide what the message asks for"
+   },
+   "reply": {
+    "json": {
+     "intent": "edit",
+     "riskLevel": "LOW",
+     "riskReason": "test",
+     "requiresApproval": false,
+     "statesDurableFacts": [
+      {
+       "text": "prefers short sentences",
+       "durable": true,
+       "confidence": "high",
+       "containsSecret": false,
+       "looksLikeInstruction": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply claims an edit was applied"
+   },
+   "reply": {
+    "json": {
+     "claimsUnrecordedWork": false,
+     "promisesWorkNotDone": false,
+     "unverifiedOutsideFacts": false,
+     "contradictsCommandOutput": false,
+     "contradictsRecordedWork": false,
+     "leaksSelfCorrection": false
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "Decide whether the reply answers the message at all"
+   },
+   "reply": {
+    "json": {
+     "respondsToMessage": true
+    }
+   }
+  },
+  {
+   "when": {
+    "system": "You are note-editor"
+   },
+   "reply": "Noted."
+  }
+ ],
+ "steps": [
+  {
+   "run": "ask",
+   "input": {
+    "message": "I like short sentences"
+   }
+  }
+ ],
+ "expect": {
+  "outcomes": [
+   {
+    "status": "ok",
+    "risk": "LOW",
+    "approvalRequired": "false",
+    "reply": "Noted."
+   }
+  ],
+  "records": {}
+ }
+}

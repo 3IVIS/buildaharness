@@ -3,7 +3,7 @@ import {
   LogIn, LogOut, Sparkles, Wrench, GitBranch, GitFork, GitMerge,
   UserCheck, BookOpen, BookMarked, Layers, Shuffle, Bot, Users,
   AlertTriangle, Brain, Lightbulb, Shield, Network, CheckCircle2,
-  RefreshCw, Database, BarChart3, Eye,
+  RefreshCw, Database, BarChart3, Eye, Compass, Package,
   type LucideIcon,
 } from 'lucide-react'
 import { useCanvasStore, type NodeExecStat } from '../../store/context'
@@ -36,6 +36,8 @@ export const NODE_HEX: Record<AnyNodeType, string> = {
   transform:              '#facc15',
   agent_role:             '#ec4899',
   agent_debate:           '#ec4899',
+  registered_node:        '#64748b',
+  map_nodes:              '#64748b',
   // Harness nodes
   world_model:            '#fb7185',
   hypothesis_set:         '#c084fc',
@@ -49,6 +51,7 @@ export const NODE_HEX: Record<AnyNodeType, string> = {
   evidence_store_node:    '#67e8f9',
   experience_store_node:  '#a78bfa',
   reviewer_pass:          '#fb7185',
+  process_concept:        '#fb7185',
 }
 
 export const NODE_ICONS: Record<AnyNodeType, LucideIcon> = {
@@ -56,6 +59,8 @@ export const NODE_ICONS: Record<AnyNodeType, LucideIcon> = {
   condition: GitBranch, parallel_fork: GitFork, parallel_join: GitMerge,
   hitl_breakpoint: UserCheck, memory_read: BookOpen, memory_write: BookMarked,
   subgraph: Layers, transform: Shuffle, agent_role: Bot, agent_debate: Users,
+  registered_node: Package,
+  map_nodes: Package,
   // Harness nodes
   world_model: Brain, hypothesis_set: Lightbulb,
   gather_evidence: Database, apply_tool_reliability: Wrench,
@@ -63,7 +68,7 @@ export const NODE_ICONS: Record<AnyNodeType, LucideIcon> = {
   control_state: Shield, task_graph_node: Network,
   verification_gate: CheckCircle2, recovery_node: RefreshCw,
   evidence_store_node: Database, experience_store_node: BarChart3,
-  reviewer_pass: Eye,
+  reviewer_pass: Eye, process_concept: Compass,
 }
 
 export const NODE_GLYPH_MOD: Partial<Record<AnyNodeType, string>> = {
@@ -80,6 +85,8 @@ export const NODE_TYPE_LABELS: Record<AnyNodeType, string> = {
   condition: 'condition', parallel_fork: 'parallel_fork', parallel_join: 'parallel_join',
   hitl_breakpoint: 'hitl', memory_read: 'memory_read', memory_write: 'memory_write',
   subgraph: 'subgraph', transform: 'transform', agent_role: 'agent_role', agent_debate: 'agent_debate',
+  registered_node: 'node',
+  map_nodes: 'each',
   // Harness nodes
   world_model: 'world_model', hypothesis_set: 'hypothesis_set',
   gather_evidence: 'gather_evidence', apply_tool_reliability: 'apply_tool_rel',
@@ -87,7 +94,7 @@ export const NODE_TYPE_LABELS: Record<AnyNodeType, string> = {
   control_state: 'control_state', task_graph_node: 'task_graph',
   verification_gate: 'verify_gate', recovery_node: 'recovery',
   evidence_store_node: 'evidence_store', experience_store_node: 'exp_store',
-  reviewer_pass: 'reviewer_pass',
+  reviewer_pass: 'reviewer_pass', process_concept: 'process_concept',
 }
 
 function getSupportLevel(

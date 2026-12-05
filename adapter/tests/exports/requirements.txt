@@ -1,0 +1,8 @@
+# The framework versions the export baseline was recorded with (spec/support.json). Raise them deliberately:
+# a new version that changes behaviour shows up as a failing export test.
+langgraph==1.2.10
+langchain-core==1.5.2
+langchain-openai==1.4.1
+crewai==1.15.8
+semantic-kernel==1.44.0
+openai==2.49.0

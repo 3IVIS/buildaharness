@@ -1,3 +1,4 @@
+import { lookupOwn, pickByKeywords, pickIfConfident } from '@buildaharness/runtime'
 import problemSolvingData from './data/problem_solving.json'
 import projectPlanningData from './data/project_planning.json'
 import researchAnalysisData from './data/research_analysis.json'
@@ -50,12 +51,8 @@ function activeTemplates(): Record<string, PlanTemplate> {
 }
 
 export function loadTemplate(name: string): PlanTemplate {
-  const all = activeTemplates()
-  // Own-property check: `name` can come from model output, and "constructor"/"toString" would
-  // otherwise resolve to an inherited Object.prototype member instead of throwing.
-  const template = Object.prototype.hasOwnProperty.call(all, name) ? all[name] : undefined
-  if (!template) throw new Error(`Unknown plan template: "${name}"`)
-  return template
+  // `name` can come from model output: lookupOwn finds own properties only, so "constructor"/"toString" throw instead of resolving.
+  return lookupOwn(activeTemplates(), name, (n) => `Unknown plan template: "${n}"`)
 }
 
 export function listTemplateNames(): string[] {
@@ -71,32 +68,15 @@ const TEMPLATE_KEYWORDS: Record<string, string[]> = getTemplateKeywords()
 
 const DEFAULT_TEMPLATE = 'problem_solving'
 
-function scoreTemplates(description: string): Record<string, number> {
-  const lower = description.toLowerCase()
-  const scores: Record<string, number> = Object.fromEntries(Object.keys(TEMPLATE_KEYWORDS).map((name) => [name, 0]))
-  if (!lexicalActive('template-keywords')) return scores // lexicalMode: every score 0 → no keyword match
-  for (const [name, keywords] of Object.entries(TEMPLATE_KEYWORDS)) {
-    for (const keyword of keywords) {
-      if (lower.includes(keyword)) scores[name]++
-    }
-  }
-  return scores
-}
-
-/** First-encountered max on ties (matches Python's max() semantics) — TEMPLATE_KEYWORDS's insertion order breaks ties. */
-function bestScoring(scores: Record<string, number>): [string, number] {
-  return Object.entries(scores).reduce((best, entry) => (entry[1] > best[1] ? entry : best))
-}
-
 /**
  * Heuristic: match description keywords to a template name. Always returns a
  * template — falls back to 'problem_solving' on zero keyword hits, exactly like
  * the Python planner agent's pick_template_for_task. Used by buildPlanFromTemplate
  * once a template has already been chosen some other way (e.g. matchTemplateIfConfident).
+ * The scoring is the shared keyword_pick part; the first name wins a tie, in TEMPLATE_KEYWORDS's insertion order.
  */
 export function pickTemplateForTask(description: string): string {
-  const [name, score] = bestScoring(scoreTemplates(description))
-  return score > 0 ? name : DEFAULT_TEMPLATE
+  return pickByKeywords(description, TEMPLATE_KEYWORDS, DEFAULT_TEMPLATE, lexicalActive('template-keywords')) // lexicalMode: inactive → every score 0
 }
 
 /**
@@ -106,6 +86,5 @@ export function pickTemplateForTask(description: string): string {
  * always-a-fallback heuristic can't express that distinction.
  */
 export function matchTemplateIfConfident(description: string): string | null {
-  const [name, score] = bestScoring(scoreTemplates(description))
-  return score > 0 ? name : null
+  return pickIfConfident(description, TEMPLATE_KEYWORDS, lexicalActive('template-keywords'))
 }

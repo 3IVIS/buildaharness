@@ -1,0 +1,16 @@
+{
+ "case_version": "0.1",
+ "name": "commenting on words that are not in the article fails and changes nothing",
+ "seed": {
+  "texts": [{ "id": "a-7", "title": "Trees", "markdown": "# Intro\nOaks are tall.\n" }]
+ },
+ "model": [],
+ "steps": [
+  { "run": "comment", "input": { "article": "a-7", "quote": "Palms are short.", "text": "Which palms?" }, "fails": true },
+  { "run": "comments", "input": { "article": "a-7" } }
+ ],
+ "expect": {
+  "outcomes": [{ "failed": "true" }, { "lines": "(no comments)" }],
+  "texts": { "a-7#comments": "" }
+ }
+}

@@ -1,0 +1,13 @@
+{
+ "case_version": "0.1",
+ "name": "a seeded article has no version yet, so undo gives version 0 and changes nothing",
+ "seed": {
+  "texts": [{ "id": "a-7", "title": "Trees", "markdown": "# Intro\nOaks are tall.\n" }]
+ },
+ "model": [],
+ "steps": [{ "run": "undo", "input": { "article": "a-7" } }],
+ "expect": {
+  "outcomes": [{ "version": "0" }],
+  "texts": { "a-7": "# Intro\nOaks are tall.\n", "a-7#versions": "0" }
+ }
+}

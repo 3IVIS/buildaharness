@@ -1,0 +1,139 @@
+[
+  {
+    "env": {
+      "AUDIT_CONTROL_STATE_GATE": "0",
+      "AUDIT_DECOMPOSITION": "1",
+      "AUDIT_MEMORY_AUDIT_LOG": "1",
+      "AUDIT_RECALL_TOOL": "1",
+      "AUDIT_SEMANTIC_FAILURE_MATCH": "operator",
+      "AUDIT_SEMANTIC_HYPOTHESES": "1",
+      "HARNESS_TRAJECTORY_SUPERVISOR": "0"
+    },
+    "pinned": [
+      "failure_match"
+    ]
+  },
+  {
+    "env": {
+      "AUDIT_CODE_PLAN_TEMPLATES": "0",
+      "AUDIT_CONTROL_STATE_GATE": "0",
+      "AUDIT_CONTROL_STATE_TOOL_POLICY": "0",
+      "AUDIT_DECOMPOSED_ANSWER_ONCE": "0",
+      "AUDIT_DECOMPOSITION": "0",
+      "AUDIT_EPISODIC_DIGEST": "0",
+      "AUDIT_EXPERIENCE_LEARNING": "0",
+      "AUDIT_LLM_INJECTION_DETECT": "0",
+      "AUDIT_MEMORY_AUDIT_LOG": "0",
+      "AUDIT_MEMORY_BUDGETED_RENDER": "0",
+      "AUDIT_MEMORY_CONSOLIDATION": "0",
+      "AUDIT_MEMORY_REVIEWER": "0",
+      "AUDIT_MEMORY_WRITE_GATE": "0",
+      "AUDIT_MODEL_INFERRED_FACTS": "0",
+      "AUDIT_PLAN_STEP_PROMPT": "0",
+      "AUDIT_RECALL_TOOL": "0",
+      "AUDIT_RETRY_FAILED_TASK": "0",
+      "AUDIT_RETRY_SYSTEM_ERRORS": "0",
+      "AUDIT_REVIEWER_PASS": "0",
+      "AUDIT_REVIEWER_REVISION": "0",
+      "AUDIT_SEMANTIC_CHANGE_REVIEW": "0",
+      "AUDIT_SEMANTIC_COMPACTION": "0",
+      "AUDIT_SEMANTIC_CONSTRAINT_CHECK": "0",
+      "AUDIT_SEMANTIC_CONTRADICTION": "0",
+      "AUDIT_SEMANTIC_CONTRADICTION_SEVERITY": "0",
+      "AUDIT_SEMANTIC_CRITERION_COVERAGE": "0",
+      "AUDIT_SEMANTIC_FAILURE_MATCH": "operator",
+      "AUDIT_SEMANTIC_GROUNDING": "0",
+      "AUDIT_SEMANTIC_HYPOTHESES": "0",
+      "AUDIT_SEMANTIC_SOURCE_RELIABILITY": "0",
+      "AUDIT_SEMANTIC_TASK_COMPLETION": "0",
+      "AUDIT_STUCK_PLAN_RESUME": "0",
+      "AUDIT_VERIFICATION": "0",
+      "HARNESS_TRAJECTORY_SUPERVISOR": "0"
+    },
+    "pinned": [
+      "failure_match"
+    ]
+  },
+  {
+    "env": {
+      "AUDIT_SEMANTIC_FAILURE_MATCH": "operator"
+    },
+    "pinned": [
+      "failure_match"
+    ]
+  },
+  {
+    "env": {
+      "AUDIT_CODE_PLAN_TEMPLATES": "1",
+      "AUDIT_CONTROL_STATE_GATE": "1",
+      "AUDIT_CONTROL_STATE_TOOL_POLICY": "1",
+      "AUDIT_DECOMPOSED_ANSWER_ONCE": "1",
+      "AUDIT_DECOMPOSITION": "1",
+      "AUDIT_EPISODIC_DIGEST": "1",
+      "AUDIT_EXPERIENCE_LEARNING": "1",
+      "AUDIT_LLM_INJECTION_DETECT": "1",
+      "AUDIT_MEMORY_AUDIT_LOG": "1",
+      "AUDIT_MEMORY_BUDGETED_RENDER": "1",
+      "AUDIT_MEMORY_CONSOLIDATION": "1",
+      "AUDIT_MEMORY_REVIEWER": "1",
+      "AUDIT_MEMORY_WRITE_GATE": "1",
+      "AUDIT_MODEL_INFERRED_FACTS": "1",
+      "AUDIT_PLAN_STEP_PROMPT": "1",
+      "AUDIT_RECALL_TOOL": "1",
+      "AUDIT_RETRY_FAILED_TASK": "1",
+      "AUDIT_RETRY_SYSTEM_ERRORS": "1",
+      "AUDIT_REVIEWER_PASS": "1",
+      "AUDIT_REVIEWER_REVISION": "1",
+      "AUDIT_SEMANTIC_CHANGE_REVIEW": "1",
+      "AUDIT_SEMANTIC_COMPACTION": "1",
+      "AUDIT_SEMANTIC_CONSTRAINT_CHECK": "1",
+      "AUDIT_SEMANTIC_CONTRADICTION": "1",
+      "AUDIT_SEMANTIC_CONTRADICTION_SEVERITY": "1",
+      "AUDIT_SEMANTIC_CRITERION_COVERAGE": "1",
+      "AUDIT_SEMANTIC_FAILURE_MATCH": "operator",
+      "AUDIT_SEMANTIC_GROUNDING": "1",
+      "AUDIT_SEMANTIC_HYPOTHESES": "1",
+      "AUDIT_SEMANTIC_SOURCE_RELIABILITY": "1",
+      "AUDIT_SEMANTIC_TASK_COMPLETION": "1",
+      "AUDIT_STUCK_PLAN_RESUME": "1",
+      "AUDIT_VERIFICATION": "1",
+      "HARNESS_TRAJECTORY_SUPERVISOR": "1"
+    },
+    "pinned": [
+      "failure_match"
+    ]
+  },
+  {
+    "env": {
+      "AUDIT_SEMANTIC_FAILURE_MATCH": "operator"
+    },
+    "pinned": [
+      "failure_match"
+    ]
+  },
+  {
+    "env": {
+      "AUDIT_CONTROL_STATE_GATE": "0",
+      "AUDIT_CONTROL_STATE_TOOL_POLICY": "0",
+      "AUDIT_SEMANTIC_FAILURE_MATCH": "operator",
+      "AUDIT_VERIFICATION": "0"
+    },
+    "pinned": [
+      "failure_match"
+    ]
+  },
+  {
+    "env": {
+      "AUDIT_CONTROL_STATE_GATE": "0",
+      "AUDIT_DECOMPOSITION": "1",
+      "AUDIT_MEMORY_AUDIT_LOG": "1",
+      "AUDIT_RECALL_TOOL": "1",
+      "AUDIT_SEMANTIC_FAILURE_MATCH": "operator",
+      "AUDIT_SEMANTIC_HYPOTHESES": "1",
+      "HARNESS_TRAJECTORY_SUPERVISOR": "0"
+    },
+    "pinned": [
+      "failure_match"
+    ]
+  }
+]

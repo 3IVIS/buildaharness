@@ -43,6 +43,31 @@ describe('buildSenderProfiles', () => {
   })
 })
 
+describe('buildSenderProfiles and excluded mail', () => {
+  const priv = (over: { aieliaMayRead?: boolean; excludedFolders?: string[]; excludedSenders?: string[] } = {}) => ({ account: { aieliaMayRead: true, excludedFolders: [] as string[], excludedSenders: [] as string[], ...over }, folders })
+  it('does not count mail from an excluded folder or an excluded sender', () => {
+    const msgs = [
+      msg('news@shop.example', 'in'), msg('news@shop.example', 'shop', { flags: read }), msg('news@shop.example', 'junk'),
+      msg('hidden@x.example', 'in'),
+    ]
+    const by = new Map(buildSenderProfiles(msgs, folders, ['me@owner.example'], [], priv({ excludedFolders: ['junk'], excludedSenders: ['hidden@x.example'] })).map((p) => [p.sender, p]))
+    expect(by.has('hidden@x.example')).toBe(false)
+    expect(by.get('news@shop.example')).toMatchObject({ messages: 2, inJunk: 0 })
+  })
+  it('the sample message is never an excluded one, and an excluded sent mail adds no written-to address', () => {
+    const msgs = [
+      msg('a@x.example', 'in', { date: '2026-11-01T00:00:00.000Z' }), msg('a@x.example', 'junk', { date: '2026-11-05T00:00:00.000Z' }),
+      msg('me@owner.example', 'junk', { to: [{ address: 'a@x.example' }] }),
+    ]
+    const p = buildSenderProfiles(msgs, folders, ['me@owner.example'], [], priv({ excludedFolders: ['junk'] }))[0]!
+    expect(p.sample.folderIds).not.toContain('junk')
+    expect(p.writtenTo).toBe(false)
+  })
+  it('counts nothing when the account may not be read', () => {
+    expect(buildSenderProfiles([msg('a@x.example', 'in')], folders, [], [], priv({ aieliaMayRead: false }))).toEqual([])
+  })
+})
+
 const profile = (sender: string, over: Partial<SenderProfile> = {}): SenderProfile => ({
   sender, domain: sender.split('@')[1]!, threads: 1, messages: 1, firstSeen: '2026-11-01T00:00:00.000Z', lastSeen: '2026-11-01T00:00:00.000Z', kept: 0, inJunk: 0, writtenTo: false,
   listHeaders: false, flags: [], authFailed: false, sample: msg(sender, 'in'), ...over,

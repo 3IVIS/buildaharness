@@ -1,0 +1,437 @@
+{
+  "design_version": "0.1",
+  "identity": {
+    "id": "meeting-digest",
+    "name": "Meeting digest",
+    "version": "0.1.0",
+    "envPrefix": "MEETDIGEST"
+  },
+  "model": {
+    "backends": [
+      "anthropic",
+      "openai",
+      "openrouter"
+    ],
+    "backend_setting": "provider",
+    "key_setting": "apiKey",
+    "cap_setting": "budgetUsd",
+    "export_model": "gpt-5-mini"
+  },
+  "settings": {
+    "notesFolder": {
+      "type": "string",
+      "env": "MEETDIGEST_FOLDER",
+      "help": "The folder of meeting notes."
+    },
+    "provider": {
+      "type": "enum",
+      "choices": [
+        "anthropic",
+        "openai",
+        "openrouter"
+      ],
+      "default": "anthropic",
+      "env": "MEETDIGEST_PROVIDER",
+      "help": "Which model provider to use."
+    },
+    "apiKey": {
+      "type": "string",
+      "secret": true,
+      "env": "MEETDIGEST_API_KEY",
+      "help": "The provider's API key."
+    },
+    "budgetUsd": {
+      "type": "positive",
+      "default": 0.5,
+      "env": "MEETDIGEST_BUDGET_USD",
+      "help": "No model call starts once this much has been spent, in dollars."
+    },
+    "digestFile": {
+      "type": "string",
+      "default": "digest.md",
+      "env": "MEETDIGEST_DIGEST_FILE",
+      "help": "The name of the report file, in the notes folder."
+    }
+  },
+  "ports": {
+    "notes": {
+      "kind": "folder",
+      "root_setting": "notesFolder",
+      "extensions": [
+        ".md",
+        ".txt"
+      ],
+      "maxFileBytes": 50000,
+      "maxChars": 50000,
+      "maxFiles": 300,
+      "maxDepth": 3,
+      "skipFolders": [
+        "archive",
+        ".git"
+      ],
+      "exclude": [
+        "digest.md"
+      ]
+    }
+  },
+  "records": {
+    "answers": {
+      "persist": true
+    }
+  },
+  "judgements": {
+    "action_items": {
+      "system": "You list the action items in meeting notes. Each note is shown as \"Document: <path>\" followed by its text. For every note give a summary of at most 200 characters and the action items. Answer with JSON only: {\"notes\": [{\"noteId\": \"<the path exactly as shown>\", \"summary\": \"<at most 200 characters>\", \"items\": [{\"what\": \"<the action>\", \"owner\": \"<who>\", \"due\": \"<optional free text>\"}]}]}. One entry per note.",
+      "source": {
+        "port": "notes"
+      },
+      "records": "answers",
+      "list_key": "notes",
+      "id_field": "noteId",
+      "entry": {
+        "type": "object",
+        "required": [
+          "noteId",
+          "summary",
+          "items"
+        ],
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": [
+                "what",
+                "owner"
+              ],
+              "properties": {
+                "what": {
+                  "type": "string"
+                },
+                "owner": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "batch_size": 3,
+      "max_tokens": 2048,
+      "temperature": 0.2
+    }
+  },
+  "actions": {
+    "extract": {
+      "description": "Ask the model for the action items of each note. Running it again asks only about new or changed notes.",
+      "stop": "soft",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "extract",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "again": {
+              "type": "boolean"
+            },
+            "notes": {
+              "type": "array"
+            },
+            "leftOut": {
+              "type": "array"
+            },
+            "status": {
+              "type": "string"
+            },
+            "written": {
+              "type": "array"
+            },
+            "alreadyDone": {
+              "type": "array"
+            },
+            "unanswered": {
+              "type": "array"
+            },
+            "failed": {
+              "type": "array"
+            },
+            "notAsked": {
+              "type": "array"
+            },
+            "firstError": {
+              "type": "object"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {
+                "again": {
+                  "type": "boolean",
+                  "description": "ask about notes that already have an answer too"
+                }
+              }
+            }
+          },
+          {
+            "id": "find",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "notes"
+            },
+            "output_map": {
+              "documents": "notes",
+              "skipped": "leftOut"
+            }
+          },
+          {
+            "id": "ask",
+            "type": "registered_node",
+            "node_id": "parts.judge_batch",
+            "node_version": 1,
+            "config": {
+              "operation": "judgeBatch",
+              "judgement": "action_items"
+            },
+            "input_map": {
+              "items": "$.state.notes",
+              "again": "$.state.again"
+            },
+            "output_map": {
+              "status": "status",
+              "written": "written",
+              "alreadyDone": "alreadyDone",
+              "unanswered": "unanswered",
+              "failed": "failed",
+              "notAsked": "notAsked",
+              "firstError": "firstError"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "find"
+          },
+          {
+            "type": "direct",
+            "from": "find",
+            "to": "ask"
+          },
+          {
+            "type": "direct",
+            "from": "ask",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "status",
+        "written",
+        "alreadyDone",
+        "unanswered",
+        "failed",
+        "notAsked",
+        "firstError",
+        "leftOut"
+      ]
+    },
+    "list": {
+      "description": "Show the notes found and what was left out and why.",
+      "stop": "soft",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "list",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "notes": {
+              "type": "array"
+            },
+            "leftOut": {
+              "type": "array"
+            },
+            "truncated": {
+              "type": "string"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "id": "find",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "notes"
+            },
+            "output_map": {
+              "documents": "notes",
+              "skipped": "leftOut",
+              "truncated": "truncated"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "find"
+          },
+          {
+            "type": "direct",
+            "from": "find",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "notes",
+        "leftOut",
+        "truncated"
+      ]
+    },
+    "digest": {
+      "description": "Write the digest file in the notes folder: every action item grouped by owner, with its note, and how many notes have no answer yet.",
+      "stop": "none",
+      "flow": {
+        "spec_version": "1.0.0",
+        "id": "digest",
+        "state_schema": {
+          "type": "object",
+          "properties": {
+            "notes": {
+              "type": "array"
+            },
+            "written": {
+              "type": "string"
+            },
+            "answered": {
+              "type": "number"
+            },
+            "listed": {
+              "type": "number"
+            },
+            "unanswered": {
+              "type": "number"
+            }
+          }
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "input",
+            "output_schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          {
+            "id": "find",
+            "type": "registered_node",
+            "node_id": "parts.documents",
+            "node_version": 1,
+            "config": {
+              "operation": "listDocuments",
+              "port": "notes"
+            },
+            "output_map": {
+              "documents": "notes"
+            }
+          },
+          {
+            "id": "report",
+            "type": "registered_node",
+            "node_id": "parts.report_file",
+            "node_version": 1,
+            "config": {
+              "operation": "writeReport",
+              "judgement": "action_items",
+              "folder_setting": "notesFolder",
+              "file_setting": "digestFile",
+              "title": "Action items",
+              "group_by": "owner",
+              "items_field": "items"
+            },
+            "input_map": {
+              "items": "$.state.notes"
+            },
+            "output_map": {
+              "written": "written",
+              "answered": "answered",
+              "listed": "listed",
+              "unanswered": "unanswered"
+            }
+          },
+          {
+            "id": "done",
+            "type": "output"
+          }
+        ],
+        "edges": [
+          {
+            "type": "direct",
+            "from": "start",
+            "to": "find"
+          },
+          {
+            "type": "direct",
+            "from": "find",
+            "to": "report"
+          },
+          {
+            "type": "direct",
+            "from": "report",
+            "to": "done"
+          }
+        ]
+      },
+      "returns": [
+        "written",
+        "answered",
+        "listed",
+        "unanswered"
+      ]
+    }
+  },
+  "cases": "cases/"
+}

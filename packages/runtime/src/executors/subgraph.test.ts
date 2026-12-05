@@ -125,12 +125,12 @@ describe('SubgraphExecutor', () => {
 
       const node = makeSubgraphNode('echo-flow',
         { child_key: 'parent_value' },
-        { result_key: 'child_key' },
+        { child_key: 'result_key' },
       )
 
       const output = await subgraphExecutor(node, state, ctx)
 
-      // nested flow receives child_key='hello_from_parent', output_map maps child_key → result_key
+      // nested flow receives child_key='hello_from_parent', output_map writes it to result_key
       expect(output.stateUpdate['result_key']).toBe('hello_from_parent')
     })
   })
@@ -146,7 +146,7 @@ describe('SubgraphExecutor', () => {
       const node = makeSubgraphNode(
         'nested-llm-flow',
         { input_data: 'input_data' },
-        { parent_answer: 'nested_result' },
+        { nested_result: 'parent_answer' },
       )
 
       const output = await subgraphExecutor(node, state, ctx)

@@ -172,6 +172,32 @@ const outcome = await new HarnessRuntime().run(objective, successCriteria, { exp
 | `src/reminders/` | `InMemoryReminderStore` and the `ReminderStore` interface |
 | `src/events.ts` | `EventBus` + runtime event types |
 | `src/tools/` | `BUILT_IN_TOOLS`, tool registry |
+| `src/parts/tool-control-plane.ts` | `createTurnControlPlaneState`, `recordToolOutcome`, `toolManifestFromDesign` and `toolDefinitionFromDesign` / `declaredToolDefinition` / `declaredToolNames` (part `tool_control_plane`): the live control state of a turn, and the definitions the model is offered, built from a design's `tools` section |
+| `src/mail/mail-workbench.ts` | `MailWorkbench<D>` (part `mail_workbench`): catch up, senders, spam, filing, rule proposals, to-do, ask and draft as one object over a provider and a synced cache. Ports: the read-only tool runner (`WorkbenchReadTools`) and the reply drafter (`WorkbenchPorts.draft`); the draft type `D` is the host's |
+| `src/mail/mail-rules-apply.ts` | `applyRulesToNewMailWith`, `previewRuleOnExistingWith`, `rescanFiled` (part `mail_rules_apply`); the organising call with its tool policy is the `RunOrganise` port |
+| `src/mail/mail-app.ts` | `createMailboxEmailAppWith`, `EMAIL_ACTION_INPUTS`, the approval kinds (part `mail_app`): Email behind the shared app interface; moving mail is staged and only `resolve` runs it |
+| `src/mail/mail-todo-view.ts` | `smartFolders`, `folderGroups`, `reasonFor`, `dropCorrection` (part `mail_todo_view`) |
+| `src/mail/testkit/offline-session.ts` | `OfflineMailSession<D>` and the sample model stand-ins (part `mail_offline_session`): `/email` over the fake provider with no network and no model |
+
+## Entry points
+
+| Import | Contents |
+|---|---|
+| `@buildaharness/runtime` | the FlowSpec executor, storage, LLM clients, budget and the shared parts |
+| `/app` | the app-to-screen interface (`AppInterface`, jobs, decisions) |
+| `/approval`, `/changes` | held actions and their approval; the undo log |
+| `/tool-args`, `/tool-server` | model tool arguments checked against a declared input; the tool server a model process calls back |
+| `/web` | fetch and search with a pinned address and a size limit |
+| `/mail`, `/mail/testkit` | the mail contract, workbench and rules; an offline session and sample stand-ins |
+| `/testkit`, `/plan-viewer/testkit` | scripted model and test stores; sample plans for a plan viewer |
+
+## Release notes
+
+**0.4.0** (depends on `@buildaharness/flow-spec` ^1.2.0, `@buildaharness/harness` ^0.3.3). New since 0.3.5, all additive: the entry points
+`/app`, `/approval`, `/changes`, `/tool-server`, `/mail`, `/mail/testkit`, `/plan-viewer/testkit` and `/testkit`; the parts the generated
+apps use (tool loop and control plane, memory with budgeted render and audit log, plans, goal tree, turn stages and commands, feature
+switches, judges, mail workbench, change log, keyed record store, versioned formats). Generated apps and `@buildaharness/app-node` 0.2
+need this version. A 0.x minor can change behaviour: `^0.3.x` ranges do not pick it up.
 
 ## Commands
 

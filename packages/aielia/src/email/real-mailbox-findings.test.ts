@@ -72,6 +72,13 @@ describe('folder kinds in another language', () => {
     expect(JSON.parse(seen[0]!).folders).not.toContain('INBOX') // the name table already knew it
     expect(Object.fromEntries(kinds)).toEqual({ 'Gesendete Objekte': 'sent', Papierkorb: 'trash', Entwürfe: 'drafts' })
   })
+  it('keeps excluded folder names out of the model input', async () => {
+    const seen: string[] = []
+    await resolveFolderKinds(names, async (_s, user) => { seen.push(user); return '{"folders":[]}' }, ['projects'])
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).not.toContain('Banxware')
+    expect(seen[0]).toContain('Github')
+  })
   it('a failing or garbled model leaves every folder custom', async () => {
     expect((await resolveFolderKinds(names, async () => { throw new Error('down') })).size).toBe(0)
     expect((await resolveFolderKinds(names, async () => 'not json')).size).toBe(0)

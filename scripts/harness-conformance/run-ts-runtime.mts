@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { HarnessRuntime } from '../../packages/harness/src/harness-runtime.js'
 import { EscalationHalt } from '../../packages/harness/src/nodes/escalate.js'
+import { makeRecoveryBudget } from '../../packages/harness/src/state/budget.js'
 
 const sc = JSON.parse(readFileSync(process.argv[2], 'utf8'))
 
@@ -47,6 +48,7 @@ if (sc.tasks) opts.initialTasks = sc.tasks.map((t: any) => ({
   depends_on: t.depends_on ?? [], parallel_write_domains: t.parallel_write_domains ?? [], abstraction_level: t.abstraction_level ?? 1,
   assigned_strategy: null,
 }))
+if (sc.recoveryBudget !== undefined) opts.recoveryBudget = makeRecoveryBudget({ maxCalls: sc.recoveryBudget })
 if (sc.outputContract) opts.outputContract = sc.outputContract
 if (sc.facts) opts.factExtractor = () => sc.facts.map((s: string) => ({ statement: s }))
 if (sc.decider) opts.supervisorDecider = async () => sc.decider

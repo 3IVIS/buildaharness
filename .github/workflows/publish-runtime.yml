@@ -68,6 +68,11 @@ jobs:
           fi
           echo "✅  Version $PKG_VERSION matches tag"
 
+      # This package depends on @buildaharness/flow-spec: publishing before it is on npm would ship a package nobody
+      # can install. Publish flow-spec first (tag v*, e.g. v1.2.0).
+      - name: Check the schema package is published
+        run: npm view "@buildaharness/flow-spec@$(node -p "require('./packages/runtime/package.json').dependencies['@buildaharness/flow-spec']")" version | grep .
+
       - name: Publish to npm
         run: npm publish --workspace=packages/runtime --access public --provenance
         env:

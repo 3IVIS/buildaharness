@@ -1,3 +1,4 @@
+import { findNameList, type NameListRules } from '@buildaharness/runtime'
 import { getConnectorWords } from './lexical/patterns.js'
 import { lexicalActive } from './lexical/lexical-mode.js'
 
@@ -24,41 +25,16 @@ const BULLET_MARKER = /^[-*]\s+(.+)$/
 // lexical/patterns.ts).
 const CONNECTOR_WORDS = getConnectorWords()
 
-// Known, accepted limitation (the internal plan, Decision 4): the
-// capitalization-ratio signal below structurally cannot fire for scripts with no letter case
-// (Chinese, Japanese, Korean, Arabic, Thai, ...) — no amount of added marker content fixes this,
-// unlike the other lexical checks in this repo. This gate fails closed for those lines (falls
-// through to the normal, non-batch-optimized tool loop), so the cost is a missed optimization, not
-// a safety gap. Accepted as-is rather than adding a punctuation-only fallback signal, per that
-// decision's recommended option.
-function isCapitalizedWord(word: string): boolean {
-  const first = word.charAt(0)
-  return first !== first.toLowerCase() && first === first.toUpperCase()
-}
-
-/**
- * Strips a leading numbered/bullet marker (if present) and checks whether what's left reads as a
- * bare name/noun-phrase rather than a sentence — the distinguishing signal is that a name is
- * mostly capitalized words once connector words are excluded, while an instruction ("Fix the
- * header alignment") is mostly lowercase even though it may itself start with a capital letter.
- * Returns the stripped content on a match, or null — never a low-confidence guess.
- */
-function nameShapedContent(trimmedLine: string): string | null {
-  const numbered = NUMBERED_MARKER.exec(trimmedLine)
-  const bulleted = BULLET_MARKER.exec(trimmedLine)
-  const content = (numbered?.[1] ?? bulleted?.[1] ?? trimmedLine).trim()
-  if (!content) return null
-
-  const words = content.split(/\s+/).filter(Boolean)
-  if (words.length === 0 || words.length > MAX_WORDS_PER_ITEM) return null
-
-  const significant = words.filter((w) => !CONNECTOR_WORDS.has(w.toLowerCase()))
-  if (significant.length === 0) return null
-
-  const capitalized = significant.filter(isCapitalizedWord)
-  if (capitalized.length / significant.length < MIN_CAPITALIZED_RATIO) return null
-
-  return content
+// Known, accepted limitation (the internal plan, Decision 4): the capitalization-ratio signal structurally cannot fire for scripts with
+// no letter case (Chinese, Japanese, Korean, Arabic, Thai, ...). The gate fails closed for those lines (falls through to the normal,
+// non-batch-optimized tool loop), so the cost is a missed optimization, not a safety gap. The line reading is the shared name_list part.
+const RULES: NameListRules = {
+  numbered: NUMBERED_MARKER,
+  bullet: BULLET_MARKER,
+  connectors: CONNECTOR_WORDS,
+  minItems: MIN_ITEMS,
+  maxWordsPerItem: MAX_WORDS_PER_ITEM,
+  minCapitalizedRatio: MIN_CAPITALIZED_RATIO,
 }
 
 /**
@@ -73,23 +49,6 @@ function nameShapedContent(trimmedLine: string): string | null {
  */
 export function detectHomogeneousBatchList(message: string): BatchListDetection | null {
   if (!lexicalActive('batch-list')) return null // lexicalMode: see lexical/lexical-mode.ts
-  const lines = message.split('\n')
-  let bestRun: string[] = []
-  let currentRun: string[] = []
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim()
-    if (trimmed === '') continue // blank lines separate paragraphs but don't break a list run
-
-    const content = nameShapedContent(trimmed)
-    if (content !== null) {
-      currentRun.push(content)
-    } else {
-      if (currentRun.length > bestRun.length) bestRun = currentRun
-      currentRun = []
-    }
-  }
-  if (currentRun.length > bestRun.length) bestRun = currentRun
-
-  return bestRun.length >= MIN_ITEMS ? { items: bestRun } : null
+  const items = findNameList(message, RULES)
+  return items ? { items } : null
 }

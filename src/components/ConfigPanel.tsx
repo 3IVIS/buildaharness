@@ -682,6 +682,54 @@ function AgentDebatePanel({ data, update }: { data: NodeData; update: (d: Partia
   )
 }
 
+// ─── Registered nodes (read-only) ────────────────────────────────────────────
+// A node's logic lives in code, so the canvas shows how the flow wires it and does not offer to edit it.
+
+type Wiring = Record<string, string> | undefined
+
+function WiringList({ title, wiring, arrow }: { title: string; wiring: Wiring; arrow: string }) {
+  const entries = Object.entries(wiring ?? {})
+  if (!entries.length) return null
+  return (
+    <Field label={title}>
+      <div>{entries.map(([from, to]) => <div key={from} className="field__label-hint" style={{ fontFamily: 'var(--font-mono)' }}>{from} {arrow} {to}</div>)}</div>
+    </Field>
+  )
+}
+
+function NodeRef({ id, version }: { id: unknown; version: unknown }) {
+  return <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{String(id ?? '(none)')}@{String(version ?? '?')}</div>
+}
+
+function RegisteredNodePanel({ data }: { data: NodeData }) {
+  return (
+    <>
+      <Field label="Node" hint="read-only"><NodeRef id={data.node_id} version={data.node_version} /></Field>
+      <WiringList title="Inputs" wiring={data.input_map as Wiring} arrow="←" />
+      <WiringList title="Outputs" wiring={data.output_map as Wiring} arrow="→" />
+    </>
+  )
+}
+
+function MapNodesPanel({ data }: { data: NodeData }) {
+  const steps = (data.steps as { id: string; node_id: string; node_version: number; input_map?: Record<string, string> }[] | undefined) ?? []
+  return (
+    <>
+      <Field label="For each item of" hint="read-only"><div style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{String(data.over ?? '(none)')}</div></Field>
+      {steps.map((step, i) => (
+        <Field key={step.id} label={`${i + 1}. ${step.id}`}>
+          <div>
+            <NodeRef id={step.node_id} version={step.node_version} />
+            <WiringList title="Inputs" wiring={step.input_map} arrow="←" />
+          </div>
+        </Field>
+      ))}
+      <Field label="Results go to"><div style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{String(data.output_key ?? '(nowhere)')}</div></Field>
+      <Field label="Items at once"><div style={{ fontSize: 12 }}>{String(data.concurrency ?? 1)}</div></Field>
+    </>
+  )
+}
+
 // ─── Panel routing ────────────────────────────────────────────────────────────
 
 const PANEL_MAP: Partial<Record<NodeType, React.ComponentType<{ data: NodeData; update: (d: Partial<NodeData>) => void }>>> = {
@@ -699,6 +747,8 @@ const PANEL_MAP: Partial<Record<NodeType, React.ComponentType<{ data: NodeData; 
   transform:       TransformPanel,
   agent_role:      AgentRolePanel,
   agent_debate:    AgentDebatePanel,
+  registered_node: RegisteredNodePanel,
+  map_nodes:       MapNodesPanel,
 }
 
 // ─── Main ConfigPanel component ───────────────────────────────────────────────

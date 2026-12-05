@@ -3,7 +3,6 @@ import { excludeAieliaStateFromGit } from './git-exclude.js'
 import { createInterface } from 'node:readline'
 import { writeFile } from 'node:fs/promises'
 import { realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -11,22 +10,30 @@ import {
   OPENAI_DEFAULT_MODEL,
   OPENROUTER_DEFAULT_MODEL,
   DEEPSEEK_DEFAULT_MODEL,
-  FileSystemAdapter,
-  FileSystemExperienceStore,
-  InMemoryReminderStore,
+  createFileAppStores,
+  createCliHandlers,
+  createSessionState,
+  explainInputOf,
+  createTurnDriver,
+  createLineDispatcher,
+  startupProblem,
+  createLazyPrompt,
+  narrowPlanNodes,
+  type SessionState,
   type ILLMClient,
   type TokenUsage,
   type FsBackend,
 } from '@buildaharness/runtime'
-import type { AskAnswer, AskQuestion, AskResponse } from '@buildaharness/harness'
-import { orderedOptions, draftToAnswer, emptyDraft, type QuestionDraft } from './ask-draft.js'
+import type { AskResponse } from '@buildaharness/harness'
 import { parseProjectCommand } from './project-command.js'
 import { parseEmailCommand, formatEmailCommand } from './email/email-command.js'
 import { OfflineEmailSession } from './email/offline-session.js'
 import { parseUndoActionCommand } from './undo-action-command.js'
 import { createLlmClient } from './llm-client-factory.js'
 import type { GoalGraphState } from './goal-graph-service.js'
-import { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON } from './turn-presentation.js'
+import { presentTurnResult, approvalLabels, NO_TRACE, DEFAULT_APPROVAL_REASON, DEFAULT_CLARIFICATION_REASON, MISSING_PLAN_APPROVAL_ID_REASON } from './turn-presentation.js'
+import { canRememberApproval } from './turn-policy.js'
+import { ApprovalMemory, scopeOfMessage } from './approval-memory.js'
 import { buildAssistantOptions, CLI_FEATURES } from './assistant-options.js'
 import { withCostEstimate as sharedWithCostEstimate } from './turn-cost.js'
 import { planUndo } from './undo-plan.js'
@@ -34,7 +41,6 @@ import { PersonalAssistant, type AssistantProgress, type AssistantTrace, type As
 import { memoryAuditLogEnabled } from './memory-service.js'
 import { activityLogEnabled, createActivityLogger } from './activity-log.js'
 import type { AssistantToolStep } from './tool-step.js'
-import type { PlanDecision, PlanApprovalEdits } from './plan-approval-service.js'
 import { nodeDisplayName, nodeToLayer, LAYER_DISPLAY_NAME } from './node-display-names.js'
 import { explainWhy, explainLayers, explainSources, explainSteps, explainPlan, type TurnExplainInput } from './run-explain.js'
 import { classifyError } from './error-classifier.js'
@@ -43,12 +49,24 @@ import { ClaudeCliLLMClient } from './claude-cli-llm-client.js'
 import { runApprovedShellCommand } from './shell-executor.js'
 import { createResendSender, type SendEmail } from './email.js'
 import { createSmtpSender } from './email-smtp.js'
-import { braveSearch } from './web-search-provider.js'
+import { braveSearch } from '@buildaharness/runtime/web'
 import { resolveConfig, validateConfig, ConfigValidationError, type AssistantConfig, type ConfigStore } from './config.js'
-import { NodeConfigStore } from './node-config-store.js'
+import {
+  appPaths,
+  jsonConfigStore,
+  createLineQueue,
+  createPrompter,
+  formatCommandHelp,
+  isQuitCommand,
+  stripTerminalControls,
+  StartupError,
+  type SelectOption,
+} from '@buildaharness/app-node'
+import { CLI_COMMANDS } from './commands.js'
+import { AIELIA_IDENTITY } from './config-identity.js'
 import { applyLayerSettings, formatLayerListing, layerWarnings, sanitizeLayerChoices, withLayerChoice, LayerSettingError } from './layer-settings.js'
 import { isConfigKey, findInvalidNumericSettings, envOverridesFromProcessEnv, parseConfigValue, ConfigValueParseError, formatConfigListing, ENV_VAR_FOR_CONFIG_KEY, CONFIG_KEYS } from './cli-config.js'
-import { stripTerminalControls, formatHelp, isQuitCommand, formatStatus, formatTranscriptMarkdown, defaultExportFilename, formatMemorySummary, formatMemoryExport, defaultMemoryExportFilename, formatSearchResults, formatGoalGraphState, formatNextSteps, formatCostSummary, formatDoctorReport, formatUndoLogListing, formatMemoryPendingOutcome, formatMemoryHistory, formatMemoryArchive, formatMemoryStatus } from './cli-session.js'
+import { formatStatus, formatTranscriptMarkdown, defaultExportFilename, formatMemorySummary, formatMemoryExport, defaultMemoryExportFilename, formatSearchResults, formatGoalGraphState, formatNextSteps, formatCostSummary, formatDoctorReport, formatUndoLogListing, formatMemoryPendingOutcome, formatMemoryHistory, formatMemoryArchive, formatMemoryStatus } from './cli-session.js'
 import { formatMemoryEvents } from './memory-events.js'
 import { formatSpendCapStatus } from './spend-cap.js'
 import { checkProxyHealth, checkClaudeCli, checkWorkspaceRoot, checkDataDirWritable, checkMemoryHealth } from './doctor-checks.js'
@@ -85,8 +103,8 @@ function printSafe(...args: unknown[]): void {
 }
 
 
-const defaultDataDir = join(homedir(), '.buildaharness', 'personal-assistant')
-const defaultConfigStore = new NodeConfigStore(join(defaultDataDir, 'config.json'))
+const { dataDir: defaultDataDir, configFile: defaultConfigFile } = appPaths(AIELIA_IDENTITY)
+const defaultConfigStore = jsonConfigStore<AssistantConfig>(defaultConfigFile)
 
 // Must match the exact path a FileSystemAdapter({ baseDir: dataDir, namespace:
 // 'reminders' }) uses for the key "reminders" — see file-tools-mcp-server.mjs's
@@ -166,7 +184,7 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   const workspaceRoot = config.workspaceRoot ?? process.cwd()
   // Aielia's state dirs must not show up in the user's `git status` or end up in their commits. Only for the real disk
   // backend: an injected one (tests) does not write into the working tree, and must not edit a real repo's git config.
-  if (backend === defaultBackend) excludeAieliaStateFromGit(workspaceRoot)
+  if (backend === defaultBackend) await excludeAieliaStateFromGit(workspaceRoot)
   const search = (query: string) => braveSearch(query, config.braveApiKey as string)
 
   // `search` above is the proxy backend's injected web_search implementation (its manual
@@ -176,15 +194,13 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   // now wires web_search on both backends.
   const llmClient = buildLlmClient(config, workspaceRoot, remindersFile)
 
+  const stores = await createFileAppStores(backend, dataDir)
   return PersonalAssistant.create(
     buildAssistantOptions(config, {
       llmClient,
       workspaceRoot,
       features: CLI_FEATURES,
-      memory: new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'transcripts' }),
-      experienceStore: await FileSystemExperienceStore.create({ backend, baseDir: dataDir, namespace: 'experience' }),
-      checkpointStore: new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'checkpoints' }),
-      reminderStore: new InMemoryReminderStore(new FileSystemAdapter({ backend, baseDir: dataDir, namespace: 'reminders' })),
+      ...stores,
       fileTools: { backend, workspaceRoot },
       webTools: config.enableWeb ? { search } : undefined,
       // executeCommand is the real child_process.spawn-based implementation (shell-executor.ts) —
@@ -204,18 +220,11 @@ async function buildAssistant(config: AssistantConfig, { backend, dataDir, remin
   )
 }
 
-/**
- * One choice in a structured multi-option prompt (Phase 7 of the internal plan
- * — the numbered/arrow-key approval selector). `key` is both the single-character shortcut shown
- * inline next to the option and the value `askSelect` resolves with; callers order options with
- * the safe/fail-closed choice last, matching `askYesNo`'s own "no real answer → treat as declined"
- * convention (see `askSelect`'s default implementation below, and `ink-select-prompt.tsx`'s
- * `SelectPrompt`, which renders this same list with arrow-key highlight + per-key shortcuts).
- */
-export interface SelectOption {
-  key: string
-  label: string
-}
+/** One choice of the approval selector: `key` is typed (or its number) and is what `askSelect` resolves with; the safe choice goes last. */
+export type { SelectOption }
+
+/** What the last turn left behind, with this app's trace, source, plan and usage types. */
+type CliSession = SessionState<AssistantTrace, AssistantSource[], AssistantTurnResult['answerClaim'], AssistantTurnResult['planStatus'], AssistantTurnResult['planApproval'], TokenUsage, AssistantToolStep>
 
 export interface RunCliOptions {
   /**
@@ -263,7 +272,7 @@ export interface RunCliOptions {
 }
 
 export interface CliInstance {
-  /** Parses and dispatches one line of input exactly as the REPL's 'line' handler does (same dispatchQueue serialization) — the seam cli.test.ts drives command dispatch through without a live TTY. */
+  /** Parses and dispatches one line of input exactly as the REPL's 'line' handler does (same one-at-a-time queue) — the seam cli.test.ts drives command dispatch through without a live TTY. */
   dispatchLine(line: string): Promise<void>
   /** Keys of the slash-command dispatch table; the parity test compares them with COMMAND_REGISTRY. */
   commandNames: string[]
@@ -308,15 +317,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   // silently starting on the proxy backend against a proxy that isn't running.
   if (!options.skipFirstRunSetup && !options.assistant) {
     const isInteractive = (inputStream as NodeJS.ReadStream).isTTY === true
-    let setupRl: ReturnType<typeof createInterface> | undefined
-    const firstRunAsk =
-      options.firstRunAsk ??
-      ((question: string) => {
-        setupRl ??= createInterface({ input: inputStream, output: outputStream })
-        return new Promise<string>((resolvePrompt) => {
-          setupRl!.question(question, (answer) => resolvePrompt(answer.trim()))
-        })
-      })
+    const prompt = createLazyPrompt(() => createInterface({ input: inputStream, output: outputStream }))
+    const firstRunAsk = options.firstRunAsk ?? prompt.ask
     try {
       await maybeShowTermsNotice({
         isInteractive,
@@ -334,40 +336,26 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
         testKey: options.firstRunTestKey ?? ((backend, key) => testApiKey(backend, key)),
       })
     } finally {
-      setupRl?.close()
+      prompt.close()
     }
     ;({ config, overriddenKeys } = resolveConfig(persisted, envOverrides))
     layerPins = applyLayerSettings(sanitizeLayerChoices(config.layers), process.env).pinned
   }
 
+  let configProblem: string | undefined
   try {
     validateConfig({}, config)
     const numericProblems = findInvalidNumericSettings(config)
     if (numericProblems.length > 0) throw new ConfigValidationError(numericProblems.join(' '))
   } catch (err) {
     if (!(err instanceof ConfigValidationError)) throw err
-    // Thrown, not printed + process.exit()ed here: under the Ink TUI console/stderr are captured into the (never rendered)
-    // event log at this point, so a message printed here was lost and the process vanished without a word. main() prints
-    // it on the real stderr, after the capture is restored, and sets a non-zero exit code.
-    throw new StartupError(
-      `Aielia cannot start with this configuration: ${err.message}\n` +
-        `Fix it by setting the missing value (in the config file under ${dataDir}, or via the matching ASSISTANT_* environment variable), ` +
-        'or by turning that feature off, then start again.',
-    )
+    configProblem = err.message
   }
-
-  // Checked before anything else starts, not lazily at the first approval prompt — a session
-  // that ran tool calls for several turns before hitting a HIGH-risk gate would otherwise fail
-  // deep in, with no chance to recover the work already done, instead of failing immediately
-  // with a clear explanation of what to do about it.
-  if (nonInteractiveApprovalMode === 'require-tty' && !process.stdin.isTTY) {
-    throw new StartupError(
-      'ASSISTANT_NON_INTERACTIVE_APPROVAL=require-tty is set, but stdin is not a real TTY ' +
-        '(piped/scripted input). Refusing to start rather than fail confusingly at the first ' +
-        'approval prompt — see README.md\'s "Non-interactive / scripted use" section for the ' +
-        'alternative (ASSISTANT_NON_INTERACTIVE_APPROVAL=decline).',
-    )
-  }
+  // Thrown, not printed + process.exit()ed here: under the Ink TUI console/stderr are captured into the (never rendered) event log at this
+  // point, so a message printed here was lost and the process vanished without a word. main() prints it on the real stderr, after the
+  // capture is restored, and sets a non-zero exit code. The checks run before anything else starts (the shared startup_checks part).
+  const startupFailure = startupProblem({ dataDir, configProblem, approvalMode: nonInteractiveApprovalMode, stdinIsTty: process.stdin.isTTY === true })
+  if (startupFailure !== undefined) throw new StartupError(startupFailure)
 
   let assistant = options.assistant ?? (await buildAssistant(config, { dataDir, backend, remindersFile }))
 
@@ -454,43 +442,14 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
   void assistant.proposeMemoryConsolidation('cli').catch(() => undefined)
   rl.prompt()
 
-  let lastTrace: AssistantTrace | undefined
-  let lastSources: AssistantSource[] | undefined
-  let lastAnswerClaim: AssistantTurnResult['answerClaim']
-  let lastPlanStatus: AssistantTurnResult['planStatus']
-  // A whole-plan approval that was staged but not yet resolved (status 'needs_plan_approval') —
-  // kept so the /plan approve|decline|edit commands can resolve it after the turn has already
-  // returned control to the prompt. Cleared the moment a decision is dispatched. Without this,
-  // a staged plan had no way to be approved or declined at all from the CLI (chat-ui's
-  // PlanApprovalCard + its handlers were the only surface that could resolve one).
-  let pendingPlanApproval: { id: string; message: string; snapshot: AssistantTurnResult['planApproval'] } | undefined
-  let lastTurnUsage: TokenUsage | undefined
-  // Tool calls made by the most recent turn — used only so /undo can warn about a real
-  // side effect (e.g. a created reminder) it's about to claim to have removed but can't
-  // actually reverse. Reset at the start of every handleTurn call, see writeToolStep below.
-  let lastTurnToolSteps: AssistantToolStep[] = []
-  // Set whenever the last turn was blocked on an approval gate (message-level risk or a
-  // staged write/shell command) and then declined, or escalated — lastTrace stays whatever it
-  // was before in either case (neither path ever runs the harness), so without this /why and
-  // /layers would fall back to the generic "nothing to explain yet, or it took the fast path"
-  // message even right after a real, user-visible decline. That reads as if nothing happened,
-  // when something very much did. Cleared whenever a turn actually produces a trace, and on /new.
-  let lastNoTraceReason: string | undefined
+  // What the last turn left behind (trace, sources, plan status, a plan awaiting approval, usage, tool steps, why there is no trace):
+  // the session-state port of the shared session handlers (runtime `parts/session-handlers`). The commands below read and reset it through them.
+  const session: CliSession = createSessionState()
 
-  // Phase 7's "don't ask again" option, session-scoped only (reset on every process start, never
-  // written to `configStore`). `tool-policy.ts`'s `ControlState` (the harness's own per-turn
-  // permission/escalation resolver) was checked as the natural home for this and rejected: it's
-  // recomputed fresh from world-model evidence every turn with no persisted-preference field at
-  // all, so wiring a durable "remembered" flag through it would mean inventing new cross-turn
-  // state inside a module that's deliberately a pure, stateless decision function today. A plain
-  // in-memory Set scoped to this `runCli()` closure gets the same "stop asking me this" behavior
-  // Codex/Claude Code's own selector offers, without that architectural change — at the cost of
-  // not surviving a restart, which matches this being explicitly a per-session convenience, not a
-  // durable trust decision. Keyed coarsely (pendingActionKind / riskLevel), not per fine-grained
-  // command pattern — a finer key would need the same new persisted-state work this deliberately
-  // avoids.
-  const rememberedActionKinds = new Set<string>()
-  const rememberedRiskLevels = new Set<string>()
+  // Phase 7's "don't ask again" option: this process only (never written to `configStore`), reset by `/clear`. What it
+  // covers is the specific folder, command, recipient set or message that was approved (approval-memory.ts), not a
+  // whole kind of action or risk level.
+  const approvalMemory = new ApprovalMemory()
 
   /** The three choices every approval prompt offers (Phase 7) — "No" last, so `askSelect`'s fail-closed fallback (no real answer read) always resolves to declining, never approving. */
   const APPROVAL_OPTIONS: SelectOption[] = [
@@ -503,58 +462,15 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     return sharedWithCostEstimate(usage, { backend: config.llmBackend, model: config.model })
   }
 
-  function printPlan(goalGraph?: GoalGraphState): void {
-    if (!lastPlanStatus) {
-      // No drafted plan: explainPlan says "No active plan", or that the request was worked as tracked goal tasks.
-      printSafe(`\n${explainPlan({ ...lastTurnExplainInput(), goalGraph }).join('\n')}\n`)
-      return
-    }
-    // Phase 6 of the CLI formatting plan ("distinct plan-mode UI") — one combined console.log
-    // call, prefixed with PLAN_LINE_PREFIX, so the TUI's classifyLineKind (tui-app.tsx) renders
-    // the whole block as a single bordered PlanBox instead of plain 'system' text one line at a
-    // time. Prefix goes on its own leading line (stripped for display, same convention as
-    // ASSISTANT_REPLY_PREFIX) rather than glued onto "Plan: …" so it can never visually collide
-    // with real plan content. The plain (non-TUI) CLI path also goes through this same
-    // console.log call — startCapture's classify() there just emits the marker line as-is; the
-    // TUI-specific stripping never runs, and the marker glyph is unusual enough not to be
-    // mistaken for real output outside the TUI, matching how ASSISTANT_REPLY_PREFIX already
-    // behaves in non-TUI mode.
-    const lines = [PLAN_LINE_PREFIX, ...explainPlan(lastTurnExplainInput())]
-    console.log(stripTerminalControls(`\n${lines.join('\n')}\n`))
+  /** What the last turn left behind, in the shape the shared explainers (run-explain.ts) take, so /why, /layers, /sources, /steps and /plan read identically on both surfaces. */
+  function lastTurnExplainInput(): TurnExplainInput {
+    return explainInputOf(session, assistant.getLastMemoryInjection())
   }
 
   /**
-   * P9 of the internal plan — `/plan sketch <request>` invokes the
-   * lightweight plan-sketch delegate (PersonalAssistant.sketchPlan): one bounded, advisory LLM
-   * call that prints a proposed task list directly, with no approve/decline controls (nothing was
-   * staged — INV-35) and no effect on `/plan`'s own drafting-plan display above.
-   */
-  async function handlePlanSketch(args: string[]): Promise<void> {
-    const request = args.join(' ').trim()
-    if (!request) {
-      printSafe('\nUsage: /plan sketch <request>\n')
-      return
-    }
-    printSafe('\nSketching a plan (read-only grounding only, nothing staged)...\n')
-    const result = await assistant.sketchPlan('cli', request)
-    // Phase 6 of the CLI formatting plan: this is genuine LLM-authored prose (often markdown —
-    // headers, `- [ ]` checklists), not deterministic CLI-controlled text, so it's routed through
-    // the same 'Aielia>' marker as an ordinary chat reply rather than left to default-classify as
-    // plain 'system' text — the TUI's classifyLineKind (tui-app.tsx) then renders it through the
-    // existing assistant-reply markdown path (markdown-line.tsx) instead of printing literal
-    // '##'/'- [ ]' characters, the same gap the underlying report flagged for the legacy
-    // (DEFAULT_PLAN_MODE) prose path specifically.
-    console.log(stripTerminalControls(`Aielia> ${result.reply ?? '(no reply)'}\n`))
-    if (result.usage) lastTurnUsage = priceUsage(result.usage)
-  }
-
-  /**
-   * The choices a staged whole-plan approval offers — the CLI counterpart to chat-ui's
-   * `PlanApprovalCard` buttons, resolved through the exact same `PlanApprovalService`. `'d'`
-   * ("decide later") is CLI-specific: unlike the action-approval prompt above, a plan is a
-   * document worth reading before signing off, so returning control to the REPL (with the
-   * /plan approve|edit|decline commands) beats forcing an answer under the prompt. `'n'` (Decline)
-   * stays last so `askSelect`'s fail-closed fallback can only ever decline, never approve.
+   * The choices a staged whole-plan approval offers — the CLI counterpart to chat-ui's `PlanApprovalCard` buttons, resolved through the exact same
+   * `PlanApprovalService`. `'d'` ("decide later") is CLI-specific: a plan is a document worth reading before signing off, so returning control to the
+   * REPL beats forcing an answer under the prompt. `'n'` (Decline) stays last so `askSelect`'s fail-closed fallback can only ever decline.
    */
   const PLAN_APPROVAL_OPTIONS: SelectOption[] = [
     { key: 'y', label: 'Approve' },
@@ -564,522 +480,11 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     { key: 'n', label: 'Decline' },
   ]
 
-  /** Renders a plan staged for approval — same PLAN_LINE_PREFIX-wrapped single console.log as printPlan, so the TUI's classifyLineKind (tui-app.tsx) draws it as one bordered PlanBox. */
-  function printPlanApproval(snapshot: NonNullable<AssistantTurnResult['planApproval']>): void {
-    const lines = [
-      PLAN_LINE_PREFIX,
-      `Plan ready for approval${snapshot.templateName ? `: ${snapshot.templateName}` : ' (custom plan)'}`,
-      `Success criteria: ${snapshot.successCriteria}`,
-      ...(snapshot.rationale ? [`Why: ${snapshot.rationale}`] : []),
-      ...snapshot.tasks.map((task) => `  ${task.riskLevel === 'HIGH' ? '!' : task.riskLevel === 'MEDIUM' ? '·' : '○'} [${task.riskLevel ?? 'LOW'}] ${task.id} — ${task.description}`),
-      ...(snapshot.reviewNotes && snapshot.reviewNotes.length > 0
-        ? ['Review notes:', ...snapshot.reviewNotes.map((note) => `  - ${note}`)]
-        : []),
-    ]
-    console.log(stripTerminalControls(`\n${lines.join('\n')}\n`))
-  }
-
-  /**
-   * Reads the "approve with edits" payload — the CLI counterpart to `PlanApprovalCard`'s
-   * checkbox-cancel + inline-edit controls, the only other surface that builds `PlanApprovalEdits`.
-   * Unknown task ids are dropped here (with a warning) rather than passed through:
-   * `resolvePendingPlanApproval` throws on an unrecognized id and fails the whole approval closed,
-   * so a single typo would otherwise re-stage the plan with a bare "couldn't apply" reason.
-   */
-  async function promptPlanEdits(snapshot: NonNullable<AssistantTurnResult['planApproval']>): Promise<PlanApprovalEdits> {
-    const knownIds = new Set(snapshot.tasks.map((task) => task.id))
-    const cancelRaw = await askLine('Task ids to cancel (comma-separated, blank for none): ')
-    const editRaw = await askLine('Edits as "id=new description" pairs separated by ";", e.g. t2=Reword this. (blank for none): ')
-    const cancelTaskIds = cancelRaw.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)
-    const parsedEdits = editRaw
-      .split(';')
-      .map((pair) => pair.trim())
-      .filter(Boolean)
-      .map((pair) => {
-        const sep = pair.indexOf('=')
-        return sep >= 0 ? { id: pair.slice(0, sep).trim(), description: pair.slice(sep + 1).trim() } : { id: pair, description: '' }
-      })
-    const validCancels = cancelTaskIds.filter((id) => knownIds.has(id))
-    const validEdits = parsedEdits.filter((edit) => knownIds.has(edit.id) && edit.description)
-    const unknown = [...cancelTaskIds.filter((id) => !knownIds.has(id)), ...parsedEdits.filter((e) => !knownIds.has(e.id)).map((e) => e.id)]
-    if (unknown.length > 0) printSafe(`  [ignoring unknown task id(s): ${[...new Set(unknown)].join(', ')}]`)
-    return {
-      ...(validCancels.length > 0 ? { cancelTaskIds: validCancels } : {}),
-      ...(validEdits.length > 0 ? { editedTasks: validEdits } : {}),
-    }
-  }
-
-  /**
-   * `/plan approve|trust|edit|decline` — resolves the plan stashed by the `needs_plan_approval`
-   * branch of handleTurn (the "decide later" path), re-entering the ordinary turn pipeline with
-   * the same originating message so an approve runs the now-active plan's first task exactly the
-   * way a freshly template-matched plan would.
-   */
-  async function handlePlanApprovalCommand(sub: string): Promise<void> {
-    if (!pendingPlanApproval) {
-      printSafe('\nNo plan is awaiting approval.\n')
-      return
-    }
-    const { id, message, snapshot } = pendingPlanApproval
-    let decision: PlanDecision
-    let edits: PlanApprovalEdits | undefined
-    if (sub === 'approve') {
-      decision = 'approve'
-    } else if (sub === 'trust') {
-      decision = 'approve_trusted'
-    } else if (sub === 'edit') {
-      if (!snapshot) {
-        printSafe('\n[tasks unavailable for editing — /plan approve or /plan decline]\n')
-        return
-      }
-      printPlanApproval(snapshot)
-      edits = await promptPlanEdits(snapshot)
-      decision = 'approve_with_edits'
-    } else {
-      decision = 'decline'
-    }
-    pendingPlanApproval = undefined
-    lastTrace = undefined
-    lastNoTraceReason = NO_TRACE.planApproval(decision === 'decline' ? 'declined' : 'approved')
-    await handleTurn(message, false, undefined, undefined, undefined, id, decision, edits)
-  }
-
   /** The plan graph's nodes (live statuses overlaid), optionally narrowed to one goal thread; undefined when there is nothing to draw. */
   async function loadPlanGraphNodes(live?: { id: string; status: TaskStatus }[], threadId?: string): Promise<VizNode[] | undefined> {
     const record = await assistant.getPlanGraph('cli')
     if (!record) return undefined
-    let nodes = planToSnapshot(record, live ?? []).nodes
-    if (threadId) nodes = nodes.filter((n) => n.id.startsWith(`${threadId}__`))
-    return nodes.length ? nodes : undefined
-  }
-
-  /** `/plan graph [thread-id]` — read-only plan graph. TUI: opens the pane. Plain CLI: one static render at the terminal width (checklist when it cannot be drawn). */
-  async function handlePlanGraph(args: string[]): Promise<void> {
-    const nodes = await loadPlanGraphNodes(undefined, args[0])
-    if (!nodes) {
-      printSafe(args[0] ? `\nNo plan graph for thread "${args[0]}".\n` : '\nNo active plan for this session.\n')
-      return
-    }
-    if (options.openPlanGraph) {
-      const probe = renderPlan(nodes, { maxCols: 80 })
-      if (probe.ok) {
-        options.openPlanGraph(nodes)
-        return
-      }
-      printSafe(`\n[plan graph unavailable: ${probe.message}] showing the checklist instead.`)
-      printPlan()
-      return
-    }
-    const cols = process.stdout.columns || 80
-    const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR
-    const result = renderPlan(nodes, { maxCols: cols, color })
-    if (!result.ok) {
-      printSafe(`\n[plan graph unavailable: ${result.message}] showing the checklist instead.`)
-      printPlan()
-      return
-    }
-    if (!result.fits) {
-      printSafe(`\n[plan graph is wider than ${cols} columns] dependency list:\n`)
-      for (const n of nodes) printSafe(`  [${n.status}] ${n.id} — ${n.label}${n.deps.length ? `  (after: ${n.deps.join(', ')})` : ''}`)
-      printSafe('')
-      return
-    }
-    printSafe(`\n${result.lines.join('\n')}\n`)
-  }
-
-  async function handlePlan(args: string[]): Promise<void> {
-    const sub = args[0]
-    if (sub === 'graph' && isPlanGraphEnabled(config.planGraphMode)) {
-      await handlePlanGraph(args.slice(1))
-      return
-    }
-    if (sub === 'sketch') {
-      await handlePlanSketch(args.slice(1))
-      return
-    }
-    if (sub === 'approve' || sub === 'trust' || sub === 'edit' || sub === 'decline') {
-      await handlePlanApprovalCommand(sub)
-      return
-    }
-    // A plan staged for approval is what "/plan" should show while it's pending — the
-    // "Decide later — /plan to review" option points here. lastPlanStatus isn't set on a
-    // needs_plan_approval turn (the branch returns before the ordinary render), so without this
-    // /plan would show the previous plan or "No active plan" instead of the draft awaiting a decision.
-    if (pendingPlanApproval?.snapshot) {
-      printPlanApproval(pendingPlanApproval.snapshot)
-      return
-    }
-    // No drafted plan, but the request may still have been worked as tracked goal tasks (explainPlan words that).
-    printPlan(lastPlanStatus ? undefined : await assistant.getGoalGraphState('cli'))
-  }
-
-  /** What the last turn left behind, in the shape the shared explainers (run-explain.ts) take — the same data chat-ui hands them, so /why, /layers, /sources, /steps and /plan read identically on both surfaces. */
-  function lastTurnExplainInput(): TurnExplainInput {
-    return {
-      trace: lastTrace,
-      noTraceReason: lastNoTraceReason,
-      answerClaim: lastAnswerClaim,
-      memoryInjection: assistant.getLastMemoryInjection(),
-      sources: lastSources,
-      toolSteps: lastTurnToolSteps,
-      planStatus: lastPlanStatus,
-    }
-  }
-
-  function printWhy(): void {
-    printSafe(`\n${explainWhy(lastTurnExplainInput()).join('\n')}\n`)
-  }
-
-  function printLayers(): void {
-    printSafe(`\n${explainLayers(lastTurnExplainInput()).join('\n')}\n`)
-  }
-
-  function printSources(): void {
-    printSafe(`\n${explainSources(lastTurnExplainInput()).join('\n')}\n`)
-  }
-
-  function printSteps(): void {
-    printSafe(`\n${explainSteps(lastTurnExplainInput()).join('\n')}\n`)
-  }
-
-  function printHelp(): void {
-    printSafe(`\n${formatHelp()}\n`)
-  }
-
-  /** Ends the current conversation: clears transcript/facts/plan state and resets local display state so /why, /sources, /plan immediately reflect the fresh session instead of showing stale data. */
-  async function handleClear(): Promise<void> {
-    await assistant.clearSession('cli')
-    lastTrace = undefined
-    lastSources = undefined
-    lastPlanStatus = undefined
-    pendingPlanApproval = undefined
-    lastTurnUsage = undefined
-    lastNoTraceReason = undefined
-    printSafe('\n✓ Started a fresh conversation.\n')
-  }
-
-  /**
-   * Explicit inspect/clear for a stuck harness checkpoint — a scoped alternative to `/clear`
-   * (which also wipes transcript/facts/plan) or moving the whole
-   * `~/.buildaharness/personal-assistant/` directory aside by hand, previously the only way to
-   * recover from a checkpoint that keeps failing to resume (e.g. left behind by a process killed
-   * mid-turn — see assistant.ts's runId doc comment). Bare `/checkpoint` inspects without
-   * clearing; `/checkpoint clear` clears it, matching `/config`/`/config set`'s own
-   * bare-vs-subcommand shape.
-   */
-  async function handleCheckpoint(args: string[]): Promise<void> {
-    if (args[0] === 'clear') {
-      const result = await assistant.clearCheckpoint('cli')
-      printSafe(
-        result.cleared
-          ? `\n✓ Cleared the stuck checkpoint (was at step ${result.stepsUsed}, node "${result.currentNode}"). Conversation history is untouched — your next message starts a fresh harness run.\n`
-          : '\nNo checkpoint to clear — the last turn either completed normally or there was nothing in progress.\n',
-      )
-      return
-    }
-    const status = await assistant.getCheckpointStatus('cli')
-    if (!status.present) {
-      printSafe('\nNo checkpoint present — the last turn completed normally or there was nothing in progress.\n')
-      return
-    }
-    const attemptsNote =
-      status.failedResumeAttempts > 0
-        ? ` — failed to resume ${status.failedResumeAttempts} time${status.failedResumeAttempts === 1 ? '' : 's'} in a row so far`
-        : ''
-    printSafe(
-      `\nA checkpoint is present: step ${status.stepsUsed}, last node "${status.currentNode}"${attemptsNote}.\n` +
-        `Your next message will try to resume it automatically. Run /checkpoint clear to discard it and start fresh instead.\n`,
-    )
-  }
-
-  async function printStatus(): Promise<void> {
-    const transcript = await assistant.getTranscript('cli')
-    const undoLogEntries = await assistant.listUndoLogEntries()
-    const spendCapLine = await spendCapStatusLine()
-    printSafe(
-      `\n${formatStatus({ config, overriddenKeys, transcriptLength: transcript.length, planActive: lastPlanStatus !== undefined, undoLogEntries, spendCapLine })}\n`,
-    )
-  }
-
-  /** Shared by /status and /cost (plan T2 step 5: "not a separate display") — undefined when no ceiling is configured. */
-  async function spendCapStatusLine(): Promise<string | undefined> {
-    if (config.sessionCostLimitUsd === undefined && config.sessionCallLimit === undefined) return undefined
-    const state = await assistant.getSpendState('cli')
-    return formatSpendCapStatus(state, { sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit })
-  }
-
-  /** Writes the session transcript to a markdown file — an explicit argument overrides the default filename, resolved relative to process.cwd() if not absolute. */
-  async function handleExport(args: string[]): Promise<void> {
-    const transcript = await assistant.getTranscript('cli')
-    if (transcript.length === 0) {
-      printSafe('\nNothing to export yet.\n')
-      return
-    }
-    // The whole remainder is the path: a name with spaces must not be cut at the first one.
-    const filename = resolvePath(process.cwd(), args.length > 0 ? args.join(' ') : defaultExportFilename())
-    try {
-      await writeFile(filename, formatTranscriptMarkdown(transcript), 'utf-8')
-      printSafe(`\n✓ Exported ${transcript.length} message${transcript.length === 1 ? '' : 's'} to ${filename}\n`)
-    } catch (err) {
-      // Mirrors handleTurn's catch convention (below) — a failed write is reported, not thrown.
-      const { message } = classifyError(err)
-      printSafe(`\n[error] ${message}\n`)
-    }
-  }
-
-  /**
-   * Removes the last exchange from conversation history. Only affects what the model
-   * remembers — a real write_file/run_shell_command effect from the undone turn is not
-   * reversed (see the plan's Known limitations). Peeks at the transcript before calling
-   * undoLastTurn so the confirmation message can name which side was removed, without
-   * changing undoLastTurn's return shape just for that.
-   *
-   * create_reminder is the one tool call this reversible-sounding command can silently fail
-   * to revert without the user realizing it — reminders need no approval (see risk-classifier.ts),
-   * so unlike write_file/run_shell_command there's no prior "Proceed?" prompt that already told
-   * the user this was consequential. ReminderStore has no delete/remove method to actually undo
-   * it with (adding one is a packages/runtime change, out of scope here), so the best available
-   * fix is surfacing the caveat explicitly instead of letting "Removed the last exchange" imply
-   * the reminder went away too.
-   */
-  async function handleUndo(): Promise<void> {
-    const plan = planUndo(await assistant.getTranscript('cli'))
-    if (plan.nothingToUndo) {
-      printSafe('\nNothing to undo.\n')
-      return
-    }
-    const { wasPendingApproval } = plan
-    const undoneReminders = lastTurnToolSteps.filter((s) => s.tool === 'create_reminder')
-
-    const result = await assistant.undoLastTurn('cli')
-    if (!result.undone) {
-      printSafe('\nNothing to undo.\n')
-      return
-    }
-    // The display state described the now-undone turn — there's no cheap way to recover the
-    // exact prior turn's trace/sources without storing turn-scoped snapshots (accepted limitation).
-    lastTrace = undefined
-    lastSources = undefined
-    lastPlanStatus = undefined
-    lastTurnToolSteps = []
-    const caveat = undoneReminders.length > 0
-      ? ` Note: ${undoneReminders.length === 1 ? 'a reminder' : `${undoneReminders.length} reminders`} created in that exchange (${undoneReminders.map((s) => `"${s.input.text}"`).join(', ')}) ${undoneReminders.length === 1 ? 'is' : 'are'} still active — /undo only removes chat history, not that side effect.`
-      : ''
-    printSafe(
-      `\n✓ Removed ${wasPendingApproval ? 'the pending message awaiting approval' : 'the last exchange (1 user message, 1 assistant reply)'}.${caveat}\n`,
-    )
-  }
-
-  /**
-   * `/undo-action` with no argument lists real filesystem effects still on record as revertible
-   * (T3 step 1). `/undo-action <id>` stages a revert of that entry as its own approval-gated
-   * action (T3 step 2) — same "yes/no, then re-call turn() to apply or discard" shape as any
-   * other staged write/shell action, except staging itself happens synchronously here (via
-   * assistant.stageUndoAction) rather than by the model calling a tool, so the confirmation
-   * prompt is driven directly rather than via handleTurn's needs_approval branch.
-   */
-  async function handleUndoAction(args: string[]): Promise<void> {
-    const command = parseUndoActionCommand(args)
-    if (command.kind === 'list') {
-      const entries = await assistant.listUndoLogEntries()
-      printSafe(`\n${formatUndoLogListing(entries)}\n`)
-      return
-    }
-
-    const staged = await assistant.stageUndoAction(command.id)
-    if (staged.status === 'error') {
-      printSafe(`\n✗ ${staged.message}\n`)
-      return
-    }
-
-    console.log(stripTerminalControls(`\n[needs approval — revert] ${staged.reason}`))
-    const confirmed = await askYesNo('Apply this revert? (y/N) ')
-    lastTrace = undefined
-    lastNoTraceReason = NO_TRACE.stagedAction('revert', confirmed ? 'approved' : 'declined')
-    await handleTurn('', confirmed, staged.pendingActionId)
-  }
-
-  async function printMemory(): Promise<void> {
-    const summary = await assistant.getMemorySummary('cli')
-    const digests = await assistant.listSessionDigests()
-    const digestLine = digests.length > 0 ? `\nSession digests stored: ${digests.length} (/memory forget digest [id] erases them; /memory export includes them).\n` : ''
-    printSafe(`\n${formatMemoryStatus(await assistant.getMemoryStatus('cli'))}\n\n${formatMemorySummary(summary)}\n${digestLine}`)
-  }
-
-  /**
-   * `/memory export [file]` — writes the full, unbounded learned-experience contents (every
-   * strategy weight/decomposition/recovery sequence, not just the 20-entry preview `/memory`
-   * prints) plus facts/reminders to a JSON file. Mirrors handleExport's shape: explicit
-   * argument overrides the default filename, resolved relative to process.cwd() if not
-   * absolute, a failed write is reported rather than thrown. Read-only over already-persisted
-   * data — never an LLM call or network request.
-   */
-  async function handleMemoryExport(args: string[]): Promise<void> {
-    const data = await assistant.exportMemory('cli')
-    const filename = resolvePath(process.cwd(), args.length > 0 ? args.join(' ') : defaultMemoryExportFilename())
-    try {
-      await writeFile(filename, formatMemoryExport(data), 'utf-8')
-      printSafe(`\n✓ Exported learned memory to ${filename}\n`)
-    } catch (err) {
-      const { message } = classifyError(err)
-      printSafe(`\n[error] ${message}\n`)
-    }
-  }
-
-  /** `/memory confirm <n|category>` / `/memory reject <n|category>` — see PersonalAssistant.confirmPendingFact/rejectPendingFact's doc comments for `selector`'s shape. */
-  async function handleMemoryPending(action: 'confirm' | 'reject', args: string[]): Promise<void> {
-    const selector = args[0]
-    if (!selector) {
-      printSafe(`\nUsage: /memory ${action} <n> or /memory ${action} <category>\n`)
-      return
-    }
-    const outcome = action === 'confirm' ? await assistant.confirmPendingFact(selector) : await assistant.rejectPendingFact(selector)
-    printSafe(`\n${formatMemoryPendingOutcome(action === 'confirm' ? 'confirmed' : 'rejected', outcome)}\n`)
-  }
-
-  /** `/memory forget <n>` — removes an already-durable/session fact by its `/memory` display number. Unlike confirm/reject, there's no category form (see PersonalAssistant.forgetFact's doc comment). */
-  async function handleMemoryForget(args: string[]): Promise<void> {
-    const selector = args[0]
-    if (!selector) {
-      printSafe('\nUsage: /memory forget <n> [erase]\n')
-      return
-    }
-    const erase = args[1] === 'erase'
-    const outcome = await assistant.forgetFact(selector, 'cli', erase)
-    const note = outcome.ok && !erase && memoryAuditLogEnabled() ? ' The audit log still holds its text (see /memory history); use `/memory forget <n> erase` to remove that too.' : ''
-    printSafe(`\n${formatMemoryPendingOutcome('forgotten', outcome)}${note}\n`)
-  }
-
-  /** `/memory` with no args shows a preview; `/memory export [file]` writes the full contents to disk (see handleMemoryExport); `/memory confirm|reject <n|category>` resolves a pending-confirmation guess (see handleMemoryPending); `/memory forget <n>` removes an already-learned fact (see handleMemoryForget). */
-  async function handleMemory(args: string[]): Promise<void> {
-    if (args[0] === 'export') {
-      await handleMemoryExport(args.slice(1))
-      return
-    }
-    if (args[0] === 'confirm' || args[0] === 'reject') {
-      await handleMemoryPending(args[0], args.slice(1))
-      return
-    }
-    if (args[0] === 'forget' && (args[1] === 'digest' || args[1] === 'digests')) {
-      // D4: episodic digests are covered by /memory forget — one by id, or all of them.
-      const removed = await assistant.forgetDigests(args[2])
-      printSafe(`\nForgot ${removed} session digest${removed === 1 ? '' : 's'}.\n`)
-      return
-    }
-    if (args[0] === 'forget') {
-      await handleMemoryForget(args.slice(1))
-      return
-    }
-    if (args[0] === 'history' && args[1] === 'events') {
-      printSafe(`\n${formatMemoryEvents(await assistant.memoryEvents(50, args[2] ? { fact: args[2] } : {}))}\n`)
-      return
-    }
-    if (args[0] === 'history') {
-      printSafe(`\n${formatMemoryHistory(await assistant.memoryHistory())}\n`)
-      return
-    }
-    if (args[0] === 'status') {
-      printSafe(`\n${formatMemoryStatus(await assistant.getMemoryStatus('cli'))}\n`)
-      return
-    }
-    if (args[0] === 'archive') {
-      // One numbered listing (set-aside + replaced entries); `restore` and `forget` index the same list.
-      if (args[1] === 'forget') {
-        const outcome = await assistant.forgetArchivedFact(args[2] ?? '')
-        printSafe(`\n${formatMemoryPendingOutcome('forgotten', outcome)}\n`)
-        return
-      }
-      if (args[1] === 'restore') {
-        const outcome = await assistant.restoreArchivedMemory(args[2] ?? '', 'cli')
-        printSafe(`\n${outcome.message}\n`)
-        return
-      }
-      printSafe(`\n${formatMemoryArchive(await assistant.listArchivedFacts(), await assistant.restorableArchiveCount())}\n`)
-      return
-    }
-    if (args[0] === 'off' || args[0] === 'on') {
-      await assistant.setMemoryEnabled(args[0] === 'on')
-      printSafe(args[0] === 'off'
-        ? '\nMemory writes are OFF for this install: nothing new will be saved (facts, pending guesses, digests). What is already stored stays readable; /memory forget and /memory reject still work. /memory on resumes.\n'
-        : '\nMemory writes are on.\n')
-      return
-    }
-    if (args[0] === 'undo') {
-      const outcome = await assistant.undoMemoryChange(args[1] ?? '', 'cli')
-      printSafe(`\n${outcome.message}\n`)
-      return
-    }
-    if (args[0] === 'consolidate') {
-      await handleMemoryConsolidate(args.slice(1))
-      return
-    }
-    await printMemory()
-  }
-
-  /** `/memory consolidate [accept <n>|dismiss <n>]` — M5. Bare form runs the proposal pass now (forcing the model pass) and lists what is staged; nothing is applied until `accept`. */
-  async function handleMemoryConsolidate(args: string[]): Promise<void> {
-    if (args[0] === 'accept' || args[0] === 'dismiss') {
-      const outcome = args[0] === 'accept' ? await assistant.acceptMemoryProposal(args[1] ?? '', 'cli') : await assistant.dismissMemoryProposal(args[1] ?? '')
-      printSafe(`\n${outcome.message}\n`)
-      return
-    }
-    // Runs whichever consolidator is registered (PersonalAssistant registers M5's), then lists what is staged.
-    const outcome = await assistant.consolidateMemory('cli')
-    const proposals = await assistant.memoryProposals()
-    if (proposals.length === 0) { printSafe(`\n${outcome.message}\n`); return }
-    printSafe(`\n${outcome.status === 'done' ? '' : `${outcome.message}\n`}Proposed changes (nothing applied yet):\n${proposals.map((p, i) => `  ${i + 1}. [${p.kind}]${p.touchesUserAsserted ? ' (touches something you said yourself)' : ''} ${p.text ? `-> "${p.text}" ` : ''}${p.reason}`).join('\n')}\n  Use /memory consolidate accept <n> or dismiss <n>.\n`)
-  }
-
-  /** `/search <query>` — ranked search over past messages (see PersonalAssistant.searchTranscript), never an LLM call or network request. A query with no terms is treated the same as no results, not an error. */
-  async function handleSearch(args: string[]): Promise<void> {
-    const query = args.join(' ')
-    if (!query.trim()) {
-      printSafe('\nUsage: /search <query>\n')
-      return
-    }
-    const hits = await assistant.searchTranscript(query)
-    printSafe(`\n${formatSearchResults(hits, query)}\n`)
-  }
-
-  /** `/goals` — R5's review surface (see plans/hierarchical_goal_tree_and_steering_plan.html Phase 7): every known goal thread this session, tagged with its visibility bucket. A pure read, same "never an LLM call" discipline as /search — works whether or not goalGraphMode is enabled, since it just shows whatever the session's GoalGraphRecord already holds (empty for a session that never touched goal-thread machinery). */
-  async function handleGoals(): Promise<void> {
-    const state = await assistant.getGoalGraphState('cli')
-    printSafe(`\n${formatGoalGraphState(state)}\n`)
-  }
-
-  async function printCost(): Promise<void> {
-    const spendCapLine = await spendCapStatusLine()
-    // Source "This session" from the persisted spend ledger (assistant.getSpendState) — the same
-    // cross-turn, cross-/new store the spend-cap line above is drawn from (recordSpend() always
-    // updates it, regardless of backend or whether a cap is configured). An earlier version of
-    // this tracked tokens separately in an in-process variable that reset on /new and on every
-    // fresh CLI process, while the persisted ledger did not — sourcing the two numbers from
-    // different scopes used to show e.g. "0 in / 0 out tokens" next to a real nonzero dollar cost
-    // once any turn had run before the current /new.
-    const spendState = await assistant.getSpendState('cli')
-    const session = { inputTokens: spendState.cumulativeInputTokens, outputTokens: spendState.cumulativeOutputTokens, costUsd: spendState.cumulativeCostUsd }
-    printSafe(`\n${formatCostSummary({ lastTurn: lastTurnUsage, session, backend: config.llmBackend, spendCapLine })}\n`)
-  }
-
-  async function handleDoctor(): Promise<void> {
-    const workspaceRoot = config.workspaceRoot ?? process.cwd()
-    const checks = await Promise.all([
-      // Backend-specific checks only run for the backend actually in use — skipped, not
-      // reported as failing, for the one that's inactive.
-      ...(config.llmBackend === 'proxy' ? [checkProxyHealth(config.proxyUrl)] : []),
-      ...(config.llmBackend === 'claude-cli' ? [checkClaudeCli(process.env.CLAUDE_PATH ?? 'claude')] : []),
-      checkWorkspaceRoot(workspaceRoot),
-      checkDataDirWritable(backend, dataDir),
-      ...checkMemoryHealth(await assistant.getMemoryStatus('cli')),
-      // Informational only (always ok:true) — surfaces the active backend/flags so a user has
-      // one command to confirm config, rather than none (see file's own config summary gap).
-      { label: `llmBackend: ${config.llmBackend}`, ok: true },
-      { label: `enableShell: ${config.enableShell ?? false}, enableWeb: ${config.enableWeb ?? false}`, ok: true },
-      // Provider API keys are stored plaintext in config.json, not an OS keychain — confirming
-      // that explicitly here rather than leaving it unstated (no keychain integration exists).
-      { label: 'provider keys stored: plaintext in config.json (no OS keychain integration)', ok: true },
-    ])
-    printSafe(`\n${formatDoctorReport(checks)}\n`)
+    return narrowPlanNodes(planToSnapshot(record, live ?? []).nodes, threadId)
   }
 
   let lastProgressLineLength = 0
@@ -1119,510 +524,39 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     } else {
       console.log(stripTerminalControls(`  ${toolStepIcon(step.tool)} ${step.summary}`))
     }
-    lastTurnToolSteps.push(step)
+    session.lastTurnToolSteps.push(step)
   }
 
-  function printClarificationQuestion(question: AskQuestion, draft: QuestionDraft, index: number, total: number): void {
-    const options = orderedOptions(question)
-    const allowFreeText = question.allowFreeText !== false
-    printSafe('')
-    if (question.header) console.log(stripTerminalControls(`[${question.header}]`))
-    if (total > 1) printSafe(`Question ${index + 1} of ${total}`)
-    console.log(stripTerminalControls(question.question))
-    options.forEach((option, i) => {
-      const n = i + 1
-      const picked = draft.selectedLabels.includes(option.label) ? '✓' : ' '
-      const recommended = option.recommended ? ' (recommended)' : ''
-      console.log(stripTerminalControls(`  [${picked}] ${n}) ${option.label}${recommended}`))
-      if (option.description) console.log(stripTerminalControls(`        ${option.description}`))
-      if (option.preview) console.log(stripTerminalControls(`        preview: ${option.preview}`))
-    })
-    if (draft.editText) console.log(stripTerminalControls(`  note: ${draft.editText}`))
-    if (draft.freeText) console.log(stripTerminalControls(`  other: ${draft.freeText}`))
-    const commands = [
-      options.length > 0 ? (question.allowMultiple ? '<n>/t<n> toggle option' : '<n> select option') : undefined,
-      options.length > 0 ? 'e<n> add a note to a selected option' : undefined,
-      allowFreeText ? 'o other (free text)' : undefined,
-      total > 1 ? 'b back, n next' : undefined,
-      's submit',
-    ].filter((c): c is string => c !== undefined)
-    printSafe(`  (${commands.join(' | ')})`)
-  }
+  // The prompts are the shared fail-closed ones (@buildaharness/app-node): any failure to read a real answer is "no", never
+  // "yes". A piped stdin is often read and closed before a slow turn reaches its approval prompt; that must decline, not
+  // leave the action neither approved nor declined. Each `options.ask*` is a test/TUI seam that never touches stdin.
+  const prompter = createPrompter({
+    source: rl,
+    say: printSafe,
+    decline: nonInteractiveApprovalMode === 'decline',
+    declineNotice: '[non-interactive mode: auto-declining — ASSISTANT_NON_INTERACTIVE_APPROVAL=decline]',
+    isYes: (answer) => answer.toLowerCase().startsWith('y'),
+    // A question still waiting when stdin closes is left unanswered, as this CLI always has: nothing is approved.
+    pendingAtClose: 'leave',
+  })
 
-  /**
-   * Text-mode equivalent of AskQuestionCard.tsx (Q6 of the internal plan):
-   * runs a self-contained prompt loop over `result.questions`, then resumes the paused turn by
-   * calling back into handleTurn with `pendingClarificationId`/the assembled AskResponse — same
-   * "resolved by ID, never re-derived" shape as the write/shell/email pause above. Only reached
-   * once the harness has already staged the questions (AskClarificationService.stageAndRespond);
-   * this function only collects and validates the answer, it never talks to the harness directly.
-   */
-  async function handleClarification(result: AssistantTurnResult): Promise<void> {
-    const questions = result.questions ?? []
-    const pendingClarificationId = result.pendingClarificationId
-    if (questions.length === 0 || !pendingClarificationId) {
-      // The same guard presentTurnResult applies for every surface — shouldn't happen in practice
-      // (AskClarificationService always sets both together), but fails safe to the plain-text
-      // escalation copy rather than entering a loop with nothing to ask.
-      lastTrace = undefined
-      const unanswerable = presentTurnResult(result)
-      lastNoTraceReason = unanswerable.noTraceReason
-      console.log(stripTerminalControls(`\n[needs clarification] ${unanswerable.kind === 'escalation' ? unanswerable.reason : DEFAULT_CLARIFICATION_REASON}\n`))
-      return
-    }
-
-    // Same "never touches stdin, always resolves the same way" shape as askYesNo's own decline
-    // branch — a piped/scripted run has no one to answer these questions, so it falls through to
-    // the plain-text escalation copy instead of blocking on a readline read of closed stdin.
-    if (nonInteractiveApprovalMode === 'decline') {
-      printSafe(`\n[non-interactive mode: auto-declining — ASSISTANT_NON_INTERACTIVE_APPROVAL=decline]`)
-      console.log(stripTerminalControls(`\n[needs clarification] ${result.reason ?? 'This request needs clarification.'}`))
-      for (const q of questions) console.log(stripTerminalControls(`  - ${q.question}`))
-      printSafe('')
-      lastTrace = undefined
-      lastNoTraceReason = 'No harness trace — the last turn needed clarification and was auto-declined (non-interactive mode) before the harness resumed.'
-      return
-    }
-
-    printSafe(`\n[needs clarification] ${questions.length} question${questions.length === 1 ? '' : 's'} to answer.`)
-    const drafts = new Map<string, QuestionDraft>(questions.map((q) => [q.id, emptyDraft()]))
-    let index = 0
-
-    while (true) {
-      const question = questions[index]
-      const draft = drafts.get(question.id)!
-      printClarificationQuestion(question, draft, index, questions.length)
-      const token = (await askLine('clarify> ')).trim()
-      const lower = token.toLowerCase()
-      // The input stream is gone (EOF / Ctrl+D): every further read would come back blank forever, so stop asking.
-      if (inputUnavailable) {
-        printSafe('\n[no input available — leaving the clarification unanswered]\n')
-        lastTrace = undefined
-        lastNoTraceReason = 'No harness trace — the last turn needed clarification and input closed before it was answered.'
-        return
-      }
-
-      if (lower === 's' || lower === 'submit') {
-        const answers = questions.map((q) => draftToAnswer(q.id, drafts.get(q.id)!))
-        const missing = questions.filter((q, i) => answers[i] === null)
-        if (missing.length > 0) {
-          printSafe(`\nStill need an answer for: ${missing.map((q) => q.question).join('; ')}\n`)
-          continue
-        }
-        const response: AskResponse = { answers: answers as AskAnswer[] }
-        await handleTurn('', false, undefined, pendingClarificationId, response)
-        return
-      }
-      if (lower === 'b' && questions.length > 1) {
-        index = Math.max(0, index - 1)
-        continue
-      }
-      if (lower === 'n' && questions.length > 1) {
-        index = Math.min(questions.length - 1, index + 1)
-        continue
-      }
-      if (lower === 'o') {
-        if (question.allowFreeText === false) {
-          printSafe('\nThis question does not accept a free-text answer.\n')
-          continue
-        }
-        const text = await askLine('Other — type your own answer: ')
-        if (!text.trim()) {
-          printSafe('\nEmpty answer ignored.\n')
-          continue
-        }
-        drafts.set(question.id, { selectedLabels: [], editText: '', freeText: text.trim() })
-        continue
-      }
-      const editMatch = /^e(\d+)$/i.exec(token)
-      if (editMatch) {
-        const options = orderedOptions(question)
-        const option = options[Number(editMatch[1]) - 1]
-        if (!option) {
-          printSafe(`\nNo option ${editMatch[1]}.\n`)
-          continue
-        }
-        if (!draft.selectedLabels.includes(option.label)) {
-          printSafe(`\nSelect option ${editMatch[1]} first, then add a note with e${editMatch[1]}.\n`)
-          continue
-        }
-        const note = await askLine('Note: ')
-        drafts.set(question.id, { ...draft, editText: note.trim() })
-        continue
-      }
-      const toggleMatch = /^t(\d+)$/i.exec(token) ?? /^(\d+)$/.exec(token)
-      if (toggleMatch) {
-        const options = orderedOptions(question)
-        const option = options[Number(toggleMatch[1]) - 1]
-        if (!option) {
-          printSafe(`\nNo option ${toggleMatch[1]}.\n`)
-          continue
-        }
-        if (question.allowMultiple) {
-          const already = draft.selectedLabels.includes(option.label)
-          drafts.set(question.id, {
-            ...draft,
-            selectedLabels: already ? draft.selectedLabels.filter((l) => l !== option.label) : [...draft.selectedLabels, option.label],
-            freeText: '',
-          })
-        } else {
-          drafts.set(question.id, { ...draft, selectedLabels: [option.label], freeText: '' })
-        }
-        continue
-      }
-
-      printSafe(`\nUnrecognized input "${token}".\n`)
-    }
-  }
-
-  async function handleTurn(
-    message: string,
-    approved = false,
-    pendingActionId?: string,
-    pendingClarificationId?: string,
-    clarificationAnswer?: AskResponse,
-    planApprovalId?: string,
-    planDecision?: PlanDecision,
-    planEdits?: PlanApprovalEdits,
-  ): Promise<void> {
-    lastTurnToolSteps = []
-    // Set only once the first token of an actual streamed reply arrives — the
-    // message-level approval gate and the file-tools loop both produce a full
-    // reply with no streaming, so this stays false for those turns and the
-    // final branch below falls back to printing the whole reply at once.
-    let streamedAnyTokens = false
-    function writeToken(token: string): void {
-      if (!streamedAnyTokens) {
-        process.stdout.write('\nAielia> ')
-        streamedAnyTokens = true
-      }
-      process.stdout.write(stripTerminalControls(token))
-    }
-
-    try {
-      const result = await assistant.turn(message, {
-        sessionId: 'cli',
-        approved,
-        pendingActionId,
-        pendingClarificationId,
-        clarificationAnswer,
-        planApprovalId,
-        planDecision,
-        planEdits,
-        // Gated on streamedAnyTokens: onProgress keeps firing for layers (Memory,
-        // Verification) that run after the LLM call, i.e. after writeToken has already put
-        // the reply on the current line with no trailing newline. writeProgress's \r-based
-        // overwrite doesn't know that — on a real TTY it wrote the "[step N/5] ..." text
-        // over the tail of the just-streamed reply, and the following clearProgress() then
-        // blanked that same line, so the end of the assistant's answer visibly vanished
-        // right after it finished streaming. Once streaming has started this turn, further
-        // progress has nothing safe to overwrite, so it's dropped instead.
-        onProgress: (progress) => {
-          if (progress.planTasks) options.onPlanProgress?.(progress.planTasks)
-          if (!streamedAnyTokens) writeProgress(progress)
-        },
-        onToken: writeToken,
-        onToolStep: writeToolStep,
-        // Phase 4 — real intra-turn absorption via checkCallerUpdates, replacing Phase 3's
-        // drain-as-follow-up-turns fallback in dispatchOne's `finally` below (kept there, but
-        // only as a backstop: turn() re-enqueues anything it didn't get around to classifying
-        // this turn — e.g. a trivial turn that never calls harnessBridge.run() at all — back onto
-        // this same channel, see TurnOptions.steeringChannel's doc comment). Passed unconditionally:
-        // with goalGraphMode off, routeMessage (below) never enqueues into steeringChannel, so it's
-        // always empty and this resolves to exactly today's behavior (INV-43).
-        steeringChannel,
-      })
-      // Same streamedAnyTokens gate as onProgress above: lastProgressLineLength describes a
-      // pre-streaming progress line that a leading "\n" in writeToken already scrolled past,
-      // not the current line (the tail of the streamed reply) — clearing unconditionally here
-      // would \r back onto the reply's last line and blank the start of it with stale-length
-      // spaces.
-      if (!streamedAnyTokens) clearProgress()
-
-      // A write_file/run_shell_command tool call, gated at the point of the call itself
-      // rather than by the message text — see the file-tools and web+shell-tools plans'
-      // Diagnosis tabs. Unlike the message-level gate below, both a yes and a no need to
-      // re-call turn() (to apply or discard the staged action), not just a yes.
-      if (result.status === 'needs_approval' && result.pendingActionId) {
-        // 'batch' (a projected-search-count confirmation, not a staged write/shell action) has
-        // its own label and prompt — falling through to the 'write' case here would print
-        // "[needs approval — write]" and "Apply this write?" over a message that's actually
-        // about how many more searches a batch research turn is projected to need.
-        const { kindLabel, promptText } = approvalLabels(result.pendingActionKind)
-        console.log(stripTerminalControls(`\n[needs approval — ${kindLabel}] ${result.reason}`))
-        let confirmed: boolean
-        if (result.pendingActionKind && rememberedActionKinds.has(result.pendingActionKind)) {
-          printSafe(`["don't ask again" active this session for ${kindLabel} — auto-approved]`)
-          confirmed = true
-        } else {
-          const decision = await askSelect(promptText, APPROVAL_OPTIONS)
-          confirmed = decision === 'y' || decision === 'a'
-          if (decision === 'a' && result.pendingActionKind) rememberedActionKinds.add(result.pendingActionKind)
-        }
-        lastTrace = undefined
-        lastNoTraceReason = NO_TRACE.stagedAction(kindLabel, confirmed ? 'approved' : 'declined')
-        await handleTurn(message, confirmed, result.pendingActionId)
-        return
-      }
-
-      if (result.status === 'needs_approval') {
-        console.log(stripTerminalControls(`\n[needs approval — ${result.riskLevel}] ${result.reason}`))
-        printSafe(`  "${message}"`)
-        let confirmed: boolean
-        if (result.riskLevel && rememberedRiskLevels.has(result.riskLevel)) {
-          printSafe(`["don't ask again" active this session for risk level ${result.riskLevel} — auto-approved]`)
-          confirmed = true
-        } else {
-          const decision = await askSelect('Proceed?', APPROVAL_OPTIONS)
-          confirmed = decision === 'y' || decision === 'a'
-          if (decision === 'a' && result.riskLevel) rememberedRiskLevels.add(result.riskLevel)
-        }
-        if (confirmed) {
-          await handleTurn(message, true)
-        } else {
-          // Without clearing lastTrace here, /why and /layers only fall back to
-          // lastNoTraceReason when lastTrace is unset — so once any earlier turn in the
-          // session had produced a real trace, a later decline left that stale trace in
-          // place and printWhy/printLayers displayed the wrong (already-finished) turn's
-          // explanation instead of this decline's reason.
-          lastTrace = undefined
-          lastNoTraceReason = NO_TRACE.messageApproval('declined')
-          // Recorded now (not inside turn() itself) because the outcome is only known here —
-          // see recordDeclinedRequest's doc comment for why this is safe unlike an eager append
-          // inside runTurn. Without it, a later "did that actually happen?" question found no
-          // trace of the request at all and confidently denied it was ever made.
-          await assistant.recordDeclinedRequest('cli', message, result.reason ?? 'This request needed approval.')
-          printSafe('Cancelled.\n')
-        }
-        return
-      }
-
-      if (result.status === 'needs_clarification') {
-        await handleClarification(result)
-        return
-      }
-
-      // P2's whole-plan approval gate — the CLI surface for it; chat-ui's PlanApprovalCard offers the same
-      // approve/approve-with-edits/approve-trusted/decline choices, and both resolve through the same PlanApprovalService. Before this branch existed the CLI fell
-      // through to the ordinary render below, so a staged plan (whose result carries reply: null)
-      // printed as a bare "- null" and could not be approved, edited, or declined at all.
-      if (result.status === 'needs_plan_approval') {
-        if (!result.planApprovalId) {
-          printSafe(`\n[needs plan approval] ${result.reason ?? MISSING_PLAN_APPROVAL_ID_REASON}\n`)
-          return
-        }
-        const id = result.planApprovalId
-        const snapshot = result.planApproval
-        if (result.reason) printSafe(`\n${result.reason}`)
-        if (snapshot) printPlanApproval(snapshot)
-        // Stashed (not just resolved inline) so the /plan approve|edit|decline commands can finish
-        // the job if the user picks "decide later" below.
-        pendingPlanApproval = { id, message, snapshot }
-        lastTrace = undefined
-        lastNoTraceReason = NO_TRACE.planApproval(undefined, ' (pending /plan approve|decline|edit)')
-        if (!snapshot) {
-          printSafe('Decide with /plan approve or /plan decline.\n')
-          return
-        }
-        const choice = await askSelect('Approve this plan?', PLAN_APPROVAL_OPTIONS)
-        if (choice === 'd') {
-          printSafe('Left pending — /plan to review, /plan approve|edit|decline to decide.\n')
-          return
-        }
-        pendingPlanApproval = undefined
-        let decision: PlanDecision
-        let edits: PlanApprovalEdits | undefined
-        if (choice === 't') {
-          decision = 'approve_trusted'
-        } else if (choice === 'e') {
-          edits = await promptPlanEdits(snapshot)
-          decision = 'approve_with_edits'
-        } else if (choice === 'y') {
-          decision = 'approve'
-        } else {
-          decision = 'decline'
-        }
-        lastNoTraceReason = NO_TRACE.planApproval(decision === 'decline' ? 'declined' : 'approved')
-        // Same originating message, so an approve falls through to the ordinary pipeline with the
-        // now-active plan (see PlanApprovalService.resolvePendingPlanApproval's doc comment) exactly
-        // the way a freshly template-matched plan already does.
-        await handleTurn(message, false, undefined, undefined, undefined, id, decision, edits)
-        return
-      }
-
-      if (result.status === 'escalated') {
-        lastTrace = undefined
-        const escalation = presentTurnResult(result)
-        lastNoTraceReason = escalation.noTraceReason
-        console.log(stripTerminalControls(`\n[escalated] ${escalation.kind === 'escalation' ? escalation.reason : result.reason}\n`))
-        return
-      }
-
-      // A trivial turn's trace is present-but-empty (see assistant.ts's triviality branch). run-explain.ts
-      // treats a harnessSkipped turn as having no trace, so /why and /layers print the plain
-      // "took the fast path" copy instead of an empty/misleading confidence readout.
-      //
-      // A resolved write_file/run_shell_command/revert pendingAction (assistant.ts's
-      // resolvePendingAction, reached whenever this call passed a `pendingActionId`) returns
-      // neither harnessSkipped nor trace at all — it's not the trivial fast path, it just never
-      // runs the per-turn HarnessRuntime. Both call sites that recurse into this same handleTurn()
-      // to resolve one (the pendingActionKind branch below and handleUndoAction) already set
-      // lastNoTraceReason to a specific, accurate "staged ${kind} that was approved/declined
-      // before the harness ran" message right before recursing — unconditionally falling through
-      // to the generic fallback here clobbered that back to undefined, which is exactly what made
-      // /why and /layers report the wrong (fully generic) reason after any staged tool-call
-      // resolution. Guard on the `pendingActionId` parameter (not the result shape, which a test
-      // mock may reasonably leave sparse) so this block is skipped entirely for a pendingAction
-      // resolution, leaving the caller's already-correct state alone.
-      if (!pendingActionId) {
-        lastTrace = result.harnessSkipped ? undefined : result.trace
-        lastAnswerClaim = result.answerClaim
-        lastNoTraceReason = result.harnessSkipped ? NO_TRACE.fastPath : undefined
-      }
-      lastSources = result.sources
-      // A trivial fast-path turn never touches plan state at all (assistant.ts's triviality
-      // branch returns before ever loading/updating activePlan) — result.planStatus is always
-      // undefined there regardless of whether a plan is genuinely active, so clobbering
-      // lastPlanStatus on every turn made /plan wrongly report "No active plan" right after any
-      // ordinary Q&A aside during an in-progress plan (planStatus's own doc comment: it "can be
-      // non-null across many consecutive turns" — a harness-skipped turn just doesn't know either
-      // way). Same reasoning applies to a resolved pendingAction (resolvePendingAction never
-      // touches plan state either, same as the trivial path) — the `pendingActionId` guard above
-      // covers both cases.
-      //
-      // The plan-mode drafting path is the one deliberate exception: PlanDraftingService's
-      // results are harnessSkipped (INV-30 — drafting runs no tool loop) yet DO carry a real
-      // planStatus for the draft they just built or revised, and so does TurnInterpreter's
-      // plan-task-cancel bypass. The old `!result.harnessSkipped` gate silently dropped those —
-      // the drafting reply printed its inline "(plan: 0% — /plan)" hint (line below, which reads
-      // result.planStatus directly) while /plan then answered "No active plan for this session".
-      // Record whenever the turn ran the pipeline OR actually reported a planStatus; a
-      // harness-skipped turn with no planStatus (trivial fast path, plan sketch) still leaves the
-      // last known plan untouched, and a non-skipped turn reporting none still clears it.
-      if (!pendingActionId && (!result.harnessSkipped || result.planStatus)) lastPlanStatus = result.planStatus
-      lastTurnUsage = result.usage ? priceUsage(result.usage) : undefined
-      const shown = presentTurnResult(result)
-      // status is 'ok' on this path (every other status returned above), so this is always a reply.
-      const hints = shown.kind === 'reply' ? shown.hints : {}
-      const riskSuffix = result.riskLevel && result.riskLevel !== 'LOW' ? ` [risk: ${result.riskLevel}]` : ''
-      const sourcesHint = hints.sourcesCount ? ` (${hints.sourcesCount} source${hints.sourcesCount > 1 ? 's' : ''} — /sources)` : ''
-      const planHint = hints.planCompletionPct !== undefined ? ` (plan: ${hints.planCompletionPct.toFixed(0)}% — /plan)` : ''
-      // Printed as their own lines, not folded into riskSuffix/sourcesHint/planHint's inline "${...}" style: these are
-      // full sentences. They are only known once HarnessRuntime.run() finishes, well after writeToken streamed the reply
-      // (see assistant.ts's findContradictionNotice doc comment), so both branches below print them.
-      const contradictionNotice = hints.contradictionNotice ? `\n\n${hints.contradictionNotice}` : ''
-      // The change reviewer's advisory notice and the reply audit's notice (see AssistantTurnResult.reviewNotice/auditNotice).
-      const reviewNotice = (hints.reviewNotice ? `\n\n${hints.reviewNotice}` : '') + (hints.auditNotice ? `\n\n${hints.auditNotice}` : '')
-      // R7: the turn-end next-step options, under the reply. Remembered so a bare 1/2/3 typed as
-      // the very next input runs that option (see dispatchOne); any other input clears them.
-      lastNextSteps = hints.nextSteps
-      const nextStepsBlock = lastNextSteps ? `\n\n${formatNextSteps(lastNextSteps)}` : ''
-      if (streamedAnyTokens) {
-        // The reply text is already on screen, printed token-by-token as it streamed in — but
-        // onToken only ever saw draftReply, not a Phase 4.1 pausedNote appended afterward (see
-        // AssistantTurnResult.pausedNote's doc comment), so that part still needs printing here.
-        const pausedNoteText = hints.pausedNote ? `\n\n${hints.pausedNote}` : ''
-        process.stdout.write(stripTerminalControls(`${pausedNoteText}${riskSuffix}${sourcesHint}${planHint}${contradictionNotice}${reviewNotice}${nextStepsBlock}\n\n`))
-      } else {
-        console.log(stripTerminalControls(`\nAielia>${riskSuffix} ${result.reply}${sourcesHint}${planHint}${contradictionNotice}${reviewNotice}${nextStepsBlock}\n`))
-      }
-    } catch (err) {
-      // Mirrors chat-ui's error bubble: a failed turn (e.g. proxy down) shouldn't
-      // crash the REPL via an unhandled rejection — just report it and keep going.
-      clearProgress()
-      const { message: errorMessage, retryable } = classifyError(err, config.llmBackend)
-      console.log(stripTerminalControls(`\n[error] ${errorMessage}${retryable ? ' Type the message again to retry.' : ''}\n`))
-    }
-  }
-
-  // Fails closed: a non-TTY (piped/scripted) stdin is read and closed eagerly by readline,
-  // often before a slow turn (one that ran tool calls before hitting a risk gate) even reaches
-  // this prompt — rl.question() then throws ERR_USE_AFTER_CLOSE instead of ever reading an
-  // answer. Left uncaught, that exception unwound past this function entirely: the caller's
-  // `confirmed` was never assigned, "Cancelled." was never logged, and the line meant as the
-  // answer was left to be dispatched as its own ordinary chat turn instead (readline had already
-  // queued it as a 'line' event before this prompt ever ran) — a HIGH-risk/destructive request
-  // was silently neither approved nor declined rather than being safely stopped. Any failure to
-  // read a real answer must resolve to "no" (never "yes"), so a broken/absent confirmation
-  // channel can't be mistaken for approval.
   function askYesNo(question: string): Promise<boolean> {
-    // Test-only seam: bypasses stdin/readline entirely, same "never touches stdin" shape as the
-    // nonInteractiveApprovalMode === 'decline' branch below, just with a caller-scripted answer
-    // instead of a hardcoded decline.
-    if (options.askYesNo) return options.askYesNo(question)
-    // A designed decision, not a fallback: never touches stdin, so there's no readline race to
-    // land in — unlike the catch below, this path is reached deterministically on every
-    // approval gate, not only when reading the answer happens to fail.
-    if (nonInteractiveApprovalMode === 'decline') {
-      printSafe(`\n[non-interactive mode: auto-declining — ASSISTANT_NON_INTERACTIVE_APPROVAL=decline]`)
-      return Promise.resolve(false)
-    }
-    return new Promise((resolve) => {
-      try {
-        rl.question(question, (answer) => resolve(answer.trim().toLowerCase().startsWith('y')))
-      } catch {
-        printSafe(`\n[could not read a response — treating as declined]`)
-        resolve(false)
-      }
-    })
+    return options.askYesNo ? options.askYesNo(question) : prompter.confirm(question)
   }
 
-  /**
-   * Free-text counterpart of askYesNo, for the clarification sub-loop's option numbers, edit
-   * notes, and "Other" free text. handleClarification's own nonInteractiveApprovalMode ===
-   * 'decline' branch returns before ever calling this, so — unlike askYesNo — there's no decline
-   * branch to mirror here; the same fail-closed "never throw past the caller" shape still applies
-   * for the read-failure case, just resolving to an empty string (an unrecognized/ignored answer,
-   * see printClarificationQuestion's callers) instead of askYesNo's "treat as declined" boolean.
-   */
+  /** Free text, for the clarification sub-loop and plan edits. A read failure is a blank (ignored) answer, and ends the sub-loop. */
   let inputUnavailable = false
   function askLine(question: string): Promise<string> {
-    // Test-only seam — same shape as askYesNo's own.
     if (options.askLine) return options.askLine(question)
-    return new Promise((resolve) => {
-      try {
-        rl.question(question, (answer) => resolve(answer.trim()))
-      } catch {
-        inputUnavailable = true
-        printSafe(`\n[could not read a response — treating as blank]`)
-        resolve('')
-      }
+    return prompter.ask(question).then((answer) => {
+      if (answer === undefined) inputUnavailable = true
+      return answer ?? ''
     })
   }
 
-  /**
-   * Structured multi-option counterpart of askYesNo/askLine (Phase 7's approval selector). The
-   * Ink shell overrides this with `PromptBridge.askSelect`, which routes to `SelectPrompt`'s
-   * real arrow-key/shortcut-key UI (`ink-select-prompt.tsx`); this plain-`readline` fallback is
-   * what a non-TUI REPL (or a piped/non-interactive session) actually reads from. Resolves with
-   * the chosen option's `key` — never the option's index or label. `selectOptions` is ordered by
-   * every call site with its safe/fail-closed choice last (mirroring askYesNo's own "no real
-   * answer → treat as declined" direction), and every failure-to-read path here resolves to that
-   * last option's key, never the first — same fail-closed reasoning as askYesNo's own doc comment
-   * above.
-   */
+  /** The approval selector. The Ink shell overrides it with `PromptBridge.askSelect`. Resolves with the chosen option's `key`. */
   function askSelect(question: string, selectOptions: SelectOption[]): Promise<string> {
-    // Test-only seam — same shape as askYesNo's/askLine's own.
-    if (options.askSelect) return options.askSelect(question, selectOptions)
-    const fallbackKey = selectOptions[selectOptions.length - 1]!.key
-    if (nonInteractiveApprovalMode === 'decline') {
-      printSafe(`\n[non-interactive mode: auto-declining — ASSISTANT_NON_INTERACTIVE_APPROVAL=decline]`)
-      return Promise.resolve(fallbackKey)
-    }
-    const optionLines = selectOptions.map((option, i) => `  ${i + 1}) [${option.key}] ${option.label}`).join('\n')
-    return new Promise((resolve) => {
-      try {
-        rl.question(`${question}\n${optionLines}\n> `, (answer) => {
-          const trimmed = answer.trim().toLowerCase()
-          const byKey = selectOptions.find((option) => option.key.toLowerCase() === trimmed)
-          const byIndex = /^\d+$/.test(trimmed) ? selectOptions[Number(trimmed) - 1] : undefined
-          resolve((byKey ?? byIndex)?.key ?? fallbackKey)
-        })
-      } catch {
-        printSafe(`\n[could not read a response — treating as declined]`)
-        resolve(fallbackKey)
-      }
-    })
+    return options.askSelect ? options.askSelect(question, selectOptions) : prompter.select(question, selectOptions)
   }
 
   // Refreshes `config`/`overriddenKeys` from disk and rebuilds `assistant` so a persisted
@@ -1636,300 +570,190 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
     assistant = options.assistant ?? (await buildAssistant(config, { dataDir, backend, remindersFile }))
   }
 
-  async function handleConfigCommand(args: string[]): Promise<void> {
-    if (args.length === 0) {
-      printSafe(`\n${formatConfigListing(config, overriddenKeys)}\n`)
-      return
-    }
-
-    if (args[0] === 'set') {
-      const key = args[1]
-      const raw = args.slice(2).join(' ')
-      if (!key || !isConfigKey(key)) {
-        printSafe(`\n✗ Unknown config key "${key ?? ''}". Known keys: ${CONFIG_KEYS.join(', ')}\n`)
-        return
-      }
-      if (!raw) {
-        printSafe(`\nUsage: /config set ${key} <value>\n`)
-        return
-      }
-      if (overriddenKeys.has(key)) {
-        printSafe(`\n✗ "${key}" is pinned by ${ENV_VAR_FOR_CONFIG_KEY[key]} — unset that env var to change it here.\n`)
-        return
-      }
-
-      let value: unknown
-      try {
-        value = parseConfigValue(key, raw)
-      } catch (err) {
-        if (!(err instanceof ConfigValueParseError)) throw err
-        printSafe(`\n✗ ${err.message}\n`)
-        return
-      }
-
-      const patch = { [key]: value } as Partial<AssistantConfig>
-      try {
-        validateConfig(patch, config)
-      } catch (err) {
-        if (!(err instanceof ConfigValidationError)) throw err
-        printSafe(`\n✗ ${err.message}\n`)
-        return
-      }
-
-      await configStore.save(patch)
-      await reloadAssistant()
-      printSafe(`\n✓ ${key} updated (took effect immediately, no restart needed)\n`)
-      return
-    }
-
-    if (args[0] === 'reset') {
-      const key = args[1]
-      if (key && !isConfigKey(key)) {
-        printSafe(`\n✗ Unknown config key "${key}". Known keys: ${CONFIG_KEYS.join(', ')}\n`)
-        return
-      }
-      // Takes effect immediately, same as /config set — and can silently break the active
-      // session (e.g. reverting llmBackend mid-conversation, see conv81's finding), so this asks
-      // first, same as any other consequential action (shell commands, writes, HIGH-risk
-      // requests) — /config set is left as-is (a single, explicit, intentional value the user
-      // just typed, not a broad "wipe back to defaults" that's easy to trigger without meaning to
-      // reset something specific).
-      // The reset must not leave a configuration that cannot start (e.g. dropping the apiKey of an API backend): the
-      // next launch would refuse to run at all, and /config could no longer be used to repair it.
-      const remaining: Partial<AssistantConfig> = { ...(await configStore.load()) }
-      for (const k of key ? [key] : CONFIG_KEYS) delete remaining[k as keyof AssistantConfig]
-      try {
-        validateConfig({}, resolveConfig(remaining, envOverrides).config)
-      } catch (err) {
-        if (!(err instanceof ConfigValidationError)) throw err
-        printSafe(`\n✗ Not reset: ${err.message}\n`)
-        return
-      }
-      const target = key ? `"${key}"` : 'ALL settings'
-      const confirmed = await askYesNo(`\nReset ${target} to default? This takes effect immediately. (y/N) `)
-      if (!confirmed) {
-        printSafe('\nCancelled — nothing was reset.\n')
-        return
-      }
-      const clearPatch = key
-        ? ({ [key]: undefined } as Partial<AssistantConfig>)
-        : (Object.fromEntries(CONFIG_KEYS.map((k) => [k, undefined])) as Partial<AssistantConfig>)
-      await configStore.save(clearPatch)
-      await reloadAssistant()
-      printSafe(`\n✓ Reset ${key ?? 'all settings'} to default\n`)
-      return
-    }
-
-    printSafe('\nUsage: /config | /config set <key> <value> | /config reset [key]\n')
-  }
-
-  /**
-   * `/layers settings|on|off|reset` — list the reasoning layers and switch one on or off (bare `/layers` is printLayers' last-turn view). Persists `config.layers` through the same store as /config and
-   * re-applies the flags immediately; approval staging is locked, a follower layer has no switch of its own, and an operator-set AUDIT_* flag is reported as pinned.
-   */
-  async function handleLayers(args: string[]): Promise<void> {
-    const [sub, id] = args
-    if (sub === 'settings' || sub === 'list') {
-      printSafe(`\n${formatLayerListing(sanitizeLayerChoices(config.layers), layerPins, process.env)}\n`)
-      return
-    }
-    try {
-      if (sub === 'on' || sub === 'off') {
-        if (!id) { printSafe(`\nUsage: /layers ${sub} <id>\n`); return }
-        const layers = withLayerChoice(sanitizeLayerChoices(config.layers), id, sub === 'on')
-        await configStore.save({ layers })
-      } else if (sub === 'reset') {
-        const layers = id ? withLayerChoice(sanitizeLayerChoices(config.layers), id, undefined) : {}
-        await configStore.save({ layers })
-      } else {
-        printSafe('\nUsage: /layers settings | /layers on <id> | /layers off <id> | /layers reset [id]\n')
-        return
-      }
-    } catch (err) {
-      if (!(err instanceof LayerSettingError)) throw err
-      printSafe(`\n✗ ${err.message}\n`)
-      return
-    }
-    await reloadAssistant()
-    const pinned = id !== undefined && layerPins.has(id)
-    printSafe(pinned ? `\n✗ Saved, but "${id}" is pinned by its AUDIT_* env flag, so the saved choice has no effect until that is unset.\n` : `\n✓ Layers updated (took effect immediately, no restart needed)\n`)
-    for (const warning of layerWarnings(sanitizeLayerChoices(config.layers), layerPins, process.env)) printSafe(`⚠ ${warning}\n`)
-  }
-
-  /** Thin convenience wrapper over /config set model — not a second mechanism. Bare /model shows the current value. */
-  async function handleModel(args: string[]): Promise<void> {
-    if (args.length === 0) {
-      printSafe(`\n${config.model ?? "(using each backend's default)"}\n`)
-      return
-    }
-    await handleConfigCommand(['set', 'model', args.join(' ')])
-  }
-
-  /**
-   * Thin convenience wrapper over /config set|reset activeProject — same relationship handleModel
-   * has to /config set model. Bare /project shows the resolved current value (an explicit override
-   * if one is set, else the workspace root buildAssistant derived it from — see
-   * PersonalAssistant.getActiveProject's doc comment for why this is never itself undefined once
-   * the assistant is built). /project clear reverts to that workspace-derived default.
-   */
-  async function handleProject(args: string[]): Promise<void> {
-    const command = parseProjectCommand(args, assistant.getActiveProject())
-    if (command.kind === 'show') printSafe(`\n${command.message}\n`)
-    else if (command.kind === 'clear') await handleConfigCommand(['reset', 'activeProject'])
-    else await handleConfigCommand(['set', 'activeProject', command.project])
-  }
-
-  /** /email <subcommand>: parsing and wording are shared (email/email-command.ts); the CLI only prints. */
-  let offlineEmail: OfflineEmailSession | undefined
-  async function handleEmail(args: string[]): Promise<void> {
-    // No mail account can be connected from the CLI yet, so every run uses the sample mailbox over the fake provider (nothing leaves the machine).
-    const command = parseEmailCommand(args)
-    if (command.kind !== 'run') return printSafe(`\n${formatEmailCommand(command, true).join('\n')}\n`)
-    offlineEmail ??= new OfflineEmailSession()
-    printSafe(`\n(sample mailbox)\n${(await offlineEmail.run(args)).join('\n')}\n`)
-  }
-
-  // Phase 3 of plans/hierarchical_goal_tree_and_steering_plan.html (R1, mid-task steering).
-  // `turnInProgress` is true only while dispatchOne is awaiting an actual conversational
-  // handleTurn() call, never while a command handler (e.g. /config) is running — so a /config
-  // dispatch in flight is completely unaffected and keeps its existing dispatchQueue
-  // serialization (the race-avoidance this queue exists for in the first place). `steeringChannel`
-  // has no consumer yet beyond the drain in dispatchOne's `finally` below — Phase 4 replaces that
-  // drain with real intra-turn absorption via checkCallerUpdates.
-  let turnInProgress = false
-  // The next-step options the last full turn offered — consumed by the next input (see dispatchOne).
-  let lastNextSteps: NextStepSuggestion[] | undefined
+  // Phase 3 of plans/hierarchical_goal_tree_and_steering_plan.html (R1, mid-task steering): a plain message that arrives while a turn runs
+  // is queued here and taken into account afterwards (the dispatcher below; it runs when goalGraphMode is on).
   const steeringChannel = new LiveSteeringChannel()
 
-  // A lookup keyed by the message's first whitespace-separated token — replaces what used to
-  // be a growing `if (message === '/why') ... if (message === '/sources') ...` chain. Each
-  // handler receives the remaining tokens as `args` (empty for commands that take none).
-  // Rebuilt on every dispatch rather than hoisted to module scope because several handlers
-  // close over `config`/`overriddenKeys`/`assistant`, which reloadAssistant() reassigns.
-  const commands: Record<string, (args: string[]) => void | Promise<void>> = {
-    '/why': () => printWhy(),
-    // Bare /layers is the last-turn fired/skipped view; its subcommands (settings/on/off/reset) edit the on/off choices.
-    '/layers': (args) => (args.length === 0 ? printLayers() : handleLayers(args)),
-    '/sources': () => printSources(),
-    '/steps': () => printSteps(),
-    '/plan': (args) => handlePlan(args),
-    '/help': () => printHelp(),
-    '/clear': () => handleClear(),
-    '/new': () => handleClear(),
-    '/status': () => printStatus(),
-    '/export': (args) => handleExport(args),
-    '/undo': () => handleUndo(),
-    '/undo-action': (args) => handleUndoAction(args),
-    '/memory': (args) => handleMemory(args),
-    '/search': (args) => handleSearch(args),
-    '/goals': () => handleGoals(),
-    '/model': (args) => handleModel(args),
-    '/project': (args) => handleProject(args),
-    '/email': (args) => handleEmail(args),
-    '/cost': () => printCost(),
-    '/doctor': () => handleDoctor(),
-    '/config': (args) => handleConfigCommand(args),
-    '/checkpoint': (args) => handleCheckpoint(args),
+  // The turn driver (runtime `parts/turn-driver`): the sequencing of one turn, the approval and clarification prompts and the recording of
+  // a finished turn. This supplies the reading, the writing and this app's wording.
+  const driver = createTurnDriver<AssistantTurnResult, AssistantProgress, AssistantToolStep, ReturnType<typeof scopeOfMessage>, NextStepSuggestion[]>(
+    {
+      session,
+      wording: {
+        noTrace: NO_TRACE,
+        approvalLabels,
+        approvalOptions: APPROVAL_OPTIONS,
+        planApprovalOptions: PLAN_APPROVAL_OPTIONS,
+        defaultApprovalReason: DEFAULT_APPROVAL_REASON,
+        defaultClarificationReason: DEFAULT_CLARIFICATION_REASON,
+        missingPlanApprovalIdReason: MISSING_PLAN_APPROVAL_ID_REASON,
+      },
+      say: printSafe,
+      write: (text) => void process.stdout.write(text),
+      sanitize: stripTerminalControls,
+      askSelect,
+      askLine,
+      inputUnavailable: () => inputUnavailable,
+      runTurn: (message, request) =>
+        assistant.turn(message, {
+          sessionId: 'cli',
+          ...request,
+          clarificationAnswer: request.clarificationAnswer as AskResponse | undefined,
+          // Passed unconditionally: with goalGraphMode off nothing is ever enqueued into it, so it is always empty (INV-43).
+          steeringChannel,
+        }),
+      showProgress: writeProgress,
+      clearProgress,
+      planProgress: (tasks) => options.onPlanProgress?.(tasks),
+      showToolStep: writeToolStep,
+      approvalMemory,
+      actionScope: (id) => assistant.approvalScopeOfPendingAction(id),
+      messageScope: (riskLevel, message) => {
+        const rememberable = canRememberApproval(riskLevel as AssistantTurnResult['riskLevel'])
+        return rememberable && riskLevel ? scopeOfMessage(riskLevel as NonNullable<AssistantTurnResult['riskLevel']>, message) : undefined
+      },
+      recordDeclinedRequest: (message, reason) => assistant.recordDeclinedRequest('cli', message, reason),
+      present: presentTurnResult,
+      price: priceUsage,
+      formatNextSteps,
+      errorText: (err) => {
+        const { message: errorMessage, retryable } = classifyError(err, config.llmBackend)
+        return `\n[error] ${errorMessage}${retryable ? ' Type the message again to retry.' : ''}\n`
+      },
+    },
+    PLAN_LINE_PREFIX,
+    nonInteractiveApprovalMode === 'decline',
+  )
+
+  /** `/email` runs the sample mailbox over the fake provider (no mail account can be connected from the CLI yet; nothing leaves the machine). */
+  let offlineEmail: OfflineEmailSession | undefined
+  async function emailText(args: string[]): Promise<string> {
+    const command = parseEmailCommand(args)
+    if (command.kind !== 'run') return `\n${formatEmailCommand(command, true).join('\n')}\n`
+    offlineEmail ??= new OfflineEmailSession()
+    return `\n(sample mailbox)\n${(await offlineEmail.run(args)).join('\n')}\n`
   }
 
-  // readline's 'line' event fires for every buffered line as soon as it's parsed — it does
-  // not wait for a previous line's async handler to finish, so piped/pasted multi-line input
-  // can dispatch several commands concurrently. That's harmless for read-only commands
-  // (/why, /sources, a plain turn) but not for /config: two concurrent handleConfigCommand
-  // calls read and validate against the same in-memory `config` before either's update lands,
-  // which can both corrupt the on-screen result and validate against stale state. Chaining
-  // every dispatch onto `dispatchQueue` makes the loop a real REPL — one command fully
-  // resolves before the next begins — matching what a human typing into the prompt would
-  // experience anyway.
-  async function dispatchOne(message: string): Promise<void> {
-    if (quitting) return
-    // The documented piped workflow ends with a bare `exit` line (`printf 'msg\nexit\n' | node dist/cli.js`);
-    // with no handler it used to go to the model as an ordinary turn (and mint a goal thread). Only the
-    // bare word counts — "exit strategy for my startup" is still a message.
-    if (isQuitCommand(message)) {
-      quitting = true
-      // M3: refresh the conversation's handoff digest at the session edge (no-op unless AUDIT_EPISODIC_DIGEST is on; fail-open).
-      try { await assistant.endSession('cli') } catch { /* a digest failure must never block exit */ }
-      printSafe('Exiting.')
-      rl.close()
-      return
-    }
-    // A bare 1/2/3 right after a turn's next-step options runs that option; anything else drops them.
-    const pick = /^[1-3]$/.test(message) && lastNextSteps ? lastNextSteps[Number(message) - 1] : undefined
-    lastNextSteps = undefined
-    if (pick) {
-      printSafe(`  → ${pick.description}`)
-      message = pick.description
-    }
-    const [token, ...args] = message.split(/\s+/)
-    // An own-property lookup: `commands['constructor']` / `['toString']` would otherwise resolve to an inherited
-    // function, swallowing a message that merely starts with such a word. A picked next-step option is model-written
-    // text: it is always sent as an ordinary message, never run as a slash command.
-    const handler = !pick && Object.hasOwn(commands, token) ? commands[token] : undefined
-    if (handler) {
-      await handler(args)
-      return
-    }
-    turnInProgress = true
-    options.onTurnBusyChange?.(true)
-    try {
-      await handleTurn(message)
-    } finally {
-      turnInProgress = false
-      options.onTurnBusyChange?.(false)
-      // Phase 4: assistant.turn() above now absorbs queued steering messages in real time via
-      // checkCallerUpdates (goal-graph-reconcile.ts), and re-enqueues onto steeringChannel
-      // anything it didn't get around to this turn (a trivial turn that skipped harnessBridge.run
-      // entirely, or a run that ended before the queue fully drained). This drain is the backstop
-      // for exactly that leftover case — dispatched as ordinary follow-up turns, in arrival order,
-      // rather than left queued indefinitely. Still satisfies "never silently drop the new ask"
-      // (R4) the same way it always has; it's just no longer the *only* absorption path.
-      if (isGoalGraphEnabled(config.goalGraphMode)) {
-        for (const event of steeringChannel.poll()) {
-          void enqueue(event.message)
-        }
-      }
-    }
-  }
+  // The slash commands (runtime `parts/cli-handlers`): the routes, the order of reads and the wording. This supplies the assistant (read live,
+  // it is rebuilt by reloadAssistant), the settings store, the file write and the formatters of this app's own types.
+  const commands = createCliHandlers({
+    session,
+    say: printSafe,
+    assistant: () => assistant,
+    driver,
+    sessionId: 'cli',
+    planLinePrefix: PLAN_LINE_PREFIX,
+    helpText: () => formatCommandHelp(CLI_COMMANDS),
+    explain: {
+      why: () => explainWhy(lastTurnExplainInput()),
+      layers: () => explainLayers(lastTurnExplainInput()),
+      sources: () => explainSources(lastTurnExplainInput()),
+      steps: () => explainSteps(lastTurnExplainInput()),
+      plan: (g) => explainPlan({ ...lastTurnExplainInput(), goalGraph: g as GoalGraphState | undefined }),
+    },
+    clearApprovalMemory: () => approvalMemory.clear(),
+    askYesNo,
+    priceUsage,
+    planGraph: {
+      enabled: () => isPlanGraphEnabled(config.planGraphMode),
+      nodes: (live, threadId) => loadPlanGraphNodes(live as { id: string; status: TaskStatus }[] | undefined, threadId),
+      render: (nodes, opts) => renderPlan(nodes, opts),
+      open: options.openPlanGraph,
+      terminal: () => ({ cols: process.stdout.columns || 80, color: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR }),
+    },
+    status: { format: (info) => formatStatus({ config, overriddenKeys, ...info }) },
+    spendCap: { limits: () => ({ sessionCostLimitUsd: config.sessionCostLimitUsd, sessionCallLimit: config.sessionCallLimit }), format: formatSpendCapStatus },
+    cost: { format: (info) => formatCostSummary({ ...info, backend: config.llmBackend }) },
+    exports: {
+      cwd: () => process.cwd(),
+      resolvePath,
+      defaultTranscriptName: defaultExportFilename,
+      defaultMemoryName: defaultMemoryExportFilename,
+      formatTranscript: formatTranscriptMarkdown,
+      formatMemory: formatMemoryExport,
+      writeFile: (path, content) => writeFile(path, content, 'utf-8'),
+      errorMessage: (err) => classifyError(err).message,
+    },
+    undo: { stagedRevertNote: (approved) => NO_TRACE.stagedAction('revert', approved ? 'approved' : 'declined'), plan: planUndo, parseAction: parseUndoActionCommand, formatListing: formatUndoLogListing },
+    memory: {
+      auditLogEnabled: memoryAuditLogEnabled,
+      formatStatus: formatMemoryStatus,
+      formatSummary: formatMemorySummary,
+      format: { pendingOutcome: formatMemoryPendingOutcome, events: formatMemoryEvents, history: formatMemoryHistory, status: formatMemoryStatus, archive: formatMemoryArchive },
+    },
+    search: { format: formatSearchResults },
+    goals: { format: formatGoalGraphState },
+    doctor: {
+      backend: () => config.llmBackend,
+      proxyUrl: () => config.proxyUrl,
+      claudePath: () => process.env.CLAUDE_PATH ?? 'claude',
+      workspaceRoot: () => config.workspaceRoot ?? process.cwd(),
+      enableShell: () => config.enableShell,
+      enableWeb: () => config.enableWeb,
+      checkProxy: (url) => checkProxyHealth(url as string),
+      checkClaudeCli,
+      checkWorkspaceRoot,
+      checkDataDir: () => checkDataDirWritable(backend, dataDir),
+      checkMemory: (status) => checkMemoryHealth(status as Parameters<typeof checkMemoryHealth>[0]),
+      format: formatDoctorReport,
+    },
+    config: {
+      keys: CONFIG_KEYS,
+      isKey: isConfigKey,
+      pinnedBy: (key) => (isConfigKey(key) && overriddenKeys.has(key) ? String(ENV_VAR_FOR_CONFIG_KEY[key]) : undefined),
+      listing: () => formatConfigListing(config, overriddenKeys),
+      parse: (key, raw) => parseConfigValue(key as (typeof CONFIG_KEYS)[number], raw),
+      validateSet: (patch) => validateConfig(patch as Partial<AssistantConfig>, config),
+      validateReset: async (key) => {
+        // The reset must not leave a configuration that cannot start (e.g. dropping the apiKey of an API backend): the
+        // next launch would refuse to run at all, and /config could no longer be used to repair it.
+        const remaining: Partial<AssistantConfig> = { ...(await configStore.load()) }
+        for (const k of key ? [key] : CONFIG_KEYS) delete remaining[k as keyof AssistantConfig]
+        validateConfig({}, resolveConfig(remaining, envOverrides).config)
+      },
+      save: (patch) => configStore.save(patch as Partial<AssistantConfig>),
+      // Takes effect immediately and can silently break the active session (e.g. reverting llmBackend mid-conversation), so a reset asks first; /config set is a single explicit value the user just typed.
+      confirm: askYesNo,
+      reload: reloadAssistant,
+      describeError: (err) => (err instanceof ConfigValueParseError || err instanceof ConfigValidationError ? err.message : undefined),
+    },
+    layers: {
+      choices: () => sanitizeLayerChoices(config.layers),
+      listing: (choices) => formatLayerListing(choices, layerPins, process.env),
+      withChoice: withLayerChoice,
+      save: (patch) => configStore.save(patch),
+      reload: reloadAssistant,
+      isPinned: (id) => layerPins.has(id),
+      warnings: () => layerWarnings(sanitizeLayerChoices(config.layers), layerPins, process.env),
+      describeError: (err) => (err instanceof LayerSettingError ? err.message : undefined),
+    },
+    model: { current: () => config.model, defaultNote: "(using each backend's default)" },
+    project: { parse: parseProjectCommand },
+    email: emailText,
+  })
 
-  let quitting = false
-  let dispatchQueue: Promise<void> = Promise.resolve()
-  // One command fully resolves before the next begins — see the comment this used to carry
-  // inline here (still true): readline's 'line' event doesn't wait for a previous line's async
-  // handler, so piped/pasted multi-line input (or a test calling dispatchLine back to back)
-  // could otherwise dispatch several commands concurrently, corrupting /config's read-modify-write.
-  function enqueue(message: string): Promise<void> {
-    const result = dispatchQueue
-      .then(() => dispatchOne(message))
-      // An unexpected throw here must not poison the queue for lines dispatched after it.
-      .catch((err) => {
-        console.error('[unexpected error]', err)
-      })
-    dispatchQueue = result
-    return result
-  }
-
-  function isKnownCommand(message: string): boolean {
-    const [token] = message.split(/\s+/)
-    return Object.hasOwn(commands, token) || isQuitCommand(message)
-  }
-
-  /**
-   * Phase 3's routing split: with goalGraphMode off (the default — INV-43), this is exactly
-   * `enqueue(message)`, byte-identical to before. With it on, a plain-turn message (not a slash
-   * command — those must keep dispatchQueue's strict serialization, see dispatchOne's
-   * turnInProgress comment above) arriving while a turn is already running is absorbed into
-   * steeringChannel instead of waiting in line, so the composer/prompt never blocks on it (R1).
-   */
-  function routeMessage(message: string): Promise<void> {
-    if (isGoalGraphEnabled(config.goalGraphMode) && turnInProgress && !isKnownCommand(message)) {
-      steeringChannel.enqueue(message)
-      assistant.logQueuedMessage('cli', message)
-      printSafe('\n[queued — the current turn is still running; this will be taken into account once it finishes]\n')
-      return Promise.resolve()
-    }
-    return enqueue(message)
-  }
+  // readline's 'line' event does not wait for a previous line's async handler, so every dispatch is chained onto one queue: one command
+  // fully resolves before the next begins (two concurrent /config calls would validate against the same stale `config`). An unexpected
+  // throw must not poison the queue for lines dispatched after it.
+  const dispatcher = createLineDispatcher({
+    commands,
+    isQuit: isQuitCommand,
+    // M3: refreshes the conversation's handoff digest at the session edge (no-op unless AUDIT_EPISODIC_DIGEST is on; fail-open).
+    endSession: () => assistant.endSession('cli'),
+    say: printSafe,
+    close: () => rl.close(),
+    handleTurn: (message) => driver.handleTurn(message),
+    driver,
+    onTurnBusyChange: options.onTurnBusyChange,
+    goalGraphEnabled: () => isGoalGraphEnabled(config.goalGraphMode),
+    steering: steeringChannel,
+    logQueuedMessage: (message) => assistant.logQueuedMessage('cli', message),
+    enqueue: (message) => enqueue(message),
+  })
+  const { enqueue } = createLineQueue(dispatcher.dispatchOne, (err) => {
+    console.error('[unexpected error]', err)
+  })
+  const routeMessage = dispatcher.routeMessage
 
   rl.on('line', (line) => {
     const message = line.trim()
@@ -1962,7 +786,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
       // line scrolls out of view long before the session ends. Only shown when ON, mirroring
       // every other indicator here ("blank when nothing to report").
       if (config.dangerouslySkipPermissions) indicators.push('⚠ Permissions: auto-approved (dangerouslySkipPermissions)')
-      if (lastPlanStatus !== undefined) indicators.push('Plan mode: active')
+      if (session.lastPlanStatus !== undefined) indicators.push('Plan mode: active')
       // Persistent model/token/cost chrome (aielia_cli_formatting_plan.html Phase 1) — reuses
       // the same cumulative spendState counters /cost already reads, so fetching it here once
       // covers both the token/cost indicator and the cap-relative line below (replacing the
@@ -1999,7 +823,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<CliInstance> 
  * at all — `main()` behaves byte-for-byte as it does today in both those cases.
  */
 /** A reason the assistant refuses to start (invalid configuration, unusable environment): shown to the user verbatim, exit code 1. */
-export class StartupError extends Error {}
+export { StartupError }
 
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
   try {

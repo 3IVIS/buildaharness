@@ -1,0 +1,50 @@
+{
+  "case_version": "0.1",
+  "name": "a model's words with a heading, a link and a line break stay inside one line",
+  "files": {
+    "mon.md": "Standup."
+  },
+  "model": [
+    {
+      "when": {
+        "system": "You list the action items"
+      },
+      "reply": {
+        "json": {
+          "notes": [
+            {
+              "noteId": "mon.md",
+              "summary": "s",
+              "items": [
+                {
+                  "what": "x\n# Heading\n[click](http://example.com)",
+                  "owner": "Ann\n## Owner"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "run": "extract"
+    },
+    {
+      "run": "digest"
+    }
+  ],
+  "expect": {
+    "outcomes": [
+      {
+        "mon.md": "written"
+      },
+      {}
+    ],
+    "files": {
+      "mon.md": "Standup.",
+      "digest.md": "<!-- report: written by the app, replaced on each run -->\n# Action items\n\n1 item with an answer, 1 listed.\nItems with no answer yet: 0.\n\n## Ann ## Owner\n\n- what: x # Heading \\[click\\](http://example.com) (`mon.md`)\n"
+    }
+  }
+}
