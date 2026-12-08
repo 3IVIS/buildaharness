@@ -1,0 +1,621 @@
+{
+ "owner": "golden:owner",
+ "store": {
+  "facts:durable": [
+   {
+    "origin": "user",
+    "text": "Lives in Rome.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "user_asserted",
+    "category": "location",
+    "key": "city",
+    "supersedes": "Lives in Oslo."
+   },
+   {
+    "origin": "user",
+    "text": "Has a dentist.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "model_inferred",
+    "confidence": "high",
+    "category": "health"
+   },
+   {
+    "origin": "user",
+    "text": "Maybe likes jazz.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "externally_verified",
+    "category": "other"
+   }
+  ],
+  "facts:pending-confirmation": [],
+  "facts:rejected": [
+   {
+    "text": "Maybe likes opera.",
+    "rejectedAt": "2026-01-01T00:00:00.000Z",
+    "rejectionSource": "user_explicit"
+   }
+  ],
+  "facts:retired": [
+   {
+    "origin": "user",
+    "text": "Lives in Oslo.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "user_asserted",
+    "category": "location",
+    "key": "city",
+    "retiredAt": "2026-01-01T00:00:00.000Z"
+   }
+  ],
+  "facts:s1": [
+   {
+    "origin": "user",
+    "text": "Likes tea.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": false,
+    "source": "user_asserted"
+   },
+   {
+    "origin": "user",
+    "text": "Maybe likes jazz.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "model_inferred",
+    "confidence": "medium"
+   },
+   {
+    "origin": "user",
+    "text": "Maybe likes opera.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "model_inferred",
+    "confidence": "medium"
+   },
+   {
+    "origin": "user",
+    "text": "Has a dentist.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "model_inferred",
+    "confidence": "high",
+    "category": "health"
+   }
+  ],
+  "memory:audit": [
+   {
+    "op": "add",
+    "factId": "Lives in Oslo.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Lives in Oslo.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city"
+    },
+    "store": "durable",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 1,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "retire",
+    "factId": "Lives in Oslo.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Lives in Oslo.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city"
+    },
+    "index": 0,
+    "store": "durable",
+    "writer": "recordFacts:supersede",
+    "turn": "s1",
+    "seq": 2,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Lives in Rome.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Lives in Rome.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city",
+     "supersedes": "Lives in Oslo."
+    },
+    "store": "durable",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 3,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Has a dentist.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Has a dentist.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "high",
+     "category": "health"
+    },
+    "store": "durable",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 4,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Maybe likes jazz.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Maybe likes jazz.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "store": "pending",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 5,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Maybe likes opera.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Maybe likes opera.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "store": "pending",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 6,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "confirm",
+    "factId": "Maybe likes jazz.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Maybe likes jazz.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "after": {
+     "origin": "user",
+     "text": "Maybe likes jazz.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "externally_verified",
+     "category": "other"
+    },
+    "store": "durable",
+    "writer": "confirm",
+    "turn": "memory",
+    "seq": 7,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "reject",
+    "factId": "Maybe likes opera.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Maybe likes opera.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "store": "pending",
+    "writer": "reject:user_explicit",
+    "turn": "memory",
+    "seq": 8,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "remove",
+    "factId": "Lives in Rome.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Lives in Rome.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city",
+     "supersedes": "Lives in Oslo."
+    },
+    "index": 0,
+    "store": "durable",
+    "writer": "forget",
+    "turn": "s1",
+    "seq": 9,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "undo",
+    "factId": "Lives in Rome.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Lives in Rome.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city",
+     "supersedes": "Lives in Oslo."
+    },
+    "store": "durable",
+    "writer": "undo",
+    "turn": "undo",
+    "undoes": 9,
+    "seq": 10,
+    "at": "2026-01-01T00:00:00.000Z"
+   }
+  ],
+  "memory:off": {
+   "off": true,
+   "at": "2026-01-01T00:00:00.000Z"
+  }
+ },
+ "read": {
+  "facts": [
+   {
+    "origin": "user",
+    "text": "Lives in Rome.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "user_asserted",
+    "category": "location",
+    "key": "city",
+    "supersedes": "Lives in Oslo."
+   },
+   {
+    "origin": "user",
+    "text": "Has a dentist.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "model_inferred",
+    "confidence": "high",
+    "category": "health"
+   },
+   {
+    "origin": "user",
+    "text": "Maybe likes jazz.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "externally_verified",
+    "category": "other"
+   },
+   {
+    "origin": "user",
+    "text": "Likes tea.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": false,
+    "source": "user_asserted"
+   },
+   {
+    "origin": "user",
+    "text": "Maybe likes opera.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "model_inferred",
+    "confidence": "medium"
+   }
+  ],
+  "facts_block": "\nKnown facts about the user:\n- Maybe likes jazz.\n- Has a dentist.\n- Lives in Rome.\n- Maybe likes opera. (unconfirmed)\n- Likes tea.",
+  "dropped_count": 0,
+  "durable": [
+   {
+    "origin": "user",
+    "text": "Lives in Rome.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "user_asserted",
+    "category": "location",
+    "key": "city",
+    "supersedes": "Lives in Oslo."
+   },
+   {
+    "origin": "user",
+    "text": "Has a dentist.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "model_inferred",
+    "confidence": "high",
+    "category": "health"
+   },
+   {
+    "origin": "user",
+    "text": "Maybe likes jazz.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "externally_verified",
+    "category": "other"
+   }
+  ],
+  "pending": [],
+  "rejected": [
+   {
+    "text": "Maybe likes opera.",
+    "rejectedAt": "2026-01-01T00:00:00.000Z",
+    "rejectionSource": "user_explicit"
+   }
+  ],
+  "retired": [
+   {
+    "origin": "user",
+    "text": "Lives in Oslo.",
+    "extractedAt": "2026-01-01T00:00:00.000Z",
+    "sourceTurn": "turn:s1",
+    "durable": true,
+    "source": "user_asserted",
+    "category": "location",
+    "key": "city",
+    "retiredAt": "2026-01-01T00:00:00.000Z"
+   }
+  ],
+  "audit": [
+   {
+    "op": "add",
+    "factId": "Lives in Oslo.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Lives in Oslo.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city"
+    },
+    "store": "durable",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 1,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "retire",
+    "factId": "Lives in Oslo.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Lives in Oslo.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city"
+    },
+    "index": 0,
+    "store": "durable",
+    "writer": "recordFacts:supersede",
+    "turn": "s1",
+    "seq": 2,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Lives in Rome.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Lives in Rome.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city",
+     "supersedes": "Lives in Oslo."
+    },
+    "store": "durable",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 3,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Has a dentist.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Has a dentist.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "high",
+     "category": "health"
+    },
+    "store": "durable",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 4,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Maybe likes jazz.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Maybe likes jazz.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "store": "pending",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 5,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "add",
+    "factId": "Maybe likes opera.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Maybe likes opera.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "store": "pending",
+    "writer": "recordFacts",
+    "turn": "s1",
+    "seq": 6,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "confirm",
+    "factId": "Maybe likes jazz.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Maybe likes jazz.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "after": {
+     "origin": "user",
+     "text": "Maybe likes jazz.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "externally_verified",
+     "category": "other"
+    },
+    "store": "durable",
+    "writer": "confirm",
+    "turn": "memory",
+    "seq": 7,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "reject",
+    "factId": "Maybe likes opera.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Maybe likes opera.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "model_inferred",
+     "confidence": "medium",
+     "category": "other"
+    },
+    "store": "pending",
+    "writer": "reject:user_explicit",
+    "turn": "memory",
+    "seq": 8,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "remove",
+    "factId": "Lives in Rome.|2026-01-01T00:00:00.000Z",
+    "before": {
+     "origin": "user",
+     "text": "Lives in Rome.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city",
+     "supersedes": "Lives in Oslo."
+    },
+    "index": 0,
+    "store": "durable",
+    "writer": "forget",
+    "turn": "s1",
+    "seq": 9,
+    "at": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "op": "undo",
+    "factId": "Lives in Rome.|2026-01-01T00:00:00.000Z",
+    "after": {
+     "origin": "user",
+     "text": "Lives in Rome.",
+     "extractedAt": "2026-01-01T00:00:00.000Z",
+     "sourceTurn": "turn:s1",
+     "durable": true,
+     "source": "user_asserted",
+     "category": "location",
+     "key": "city",
+     "supersedes": "Lives in Oslo."
+    },
+    "store": "durable",
+    "writer": "undo",
+    "turn": "undo",
+    "undoes": 9,
+    "seq": 10,
+    "at": "2026-01-01T00:00:00.000Z"
+   }
+  ],
+  "off": true
+ }
+}

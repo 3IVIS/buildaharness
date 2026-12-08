@@ -1,0 +1,36 @@
+{
+  "name": "@buildaharness/memory-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The /memory/* REST service over the shared fact-memory parts, with in-memory, file and (optional) Postgres stores",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "src/index.ts",
+  "bin": {
+    "buildaharness-memory-service": "./dist/server.mjs"
+  },
+  "scripts": {
+    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node20 --external:pg --outfile=dist/server.mjs --banner:js=\"#!/usr/bin/env node\"",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@buildaharness/runtime": "^0.4.0",
+    "@hono/node-server": "^1.12.0",
+    "hono": "^4.0.0"
+  },
+  "peerDependencies": {
+    "pg": "^8.11.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.41",
+    "esbuild": "^0.21.5",
+    "typescript": "^5.4.5",
+    "vitest": "^1.6.0"
+  }
+}
