@@ -2,6 +2,7 @@
   "adapter/_support_generated.py",
   "adapter/a2a_api.py",
   "adapter/a2a_utils.py",
+  "adapter/adapter_logger.py",
   "adapter/auth.py",
   "adapter/capability_manifest.py",
   "adapter/codegen_guard.py",
