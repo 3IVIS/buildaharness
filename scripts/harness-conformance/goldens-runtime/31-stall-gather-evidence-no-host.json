@@ -1,0 +1,97 @@
+{
+  "outcome": "complete",
+  "nodeOrder": [
+    "context_compression",
+    "check_caller_updates",
+    "detect_contradictions",
+    "generate_update_hypotheses",
+    "update_diagnostics",
+    "resolve_control_state",
+    "update_task_graph",
+    "select_task",
+    "estimate_risk",
+    "estimate_voi",
+    "review_proposed_change",
+    "action_gate",
+    "execute",
+    "gather_evidence",
+    "apply_tool_reliability",
+    "update_world_model_post_exec",
+    "update_diagnostics_post_exec",
+    "resolve_control_state_b",
+    "verify",
+    "post_exec_gate",
+    "update_task_state",
+    "rollback_replan",
+    "context_compression",
+    "check_caller_updates",
+    "detect_contradictions",
+    "generate_update_hypotheses",
+    "update_diagnostics",
+    "resolve_control_state",
+    "update_task_graph",
+    "select_task",
+    "output_validation"
+  ],
+  "hookLog": [
+    [
+      "verify",
+      true
+    ],
+    [
+      "directive",
+      "GATHER_EVIDENCE"
+    ]
+  ],
+  "constraints": [],
+  "failureMatch": null,
+  "stepsUsed": 2,
+  "tasks": [
+    [
+      "task-0",
+      "FAILED"
+    ]
+  ],
+  "finalResult": "I couldn't complete this — I kept running into a problem (produce the answer). You may want to retry or rephrase what you need.",
+  "unresolved": null,
+  "strategy": {
+    "current": "TRACE_EXEC",
+    "switchCount": 1,
+    "completionHistory": [
+      0
+    ],
+    "riskStateHistory": [
+      "NORMAL"
+    ],
+    "switchTriggers": [
+      "task_failed: task-0"
+    ]
+  },
+  "failureClasses": [
+    "injected_persistent_tool_failure",
+    "injected_persistent_tool_failure",
+    "injected_persistent_tool_failure",
+    "unknown"
+  ],
+  "beliefs": [],
+  "observationSources": [
+    "execution_engine"
+  ],
+  "contradictions": 0,
+  "controlState": {
+    "permission": "ALLOW",
+    "mode": "NORMAL",
+    "escalation": "NONE"
+  },
+  "activeHypotheses": 5,
+  "journal": [],
+  "tokenBudget": [
+    200000,
+    0
+  ],
+  "generationId": 4,
+  "diagnostics": {
+    "progress": 1,
+    "feasibility": 0.73913
+  }
+}

@@ -1,0 +1,243 @@
+{
+  "steps": [
+    {
+      "fact": {
+        "text": "Maybe vegetarian",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "externally_verified",
+        "category": "health"
+      }
+    },
+    {
+      "fact": {
+        "text": "Maybe likes jazz",
+        "extractedAt": "2026-01-02T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "medium",
+        "category": "preference"
+      }
+    },
+    {
+      "ok": true,
+      "message": "Undid #2 (reject): Maybe likes jazz"
+    },
+    {
+      "ok": true,
+      "message": "Undid #1 (confirm): Maybe vegetarian"
+    },
+    {
+      "entries": [
+        {
+          "seq": 1,
+          "at": "2026-05-01T00:00:00.000Z",
+          "op": "confirm",
+          "factId": "Maybe vegetarian|2026-01-01T00:00:00.000Z",
+          "store": "durable",
+          "writer": "confirm",
+          "turn": "memory",
+          "before": {
+            "text": "Maybe vegetarian",
+            "extractedAt": "2026-01-01T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "model_inferred",
+            "confidence": "medium",
+            "category": "health"
+          },
+          "after": {
+            "text": "Maybe vegetarian",
+            "extractedAt": "2026-01-01T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "externally_verified",
+            "category": "health"
+          }
+        },
+        {
+          "seq": 2,
+          "at": "2026-05-01T00:00:02.000Z",
+          "op": "reject",
+          "factId": "Maybe likes jazz|2026-01-02T00:00:00.000Z",
+          "store": "pending",
+          "writer": "reject:user_explicit",
+          "turn": "memory",
+          "before": {
+            "text": "Maybe likes jazz",
+            "extractedAt": "2026-01-02T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "model_inferred",
+            "confidence": "medium",
+            "category": "preference"
+          }
+        },
+        {
+          "seq": 3,
+          "at": "2026-05-01T00:00:03.000Z",
+          "op": "undo",
+          "factId": "Maybe likes jazz|2026-01-02T00:00:00.000Z",
+          "store": "pending",
+          "writer": "undo",
+          "turn": "s1",
+          "after": {
+            "text": "Maybe likes jazz",
+            "extractedAt": "2026-01-02T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "model_inferred",
+            "confidence": "medium",
+            "category": "preference"
+          },
+          "undoes": 2
+        },
+        {
+          "seq": 4,
+          "at": "2026-05-01T00:00:04.000Z",
+          "op": "undo",
+          "factId": "Maybe vegetarian|2026-01-01T00:00:00.000Z",
+          "store": "durable",
+          "writer": "undo",
+          "turn": "s1",
+          "before": {
+            "text": "Maybe vegetarian",
+            "extractedAt": "2026-01-01T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "externally_verified",
+            "category": "health"
+          },
+          "after": {
+            "text": "Maybe vegetarian",
+            "extractedAt": "2026-01-01T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "model_inferred",
+            "confidence": "medium",
+            "category": "health"
+          },
+          "undoes": 1
+        }
+      ]
+    }
+  ],
+  "final": {
+    "facts:durable": [],
+    "facts:pending-confirmation": [
+      {
+        "text": "Maybe likes jazz",
+        "extractedAt": "2026-01-02T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "medium",
+        "category": "preference"
+      },
+      {
+        "text": "Maybe vegetarian",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "medium",
+        "category": "health"
+      }
+    ],
+    "facts:rejected": [],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-05-01T00:00:00.000Z",
+        "op": "confirm",
+        "factId": "Maybe vegetarian|2026-01-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "confirm",
+        "turn": "memory",
+        "before": {
+          "text": "Maybe vegetarian",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "medium",
+          "category": "health"
+        },
+        "after": {
+          "text": "Maybe vegetarian",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "externally_verified",
+          "category": "health"
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-05-01T00:00:02.000Z",
+        "op": "reject",
+        "factId": "Maybe likes jazz|2026-01-02T00:00:00.000Z",
+        "store": "pending",
+        "writer": "reject:user_explicit",
+        "turn": "memory",
+        "before": {
+          "text": "Maybe likes jazz",
+          "extractedAt": "2026-01-02T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "medium",
+          "category": "preference"
+        }
+      },
+      {
+        "seq": 3,
+        "at": "2026-05-01T00:00:03.000Z",
+        "op": "undo",
+        "factId": "Maybe likes jazz|2026-01-02T00:00:00.000Z",
+        "store": "pending",
+        "writer": "undo",
+        "turn": "s1",
+        "after": {
+          "text": "Maybe likes jazz",
+          "extractedAt": "2026-01-02T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "medium",
+          "category": "preference"
+        },
+        "undoes": 2
+      },
+      {
+        "seq": 4,
+        "at": "2026-05-01T00:00:04.000Z",
+        "op": "undo",
+        "factId": "Maybe vegetarian|2026-01-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "undo",
+        "turn": "s1",
+        "before": {
+          "text": "Maybe vegetarian",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "externally_verified",
+          "category": "health"
+        },
+        "after": {
+          "text": "Maybe vegetarian",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "medium",
+          "category": "health"
+        },
+        "undoes": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "worldModel": {
+    "assumptions": [],
+    "beliefs": [
+      {
+        "confidence": 0.8,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "x1",
+        "recorded_at": "<volatile>",
+        "statement": "1"
+      },
+      {
+        "confidence": 0.8,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "x2",
+        "recorded_at": "<volatile>",
+        "statement": "2"
+      }
+    ],
+    "completeness_flags": {},
+    "contradictions": [],
+    "environment_change_log": [],
+    "generation_id": 0,
+    "observations": [],
+    "stale_flags": {}
+  }
+}

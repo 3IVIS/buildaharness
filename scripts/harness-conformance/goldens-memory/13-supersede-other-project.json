@@ -1,0 +1,69 @@
+{
+  "steps": [
+    {}
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "The user lives in Paris",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "project",
+        "project": "projA",
+        "key": "city"
+      },
+      {
+        "text": "The user lives in Berlin",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "project",
+        "project": "projB",
+        "key": "city",
+        "origin": "user"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-03-01T00:00:01.000Z",
+        "op": "add",
+        "factId": "The user lives in Berlin|2026-03-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "The user lives in Berlin",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "project",
+          "project": "projB",
+          "key": "city",
+          "origin": "user"
+        }
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "The user lives in Berlin",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "project",
+        "project": "projB",
+        "key": "city",
+        "origin": "user"
+      }
+    ]
+  }
+}

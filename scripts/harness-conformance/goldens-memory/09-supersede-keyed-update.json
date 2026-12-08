@@ -1,0 +1,91 @@
+{
+  "steps": [
+    {}
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "The user lives in Berlin",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "key": "city",
+        "supersedes": "The user lives in Paris",
+        "origin": "user"
+      }
+    ],
+    "facts:retired": [
+      {
+        "text": "The user lives in Paris",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "key": "city",
+        "retiredAt": "2026-03-01T00:00:01.000Z"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-03-01T00:00:02.000Z",
+        "op": "retire",
+        "factId": "The user lives in Paris|2026-01-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "recordFacts:supersede",
+        "turn": "s1",
+        "before": {
+          "text": "The user lives in Paris",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "key": "city"
+        },
+        "index": 0
+      },
+      {
+        "seq": 2,
+        "at": "2026-03-01T00:00:02.000Z",
+        "op": "add",
+        "factId": "The user lives in Berlin|2026-03-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "The user lives in Berlin",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "key": "city",
+          "supersedes": "The user lives in Paris",
+          "origin": "user"
+        }
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "The user lives in Berlin",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "key": "city",
+        "supersedes": "The user lives in Paris",
+        "origin": "user"
+      }
+    ]
+  }
+}

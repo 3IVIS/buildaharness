@@ -1,0 +1,14 @@
+{
+  "outcome": "error",
+  "kind": "OutputContractError",
+  "hookLog": [
+    [
+      "verify",
+      false
+    ]
+  ],
+  "dimension": "format",
+  "violations": [
+    "format: expected JSON, got non-parseable string"
+  ]
+}

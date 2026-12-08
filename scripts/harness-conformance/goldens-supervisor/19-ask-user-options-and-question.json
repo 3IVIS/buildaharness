@@ -1,0 +1,17 @@
+{
+  "directive": {
+    "action": "ASK_USER",
+    "rationale": "two plausible deploy targets, no way to pick",
+    "strategy_hint": null,
+    "plan_note": null,
+    "investigation": null,
+    "question": {
+      "question": "which environment should this deploy to?",
+      "options": [
+        "staging",
+        "production",
+        "canary"
+      ]
+    }
+  }
+}

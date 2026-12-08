@@ -1,0 +1,23 @@
+{
+  "reason": "review_failure",
+  "missing_info": [],
+  "current_task_summary": "fixing review violations",
+  "questions": [
+    {
+      "id": "fix",
+      "question": "Which fix should I apply?",
+      "header": "Fix",
+      "options": [
+        {
+          "label": "Adjust format",
+          "description": "reformat only",
+          "recommended": true
+        },
+        {
+          "label": "Add section",
+          "preview": "+ ## New Section\\n..."
+        }
+      ]
+    }
+  ]
+}

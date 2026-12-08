@@ -1,0 +1,91 @@
+{
+  "steps": [
+    {}
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "The user owns a dog",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "The user owns a dog",
+        "extractedAt": "2026-03-01T00:00:01.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-03-01T00:00:02.000Z",
+        "op": "add",
+        "factId": "The user owns a dog|2026-03-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "The user owns a dog",
+          "extractedAt": "2026-03-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-03-01T00:00:02.000Z",
+        "op": "add",
+        "factId": "The user owns a dog|2026-03-01T00:00:01.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "The user owns a dog",
+          "extractedAt": "2026-03-01T00:00:01.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "The user owns a dog",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "The user owns a dog",
+        "extractedAt": "2026-03-01T00:00:01.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ]
+  }
+}

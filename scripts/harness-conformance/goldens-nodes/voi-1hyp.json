@@ -1,0 +1,31 @@
+{
+  "diagnostics": {
+    "belief_health": {
+      "consistency": 1,
+      "freshness": 1,
+      "support": 1
+    },
+    "coverage_health": {
+      "explanation_coverage": 0.5,
+      "symptom_coverage": 0.5
+    },
+    "dep_class_gap_annotation": "",
+    "execution_health": {
+      "failure_recurrence": 0,
+      "oscillation_score": 0,
+      "progress_rate": 1
+    },
+    "provenance": {},
+    "verification_health": {
+      "feasibility": 1,
+      "strength": 0.5
+    }
+  },
+  "voi": {
+    "adequacy_shortfall": 0,
+    "adequacy_unresolvable": false,
+    "should_gather_evidence": false,
+    "updated_verification_strength": null,
+    "voi": 0
+  }
+}

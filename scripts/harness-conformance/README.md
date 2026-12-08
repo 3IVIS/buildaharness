@@ -85,6 +85,40 @@ committed fixture, a single golden set (captured from the Python resolver)
 is valid for both in-suite gates. A one-side drift then fails that side's
 unit run even when the cross-language runner isn't invoked.
 
+## Frozen goldens (checked without Python)
+
+Every comparator above also has a **frozen** form: the committed PYTHON output for each fixture, so the TypeScript
+runners can be checked with no Python installed. The live `compare*.mjs` steps are unchanged; this runs beside them.
+
+| Comparator | Goldens | Count |
+|---|---|---|
+| `compare.mjs` | `goldens/<id>.json` (also the INV-13 pytest/vitest gates) | 53 |
+| `compare-verify.mjs` | `goldens-verify/` | 25 |
+| `compare-ask-question.mjs` | `goldens-ask-question/` | 49 |
+| `compare-supervisor.mjs` | `goldens-supervisor/` | 20 |
+| `compare-runtime.mjs` | `goldens-runtime/` (random `rebuilt-task-N-xxxx` suffixes normalised) | 71 |
+| `compare-nodes.mjs` | `goldens-nodes/<fixture>.json` (the Python run is one process; its map is split per fixture) | 107 |
+| `compare-memory.mjs` | `goldens-memory/` (`{ steps, final }` only) | 40 |
+| `compare-checkpoint.mjs` | `goldens-checkpoint/`: `py-baseline.json` plus two checkpoints written by Python (`py-pause-proposal.json`, `py-pause-iteration.json`) | 3 |
+
+- **CI / local check, no Python:** `node scripts/harness-conformance/check-goldens.mjs [--only=<set>]`
+  (sets: `resolver verify ask-question supervisor runtime memory nodes checkpoint`). It runs each TS runner and
+  compares with the same rules as the live comparator (resolver/verify: byte-equal JSON; ask-question/supervisor/memory:
+  keys deep-sorted; runtime: normalised diff; memory: also each fixture's own `expected`/`mustNotContain` oracle). A
+  fixture in `known-discrepancies-*.json` is reported as tracked (exit 0); anything else, a missing golden or an orphan
+  golden exits 1. Checkpoints: the baseline of an uninterrupted TS run must equal the Python baseline, and each frozen
+  Python-written checkpoint must resume in TS to that same outcome. The memory set needs `packages/aielia`'s
+  dependencies built first (`npm run build:harness && npm run build:runtime`), as the live memory step does.
+- **Regenerate (needs Python 3.12 + adapter deps, `PYTHON=<interpreter>` to override):**
+  `node scripts/harness-conformance/gen-goldens.mjs --write` (or `--only=<set>`); without `--write` it re-runs Python and
+  reports STALE/MISSING/ORPHAN goldens. Only do this when behaviour changed on purpose and the live comparators are
+  green (the INV-13 rule above); review the diff of the goldens like code. The two checkpoint files hold wall-clock
+  timestamps and random id suffixes, so the check mode compares them with those masked and `--write` only rewrites them
+  when something else changed.
+- **Not frozen:** the TS-written-checkpoint -> Python-resume direction (it exercises the Python reader, which is what is
+  being retired) and the TS-vs-Python diff itself; both stay live-only.
+- Goldens contain no absolute paths. Shared code for both scripts: `golden-kinds.mjs`.
+
 ## Usage
 
 ```bash

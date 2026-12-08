@@ -1,0 +1,10 @@
+{
+  "directive": {
+    "action": "REFRAME_PLAN",
+    "rationale": "wrong decomposition",
+    "strategy_hint": null,
+    "plan_note": "split the auth task from the storage task",
+    "investigation": null,
+    "question": null
+  }
+}

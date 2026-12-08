@@ -1,0 +1,24 @@
+{
+  "digest": {
+    "goal": [],
+    "steps_taken": 0,
+    "stall_reason": "",
+    "stall_history": [],
+    "strategies_tried": [
+      {
+        "strategy": "DIRECT_EDIT",
+        "outcome": "x"
+      }
+    ],
+    "failure_classes": [
+      {
+        "class": "real",
+        "count": 3
+      }
+    ],
+    "reopened_tasks": [],
+    "open_contradictions": [],
+    "blocking_unknowns": [],
+    "budget_remaining": {}
+  }
+}

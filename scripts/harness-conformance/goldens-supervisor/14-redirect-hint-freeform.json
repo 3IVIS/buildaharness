@@ -1,0 +1,10 @@
+{
+  "directive": {
+    "action": "REDIRECT_STRATEGY",
+    "rationale": "go wide",
+    "strategy_hint": "SOMETHING_MADE_UP",
+    "plan_note": null,
+    "investigation": null,
+    "question": null
+  }
+}

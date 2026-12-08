@@ -1,0 +1,66 @@
+{
+  "depGraph": {
+    "belief_nodes": [
+      {
+        "belief_id": "a",
+        "confidence": 0.9
+      },
+      {
+        "belief_id": "b",
+        "confidence": 0.5
+      }
+    ],
+    "confidence_decay_rate": 0.05,
+    "derived_from_edges": [
+      {
+        "confidence": 0.5,
+        "from": "a",
+        "to": "b",
+        "verified": true
+      },
+      {
+        "confidence": 0,
+        "from": "b",
+        "to": "a",
+        "verified": false
+      }
+    ],
+    "invalidation_frontier": [],
+    "propagation_queue": [],
+    "unverified_edge_ratio": 0.5
+  },
+  "depGraphBudget": {
+    "confidence_decay_rate": 0.1,
+    "max_unverified_edge_ratio": 0.3,
+    "refresh_policy": "per_iteration"
+  },
+  "memoryState": {
+    "compression_risk": {
+      "compressed_structures": [],
+      "dependent_tasks": [],
+      "pruned_regions": []
+    },
+    "journal": [],
+    "journal_retention_policy": {
+      "compress_older_passing": true,
+      "max_passing_verbatim": 20,
+      "retain_failures_permanently": true
+    },
+    "max_steps": 100,
+    "rollback_points": [],
+    "token_budget": {
+      "total": 200000,
+      "used": 0
+    }
+  },
+  "worldModel": {
+    "assumptions": [],
+    "beliefs": [],
+    "completeness_flags": {},
+    "contradictions": [],
+    "environment_change_log": [],
+    "generation_id": 0,
+    "observations": [],
+    "stale_flags": {}
+  }
+}

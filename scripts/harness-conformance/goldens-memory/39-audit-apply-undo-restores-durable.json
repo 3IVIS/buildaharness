@@ -1,0 +1,84 @@
+{
+  "steps": [
+    {
+      "routes": [
+        {
+          "route": "durable",
+          "fact": {
+            "text": "Digest durable fact",
+            "extractedAt": "2026-02-02T00:00:00.000Z",
+            "sourceTurn": "turn:s1",
+            "durable": true,
+            "source": "model_inferred",
+            "confidence": "high",
+            "category": "other",
+            "origin": "user"
+          }
+        }
+      ]
+    },
+    {
+      "ok": true,
+      "message": "Undid #1 (add): Digest durable fact"
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "First",
+        "extractedAt": "2025-12-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      },
+      {
+        "text": "Second",
+        "extractedAt": "2025-12-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "user_asserted"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-05-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "Digest durable fact|2026-02-02T00:00:00.000Z",
+        "store": "durable",
+        "writer": "digest",
+        "turn": "s1",
+        "after": {
+          "text": "Digest durable fact",
+          "extractedAt": "2026-02-02T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      },
+      {
+        "seq": 2,
+        "at": "2026-05-01T00:00:01.000Z",
+        "op": "undo",
+        "factId": "Digest durable fact|2026-02-02T00:00:00.000Z",
+        "store": "durable",
+        "writer": "undo",
+        "turn": "s1",
+        "before": {
+          "text": "Digest durable fact",
+          "extractedAt": "2026-02-02T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        },
+        "undoes": 1
+      }
+    ]
+  }
+}

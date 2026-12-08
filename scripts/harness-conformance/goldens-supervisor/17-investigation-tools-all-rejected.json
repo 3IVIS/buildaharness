@@ -1,0 +1,11 @@
+{
+  "tools": {
+    "allowed": [],
+    "rejected": [
+      "write_file",
+      "run_shell_command",
+      "deploy",
+      "apply_patch"
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "outcome": "halt",
+  "hookLog": [
+    [
+      "verify",
+      true
+    ],
+    [
+      "directive",
+      "ABORT"
+    ]
+  ],
+  "reason": "cannot_make_progress",
+  "missingInfo": [
+    "clarification on how to proceed",
+    "revised success criteria"
+  ],
+  "summary": "produce the answer | supervisor ABORT: give up",
+  "hasQuestion": false
+}

@@ -1,99 +1,88 @@
 #!/usr/bin/env node
-// Golden generator / checker for the INV-13 in-suite conformance gate
-// (ADR-004, shared semantic core).
+// Golden generator / checker for the conformance comparators (INV-13 in-suite gate, ADR-004, plus the frozen-golden
+// path that lets the TypeScript runners be checked without Python: see README.md, "Frozen goldens").
 //
-//   node scripts/harness-conformance/gen-goldens.mjs            # --check (default)
-//   node scripts/harness-conformance/gen-goldens.mjs --write    # (re)write goldens/<id>.json
+//   node scripts/harness-conformance/gen-goldens.mjs                    # --check (default): re-run PYTHON, compare to committed goldens
+//   node scripts/harness-conformance/gen-goldens.mjs --write            # (re)write every golden from the PYTHON output
+//   node scripts/harness-conformance/gen-goldens.mjs --only=verify      # one set: resolver verify ask-question supervisor
+//                                                                       #   runtime memory nodes checkpoint
 //
-// For every fixtures/*.json this runs the PYTHON resolver (run_py.py) and treats its
-// serialized ControlState as the canonical expected output — the two runtimes are already
-// proven byte-equal for every committed fixture by compare.mjs, so the Python output is a
-// valid golden for BOTH the pytest gate (adapter/tests/test_harness_conformance_gate.py)
-// and the vitest gate (packages/harness/src/nodes/conformance-gate.test.ts).
+// NEEDS PYTHON 3.12 with the adapter dependencies (set PYTHON=<interpreter> to override). The committed goldens are
+// the canonical PYTHON output for every fixture of the eight comparators, so they serve as the expected output for
+// both the pytest/vitest INV-13 gates (resolver set: goldens/) and check-goldens.mjs (all sets, no Python).
 //
-// IMPORTANT: goldens encode resolver BEHAVIOUR. Only regenerate them (`--write`) when the
-// resolver algorithm legitimately changed AND `node scripts/harness-conformance/compare.mjs`
-// still reports every fixture PASS (0 untracked) — i.e. both runtimes were updated in
-// lockstep. A `--write` that is not backed by a green compare.mjs run is exactly the
-// one-side drift INV-13 exists to catch.
-import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { execFileSync } from 'node:child_process'
-
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const fixturesDir = join(__dirname, 'fixtures')
-const goldensDir = join(__dirname, 'goldens')
+// IMPORTANT: goldens encode behaviour. Only regenerate them (`--write`) when the behaviour legitimately changed AND the
+// matching live comparator (compare*.mjs) still reports every fixture PASS (0 untracked) -- i.e. both runtimes were
+// updated in lockstep. A `--write` that is not backed by a green comparator run is exactly the one-side drift the gate
+// exists to catch. Once Python is retired, goldens are only ever rewritten by hand-reviewed edits to the TS behaviour.
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CHECKPOINT, KINDS, NODES, goldenText, here, listFixtures, pool } from './golden-kinds.mjs'
 
 const write = process.argv.includes('--write')
-if (write && !existsSync(goldensDir)) mkdirSync(goldensDir, { recursive: true })
+const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice('--only='.length)
+const selected = (id) => !only || only === id
 
-const fixtureFiles = readdirSync(fixturesDir).filter(f => f.endsWith('.json')).sort()
-
-// Canonical serialisation: parse the Python resolver's JSON, then re-emit it via JS with
-// 2-space indent + a trailing newline. Parsing-then-reserialising normalises JSON number
-// formatting (1.0 -> 1) the exact same way compare.mjs already does, so a byte compare of
-// this form is meaningful on both sides.
-function canonical(jsonText) {
-  return JSON.stringify(JSON.parse(jsonText), null, 2) + '\n'
-}
-
-let mismatches = 0
+let bad = 0 // stale / missing / orphan (check mode)
 let wrote = 0
-for (const file of fixtureFiles) {
-  const id = file.replace(/\.json$/, '')
-  const pyOut = execFileSync('python3.12', [join(__dirname, 'run_py.py'), join('fixtures', file)], {
-    cwd: __dirname,
-    encoding: 'utf-8',
-  })
-  const golden = canonical(pyOut)
-  const goldenPath = join(goldensDir, `${id}.json`)
+let total = 0
 
+// `volatile`: the checkpoint files hold wall-clock timestamps, and random 8-hex id suffixes, so check mode compares them with those masked
+// (the committed file is the frozen input; --write only rewrites it when the masked content changed).
+const maskTs = (t) => t.replace(/\d{4}-\d\d-\d\dT[\d:.]+\+00:00/g, '<ts>').replace(/-[0-9a-f]{8}"/g, '-<id>"')
+function settle(dirName, name, text, volatile = false) {
+  total++
+  const dir = join(here, dirName)
+  const path = join(dir, name)
+  const existing = existsSync(path) ? readFileSync(path, 'utf-8') : null
+  const same = existing !== null && (volatile ? maskTs(existing) === maskTs(text) : existing === text)
+  const label = `${dirName}/${name.replace(/\.json$/, '')}`
   if (write) {
-    const existing = existsSync(goldenPath) ? readFileSync(goldenPath, 'utf-8') : null
-    if (existing !== golden) {
-      writeFileSync(goldenPath, golden)
-      console.log(`WROTE  ${id}`)
-      wrote++
-    } else {
-      console.log(`ok     ${id}`)
-    }
-  } else {
-    if (!existsSync(goldenPath)) {
-      console.log(`MISSING  ${id}  (run with --write)`)
-      mismatches++
-      continue
-    }
-    const existing = readFileSync(goldenPath, 'utf-8')
-    if (existing !== golden) {
-      console.log(`STALE    ${id}  (golden differs from current Python resolver output)`)
-      mismatches++
-    } else {
-      console.log(`PASS     ${id}`)
-    }
-  }
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    if (!same) { writeFileSync(path, text); console.log(`WROTE  ${label}`); wrote++ } else console.log(`ok     ${label}`)
+  } else if (existing === null) { console.log(`MISSING  ${label}  (run with --write)`); bad++ }
+  else if (!same) { console.log(`STALE    ${label}  (golden differs from current Python output)`); bad++ }
+  else console.log(`PASS     ${label}`)
 }
 
-// flag any orphan goldens with no matching fixture
-const fixtureIds = new Set(fixtureFiles.map(f => f.replace(/\.json$/, '')))
-for (const g of (existsSync(goldensDir) ? readdirSync(goldensDir) : [])) {
-  if (!g.endsWith('.json')) continue
-  const id = g.replace(/\.json$/, '')
-  if (!fixtureIds.has(id)) {
-    console.log(`ORPHAN   ${id}  (golden with no fixture)`)
-    mismatches++
-  }
+function orphans(dirName, names) {
+  const dir = join(here, dirName)
+  if (!existsSync(dir)) return
+  const keep = new Set(names)
+  for (const g of readdirSync(dir)) if (g.endsWith('.json') && !keep.has(g)) { console.log(`ORPHAN   ${dirName}/${g.replace(/\.json$/, '')}  (golden with no fixture)`); bad++ }
 }
 
-if (write) {
-  console.log(`\n${wrote} golden(s) written, ${fixtureFiles.length} fixtures total`)
-} else {
-  console.log(`\n${fixtureFiles.length - mismatches}/${fixtureFiles.length} goldens current`)
-  if (mismatches > 0) {
-    console.error(
-      '\nFAIL: goldens are stale or missing. If the resolver legitimately changed and ' +
-        'compare.mjs is green, run: node scripts/harness-conformance/gen-goldens.mjs --write',
-    )
+for (const kind of KINDS) {
+  if (!selected(kind.id)) continue
+  const files = listFixtures(kind)
+  const outs = await pool(files, 6, (f) => kind.runPy(f))
+  files.forEach((f, i) => settle(kind.goldens, f, goldenText(outs[i])))
+  orphans(kind.goldens, files)
+}
+
+if (selected(NODES.id)) {
+  const all = await NODES.runPyAll()
+  const ids = Object.keys(all).sort()
+  for (const id of ids) settle(NODES.goldens, `${id}.json`, goldenText(all[id]))
+  orphans(NODES.goldens, ids.map((i) => `${i}.json`))
+}
+
+if (selected(CHECKPOINT.id)) {
+  settle(CHECKPOINT.goldens, 'py-baseline.json', goldenText(await CHECKPOINT.runPyBaseline()))
+  const names = ['py-baseline.json']
+  for (const k of CHECKPOINT.pauseKinds) {
+    // The frozen input: a checkpoint WRITTEN BY PYTHON, resumed by the TS runtime in check-goldens.mjs.
+    settle(CHECKPOINT.goldens, `py-pause-${k}.json`, goldenText(await CHECKPOINT.runPyPause(k)), true)
+    names.push(`py-pause-${k}.json`)
+  }
+  orphans(CHECKPOINT.goldens, names)
+}
+
+if (write) console.log(`\n${wrote} golden(s) written, ${total} goldens total`)
+else {
+  console.log(`\n${total - bad}/${total} goldens current`)
+  if (bad > 0) {
+    console.error('\nFAIL: goldens are stale or missing. If the behaviour legitimately changed and the live comparators are green, run: node scripts/harness-conformance/gen-goldens.mjs --write')
     process.exit(1)
   }
 }

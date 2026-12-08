@@ -1,0 +1,36 @@
+{
+  "depGraph": {
+    "belief_nodes": [
+      {
+        "belief_id": "a",
+        "confidence": 0.9
+      },
+      {
+        "belief_id": "b",
+        "confidence": 0.45
+      },
+      {
+        "belief_id": "c",
+        "confidence": 0.225
+      }
+    ],
+    "confidence_decay_rate": 0.05,
+    "derived_from_edges": [
+      {
+        "confidence": 0.5,
+        "from": "a",
+        "to": "b",
+        "verified": true
+      },
+      {
+        "confidence": 0.5,
+        "from": "b",
+        "to": "c",
+        "verified": true
+      }
+    ],
+    "invalidation_frontier": [],
+    "propagation_queue": [],
+    "unverified_edge_ratio": 0
+  }
+}

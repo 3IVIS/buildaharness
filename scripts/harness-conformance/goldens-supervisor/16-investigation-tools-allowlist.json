@@ -1,0 +1,15 @@
+{
+  "tools": {
+    "allowed": [
+      "retrieve",
+      "web_search",
+      "read_file"
+    ],
+    "rejected": [
+      "write_file",
+      "run_shell_command",
+      "send_email",
+      "made_up_tool"
+    ]
+  }
+}

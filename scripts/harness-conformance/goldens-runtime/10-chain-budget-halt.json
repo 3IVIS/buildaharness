@@ -1,0 +1,19 @@
+{
+  "outcome": "halt",
+  "hookLog": [
+    [
+      "verify",
+      false
+    ],
+    [
+      "verify",
+      false
+    ]
+  ],
+  "reason": "budget_exhausted",
+  "missingInfo": [
+    "Step count 2 reached max_steps limit of 2"
+  ],
+  "summary": "Exhausted at step 2",
+  "hasQuestion": false
+}

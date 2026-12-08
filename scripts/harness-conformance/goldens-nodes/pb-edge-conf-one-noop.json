@@ -1,0 +1,26 @@
+{
+  "depGraph": {
+    "belief_nodes": [
+      {
+        "belief_id": "a",
+        "confidence": 0.5
+      },
+      {
+        "belief_id": "b",
+        "confidence": 0.9
+      }
+    ],
+    "confidence_decay_rate": 0.05,
+    "derived_from_edges": [
+      {
+        "confidence": 1,
+        "from": "a",
+        "to": "b",
+        "verified": true
+      }
+    ],
+    "invalidation_frontier": [],
+    "propagation_queue": [],
+    "unverified_edge_ratio": 0
+  }
+}

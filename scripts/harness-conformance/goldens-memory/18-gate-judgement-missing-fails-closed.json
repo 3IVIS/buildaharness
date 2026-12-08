@@ -1,0 +1,39 @@
+{
+  "steps": [
+    {}
+  ],
+  "final": {
+    "facts:s1": [
+      {
+        "text": "No judgement at all",
+        "extractedAt": "2026-03-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": false,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "Half judged",
+        "extractedAt": "2026-03-01T00:00:01.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": false,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "Null judged",
+        "extractedAt": "2026-03-01T00:00:02.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": false,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ]
+  }
+}

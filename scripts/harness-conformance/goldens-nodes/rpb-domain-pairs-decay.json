@@ -1,0 +1,127 @@
+{
+  "controlState": {
+    "block_mask": [],
+    "confidence_estimate": 1,
+    "escalation": "NONE",
+    "escalation_reason": null,
+    "execution_mode": "NORMAL",
+    "generation_id": 7,
+    "notes": [],
+    "permission": "ALLOW",
+    "risk_estimate": 0
+  },
+  "taskGraph": {
+    "changed": false,
+    "conflict_probability_cache": {
+      "d1::d2": 0.648,
+      "d1::d3": 0.4,
+      "d1::d9": 0
+    },
+    "tasks": [
+      {
+        "abstraction_level": 1,
+        "assigned_strategy": null,
+        "depends_on": [],
+        "description": "t1",
+        "id": "t1",
+        "parallel_write_domains": [
+          "d1"
+        ],
+        "risk_level": "LOW",
+        "status": "PENDING"
+      },
+      {
+        "abstraction_level": 1,
+        "assigned_strategy": null,
+        "depends_on": [],
+        "description": "t2",
+        "id": "t2",
+        "parallel_write_domains": [
+          "d2"
+        ],
+        "risk_level": "LOW",
+        "status": "PENDING"
+      }
+    ]
+  },
+  "worldModel": {
+    "assumptions": [
+      "x",
+      "y",
+      "z"
+    ],
+    "beliefs": [
+      {
+        "confidence": 0.9,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b1",
+        "recorded_at": "<volatile>",
+        "statement": "a-version"
+      },
+      {
+        "confidence": 0.7,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b2",
+        "recorded_at": "<volatile>",
+        "statement": "shared-b"
+      },
+      {
+        "confidence": 0.4,
+        "derived_from": [
+          "o1"
+        ],
+        "id": "b3",
+        "recorded_at": "<volatile>",
+        "statement": "b-only"
+      }
+    ],
+    "completeness_flags": {
+      "r1": true,
+      "r2": true,
+      "r3": true
+    },
+    "contradictions": [
+      {
+        "description": "x",
+        "id": "<c0>",
+        "involved_belief_ids": [
+          "b2"
+        ],
+        "scope": "local",
+        "severity": "HIGH",
+        "type": "pairwise"
+      },
+      {
+        "description": "x",
+        "id": "<c1>",
+        "involved_belief_ids": [
+          "b3"
+        ],
+        "scope": "local",
+        "severity": "LOW",
+        "type": "pairwise"
+      }
+    ],
+    "environment_change_log": [],
+    "generation_id": 7,
+    "observations": [
+      {
+        "content": "b-wins",
+        "id": "o1",
+        "recorded_at": "<volatile>",
+        "source": "tool"
+      },
+      {
+        "content": "b",
+        "id": "o2",
+        "recorded_at": "<volatile>",
+        "source": "tool"
+      }
+    ],
+    "stale_flags": {}
+  }
+}

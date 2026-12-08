@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {
+      "routes": [
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "durable",
+        "pending",
+        "pending"
+      ]
+    }
+  ],
+  "final": {}
+}

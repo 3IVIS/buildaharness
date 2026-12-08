@@ -1,0 +1,10 @@
+{
+  "directive": {
+    "action": "REDIRECT_STRATEGY",
+    "rationale": "pivot to tracing",
+    "strategy_hint": "TRACE_EXEC",
+    "plan_note": null,
+    "investigation": null,
+    "question": null
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "steps": [
+    {
+      "ok": false,
+      "message": "Entry #1 belongs to a group; undoing grouped entries is not supported in this runtime."
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "Grouped fact",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-03-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "Grouped fact|2026-01-01T00:00:00.000Z",
+        "after": {
+          "text": "Grouped fact",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "source": "user_asserted",
+          "durable": true
+        },
+        "store": "durable",
+        "writer": "consolidation:merge",
+        "turn": "s1",
+        "group": "g1"
+      }
+    ]
+  }
+}

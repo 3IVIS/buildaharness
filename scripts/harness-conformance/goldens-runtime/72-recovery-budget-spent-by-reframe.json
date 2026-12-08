@@ -1,0 +1,35 @@
+{
+  "outcome": "halt",
+  "hookLog": [
+    [
+      "verify",
+      true
+    ],
+    [
+      "directive",
+      "REFRAME_PLAN"
+    ],
+    [
+      "verify",
+      true
+    ],
+    [
+      "verify",
+      true
+    ],
+    [
+      "verify",
+      true
+    ],
+    [
+      "directive",
+      "REFRAME_PLAN"
+    ]
+  ],
+  "reason": "cannot_make_progress",
+  "missingInfo": [
+    "recovery_budget"
+  ],
+  "summary": "a | recovery budget exhausted",
+  "hasQuestion": false
+}

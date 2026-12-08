@@ -1,0 +1,16 @@
+{
+  "directive": {
+    "action": "ASK_USER",
+    "rationale": "ambiguous target env",
+    "strategy_hint": null,
+    "plan_note": null,
+    "investigation": null,
+    "question": {
+      "question": "which environment should this run against?",
+      "options": [
+        "staging",
+        "production"
+      ]
+    }
+  }
+}

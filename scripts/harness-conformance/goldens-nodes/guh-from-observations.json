@@ -1,0 +1,78 @@
+{
+  "hypothesisSet": {
+    "active": [
+      {
+        "confidence": 0.3,
+        "discriminating_evidence": [],
+        "diversity_score": 1,
+        "explanation": "No symptoms observed — hypothesis: system nominal",
+        "generation_sources": [
+          "symptom_inference"
+        ],
+        "id": "symp_default",
+        "predicted_observations": []
+      },
+      {
+        "confidence": 0.35,
+        "discriminating_evidence": [],
+        "diversity_score": 1,
+        "explanation": "Counterfactual: if \"login service is healthy\" were false, goal would be impacted",
+        "generation_sources": [
+          "counterfactual"
+        ],
+        "id": "counter_b1",
+        "predicted_observations": []
+      },
+      {
+        "confidence": 0.2,
+        "discriminating_evidence": [],
+        "diversity_score": 1,
+        "explanation": "Failure mode: unknown pattern — exploratory",
+        "generation_sources": [
+          "failure_mode_library"
+        ],
+        "id": "fml_unknown",
+        "predicted_observations": []
+      },
+      {
+        "confidence": 0.2,
+        "discriminating_evidence": [],
+        "diversity_score": 1,
+        "explanation": "Analogy: no prior eliminations — structural guess",
+        "generation_sources": [
+          "analogy"
+        ],
+        "id": "analogy_default",
+        "predicted_observations": []
+      }
+    ],
+    "eliminated": [],
+    "elimination_policy": {
+      "conditions": [
+        "contradicting_evidence",
+        "prediction_failure_count"
+      ],
+      "floor": 0.05,
+      "retention_k": 10
+    }
+  },
+  "memoryState": {
+    "compression_risk": {
+      "compressed_structures": [],
+      "dependent_tasks": [],
+      "pruned_regions": []
+    },
+    "journal": [],
+    "journal_retention_policy": {
+      "compress_older_passing": true,
+      "max_passing_verbatim": 20,
+      "retain_failures_permanently": true
+    },
+    "max_steps": 100,
+    "rollback_points": [],
+    "token_budget": {
+      "total": 200000,
+      "used": 0
+    }
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "steps": [
+    {
+      "facts": [
+        {
+          "text": "Global durable",
+          "extractedAt": "2026-01-01T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted"
+        },
+        {
+          "text": "Project A durable",
+          "extractedAt": "2026-01-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "category": "project",
+          "project": "projA"
+        },
+        {
+          "text": "Project B durable",
+          "extractedAt": "2026-01-03T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": true,
+          "source": "user_asserted",
+          "category": "project",
+          "project": "projB"
+        },
+        {
+          "text": "Only in session",
+          "extractedAt": "2026-02-02T00:00:00.000Z",
+          "sourceTurn": "turn:s0",
+          "durable": false,
+          "source": "user_asserted"
+        }
+      ],
+      "factsBlock": "\nKnown facts about the user:\n- Project A durable\n- Global durable\n- Only in session",
+      "droppedCount": 0
+    }
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "Global durable",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true
+      },
+      {
+        "text": "Project A durable",
+        "extractedAt": "2026-01-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true,
+        "project": "projA",
+        "category": "project"
+      },
+      {
+        "text": "Project B durable",
+        "extractedAt": "2026-01-03T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": true,
+        "project": "projB",
+        "category": "project"
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "Global durable",
+        "extractedAt": "2026-02-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": false
+      },
+      {
+        "text": "Only in session",
+        "extractedAt": "2026-02-02T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "user_asserted",
+        "durable": false
+      }
+    ]
+  }
+}

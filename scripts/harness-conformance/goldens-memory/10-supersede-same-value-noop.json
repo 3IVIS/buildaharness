@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {}
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "The user lives in Paris",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "source": "model_inferred",
+        "durable": true,
+        "key": "city",
+        "confidence": "high",
+        "category": "other"
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "The user lives in Paris",
+        "extractedAt": "2026-01-01T00:00:00.000Z",
+        "sourceTurn": "turn:s0",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "key": "city"
+      }
+    ]
+  }
+}

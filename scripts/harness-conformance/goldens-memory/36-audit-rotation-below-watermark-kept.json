@@ -1,0 +1,4623 @@
+{
+  "steps": [
+    {},
+    {},
+    {}
+  ],
+  "final": {
+    "facts:durable": [
+      {
+        "text": "Rotation fact 0",
+        "extractedAt": "2026-05-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "Rotation fact 1",
+        "extractedAt": "2026-05-01T00:00:02.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "Rotation fact 2",
+        "extractedAt": "2026-05-01T00:00:04.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ],
+    "memory:audit": [
+      {
+        "seq": 1,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 2,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 3,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 4,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 5,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 6,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 7,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 8,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 9,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 10,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 11,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 12,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 13,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 14,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 15,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 16,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 17,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 18,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 19,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 20,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 21,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 22,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 23,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 24,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 25,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 26,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 27,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 28,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 29,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 30,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 31,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 32,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 33,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 34,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 35,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 36,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 37,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 38,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 39,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 40,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 41,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 42,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 43,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 44,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 45,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 46,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 47,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 48,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 49,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 50,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 51,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 52,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 53,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 54,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 55,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 56,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 57,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 58,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 59,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 60,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 61,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 62,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 63,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 64,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 65,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 66,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 67,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 68,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 69,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 70,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 71,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 72,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 73,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 74,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 75,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 76,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 77,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 78,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 79,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 80,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 81,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 82,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 83,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 84,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 85,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 86,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 87,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 88,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 89,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 90,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 91,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 92,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 93,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 94,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 95,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 96,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 97,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 98,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 99,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 100,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 101,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 102,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 103,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 104,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 105,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 106,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 107,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 108,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 109,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 110,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 111,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 112,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 113,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 114,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 115,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 116,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 117,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 118,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 119,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 120,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 121,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 122,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 123,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 124,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 125,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 126,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 127,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 128,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 129,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 130,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 131,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 132,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 133,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 134,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 135,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 136,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 137,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 138,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 139,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 140,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 141,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 142,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 143,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 144,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 145,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 146,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 147,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 148,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 149,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 150,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 151,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 152,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 153,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 154,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 155,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 156,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 157,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 158,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 159,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 160,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 161,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 162,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 163,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 164,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 165,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 166,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 167,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 168,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 169,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 170,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 171,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 172,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 173,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 174,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 175,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 176,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 177,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 178,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 179,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 180,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 181,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 182,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 183,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 184,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 185,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 186,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 187,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 188,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 189,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 190,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 191,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 192,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 193,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 194,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 195,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 196,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 197,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 198,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 199,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 200,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 201,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 202,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 203,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 204,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 205,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 206,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 207,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 208,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 209,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 210,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 211,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 212,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 213,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 214,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 215,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 216,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 217,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 218,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 219,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 220,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 221,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 222,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 223,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 224,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 225,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 226,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 227,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 228,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 229,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 230,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 231,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 232,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 233,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 234,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 235,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 236,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 237,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 238,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 239,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 240,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 241,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 242,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 243,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 244,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 245,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 246,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 247,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 248,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 249,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 250,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 251,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 252,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 253,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 254,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 255,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 256,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 257,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 258,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 259,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 260,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 261,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 262,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 263,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 264,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 265,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 266,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 267,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 268,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 269,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 270,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 271,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 272,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 273,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 274,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 275,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 276,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 277,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 278,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 279,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 280,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 281,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 282,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 283,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 284,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 285,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 286,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 287,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 288,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 289,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 290,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 291,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 292,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 293,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 294,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 295,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 296,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 297,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 298,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 299,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 300,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 301,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 302,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 303,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 304,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 305,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 306,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 307,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 308,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 309,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 310,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 311,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 312,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 313,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 314,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 315,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 316,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 317,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 318,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 319,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 320,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 321,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 322,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 323,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 324,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 325,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 326,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 327,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 328,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 329,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 330,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 331,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 332,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 333,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 334,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 335,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 336,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 337,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 338,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 339,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 340,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 341,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 342,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 343,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 344,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 345,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 346,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 347,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 348,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 349,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 350,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 351,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 352,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 353,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 354,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 355,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 356,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 357,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 358,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 359,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 360,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 361,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 362,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 363,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 364,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 365,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 366,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 367,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 368,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 369,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 370,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 371,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 372,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 373,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 374,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 375,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 376,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 377,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 378,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 379,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 380,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 381,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 382,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 383,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 384,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 385,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 386,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 387,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 388,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 389,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 390,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 391,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 392,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 393,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 394,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 395,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 396,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 397,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 398,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 399,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 400,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 401,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 402,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 403,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 404,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 405,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 406,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 407,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 408,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 409,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 410,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 411,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 412,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 413,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 414,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 415,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 416,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 417,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 418,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 419,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 420,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 421,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 422,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 423,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 424,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 425,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 426,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 427,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 428,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 429,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 430,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 431,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 432,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 433,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 434,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 435,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 436,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 437,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 438,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 439,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 440,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 441,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 442,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 443,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 444,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 445,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 446,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 447,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 448,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 449,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 450,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 451,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 452,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 453,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 454,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 455,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 456,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 457,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 458,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 459,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 460,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 461,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 462,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 463,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 464,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 465,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 466,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 467,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 468,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 469,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 470,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 471,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 472,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 473,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 474,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 475,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 476,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 477,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 478,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 479,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 480,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 481,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 482,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 483,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 484,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 485,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 486,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 487,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 488,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 489,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 490,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 491,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 492,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 493,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 494,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 495,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 496,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 497,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 498,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 499,
+        "at": "2026-01-01T00:00:00.000Z",
+        "op": "add",
+        "factId": "x|t",
+        "store": "durable",
+        "writer": "w",
+        "turn": "t"
+      },
+      {
+        "seq": 500,
+        "at": "2026-05-01T00:00:01.000Z",
+        "op": "add",
+        "factId": "Rotation fact 0|2026-05-01T00:00:00.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "Rotation fact 0",
+          "extractedAt": "2026-05-01T00:00:00.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      },
+      {
+        "seq": 501,
+        "at": "2026-05-01T00:00:03.000Z",
+        "op": "add",
+        "factId": "Rotation fact 1|2026-05-01T00:00:02.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "Rotation fact 1",
+          "extractedAt": "2026-05-01T00:00:02.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      },
+      {
+        "seq": 502,
+        "at": "2026-05-01T00:00:05.000Z",
+        "op": "add",
+        "factId": "Rotation fact 2|2026-05-01T00:00:04.000Z",
+        "store": "durable",
+        "writer": "recordFacts",
+        "turn": "s1",
+        "after": {
+          "text": "Rotation fact 2",
+          "extractedAt": "2026-05-01T00:00:04.000Z",
+          "sourceTurn": "turn:s1",
+          "durable": true,
+          "source": "model_inferred",
+          "confidence": "high",
+          "category": "other",
+          "origin": "user"
+        }
+      }
+    ],
+    "facts:s1": [
+      {
+        "text": "Rotation fact 0",
+        "extractedAt": "2026-05-01T00:00:00.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "Rotation fact 1",
+        "extractedAt": "2026-05-01T00:00:02.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      },
+      {
+        "text": "Rotation fact 2",
+        "extractedAt": "2026-05-01T00:00:04.000Z",
+        "sourceTurn": "turn:s1",
+        "durable": true,
+        "source": "model_inferred",
+        "confidence": "high",
+        "category": "other",
+        "origin": "user"
+      }
+    ]
+  }
+}

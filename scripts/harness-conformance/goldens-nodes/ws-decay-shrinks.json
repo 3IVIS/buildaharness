@@ -1,0 +1,41 @@
+{
+  "depGraphBudget": {
+    "confidence_decay_rate": 0.025,
+    "max_unverified_edge_ratio": 0.3,
+    "refresh_policy": "per_iteration"
+  },
+  "failureDiagnostics": {
+    "failure_history": [],
+    "failure_mode_library_data": {
+      "class_priors": {},
+      "entries": []
+    },
+    "matched_pattern": null
+  },
+  "strategyState": {
+    "completion_history": [],
+    "current_strategy": "DIRECT_EDIT",
+    "last_failure_class": "",
+    "prior_strategy_weights": {
+      "BROADER_SEARCH": 0.166667,
+      "DIRECT_EDIT": 30.166667,
+      "ESCALATE": 0.166667,
+      "MINIMAL_FIX": 0.166667,
+      "REIMPLEMENT": 40.166667,
+      "TRACE_EXEC": 0.166667
+    },
+    "recovery_strategy_order": [
+      "REIMPLEMENT",
+      "DIRECT_EDIT",
+      "TRACE_EXEC",
+      "BROADER_SEARCH",
+      "MINIMAL_FIX",
+      "ESCALATE"
+    ],
+    "recovery_was_used": false,
+    "risk_state_history": [],
+    "stall_reason": "",
+    "switch_count": 0,
+    "switch_triggers": []
+  }
+}

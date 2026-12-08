@@ -1,0 +1,15 @@
+{
+  "outcome": "halt",
+  "hookLog": [
+    [
+      "verify",
+      true
+    ]
+  ],
+  "reason": "cannot_make_progress",
+  "missingInfo": [
+    "recovery_budget"
+  ],
+  "summary": "produce the answer | recovery budget exhausted",
+  "hasQuestion": false
+}

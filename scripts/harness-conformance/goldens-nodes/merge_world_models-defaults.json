@@ -1,0 +1,12 @@
+{
+  "worldModel": {
+    "assumptions": [],
+    "beliefs": [],
+    "completeness_flags": {},
+    "contradictions": [],
+    "environment_change_log": [],
+    "generation_id": 0,
+    "observations": [],
+    "stale_flags": {}
+  }
+}

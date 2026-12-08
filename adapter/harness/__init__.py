@@ -22,343 +22,657 @@ Phase 7 exports: external update poll (P7.1), constraint change propagation
                  (P7.2), escalation with surface_blocker (P7.3).
 Phase 8 exports: experience store data model (P8.1), warm_start (P8.2),
                  update_experience_store (P8.3), adaptive strategy policy (P8.4).
+
+Imports are lazy (PEP 562): ``import harness.control_state`` runs only that
+submodule (and what it imports itself), not the whole package.  Each public
+name is resolved on first access from ``_LAZY_EXPORTS``, so
+``from harness import X`` and ``harness.X`` keep working as before.
 """
 
-from .ask_question import (
-    DEFAULT_ASK_MODE,
-    ask_mode_globally_enabled,
-    ask_question,
-    build_ask_blocker,
-    build_budget_exhausted_question,
-    build_review_failure_question,
-    diagnose_review_failure_options,
-    resolve_ask_mode,
-)
-from .belief_graph import (
-    BeliefDepGraph,
-    BeliefEdge,
-    BeliefNode,
-    DepGraphBudget,
-    PropagationTask,
-    apply_decay,
-    compute_dep_graph_quality,
-    propagate_beliefs,
-)
-from .caller_state import (
-    CallerState,
-    inject_clarification,
-    reset_constraints_changed,
-    split_ws,
-    update_success_criteria,
-)
-from .constraint_propagation import apply_constraint_change_propagation, cancel_task_graph, revalidate_task_graph
-from .contradiction import (
-    apply_resolution_policy,
-    assign_system_breaking_severity,
-    detect_abstraction_contradictions,
-    detect_contradictions,
-    detect_pairwise_contradictions,
-    detect_set_level_contradictions,
-    detect_temporal_contradictions,
-)
-from .control_state import (
-    BlockEntry,
-    ControlState,
-    EscalationDecision,
-    ExecutionMode,
-    PermissionDecision,
-    RiskState,
-    compute_elevation_factor,
-    detect_deadlock,
-    resolve_control_state,
-    risk_summary,
-)
-from .diagnostics import (
-    BeliefHealth,
-    CoverageHealth,
-    Diagnostics,
-    DimensionProvenance,
-    DimensionType,
-    ExecutionHealth,
-    NormalisationError,
-    VerificationHealth,
-    assert_normalised,
-    normalise,
-    normalise_entropy,
-    update_diagnostics,
-)
-from .escalation import (
-    AskAnswer,
-    AskQuestion,
-    AskQuestionOption,
-    AskResponse,
-    EscalationHalt,
-    SurfaceBlocker,
-    await_clarification,
-    batch_questions,
-    escalate,
-    escalate_budget_exhausted,
-    handle_escalation_response,
-    make_questions_batch,
-    refine_deferred_batch,
-    validate_ask_response,
-)
-from .evidence import Evidence, EvidenceStore, EvidenceType, ReliabilityClass
-from .execution import (
-    ExecutionResult,
-    ReversibilityStrategy,
-    action_dep_overlap,
-    execute,
-    select_reversibility_strategy,
-)
-from .execution_boundary import (
-    DEFAULT_ALLOWED_EXECUTABLES,
-    BoundaryViolation,
-    MechanicalCheckResult,
-    run_mechanical_check,
-)
+from __future__ import annotations
 
-# Phase 8
-from .experience_store import (
-    DEFAULT_STRATEGY_ORDER,
-    ExecutionContext,
-    ExperienceEntry,
-    ExperienceStore,
-    ExperienceType,
-    OfflineEvalResult,
-    StrategyWeightKey,
-    StrategyWeightSample,
-    WarmStartResult,
-    build_strategy_ordering,
-    evaluate_candidate_strategy_weights,
-    load_strategy_priors,
-    load_structural_decompositions,
-    load_tool_workflow_seeds,
-    load_verification_plan_seeds,
-    run_offline_eval_pipeline,
-    softmax_strategy_policy,
-    update_experience_store,
-    upsert_strategy_weight,
-    warm_start,
-)
-from .external_updates import (
-    NoOpUpdateChannel,
-    PendingUpdate,
-    PostgresNotifyChannel,
-    UpdateChannel,
-    check_external_updates,
-)
-from .failure_modes import (
-    DEFAULT_FAILURE_MODE_ENTRIES,
-    FailureDiagnostics,
-    FailureModeEntry,
-    FailureModeLibrary,
-    FailureRecord,
-    MatchResult,
-    build_default_library,
-    resolve_semantic_match_strategy,
-)
-from .gates import StalenessError, action_gate, decomposition_gate, post_exec_gate
-from .hypothesis import (
-    DIVERSITY_THRESHOLD,
-    GENERATION_SOURCES,
-    KEEP_BELIEFS,
-    MAX_BELIEFS,
-    MAX_PASSES,
-    EliminationPolicy,
-    Hypothesis,
-    HypothesisSet,
-    compute_diversity_score,
-    compute_source_entropy,
-    generate_update_hypotheses,
-)
-from .investigation import (
-    INVESTIGATION_FORBIDDEN_TOOLS,
-    INVESTIGATION_READ_ONLY_TOOLS,
-    InvestigationDepthExceeded,
-    InvestigationFinding,
-    InvestigationOutcome,
-    count_investigations,
-    merge_investigation_findings,
-    run_investigation,
-    validate_investigation_tools,
-)
+import importlib
+import sys
+import types
+from typing import TYPE_CHECKING, Any
 
-# Phase 11
-from .langfuse_tracing import (
-    HarnessTraceContext,
-    emit_escalation_event,  # noqa: F401
-    emit_iteration_span,  # noqa: F401
-    emit_strategy_change_event,  # noqa: F401
-)
-from .loop import initialize_harness, run_one_iteration
-from .memory import (
-    BUDGET_WARNING_FLOOR,
-    COMPRESSION_THRESHOLD,
-    CompressionResult,
-    CompressionRisk,
-    JournalEntry,
-    JournalRetentionPolicy,
-    MemoryState,
-    PrunedRegion,
-    RollbackPoint,
-    Structure,
-    TokenBudget,
-    apply_retention_policy,
-    assess_context_pressure,
-    check_max_steps,
-    compress_memory,
-    context_compression,
-    should_compress,
-)
-from .output_contract import (
-    ContractCheckResult,
-    OutputContract,
-    OutputContractError,
-    completion_check_final,
-    contract_shadow_check,
-    output_validation,
-    update_output_contract,
-    validate_output_contract,
-)
-from .parallel_merge import ParallelBranch, ReconcileResult, merge_world_models, reconcile_parallel_branches
-from .policy import select_best_action
-from .process_concept import (
-    ProcessConcept,
-    ProcessConceptNotFoundError,
-    ProcessConceptStep,
-    ProcessConceptValidationError,
-)
-from .process_registry import DEFAULT_REGISTRY, ProcessRegistry
-from .process_tools import complete_step, get_current_step, list_processes, load_process
-from .progress import (
-    cannot_make_progress,
-)
-from .provenance import (
-    ExecutionVersion,
-    PlanVersion,
-    VerificationVersion,
-    WorldModelVersion,
-    generate_id,
-    new_execution_version,
-    new_plan_version,
-    new_verification_version,
-)
-from .recovery import (
-    STRATEGY_ORDER,
-    RecoveryBudget,
-    RecoveryPolicy,
-    StrategyState,
-    StrategyType,
-    apply_failure_mode_bias,
-    classify_recovery,
-    get_next_strategy,
-    get_strategy_with_experience,
-    switch_strategy,
-)
-from .replanning import (
-    ReplanScope,
-    apply_replan,
-    assess_replan_scope,
-    diagnose_and_replan,
-    rebuild_task_graph,
-)
-from .review_gate import (
-    DimensionResult,
-    ReviewResult,
-    check_code_quality,
-    check_hypothesis_compatibility,
-    check_output_contract,
-    check_task_alignment,
-    check_world_model_consistency,
-    review_proposed_change,
-)
+if TYPE_CHECKING:
+    from .ask_question import (
+        DEFAULT_ASK_MODE,
+        ask_mode_globally_enabled,
+        ask_question,
+        build_ask_blocker,
+        build_budget_exhausted_question,
+        build_review_failure_question,
+        diagnose_review_failure_options,
+        resolve_ask_mode,
+    )
+    from .belief_graph import (
+        BeliefDepGraph,
+        BeliefEdge,
+        BeliefNode,
+        DepGraphBudget,
+        PropagationTask,
+        apply_decay,
+        compute_dep_graph_quality,
+        propagate_beliefs,
+    )
+    from .caller_state import (
+        CallerState,
+        inject_clarification,
+        reset_constraints_changed,
+        split_ws,
+        update_success_criteria,
+    )
+    from .constraint_propagation import apply_constraint_change_propagation, cancel_task_graph, revalidate_task_graph
+    from .contradiction import (
+        apply_resolution_policy,
+        assign_system_breaking_severity,
+        detect_abstraction_contradictions,
+        detect_contradictions,
+        detect_pairwise_contradictions,
+        detect_set_level_contradictions,
+        detect_temporal_contradictions,
+    )
+    from .control_state import (
+        BlockEntry,
+        ControlState,
+        EscalationDecision,
+        ExecutionMode,
+        PermissionDecision,
+        RiskState,
+        compute_elevation_factor,
+        detect_deadlock,
+        resolve_control_state,
+        risk_summary,
+    )
+    from .diagnostics import (
+        BeliefHealth,
+        CoverageHealth,
+        Diagnostics,
+        DimensionProvenance,
+        DimensionType,
+        ExecutionHealth,
+        NormalisationError,
+        VerificationHealth,
+        assert_normalised,
+        normalise,
+        normalise_entropy,
+        update_diagnostics,
+    )
+    from .escalation import (
+        AskAnswer,
+        AskQuestion,
+        AskQuestionOption,
+        AskResponse,
+        EscalationHalt,
+        SurfaceBlocker,
+        await_clarification,
+        batch_questions,
+        escalate,
+        escalate_budget_exhausted,
+        handle_escalation_response,
+        make_questions_batch,
+        refine_deferred_batch,
+        validate_ask_response,
+    )
+    from .evidence import Evidence, EvidenceStore, EvidenceType, ReliabilityClass
+    from .execution import (
+        ExecutionResult,
+        ReversibilityStrategy,
+        action_dep_overlap,
+        execute,
+        select_reversibility_strategy,
+    )
+    from .execution_boundary import (
+        DEFAULT_ALLOWED_EXECUTABLES,
+        BoundaryViolation,
+        MechanicalCheckResult,
+        run_mechanical_check,
+    )
 
-# Phase 9
-from .reviewer import (
-    PropagationQueue,
-    ReviewerVerdict,
-    ReviewPassResult,
-    adversarial_lens,
-    drain_propagation_queue,
-    implementer_lens,
-    reviewer_lens,
-    reviewer_pass,
-    seed_adversarial_prior,
-)
+    # Phase 8
+    from .experience_store import (
+        DEFAULT_STRATEGY_ORDER,
+        ExecutionContext,
+        ExperienceEntry,
+        ExperienceStore,
+        ExperienceType,
+        OfflineEvalResult,
+        StrategyWeightKey,
+        StrategyWeightSample,
+        WarmStartResult,
+        build_strategy_ordering,
+        evaluate_candidate_strategy_weights,
+        load_strategy_priors,
+        load_structural_decompositions,
+        load_tool_workflow_seeds,
+        load_verification_plan_seeds,
+        run_offline_eval_pipeline,
+        softmax_strategy_policy,
+        update_experience_store,
+        upsert_strategy_weight,
+        warm_start,
+    )
+    from .external_updates import (
+        NoOpUpdateChannel,
+        PendingUpdate,
+        PostgresNotifyChannel,
+        UpdateChannel,
+        check_external_updates,
+    )
+    from .failure_modes import (
+        DEFAULT_FAILURE_MODE_ENTRIES,
+        FailureDiagnostics,
+        FailureModeEntry,
+        FailureModeLibrary,
+        FailureRecord,
+        MatchResult,
+        build_default_library,
+        resolve_semantic_match_strategy,
+    )
+    from .gates import StalenessError, action_gate, decomposition_gate, post_exec_gate
+    from .hypothesis import (
+        DIVERSITY_THRESHOLD,
+        GENERATION_SOURCES,
+        KEEP_BELIEFS,
+        MAX_BELIEFS,
+        MAX_PASSES,
+        EliminationPolicy,
+        Hypothesis,
+        HypothesisSet,
+        compute_diversity_score,
+        compute_source_entropy,
+        generate_update_hypotheses,
+    )
+    from .investigation import (
+        INVESTIGATION_FORBIDDEN_TOOLS,
+        INVESTIGATION_READ_ONLY_TOOLS,
+        InvestigationDepthExceeded,
+        InvestigationFinding,
+        InvestigationOutcome,
+        count_investigations,
+        merge_investigation_findings,
+        run_investigation,
+        validate_investigation_tools,
+    )
 
-# Phase 5
-from .risk import ModuleType, RiskableAction, RiskEstimate, RiskLevel, estimate_risk
-from .runtime import (
-    HarnessInitResult,
-    HarnessRunOptions,
-    HarnessRunResult,
-    HarnessRuntime,
-    initialize_harness_state,
-)
-from .staleness import assert_generation_fresh, increment_generation_id, is_stale, staleness_check, staleness_sweep
-from .state_store import HarnessRunState
-from .supervisor import (
-    SUPERVISOR_ACTIONS,
-    InvestigationRequest,
-    SupervisorAction,
-    SupervisorDirective,
-    UserQuestion,
-    decide_supervisor_directive,
-    supervisor_enabled,
-)
-from .task_graph import (
-    PESSIMISTIC_THRESHOLD,
-    GraphCycleError,
-    SelectTaskResult,
-    Task,
-    TaskGraph,
-    TaskOutcome,
-    TaskRisk,
-    TaskStatus,
-    apply_task_outcome,
-    check_abstraction_alignment,
-    make_conflict_key,
-    select_task,
-    select_unblocked_leaf,
-    update_task_graph,
-    validate_task_graph,
-)
-from .tool_manifest import (
-    FrozenManifestError,
-    ToolAvailabilityManifest,
-    ToolEntry,
-    build_manifest,
-)
-from .tool_reliability import (
-    TOOL_RELIABILITY_ENVELOPES,
-    ToolEnvelope,
-    apply_tool_reliability,
-    apply_tool_reliability_envelope,
-    get_envelope,
-)
-from .trajectory_digest import (
-    TrajectoryDigest,
-    build_digest,
-)
-from .verification import (
-    LayerResult,
-    VerificationLayer,
-    VerificationResult,
-    verify,
-    verify_assumptions,
-    verify_consistency,
-    verify_evidence_sufficiency,
-    verify_goal_correctness,
-    verify_integration,
-    verify_output_contract_partial,
-    verify_requirements,
-    verify_syntax,
-    verify_unit,
-)
-from .voi import HIGH_VOI_THRESHOLD, LOW_ADEQUACY_THRESHOLD, VOIResult, estimate_voi
-from .world_model import Belief, Contradiction, Observation, WorldModel
-from .world_model_ops import bump_generation, integrate_evidence, recompute_belief_health, update_world_model
+    # Phase 11
+    from .langfuse_tracing import (
+        HarnessTraceContext,
+        emit_escalation_event,  # noqa: F401
+        emit_iteration_span,  # noqa: F401
+        emit_strategy_change_event,  # noqa: F401
+    )
+    from .loop import initialize_harness, run_one_iteration
+    from .memory import (
+        BUDGET_WARNING_FLOOR,
+        COMPRESSION_THRESHOLD,
+        CompressionResult,
+        CompressionRisk,
+        JournalEntry,
+        JournalRetentionPolicy,
+        MemoryState,
+        PrunedRegion,
+        RollbackPoint,
+        Structure,
+        TokenBudget,
+        apply_retention_policy,
+        assess_context_pressure,
+        check_max_steps,
+        compress_memory,
+        context_compression,
+        should_compress,
+    )
+    from .output_contract import (
+        ContractCheckResult,
+        OutputContract,
+        OutputContractError,
+        completion_check_final,
+        contract_shadow_check,
+        output_validation,
+        update_output_contract,
+        validate_output_contract,
+    )
+    from .parallel_merge import ParallelBranch, ReconcileResult, merge_world_models, reconcile_parallel_branches
+    from .policy import select_best_action
+    from .process_concept import (
+        ProcessConcept,
+        ProcessConceptNotFoundError,
+        ProcessConceptStep,
+        ProcessConceptValidationError,
+    )
+    from .process_registry import DEFAULT_REGISTRY, ProcessRegistry
+    from .process_tools import complete_step, get_current_step, list_processes, load_process
+    from .progress import (
+        cannot_make_progress,
+    )
+    from .provenance import (
+        ExecutionVersion,
+        PlanVersion,
+        VerificationVersion,
+        WorldModelVersion,
+        generate_id,
+        new_execution_version,
+        new_plan_version,
+        new_verification_version,
+    )
+    from .recovery import (
+        STRATEGY_ORDER,
+        RecoveryBudget,
+        RecoveryPolicy,
+        StrategyState,
+        StrategyType,
+        apply_failure_mode_bias,
+        classify_recovery,
+        get_next_strategy,
+        get_strategy_with_experience,
+        switch_strategy,
+    )
+    from .replanning import (
+        ReplanScope,
+        apply_replan,
+        assess_replan_scope,
+        diagnose_and_replan,
+        rebuild_task_graph,
+    )
+    from .review_gate import (
+        DimensionResult,
+        ReviewResult,
+        check_code_quality,
+        check_hypothesis_compatibility,
+        check_output_contract,
+        check_task_alignment,
+        check_world_model_consistency,
+        review_proposed_change,
+    )
+
+    # Phase 9
+    from .reviewer import (
+        PropagationQueue,
+        ReviewerVerdict,
+        ReviewPassResult,
+        adversarial_lens,
+        drain_propagation_queue,
+        implementer_lens,
+        reviewer_lens,
+        reviewer_pass,
+        seed_adversarial_prior,
+    )
+
+    # Phase 5
+    from .risk import ModuleType, RiskableAction, RiskEstimate, RiskLevel, estimate_risk
+    from .runtime import (
+        HarnessInitResult,
+        HarnessRunOptions,
+        HarnessRunResult,
+        HarnessRuntime,
+        initialize_harness_state,
+    )
+    from .staleness import assert_generation_fresh, increment_generation_id, is_stale, staleness_check, staleness_sweep
+    from .state_store import HarnessRunState
+    from .supervisor import (
+        SUPERVISOR_ACTIONS,
+        InvestigationRequest,
+        SupervisorAction,
+        SupervisorDirective,
+        UserQuestion,
+        decide_supervisor_directive,
+        supervisor_enabled,
+    )
+    from .task_graph import (
+        PESSIMISTIC_THRESHOLD,
+        GraphCycleError,
+        SelectTaskResult,
+        Task,
+        TaskGraph,
+        TaskOutcome,
+        TaskRisk,
+        TaskStatus,
+        apply_task_outcome,
+        check_abstraction_alignment,
+        make_conflict_key,
+        select_task,
+        select_unblocked_leaf,
+        update_task_graph,
+        validate_task_graph,
+    )
+    from .tool_manifest import (
+        FrozenManifestError,
+        ToolAvailabilityManifest,
+        ToolEntry,
+        build_manifest,
+    )
+    from .tool_reliability import (
+        TOOL_RELIABILITY_ENVELOPES,
+        ToolEnvelope,
+        apply_tool_reliability,
+        apply_tool_reliability_envelope,
+        get_envelope,
+    )
+    from .trajectory_digest import (
+        TrajectoryDigest,
+        build_digest,
+    )
+    from .verification import (
+        LayerResult,
+        VerificationLayer,
+        VerificationResult,
+        verify,
+        verify_assumptions,
+        verify_consistency,
+        verify_evidence_sufficiency,
+        verify_goal_correctness,
+        verify_integration,
+        verify_output_contract_partial,
+        verify_requirements,
+        verify_syntax,
+        verify_unit,
+    )
+    from .voi import HIGH_VOI_THRESHOLD, LOW_ADEQUACY_THRESHOLD, VOIResult, estimate_voi
+    from .world_model import Belief, Contradiction, Observation, WorldModel
+    from .world_model_ops import bump_generation, integrate_evidence, recompute_belief_health, update_world_model
+
+_LAZY_EXPORTS: dict[str, str] = {
+    "AskAnswer": "escalation",
+    "AskQuestion": "escalation",
+    "AskQuestionOption": "escalation",
+    "AskResponse": "escalation",
+    "BUDGET_WARNING_FLOOR": "memory",
+    "Belief": "world_model",
+    "BeliefDepGraph": "belief_graph",
+    "BeliefEdge": "belief_graph",
+    "BeliefHealth": "diagnostics",
+    "BeliefNode": "belief_graph",
+    "BlockEntry": "control_state",
+    "BoundaryViolation": "execution_boundary",
+    "COMPRESSION_THRESHOLD": "memory",
+    "CallerState": "caller_state",
+    "CompressionResult": "memory",
+    "CompressionRisk": "memory",
+    "ContractCheckResult": "output_contract",
+    "Contradiction": "world_model",
+    "ControlState": "control_state",
+    "CoverageHealth": "diagnostics",
+    "DEFAULT_ALLOWED_EXECUTABLES": "execution_boundary",
+    "DEFAULT_ASK_MODE": "ask_question",
+    "DEFAULT_FAILURE_MODE_ENTRIES": "failure_modes",
+    "DEFAULT_REGISTRY": "process_registry",
+    "DEFAULT_STRATEGY_ORDER": "experience_store",
+    "DIVERSITY_THRESHOLD": "hypothesis",
+    "DepGraphBudget": "belief_graph",
+    "Diagnostics": "diagnostics",
+    "DimensionProvenance": "diagnostics",
+    "DimensionResult": "review_gate",
+    "DimensionType": "diagnostics",
+    "EliminationPolicy": "hypothesis",
+    "EscalationDecision": "control_state",
+    "EscalationHalt": "escalation",
+    "Evidence": "evidence",
+    "EvidenceStore": "evidence",
+    "EvidenceType": "evidence",
+    "ExecutionContext": "experience_store",
+    "ExecutionHealth": "diagnostics",
+    "ExecutionMode": "control_state",
+    "ExecutionResult": "execution",
+    "ExecutionVersion": "provenance",
+    "ExperienceEntry": "experience_store",
+    "ExperienceStore": "experience_store",
+    "ExperienceType": "experience_store",
+    "FailureDiagnostics": "failure_modes",
+    "FailureModeEntry": "failure_modes",
+    "FailureModeLibrary": "failure_modes",
+    "FailureRecord": "failure_modes",
+    "FrozenManifestError": "tool_manifest",
+    "GENERATION_SOURCES": "hypothesis",
+    "GraphCycleError": "task_graph",
+    "HIGH_VOI_THRESHOLD": "voi",
+    "HarnessInitResult": "runtime",
+    "HarnessRunOptions": "runtime",
+    "HarnessRunResult": "runtime",
+    "HarnessRunState": "state_store",
+    "HarnessRuntime": "runtime",
+    "HarnessTraceContext": "langfuse_tracing",
+    "Hypothesis": "hypothesis",
+    "HypothesisSet": "hypothesis",
+    "INVESTIGATION_FORBIDDEN_TOOLS": "investigation",
+    "INVESTIGATION_READ_ONLY_TOOLS": "investigation",
+    "InvestigationDepthExceeded": "investigation",
+    "InvestigationFinding": "investigation",
+    "InvestigationOutcome": "investigation",
+    "InvestigationRequest": "supervisor",
+    "JournalEntry": "memory",
+    "JournalRetentionPolicy": "memory",
+    "KEEP_BELIEFS": "hypothesis",
+    "LOW_ADEQUACY_THRESHOLD": "voi",
+    "LayerResult": "verification",
+    "MAX_BELIEFS": "hypothesis",
+    "MAX_PASSES": "hypothesis",
+    "MatchResult": "failure_modes",
+    "MechanicalCheckResult": "execution_boundary",
+    "MemoryState": "memory",
+    "ModuleType": "risk",
+    "NoOpUpdateChannel": "external_updates",
+    "NormalisationError": "diagnostics",
+    "Observation": "world_model",
+    "OfflineEvalResult": "experience_store",
+    "OutputContract": "output_contract",
+    "OutputContractError": "output_contract",
+    "PESSIMISTIC_THRESHOLD": "task_graph",
+    "ParallelBranch": "parallel_merge",
+    "PendingUpdate": "external_updates",
+    "PermissionDecision": "control_state",
+    "PlanVersion": "provenance",
+    "PostgresNotifyChannel": "external_updates",
+    "ProcessConcept": "process_concept",
+    "ProcessConceptNotFoundError": "process_concept",
+    "ProcessConceptStep": "process_concept",
+    "ProcessConceptValidationError": "process_concept",
+    "ProcessRegistry": "process_registry",
+    "PropagationQueue": "reviewer",
+    "PropagationTask": "belief_graph",
+    "PrunedRegion": "memory",
+    "ReconcileResult": "parallel_merge",
+    "RecoveryBudget": "recovery",
+    "RecoveryPolicy": "recovery",
+    "ReliabilityClass": "evidence",
+    "ReplanScope": "replanning",
+    "ReversibilityStrategy": "execution",
+    "ReviewPassResult": "reviewer",
+    "ReviewResult": "review_gate",
+    "ReviewerVerdict": "reviewer",
+    "RiskEstimate": "risk",
+    "RiskLevel": "risk",
+    "RiskState": "control_state",
+    "RiskableAction": "risk",
+    "RollbackPoint": "memory",
+    "STRATEGY_ORDER": "recovery",
+    "SUPERVISOR_ACTIONS": "supervisor",
+    "SelectTaskResult": "task_graph",
+    "StalenessError": "gates",
+    "StrategyState": "recovery",
+    "StrategyType": "recovery",
+    "StrategyWeightKey": "experience_store",
+    "StrategyWeightSample": "experience_store",
+    "Structure": "memory",
+    "SupervisorAction": "supervisor",
+    "SupervisorDirective": "supervisor",
+    "SurfaceBlocker": "escalation",
+    "TOOL_RELIABILITY_ENVELOPES": "tool_reliability",
+    "Task": "task_graph",
+    "TaskGraph": "task_graph",
+    "TaskOutcome": "task_graph",
+    "TaskRisk": "task_graph",
+    "TaskStatus": "task_graph",
+    "TokenBudget": "memory",
+    "ToolAvailabilityManifest": "tool_manifest",
+    "ToolEntry": "tool_manifest",
+    "ToolEnvelope": "tool_reliability",
+    "TrajectoryDigest": "trajectory_digest",
+    "UpdateChannel": "external_updates",
+    "UserQuestion": "supervisor",
+    "VOIResult": "voi",
+    "VerificationHealth": "diagnostics",
+    "VerificationLayer": "verification",
+    "VerificationResult": "verification",
+    "VerificationVersion": "provenance",
+    "WarmStartResult": "experience_store",
+    "WorldModel": "world_model",
+    "WorldModelVersion": "provenance",
+    "action_dep_overlap": "execution",
+    "action_gate": "gates",
+    "adversarial_lens": "reviewer",
+    "apply_constraint_change_propagation": "constraint_propagation",
+    "apply_decay": "belief_graph",
+    "apply_failure_mode_bias": "recovery",
+    "apply_replan": "replanning",
+    "apply_resolution_policy": "contradiction",
+    "apply_retention_policy": "memory",
+    "apply_task_outcome": "task_graph",
+    "apply_tool_reliability": "tool_reliability",
+    "apply_tool_reliability_envelope": "tool_reliability",
+    "ask_mode_globally_enabled": "ask_question",
+    "ask_question": "ask_question",
+    "assert_generation_fresh": "staleness",
+    "assert_normalised": "diagnostics",
+    "assess_context_pressure": "memory",
+    "assess_replan_scope": "replanning",
+    "assign_system_breaking_severity": "contradiction",
+    "await_clarification": "escalation",
+    "batch_questions": "escalation",
+    "build_ask_blocker": "ask_question",
+    "build_budget_exhausted_question": "ask_question",
+    "build_default_library": "failure_modes",
+    "build_digest": "trajectory_digest",
+    "build_manifest": "tool_manifest",
+    "build_review_failure_question": "ask_question",
+    "build_strategy_ordering": "experience_store",
+    "bump_generation": "world_model_ops",
+    "cancel_task_graph": "constraint_propagation",
+    "cannot_make_progress": "progress",
+    "check_abstraction_alignment": "task_graph",
+    "check_code_quality": "review_gate",
+    "check_external_updates": "external_updates",
+    "check_hypothesis_compatibility": "review_gate",
+    "check_max_steps": "memory",
+    "check_output_contract": "review_gate",
+    "check_task_alignment": "review_gate",
+    "check_world_model_consistency": "review_gate",
+    "classify_recovery": "recovery",
+    "complete_step": "process_tools",
+    "completion_check_final": "output_contract",
+    "compress_memory": "memory",
+    "compute_dep_graph_quality": "belief_graph",
+    "compute_diversity_score": "hypothesis",
+    "compute_elevation_factor": "control_state",
+    "compute_source_entropy": "hypothesis",
+    "context_compression": "memory",
+    "contract_shadow_check": "output_contract",
+    "count_investigations": "investigation",
+    "decide_supervisor_directive": "supervisor",
+    "decomposition_gate": "gates",
+    "detect_abstraction_contradictions": "contradiction",
+    "detect_contradictions": "contradiction",
+    "detect_deadlock": "control_state",
+    "detect_pairwise_contradictions": "contradiction",
+    "detect_set_level_contradictions": "contradiction",
+    "detect_temporal_contradictions": "contradiction",
+    "diagnose_and_replan": "replanning",
+    "diagnose_review_failure_options": "ask_question",
+    "drain_propagation_queue": "reviewer",
+    "emit_escalation_event": "langfuse_tracing",
+    "emit_iteration_span": "langfuse_tracing",
+    "emit_strategy_change_event": "langfuse_tracing",
+    "escalate": "escalation",
+    "escalate_budget_exhausted": "escalation",
+    "estimate_risk": "risk",
+    "estimate_voi": "voi",
+    "evaluate_candidate_strategy_weights": "experience_store",
+    "execute": "execution",
+    "generate_id": "provenance",
+    "generate_update_hypotheses": "hypothesis",
+    "get_current_step": "process_tools",
+    "get_envelope": "tool_reliability",
+    "get_next_strategy": "recovery",
+    "get_strategy_with_experience": "recovery",
+    "handle_escalation_response": "escalation",
+    "implementer_lens": "reviewer",
+    "increment_generation_id": "staleness",
+    "initialize_harness": "loop",
+    "initialize_harness_state": "runtime",
+    "inject_clarification": "caller_state",
+    "integrate_evidence": "world_model_ops",
+    "is_stale": "staleness",
+    "list_processes": "process_tools",
+    "load_process": "process_tools",
+    "load_strategy_priors": "experience_store",
+    "load_structural_decompositions": "experience_store",
+    "load_tool_workflow_seeds": "experience_store",
+    "load_verification_plan_seeds": "experience_store",
+    "make_conflict_key": "task_graph",
+    "make_questions_batch": "escalation",
+    "merge_investigation_findings": "investigation",
+    "merge_world_models": "parallel_merge",
+    "new_execution_version": "provenance",
+    "new_plan_version": "provenance",
+    "new_verification_version": "provenance",
+    "normalise": "diagnostics",
+    "normalise_entropy": "diagnostics",
+    "output_validation": "output_contract",
+    "post_exec_gate": "gates",
+    "propagate_beliefs": "belief_graph",
+    "rebuild_task_graph": "replanning",
+    "recompute_belief_health": "world_model_ops",
+    "reconcile_parallel_branches": "parallel_merge",
+    "refine_deferred_batch": "escalation",
+    "reset_constraints_changed": "caller_state",
+    "resolve_ask_mode": "ask_question",
+    "resolve_control_state": "control_state",
+    "resolve_semantic_match_strategy": "failure_modes",
+    "revalidate_task_graph": "constraint_propagation",
+    "review_proposed_change": "review_gate",
+    "reviewer_lens": "reviewer",
+    "reviewer_pass": "reviewer",
+    "risk_summary": "control_state",
+    "run_investigation": "investigation",
+    "run_mechanical_check": "execution_boundary",
+    "run_offline_eval_pipeline": "experience_store",
+    "run_one_iteration": "loop",
+    "seed_adversarial_prior": "reviewer",
+    "select_best_action": "policy",
+    "select_reversibility_strategy": "execution",
+    "select_task": "task_graph",
+    "select_unblocked_leaf": "task_graph",
+    "should_compress": "memory",
+    "softmax_strategy_policy": "experience_store",
+    "split_ws": "caller_state",
+    "staleness_check": "staleness",
+    "staleness_sweep": "staleness",
+    "supervisor_enabled": "supervisor",
+    "switch_strategy": "recovery",
+    "update_diagnostics": "diagnostics",
+    "update_experience_store": "experience_store",
+    "update_output_contract": "output_contract",
+    "update_success_criteria": "caller_state",
+    "update_task_graph": "task_graph",
+    "update_world_model": "world_model_ops",
+    "upsert_strategy_weight": "experience_store",
+    "validate_ask_response": "escalation",
+    "validate_investigation_tools": "investigation",
+    "validate_output_contract": "output_contract",
+    "validate_task_graph": "task_graph",
+    "verify": "verification",
+    "verify_assumptions": "verification",
+    "verify_consistency": "verification",
+    "verify_evidence_sufficiency": "verification",
+    "verify_goal_correctness": "verification",
+    "verify_integration": "verification",
+    "verify_output_contract_partial": "verification",
+    "verify_requirements": "verification",
+    "verify_syntax": "verification",
+    "verify_unit": "verification",
+    "warm_start": "experience_store",
+}
 
 __all__ = [
     "BUDGET_WARNING_FLOOR",
@@ -657,3 +971,38 @@ __all__ = [
     "verify_unit",
     "warm_start",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    module_name = _LAZY_EXPORTS.get(name)
+    if module_name is not None:
+        value = getattr(importlib.import_module(f".{module_name}", __name__), name)
+        globals()[name] = value
+        return value
+    # ``harness.<submodule>`` used without an explicit import (the eager package imported every submodule).
+    if not name.startswith("__"):
+        try:
+            return importlib.import_module(f".{name}", __name__)
+        except ModuleNotFoundError as exc:
+            if exc.name != f"{__name__}.{name}":
+                raise
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY_EXPORTS))
+
+
+class _HarnessModule(types.ModuleType):
+    """``ask_question`` is both a submodule and a function; the eager package always exposed the function.
+
+    Importing the submodule makes the import system bind the module to the package attribute, so keep the function.
+    """
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name == "ask_question" and isinstance(value, types.ModuleType):
+            value = value.ask_question
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _HarnessModule
