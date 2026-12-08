@@ -139,6 +139,16 @@ const llm = new LLMClient({ proxyUrl: 'https://proxy.example.com', authToken })
 const reply = await llm.callChatSync([{ role: 'user', content: 'hi' }])
 ```
 
+### Harness nodes (`harnessNodes`)
+
+The harness canvas node types (`gather_evidence`, `update_world_model`, `control_state`, `verification_gate`,
+`recovery_node`, ... and `process_concept`) are pass-through stubs by default: they emit their lifecycle events and
+change nothing. Set `harnessNodes: 'execute'` in `createExecutionContext` to run the TypeScript node functions of
+`@buildaharness/harness` instead, on one harness state per run (`harnessInputKey` is the flow's
+`harness_meta.input_key`). The model call of `infer_beliefs` uses the context's `llmClient`. This is off by default
+because it changes what a browser-run harness flow does; the harness state is in memory, so a resumed run starts a new
+one and gets its world model back from `world_model_state` in the flow state.
+
 ## Cross-run learning (DexieExperienceStore)
 
 `@buildaharness/harness`'s `ExperienceStore` interface is fully synchronous
