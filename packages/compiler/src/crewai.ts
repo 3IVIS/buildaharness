@@ -1302,7 +1302,7 @@ function agents(spec: RawSpec): string {
   return lines.join('\n')
 }
 
-/** Harness node types (adapter/harness/node_compilers.py) → the description of the Task that stands for one. */
+/** Harness node types (packages/compiler/src/harness-nodes.ts) → the description of the Task that stands for one. */
 const HARNESS_DESCRIPTIONS = new Map<string, (nid: string) => string>([
   ['gather_evidence', (nid) => `Execute gather_evidence harness node '${nid}': collect tool output into the evidence store.`],
   ['apply_tool_reliability', (nid) => `Execute apply_tool_reliability harness node '${nid}': cap evidence reliability by tool envelope.`],

@@ -19,7 +19,7 @@ pytest adapter/tests/ -v
 
 # Adapter — harness phase unit tests (P0–P10 + process concepts + primitives, 521 tests, infrastructure-free)
 # (drop --noconftest for test_harness_p0.py: three of its tests use the conftest `client` fixture)
-PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py adapter/tests/test_harness_process_concepts.py adapter/tests/test_harness_primitives.py -v
+PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_p*.py adapter/tests/test_harness_process_concepts.py -v
 
 # Adapter — harness integration + E2E + invariants (126 tests, all infrastructure-free)
 PYTHONPATH=adapter python3.12 -m pytest adapter/tests/test_harness_integration_*.py adapter/tests/test_harness_e2e.py adapter/tests/test_harness_invariants.py -v --noconftest
@@ -113,7 +113,7 @@ Each flow test class (`TestLangGraphCompile`, `TestMAFCompile`, `TestCrewAICompi
 | File | Tests | What it covers |
 |---|---|---|
 | `test_harness_p0.py` | 35 | Foundation: `WorldModel`, `generation_id`, staleness tracking, `CallerState`, `OutputContract` stubs, `HarnessRunState` |
-| `test_harness_p1.py` | 28 | Evidence: `Evidence`, `EvidenceStore`, tool reliability envelopes, `ToolAvailabilityManifest`, hypothesis generation (4 sources), elimination policy, diversity enforcement |
+| `test_harness_p1.py` | 23 | Evidence: `Evidence`, `EvidenceStore`, tool reliability envelopes, `ToolAvailabilityManifest`, hypothesis generation (4 sources), elimination policy, diversity enforcement |
 | `test_harness_p2.py` | 30 | World Model ops: `integrate_evidence`, `BeliefDepGraph`, belief propagation, contradiction detection (pairwise / temporal / abstraction), resolution policy, staleness sweep |
 | `test_harness_p3.py` | 31 | Diagnostics: 10 normalised sub-dimensions, `resolve_control_state` 5-tier, deadlock detection, `select_best_action`, `run_one_iteration` |
 | `test_harness_p4.py` | 14 | Planning: `TaskGraph`, 6-state task status, `ConflictProbabilityCache`, `parallel_merge`, `reconcile_parallel_branches` |
@@ -122,9 +122,8 @@ Each flow test class (`TestLangGraphCompile`, `TestMAFCompile`, `TestCrewAICompi
 | `test_harness_p7.py` | 9 | Caller updates & escalation: `UpdateChannel`, `check_external_updates`, `apply_constraint_change_propagation`, `escalate`, `await_clarification` |
 | `test_harness_p8.py` | 24 | Experience store: `warm_start`, `update_experience_store`, softmax strategy weights, no-op path when `experience_store.available = False` |
 | `test_harness_p9.py` | 18 | Reviewer pass: `seed_adversarial_prior`, `compute_causal_proximity`, `reviewer_pass` (10-step), adversarial prior discarded after use (INV-09), `completion_check_final`, `validate_output_contract` |
-| `test_harness_p10.py` | 30 | Canvas node compilers: all 9 harness node types — schema validation + `exec()` correctness, `HARNESS_NODE_COMPILERS` dispatch table |
+| `test_harness_p10.py` | 18 | Canvas harness nodes: schema validation (the compile and `exec()` tests moved to `packages/compiler/src/harness-nodes.test.ts`) |
 | `test_harness_process_concepts.py` | 38 | Process concepts: `ProcessConcept`, `ProcessRegistry`, `seed_task_graph`, `load_process`, `get_current_step`, `complete_step`, idempotency (INV-PC-05), hard error on missing concept (INV-PC-04) |
-| `test_harness_primitives.py` | 69 | G-series primitives: `TurnContextBootstrap` (G-2), `FeedbackPreferenceExtractor` (G-3), `MultiSourceDiversityReducer` (G-4), `TaxonomyClassifier` (G-5), `SessionCloseFactory` (G-6) |
 
 ### Later harness test files (not covered by the table above)
 

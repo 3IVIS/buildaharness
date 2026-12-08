@@ -12,7 +12,6 @@ from harness.caller_state import CallerState, update_success_criteria
 from harness.contradiction import detect_pairwise_contradictions, detect_set_level_contradictions
 from harness.lexical_off import HARNESS_LEXICAL_CHECKS, harness_lexical_active
 from harness.output_contract import OutputContract, validate_output_contract
-from harness.preference_extractor import PreferenceSignal, make_preference_extractor
 from harness.review_gate import check_code_quality, check_world_model_consistency
 from harness.world_model import Belief, WorldModel
 
@@ -105,10 +104,3 @@ def test_criterion_scope_stale_flags(monkeypatch):
     off, on = _both(monkeypatch, "criterion-scope", run)
     assert off == {}
     assert on == {"b1": True}
-
-
-def test_preference_patterns(monkeypatch):
-    extract = make_preference_extractor([PreferenceSignal(patterns=["faster"], field="response_pace", value="fast")])
-    off, on = _both(monkeypatch, "preference-patterns", lambda: extract({"feedback_text": "please go faster"}))
-    assert off.get("preference_updates", {}) == {}
-    assert on["preference_updates"] == {"response_pace": "fast"}

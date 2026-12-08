@@ -224,7 +224,7 @@ def test_goal_correctness_always_skipped_even_when_tool_available():
 
 
 def test_verify_without_target_path_matches_pre_phase2_call_shape(tmp_path):
-    """Every existing caller (including node_compilers.py's codegen) never passes
+    """Every existing caller (including the compiled harness nodes' generated code) never passes
     target_path — confirm the call shape still works and produces only SKIPPED/real
     layers, never a fake PASS from syntax/unit."""
     manifest = _manifest("linter", "pytest", "consistency_checker")
