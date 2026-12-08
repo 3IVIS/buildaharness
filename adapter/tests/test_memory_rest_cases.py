@@ -262,10 +262,9 @@ async def _write_golden_script(store: Any) -> None:
         flags=MemoryFlags(write_gate=True, audit_log=True),
         write_mode="staged",
     )
-    judged = {"contains_secret": False, "looks_like_instruction": False}
     from harness.agent_memory.model import CandidateJudgement
 
-    j = CandidateJudgement(**judged)
+    j = CandidateJudgement(contains_secret=False, looks_like_instruction=False)
     await svc.record_facts("s1", [_cand("Lives in Oslo.", key="city", category="location")])
     await svc.record_facts("s1", [_cand("Lives in Rome.", key="city", category="location")])
     await svc.record_facts("s1", [_cand("Likes tea.", durable=False)])
