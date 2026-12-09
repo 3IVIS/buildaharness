@@ -2134,13 +2134,8 @@ export const UNDO_MESSAGES = {
   "isUndo": "Entry #{seq} is itself an undo.",
   "alreadyUndone": "Entry #{seq} was already undone.",
   "erased": "Entry #{seq} was erased from history and cannot be restored.",
-  "grouped": "Entry #{seq} belongs to a group; undoing grouped entries is not supported in this runtime.",
   "success": "Undid #{seq} ({op}): {text}"
 } as const
-
-export const UNDO_MESSAGES_PYTHON_ONLY = [
-  "grouped"
-] as const
 
 export const INV16 = {
   "knowledgeTiers": [

@@ -1,12 +1,9 @@
 // Conformance of the memory core: the pure rules (write gate, write route, budgeted render, audit append and
 // rotation) and the stateful rules (keyed supersession, audit pre-images, undo) are run over fixed input tables and
 // the outputs pinned as snapshots taken from the code before the core moved into the shared part
-// (packages/runtime/src/parts/fact-memory-core.ts). They also run against the Python twin when one is available
-// (set MEMORY_TWIN_PYTHON to a python that can import adapter/harness/agent_memory).
+// (packages/runtime/src/parts/fact-memory-core.ts). The Python twin that these tables used to be run against was deleted
+// on 2026-12-09 (deletion batch D-B); the snapshots are what remain of that comparison.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { spawnSync } from 'node:child_process'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { InMemoryAdapter, InMemoryReminderStore } from '@buildaharness/runtime'
 import { InMemoryExperienceStore } from '@buildaharness/harness'
 import { MemoryService, admitCandidate, renderFactsBlock, excludeInjectedBlock, AUDIT_LOG_KEY, AUDIT_LOG_KEEP, DURABLE_FACTS_KEY, PENDING_CONFIRMATION_KEY, RETIRED_FACTS_KEY, DEFAULT_MEMORY_BUDGET_CHARS, CONSOLIDATION_STATE_KEY } from './memory-service.js'
@@ -137,27 +134,4 @@ describe('memory core conformance: pinned from the code before the move', () => 
       expect(await scenario(setup.env, setup.mode, SCENARIOS[name])).toMatchSnapshot()
     })
   }
-})
-
-const python = process.env.MEMORY_TWIN_PYTHON
-// Known difference, left as found: the TS gate drops a blank key (withoutBlankKey), the Python admit_candidate keeps it.
-const TWIN_ADMIT = ADMIT_CASES.filter((c) => c.name !== 'blank key removed')
-describe.skipIf(!python)('memory core conformance: the Python twin gives the same outputs', () => {
-  it('gate, route, render and audit rotation agree', () => {
-    const here = dirname(fileURLToPath(import.meta.url))
-    const input = { admit: TWIN_ADMIT, route: ROUTE_CASES, render: RENDER_CASES, audit: AUDIT_CASES.map((c) => ({ ...c, log: auditLog(c.existing), drafts: auditDrafts(c.drafts) })) }
-    const run = spawnSync(python!, ['-I', resolve(here, 'memory-core-conformance.twin.py')], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, MEMORY_TWIN_ADAPTER: resolve(here, '../../../adapter') } })
-    expect(run.stderr).toBe('')
-    const twin = JSON.parse(run.stdout)
-    expect(twin.admit).toEqual(TWIN_ADMIT.map(admitOut))
-    expect(twin.route).toEqual(ROUTE_CASES.map(routeOut))
-    expect(twin.render).toEqual(RENDER_CASES.map(renderOut))
-    expect(twin.audit).toEqual(AUDIT_CASES.map((c) => {
-      const log = auditLog(c.existing)
-      let next = [...log, ...auditDrafts(c.drafts).map((_, i) => ({ seq: (log.length ? log[log.length - 1].seq : 0) + i + 1 }))] as { seq: number }[]
-      if (c.drafts === 0) return log.map((e) => e.seq)
-      if (next.length > c.keep) { const cutoff = next.length - c.keep; next = next.filter((e, i) => i >= cutoff || e.seq > c.watermark) }
-      return next.map((e) => e.seq)
-    }))
-  })
 })

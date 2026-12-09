@@ -45,9 +45,8 @@ These are generated with `openssl` and written to `.env` on first run. They must
 | `NODE_SERVICE_RUN_LIMIT` | `1000` | Harness runs the node service keeps besides checkpointed ones (newest first); a whole number of 1 or more, anything else stops the service at start. |
 | `NODE_SERVICE_REQUEST_TIMEOUT_MS` | `120000` | A node-service request that takes longer is answered `504 timeout` (the work is not cancelled). `0` = no limit. |
 | `NODE_SERVICE_SHUTDOWN_GRACE_MS` | `15000` | How long a stopping node service waits for calls in progress. |
-| `MEMORY_BACKEND` | `auto` (default), `ts` or `python` | Which implementation answers `/memory/*`, read on every request. `auto`: the TypeScript memory service when `MEMORY_SERVICE_URL` and `MEMORY_SERVICE_KEY` are both set and the service answers, otherwise the Python router with a one-time warning naming the missing setting. `ts`: always the service (503 without the key, 502 when it is down). `python`: always the Python router (the rollback). See `docs/api.md` and `docs/deployment.md`. |
-| `MEMORY_SERVICE_KEY` | `openssl rand -base64 32` (`setup-env.sh` writes it) | Shared secret between the adapter and the memory service (`x-memory-service-key`). The service trusts whoever holds it. Unset: the service container does not start and `auto` uses the Python router. |
-| `MEMORY_SERVICE_URL` | `http://memory-service:8010` (`setup-env.sh` writes it) | Address of the memory service, read by the adapter. With `MEMORY_BACKEND=ts` and no value: `http://127.0.0.1:8010`. |
+| `MEMORY_SERVICE_KEY` | `openssl rand -base64 32` (`setup-env.sh` writes it) | Shared secret between the adapter and the memory service (`x-memory-service-key`). The service trusts whoever holds it. Unset: the service container does not start, every `/memory/*` request answers 503 and the adapter logs an ERROR at start. There is no Python fallback (deleted 2026-12-09; `MEMORY_BACKEND` is no longer read). |
+| `MEMORY_SERVICE_URL` | `http://memory-service:8010` (`setup-env.sh` writes it) | Address of the memory service, read by the adapter. With no value: `http://127.0.0.1:8010`. A service that is not running answers 502. |
 | `LANGFUSE_PUBLIC_KEY` | `pk-lf-$(openssl rand -hex 16)` | Generated as a `pk-lf-…` key pair with `LANGFUSE_SECRET_KEY`. Must match `VITE_LANGFUSE_PUBLIC_KEY` in `.env.local`. |
 | `LANGFUSE_SECRET_KEY` | `sk-lf-$(openssl rand -hex 16)` | Generated alongside `LANGFUSE_PUBLIC_KEY`. |
 
@@ -115,7 +114,7 @@ Set these in `.env` to override defaults. All are optional.
 | `PROMPT_CACHE_TTL` | `60` | Seconds the adapter caches resolved prompts. |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | — | Langfuse API keys used by the adapter for tracing (see the secrets table above). |
 | `LANGFUSE_PUBLIC_URL` | `http://localhost:3001` | Browser-reachable Langfuse URL used in trace links. (`LANGFUSE_BASE_URL`/`LANGFUSE_HOST` are set to the internal `http://langfuse:3000` by `docker-compose.yml`.) |
-| `AGENT_MEMORY_WRITE_MODE` | _(empty)_ | Write mode for the agent-memory REST surface: read by the memory service, or by the Python router (`adapter/memory_api.py`) when that answers (`MEMORY_BACKEND`); the `AUDIT_MEMORY_*` flags that gate it are read via `MemoryFlags.from_env()` and default OFF. |
+| `AGENT_MEMORY_WRITE_MODE` | _(empty)_ | Write mode for the agent-memory REST surface: read by the memory service (`packages/memory-service`); the `AUDIT_MEMORY_*` flags that gate it are read there too and default OFF. |
 | `HARNESS_TRAJECTORY_SUPERVISOR` | off | Truthy (`1`/`true`/`yes`/`on`/`enabled`) enables the stall-edge Trajectory Supervisor in the Python harness. |
 | `HARNESS_ASK_QUESTION` | off | Global switch for the generic ask-question mechanism (`adapter/harness/ask_question.py`). |
 | `STALL_WINDOW` / `MAX_SWITCHES` / `RECURRENCE_THRESHOLD` / `OSCILLATION_WINDOW` | `5` / `3` / `3` / `6` | Harness progress-detection tuning (`adapter/harness/progress.py`): steps without completion before a stall, strategy switches before a loop, same-failure repeats before recurrence, and the risk-oscillation window. |

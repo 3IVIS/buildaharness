@@ -1,32 +1,23 @@
-"""Run the language-neutral /memory/* REST case file (spec/memory-rest-cases.json) against the Python router.
+"""The runner of the language-neutral /memory/* REST case file (spec/memory-rest-cases.json) for the Python app.
 
-The same file is run against the TypeScript service by packages/memory-service (vitest). A case that passes in both
-is the proof that the TypeScript service can replace ``memory_api.py``. The format (actors, env, steps, matchers,
-expansions) is described in the file's own ``format`` section; this module and
-``packages/memory-service/src/rest-cases.ts`` are its two runners and must stay line-for-line equivalent.
-
-Also here: the data-compatibility half of the golden files (``packages/memory-service/golden``). The Python twin
-writes ``python-written.json`` and reads ``ts-written.json``; the TypeScript tests do the reverse.
+``packages/memory-service`` runs the file against the TypeScript handler directly (vitest); ``test_memory_proxy.py``
+runs it here through the FastAPI app, the authenticating proxy and the built service, so authentication, owner scoping
+and forwarding are covered end to end. The format (actors, env, steps, matchers, expansions) is described in the
+file's own ``format`` section; this module and ``packages/memory-service/src/rest-cases.ts`` are its two runners and
+must stay line-for-line equivalent. (The third runner, for the Python router, went with the Python memory twin on
+2026-12-09; the frozen records of its data layout are ``packages/memory-service/golden/python-written.json``.)
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-# The Python twin (harness.agent_memory) is imported inside the tests that need it, never here: the proxy tests import
-# this module for the case runner, and they must run where the twin is un-importable (the memory-ts-only CI job).
-# Tests and helpers that use the twin are the twin's own tests (marker ``memory_twin_own``) and go with it.
-
 ROOT = Path(__file__).resolve().parents[2]
 CASE_FILE = ROOT / "spec" / "memory-rest-cases.json"
-GOLDEN_DIR = ROOT / "packages" / "memory-service" / "golden"
 FLAG_ENV = ("AUDIT_MEMORY_WRITE_GATE", "AUDIT_MEMORY_AUDIT_LOG", "AGENT_MEMORY_WRITE_MODE")
 
 _SPEC = json.loads(CASE_FILE.read_text())
@@ -175,7 +166,7 @@ async def _send(client: Any, actors: _Actors, step: dict[str, Any], saved: dict[
     elif "body" in step:
         kwargs["json"] = expand(step["body"], saved)
     r = await client.request(step["method"], expand(step["path"], saved), **kwargs)
-    expect = step["expect"].get("python", step["expect"])  # a divergence case has one expectation per runner
+    expect = step["expect"]
     allowed = expect["status"] if isinstance(expect["status"], list) else [expect["status"]]
     errors: list[str] = []
     if r.status_code not in allowed:
@@ -212,150 +203,9 @@ async def _run_case(case: dict[str, Any], client: Any) -> list[str]:
     return failures
 
 
-@pytest.fixture
-def _rest_env(monkeypatch):
-    monkeypatch.setenv("TESTING", "true")  # no Redis token blocklist in tests
-    for name in FLAG_ENV:
-        monkeypatch.delenv(name, raising=False)
-
-
-@pytest.mark.memory_twin_own
-@pytest.mark.parametrize("case", _SPEC["cases"], ids=[c["id"] for c in _SPEC["cases"]])
-async def test_rest_case(case, _rest_env, monkeypatch, db_engine, client):
-    from harness.agent_memory.store_sql import SqlMemoryStore
-
-    for name, value in case.get("env", {}).items():
-        monkeypatch.setenv(name, value)
-    await SqlMemoryStore(db_engine).create_all()
-    failures = await _run_case(case, client)
-    assert not failures, "\n".join(failures)
-
-
 def test_case_file_is_well_formed():
     ids = [c["id"] for c in _SPEC["cases"]]
     assert len(ids) == len(set(ids))
     assert _SPEC["version"] == 1
     routes = {r for c in _SPEC["cases"] for r in c.get("routes", [])}
     assert routes == set(_SPEC["routes"]), sorted(routes ^ set(_SPEC["routes"]))
-
-
-# ── data compatibility: golden records ────────────────────────────────────────────────────────────────────
-
-OWNER = "golden:owner"
-
-
-class _Clock:
-    """A constant clock: the two languages read their clock a different number of times, so the golden files fix it."""
-
-    def __call__(self) -> str:
-        return "2026-01-01T00:00:00.000Z"
-
-
-def _cand(text: str, **kw: Any) -> Any:
-    from harness.agent_memory.model import Fact
-
-    return Fact(text=text, extracted_at="", source_turn="", durable=kw.pop("durable", True), **kw)
-
-
-async def _write_golden_script(store: Any) -> None:
-    """The scripted history both languages replay (the TypeScript twin is the same sequence in golden.test.ts)."""
-    from harness.agent_memory.service import AgentMemoryService, MemoryFlags
-
-    svc = AgentMemoryService(
-        store,
-        OWNER,
-        clock=_Clock(),
-        flags=MemoryFlags(write_gate=True, audit_log=True),
-        write_mode="staged",
-    )
-    from harness.agent_memory.model import CandidateJudgement
-
-    j = CandidateJudgement(contains_secret=False, looks_like_instruction=False)
-    await svc.record_facts("s1", [_cand("Lives in Oslo.", key="city", category="location")])
-    await svc.record_facts("s1", [_cand("Lives in Rome.", key="city", category="location")])
-    await svc.record_facts("s1", [_cand("Likes tea.", durable=False)])
-    await svc.record_facts(
-        "s1",
-        [
-            _cand("Maybe likes jazz.", source="model_inferred", confidence="medium", judgement=j),
-            _cand("Maybe likes opera.", source="model_inferred", confidence="medium", judgement=j),
-            _cand("Has a dentist.", source="model_inferred", confidence="high", category="health", judgement=j),
-        ],
-    )
-    await svc.confirm_pending(0)
-    await svc.reject_pending(0)
-    await svc.forget_fact(0, "s1")
-    entries = await svc.get_audit_log(100)
-    await svc.undo_audit(entries[-1].seq)
-    await svc.set_off(True)
-
-
-async def _dump(store: Any) -> dict[str, Any]:
-    keys = await store.keys(OWNER)
-    out: dict[str, Any] = {}
-    for key in keys:
-        if key == "memory:off":
-            state = await store.get_state(OWNER, key)
-            out[key] = state
-        else:
-            out[key] = await store.get_list(OWNER, key)
-    return {k: out[k] for k in sorted(out)}
-
-
-async def _load(store: Any, dump: dict[str, Any]) -> None:
-    for key, value in dump.items():
-        if isinstance(value, list):
-            await store.set_list(OWNER, key, value)
-        else:
-            await store.set_state(OWNER, key, value)
-
-
-async def _read_everything(store: Any) -> dict[str, Any]:
-    from harness.agent_memory.service import AgentMemoryService, MemoryFlags
-
-    svc = AgentMemoryService(store, OWNER, clock=_Clock(), flags=MemoryFlags(write_gate=True, audit_log=True))
-    loaded = await svc.load_facts("s1", record=False)
-    return {
-        "facts": [f.to_dict() for f in loaded.facts],
-        "facts_block": loaded.facts_block,
-        "dropped_count": loaded.dropped_count,
-        "durable": [f.to_dict() for f in await svc.list_durable()],
-        "pending": [f.to_dict() for f in await svc.list_pending()],
-        "rejected": [r.to_dict() for r in await svc.list_rejected()],
-        "retired": [f.to_dict() for f in await svc.list_retired()],
-        "audit": [e.to_dict() for e in await svc.get_audit_log(10_000)],
-        "off": await svc.is_off(),
-    }
-
-
-@pytest.mark.memory_twin_own
-async def test_golden_written_by_python_matches_committed_file():
-    """The Python twin replays the scripted history; its store must equal the golden (UPDATE_GOLDEN=1 rewrites)."""
-    from harness.agent_memory.store_memory import InMemoryMemoryStore
-
-    store = InMemoryMemoryStore()
-    await _write_golden_script(store)
-    produced = {"owner": OWNER, "store": await _dump(store), "read": await _read_everything(store)}
-    path = GOLDEN_DIR / "python-written.json"
-    if os.environ.get("UPDATE_GOLDEN") == "1":
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(produced, indent=1, ensure_ascii=False) + "\n")
-    assert produced == json.loads(path.read_text())
-
-
-@pytest.mark.memory_twin_own
-@pytest.mark.parametrize("backend", ["memory", "sql"])
-async def test_python_reads_what_typescript_wrote(backend, db_engine):
-    from harness.agent_memory.store_memory import InMemoryMemoryStore
-    from harness.agent_memory.store_sql import SqlMemoryStore
-
-    golden = json.loads((GOLDEN_DIR / "ts-written.json").read_text())
-    if backend == "memory":
-        store: Any = InMemoryMemoryStore()
-    else:
-        store = SqlMemoryStore(db_engine)
-        await store.create_all()
-    await _load(store, golden["store"])
-    assert await _read_everything(store) == golden["read"]
-    if backend == "sql":
-        assert await _dump(store) == golden["store"]  # the rows round-trip unchanged through the SQL layout

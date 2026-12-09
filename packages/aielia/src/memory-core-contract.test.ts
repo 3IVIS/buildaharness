@@ -235,7 +235,6 @@ describe('memory-core contract: undo messages', () => {
     const log = (await memory.get(AUDIT_LOG_KEY)) as AuditEntry[]
     const undo = log[log.length - 1]
     expect(undo).toMatchObject({ op: 'undo', writer: 'undo', turn: 'undo', undoes: 5 })
-    expect(G.UNDO_MESSAGES_PYTHON_ONLY).toEqual(['grouped'])
   })
 
   it('audit entry fields cover the TS shape and enums match', () => {

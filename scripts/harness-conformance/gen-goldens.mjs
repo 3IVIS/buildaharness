@@ -5,7 +5,7 @@
 //   node scripts/harness-conformance/gen-goldens.mjs                    # --check (default): re-run PYTHON, compare to committed goldens
 //   node scripts/harness-conformance/gen-goldens.mjs --write            # (re)write every golden from the PYTHON output
 //   node scripts/harness-conformance/gen-goldens.mjs --only=verify      # one set: resolver verify ask-question supervisor
-//                                                                       #   runtime memory nodes checkpoint
+//                                                                       #   runtime nodes checkpoint   (memory is frozen: its Python runner was deleted 2026-12-09)
 //
 // NEEDS PYTHON 3.12 with the adapter dependencies (set PYTHON=<interpreter> to override). The committed goldens are
 // the canonical PYTHON output for every fixture of the eight comparators, so they serve as the expected output for
@@ -55,6 +55,7 @@ function orphans(dirName, names) {
 for (const kind of KINDS) {
   if (!selected(kind.id)) continue
   const files = listFixtures(kind)
+  if (kind.frozen) { orphans(kind.goldens, files); console.log(`frozen  ${kind.goldens} (no Python runner: kept as committed)`); continue }
   const outs = await pool(files, 6, (f) => kind.runPy(f))
   files.forEach((f, i) => settle(kind.goldens, f, goldenText(outs[i])))
   orphans(kind.goldens, files)

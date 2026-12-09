@@ -1,8 +1,8 @@
 {
-  "_README": "Canonical shared contract for the agent memory framework (M8). Pure data. Generated into adapter/harness/agent_memory/_core_generated.py and packages/aielia/src/_memory-core-generated.ts by spec/gen-memory-core.mjs. Algorithms are hand-mirrored in each runtime and pinned by conformance fixtures; TS source of truth: packages/aielia/src/{memory-service,memory-governance,fact-extraction}.ts. Wire format is the TS camelCase JSON; the Python generated file snake_cases object KEYS only (never values).",
+  "_README": "Canonical shared contract for the agent memory framework (M8). Pure data. Generated into packages/aielia/src/_memory-core-generated.ts by spec/gen-memory-core.mjs. Algorithms are written in TypeScript and pinned by conformance fixtures; TS source of truth: packages/aielia/src/{memory-service,memory-governance,fact-extraction}.ts and packages/runtime/src/parts/fact-memory-*.ts. Wire format is the TS camelCase JSON. The Python half (adapter/harness/agent_memory/_core_generated.py) was deleted with the Python memory twin on 2026-12-09.",
   "version": "1.0.0",
   "fact_fields": {
-    "_README": "One entry per UserFact field. port: yes = ported to Python, deferred = reserved. judgement is transient: never persisted, stripped by the gate.",
+    "_README": "One entry per UserFact field. port: yes = a field the contract carries today, deferred = reserved. judgement is transient: never persisted, stripped by the gate.",
     "fields": [
       {
         "name": "text",
@@ -2211,11 +2211,6 @@
         "message": "Entry #{seq} was erased from history and cannot be restored."
       },
       {
-        "id": "grouped",
-        "message": "Entry #{seq} belongs to a group; undoing grouped entries is not supported in this runtime.",
-        "python_only": true
-      },
-      {
         "id": "success",
         "message": "Undid #{seq} ({op}): {text}",
         "text_fallback": "factId; text = (before ?? after).text"
@@ -2247,7 +2242,7 @@
     ]
   },
   "events": {
-    "_README": "Memory event model (observability plan, E1). One record per memory transition: what changed, WHY (closed reason code) and which sources justified it. Metadata only by default; before/after images ride only when the audit log is on. The TS source of truth is packages/aielia/src/memory-events.ts; the Python twin has the contract constants only.",
+    "_README": "Memory event model (observability plan, E1). One record per memory transition: what changed, WHY (closed reason code) and which sources justified it. Metadata only by default; before/after images ride only when the audit log is on. The TS source of truth is packages/aielia/src/memory-events.ts.",
     "store_key": {
       "key": "memory:events",
       "scope": "global",
