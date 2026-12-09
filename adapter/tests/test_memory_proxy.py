@@ -1,17 +1,18 @@
-"""The /memory/* proxy path: ``MEMORY_BACKEND=ts`` (or ``auto`` with the service configured) forwards to the TypeScript
-service (packages/memory-service).
+"""The /memory/* proxy: the only path (the Python memory twin was deleted on 2026-12-09). The adapter authenticates the
+caller and forwards each request to the TypeScript service (packages/memory-service).
 
-Three groups (plus the ``auto`` choice and its fallback to Python, group 1):
+Groups:
 
-1. Proxy mechanics against a recording fake upstream (headers, query string, body, trailing slash, failure modes, and
-   that the default backend never calls out). No node needed.
+1. Proxy mechanics against a recording fake upstream (headers, query string, body, trailing slash, failure modes, the
+   missing-key behaviour and the startup message). No node needed.
 2. The language-neutral REST case file (spec/memory-rest-cases.json), all of it, run through the Python app with the
-   proxy on, against the real TypeScript service (``packages/memory-service/dist/server.mjs`` in a subprocess on an
-   ephemeral loopback port). Each case expects the TypeScript answer where the file records a divergence.
-3. (test_memory_proxy_api.py) every test of ``test_memory_api.py``, run through the same proxy.
+   proxy against the real TypeScript service (``packages/memory-service/dist/server.mjs`` in a subprocess on an
+   ephemeral loopback port).
+3. (test_memory_proxy_api.py) every test of ``memory_api_suite.py`` (the old router's own suite, unchanged), run
+   through the same proxy.
 
-Needs node and the built service (``npm run build -w packages/memory-service``). Without them groups 2 and 3 are
-skipped with that reason, unless ``MEMORY_PROXY_REQUIRED=1`` (set in CI), when a missing service is a failure.
+Needs node and the built service (``npm run build -w packages/memory-service``) for groups 2 and 3. Without them they
+are skipped with that reason, unless ``MEMORY_PROXY_REQUIRED=1`` (set in CI), when a missing service is a failure.
 """
 
 from __future__ import annotations
@@ -160,7 +161,7 @@ def upstream():
 @pytest.fixture
 def ts_backend(monkeypatch, upstream):
     monkeypatch.setenv("TESTING", "true")
-    monkeypatch.setenv("MEMORY_BACKEND", "ts")
+    monkeypatch.delenv("MEMORY_BACKEND", raising=False)
     monkeypatch.setenv("MEMORY_SERVICE_URL", upstream.url)
     monkeypatch.setenv("MEMORY_SERVICE_KEY", "k-fake")
     return upstream
@@ -234,129 +235,68 @@ async def test_proxy_reports_an_unreachable_service_as_502(client, auth_headers,
     assert r.status_code == 502 and r.json() == {"detail": "memory service unavailable"}
 
 
-@pytest.mark.memory_twin_own  # the Python path: needs the twin
-@pytest.mark.parametrize("value", ["python", "PYTHON", "nonsense"])
-async def test_python_backend_never_calls_the_service(client, auth_headers, db_engine, upstream, monkeypatch, value):
-    from harness.agent_memory.store_sql import SqlMemoryStore
-
-    await SqlMemoryStore(db_engine).create_all()
-    monkeypatch.setenv("TESTING", "true")
-    monkeypatch.setenv("MEMORY_SERVICE_URL", upstream.url)
-    monkeypatch.setenv("MEMORY_SERVICE_KEY", "k")
-    monkeypatch.setenv("MEMORY_BACKEND", value)
-    r = await client.get("/memory/status", headers=auth_headers)
-    assert r.status_code == 200 and r.json()["off"] is False
-    assert upstream.requests == []
-
-
-# ── 1b. MEMORY_BACKEND=auto (the default): the service when configured and listening, else Python with a warning ──
-
-
-@pytest.mark.parametrize("value", [None, "", "auto", "AUTO"])
-async def test_auto_is_the_default_and_uses_the_service_when_configured(
-    client, auth_headers, upstream, monkeypatch, value
-):
+async def test_proxy_forwards_without_any_backend_setting(client, auth_headers, upstream, monkeypatch):
+    """There is nothing to choose: no MEMORY_BACKEND, only the key and the URL."""
+    monkeypatch.delenv("MEMORY_BACKEND", raising=False)
     monkeypatch.setenv("MEMORY_SERVICE_URL", upstream.url)
     monkeypatch.setenv("MEMORY_SERVICE_KEY", "k-fake")
-    if value is None:
-        monkeypatch.delenv("MEMORY_BACKEND", raising=False)
-    else:
-        monkeypatch.setenv("MEMORY_BACKEND", value)
     r = await client.get("/memory/status", headers=auth_headers)
     assert r.status_code == 218 and r.json() == {"from": "upstream"}
     assert upstream.requests[0]["headers"]["x-memory-service-key"] == "k-fake"
 
 
-@pytest.mark.memory_twin_own  # falls back to the Python path
-@pytest.mark.parametrize(
-    "url,key,named",
-    [
-        (None, None, ["MEMORY_SERVICE_URL", "MEMORY_SERVICE_KEY"]),
-        ("http://127.0.0.1:1", None, ["MEMORY_SERVICE_KEY"]),
-        (None, "k", ["MEMORY_SERVICE_URL"]),
-    ],
-)
-async def test_auto_unconfigured_falls_back_to_python_with_one_warning(
-    client, auth_headers, db_engine, upstream, monkeypatch, caplog, url, key, named
-):
-    from harness.agent_memory.store_sql import SqlMemoryStore
+@pytest.mark.parametrize("value", ["python", "PYTHON", "ts", "auto", ""])
+async def test_memory_backend_is_ignored(client, auth_headers, upstream, monkeypatch, value):
+    """The old switch no longer routes anywhere: whatever it says, the request goes to the service."""
+    monkeypatch.setenv("MEMORY_BACKEND", value)
+    monkeypatch.setenv("MEMORY_SERVICE_URL", upstream.url)
+    monkeypatch.setenv("MEMORY_SERVICE_KEY", "k")
+    r = await client.get("/memory/status", headers=auth_headers)
+    assert r.status_code == 218 and len(upstream.requests) == 1
 
-    await SqlMemoryStore(db_engine).create_all()
-    monkeypatch.delenv("MEMORY_BACKEND", raising=False)
-    for name, value in (("MEMORY_SERVICE_URL", url), ("MEMORY_SERVICE_KEY", key)):
-        if value is None:
-            monkeypatch.delenv(name, raising=False)
-        else:
-            monkeypatch.setenv(name, value)
-    with caplog.at_level("WARNING", logger="memory_api"):
-        for _ in range(3):
-            r = await client.get("/memory/status", headers=auth_headers)
-            assert r.status_code == 200 and r.json()["off"] is False  # answered by Python, as before the flip
-    warnings = [m for m in caplog.messages if "MEMORY_BACKEND=auto" in m]
-    assert len(warnings) == 1  # once, not per request
-    assert all(n in warnings[0] for n in named)
-    assert ("MEMORY_SERVICE_URL" in warnings[0]) == ("MEMORY_SERVICE_URL" in named)
-    assert ("MEMORY_SERVICE_KEY" in warnings[0]) == ("MEMORY_SERVICE_KEY" in named)
+
+async def test_no_key_is_a_clear_503_and_the_service_is_never_called(client, auth_headers, upstream, monkeypatch):
+    monkeypatch.setenv("MEMORY_SERVICE_URL", upstream.url)
+    monkeypatch.delenv("MEMORY_SERVICE_KEY", raising=False)
+    for method, path in [("GET", "/memory/status"), ("POST", "/memory/off"), ("GET", "/memory/nope")]:
+        r = await client.request(method, path, headers=auth_headers)
+        assert r.status_code == 503, (method, path)
+        assert r.json()["detail"] == "memory service is not configured (MEMORY_SERVICE_KEY)"
     assert upstream.requests == []
+    # the rest of the API does not care
+    assert (await client.get("/auth/me", headers=auth_headers)).status_code == 200
 
 
-@pytest.mark.memory_twin_own  # falls back to the Python path
-async def test_auto_with_the_service_down_falls_back_to_python_with_a_warning(
-    client, auth_headers, db_engine, monkeypatch, caplog
-):
-    from harness.agent_memory.store_sql import SqlMemoryStore
-
-    await SqlMemoryStore(db_engine).create_all()
-    dead = f"http://127.0.0.1:{_free_port()}"
-    monkeypatch.delenv("MEMORY_BACKEND", raising=False)
-    monkeypatch.setenv("MEMORY_SERVICE_URL", dead)
-    monkeypatch.setenv("MEMORY_SERVICE_KEY", "k")
-    with caplog.at_level("WARNING", logger="memory_api"):
-        r = await client.get("/memory/status", headers=auth_headers)
-        assert r.status_code == 200 and r.json()["off"] is False
-        await client.get("/memory/status", headers=auth_headers)
-    assert len([m for m in caplog.messages if dead in m]) == 1
-
-
-async def test_strict_ts_does_not_fall_back(client, auth_headers, monkeypatch):
-    monkeypatch.setenv("MEMORY_BACKEND", "ts")
-    monkeypatch.setenv("MEMORY_SERVICE_URL", f"http://127.0.0.1:{_free_port()}")
-    monkeypatch.setenv("MEMORY_SERVICE_KEY", "k")
-    assert (await client.get("/memory/status", headers=auth_headers)).status_code == 502
-    monkeypatch.delenv("MEMORY_SERVICE_KEY")
-    assert (await client.get("/memory/status", headers=auth_headers)).status_code == 503
-
-
-def test_in_turn_literal_matches_the_twin_constant():
-    pytest.importorskip("harness.agent_memory.routing")
+def test_startup_says_what_is_missing(monkeypatch, caplog):
     import memory_api
-    from harness.agent_memory.routing import IN_TURN
 
-    assert memory_api.IN_TURN == IN_TURN
+    monkeypatch.delenv("MEMORY_SERVICE_KEY", raising=False)
+    monkeypatch.setenv("MEMORY_BACKEND", "python")
+    with caplog.at_level("WARNING", logger="memory_api"):
+        memory_api.check_memory_config()
+    errors = [r for r in caplog.records if r.levelname == "ERROR"]
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(errors) == 1 and "MEMORY_SERVICE_KEY is not set" in errors[0].getMessage()
+    assert len(warnings) == 1 and "MEMORY_BACKEND=python is ignored" in warnings[0].getMessage()
+
+    caplog.clear()
+    monkeypatch.setenv("MEMORY_SERVICE_KEY", "k")
+    monkeypatch.delenv("MEMORY_BACKEND")
+    with caplog.at_level("WARNING", logger="memory_api"):
+        memory_api.check_memory_config()
+    assert caplog.records == []
 
 
 # ── 2. the REST case file through the proxy ──────────────────────────────────────────────────────────────
 
 
-def _as_typescript(step: dict[str, Any]) -> dict[str, Any]:
-    """A divergence case pins one expectation per implementation; through the proxy the TypeScript one applies."""
-    out = dict(step)
-    if "parallel" in out:
-        out["parallel"] = [_as_typescript(s) for s in out["parallel"]]
-    elif "typescript" in out.get("expect", {}):
-        out["expect"] = out["expect"]["typescript"]
-    return out
-
-
-@pytest.mark.parametrize("mode", ["ts", "auto"])
 @pytest.mark.parametrize("case", _SPEC["cases"], ids=[c["id"] for c in _SPEC["cases"]])
-async def test_rest_case_through_proxy(case, mode, farm, monkeypatch, client, db_engine):
+async def test_rest_case_through_proxy(case, farm, monkeypatch, client):
     monkeypatch.setenv("TESTING", "true")
     for name in FLAG_ENV:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("MEMORY_BACKEND", mode)
+    monkeypatch.delenv("MEMORY_BACKEND", raising=False)
     monkeypatch.setenv("MEMORY_SERVICE_KEY", SERVICE_KEY)
     monkeypatch.setenv("MEMORY_SERVICE_URL", farm.url_for(case.get("env", {})))
-    ts_case = {**case, "steps": [_as_typescript(s) for s in case["steps"]]}
-    failures = await _run_case(ts_case, client)
+    failures = await _run_case(case, client)
     assert not failures, "\n".join(failures)

@@ -111,7 +111,9 @@ export const KINDS = [
   {
     id: 'memory', fixtures: 'fixtures-memory', goldens: 'goldens-memory', known: 'known-discrepancies-memory.json',
     // Golden = the Python { steps, final } only (the compared part); the fixture's own oracle is checked on the TS output too.
-    runPy: async (f) => { const o = JSON.parse(await py('run_py_memory.py', join(here, 'fixtures-memory', f))); return { steps: o.steps, final: o.final } },
+    // FROZEN (2026-12-09, deletion batch D-B): the Python memory twin is gone, so no `runPy` exists and gen-goldens leaves
+    // goldens-memory alone. The files are the last Python output; only a hand-reviewed edit of the TS behaviour changes them.
+    frozen: true,
     runTs: async (f) => { const o = JSON.parse(await tsx('run-ts-memory.mts', join(here, 'fixtures-memory', f))); return o },
     problems: (ts, g, fixture) => {
       const p = oracleErrors(fixture, ts, 'ts')

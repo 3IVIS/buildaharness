@@ -3,8 +3,8 @@
 // storage of its own: times and writer names come in as arguments, and storage is a port the app supplies
 // (list/put on its own store). The app keeps what is bound to its own types (extraction, tiers, classifier).
 //
-// The same rules are kept by the Python twin (adapter/harness/agent_memory) and pinned by the conformance tests in
-// packages/aielia/src/memory-core-conformance.test.ts.
+// The rules are pinned by the conformance tests in packages/aielia/src/memory-core-conformance.test.ts (the Python twin they were
+// once compared with was deleted on 2026-12-09).
 
 /** The model's per-candidate verdict, produced by the same call that produced the fact. Transient: never stored. */
 export interface FactJudgement {

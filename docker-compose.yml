@@ -161,10 +161,9 @@ services:
       # Override the LLM used by the generic executor agent (non-agent nodes).
       # Set to a smaller/faster model (e.g. mistral) to speed up classification nodes.
       - CREWAI_EXECUTOR_MODEL=${CREWAI_EXECUTOR_MODEL:-}
-      # /memory/* backend: `auto` (default: the memory-service container below when MEMORY_SERVICE_URL and MEMORY_SERVICE_KEY
-      # are both set and it answers, else the in-process Python router, with a warning in the log), `ts` (strict), or
-      # `python` (the rollback). ./scripts/setup-env.sh generates MEMORY_SERVICE_KEY.
-      - MEMORY_BACKEND=${MEMORY_BACKEND:-auto}
+      # /memory/* is answered by the memory-service container below (the adapter only authenticates and forwards). Without
+      # MEMORY_SERVICE_KEY every /memory/* request answers 503 and the adapter logs an ERROR at start.
+      # ./scripts/setup-env.sh generates MEMORY_SERVICE_KEY. (MEMORY_BACKEND is gone: the Python implementation was deleted.)
       - MEMORY_SERVICE_URL=${MEMORY_SERVICE_URL:-http://memory-service:8010}
       - MEMORY_SERVICE_KEY=${MEMORY_SERVICE_KEY:-}
       # Where the harness canvas nodes of LangGraph, CrewAI and MAF flows run: `auto` (default: the node-service container
@@ -199,19 +198,19 @@ services:
       node-service:
         condition: service_healthy
         required: false
-      # Same for the memory service: if it is removed or not healthy, MEMORY_BACKEND=auto answers from the Python router.
+      # Same for the memory service: if it is removed or not healthy, /memory/* answers 502 until it is back; the rest of the API works.
       memory-service:
         condition: service_healthy
         required: false
 
   # ── Memory service (TypeScript /memory/* backend) ──────────────────────────
-  # Starts with a plain `docker compose up`. The adapter (MEMORY_BACKEND=auto) authenticates the caller and forwards each
-  # /memory/* request here with MEMORY_SERVICE_KEY and the owner key; without the key, or with this container removed, the
-  # adapter answers from its Python router instead (a warning in its log names the missing setting). No port is
-  # published: only containers on this compose network (the adapter) can reach it. The tables come from Alembic migration
-  # 0013, which the adapter runs at start; requests reach this service only through the adapter, so it does not wait for
-  # it (the adapter waits for this service, with `required: false`). Without MEMORY_SERVICE_KEY the container says so and
-  # stops (it does not restart). Rollback: MEMORY_BACKEND=python in .env, then `docker compose up -d adapter`.
+  # Starts with a plain `docker compose up`. The adapter authenticates the caller and forwards each /memory/* request here
+  # with MEMORY_SERVICE_KEY and the owner key; with this container removed or stopped /memory/* answers 502, and without the
+  # key 503 (the adapter's log names the missing setting). No port is published: only containers on this compose network
+  # (the adapter) can reach it. The tables come from Alembic migration 0013, which the adapter runs at start; requests reach
+  # this service only through the adapter, so it does not wait for it (the adapter waits for this service, with
+  # `required: false`). Without MEMORY_SERVICE_KEY the container says so and stops (it does not restart). There is no
+  # Python fallback and no MEMORY_BACKEND switch any more (deleted 2026-12-09).
   memory-service:
     build:
       context: .
@@ -219,7 +218,7 @@ services:
     command:
       - sh
       - -c
-      - 'if [ -z "$$MEMORY_SERVICE_KEY" ]; then echo "MEMORY_SERVICE_KEY is not set: memory service not started (the adapter uses its Python memory implementation). Run ./scripts/setup-env.sh"; exit 0; fi; exec node server.mjs'
+      - 'if [ -z "$$MEMORY_SERVICE_KEY" ]; then echo "MEMORY_SERVICE_KEY is not set: memory service not started (/memory/* answers 503 until it is set). Run ./scripts/setup-env.sh"; exit 0; fi; exec node server.mjs'
     environment:
       - MEMORY_STORE=postgres
       - DATABASE_URL=postgresql://buildaharness:${POSTGRES_PASSWORD}@postgres:5432/buildaharness
