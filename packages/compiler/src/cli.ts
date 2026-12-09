@@ -6,6 +6,7 @@
 // message; "extra_tool_impls" then carries the server's plugin tool bodies. {"batch": [request, ...]} answers
 // {"batch": [reply, ...]} from one process, for callers with many specs.
 import { compileSpec, generateCode, type ExtraToolImpls } from './compile.js'
+import { unservedFeatures } from './harness-service.js'
 import type { NodeCatalogue } from './registered-nodes.js'
 
 interface Request {
@@ -19,6 +20,8 @@ interface Request {
   code_nodes?: unknown
   /** Python targets: 'local' (default) writes in-process harness code, 'service' calls the node service. */
   harness_nodes?: 'local' | 'service'
+  /** Answers {ok, unserved: [{feature, message}]}: what the spec uses that service mode refuses. Nothing is compiled. */
+  check_service?: boolean
 }
 
 function failure(error: unknown) {
@@ -28,6 +31,10 @@ function failure(error: unknown) {
 
 function answer(request: Request): unknown {
   try {
+    if (request.check_service) {
+      const spec = request.spec
+      return { ok: true, unserved: spec && typeof spec === 'object' ? unservedFeatures(spec as Record<string, unknown>) : [] }
+    }
     if (request.codegen_only) {
       const runtime = String(request.runtime)
       return { ok: true, runtime, ...generateCode(request.spec, runtime, request.extra_tool_impls, request.node_manifest, request.code_nodes, { harnessNodes: request.harness_nodes }) }

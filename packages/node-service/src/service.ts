@@ -1,6 +1,7 @@
 // The node service: runs registered code nodes for exported flows. A request names a node and version from the registry
 // the operator started the service with, never code or a function. Protocol version 1: POST /v1/run.
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { join } from 'node:path'
 import type { NodeFunction, NodePorts, NodeRegistry } from '@buildaharness/nodes'
@@ -23,6 +24,8 @@ export interface NodeServiceOptions {
   ports?: Partial<NodePorts>
   /** The harness canvas nodes (/v1/harness/*): model client, tool probe, size limits. Runs are files under `dataDir/runs`, the shared experience store `dataDir/experience/store.json`. */
   harness?: HarnessServiceOptions
+  /** A request that takes longer than this is answered 504 `timeout` (the work it started is not cancelled). 0 or absent: no limit. */
+  requestTimeoutMs?: number
 }
 
 export interface Reply {
@@ -52,6 +55,20 @@ export function createNodeService({ registry, secret, dataDir, ports = {}, harne
   }
 
   const authorised = (header: string | undefined) => timingSafeEqual(digest(header ?? ''), expected)
+
+  /** Whether the data directory takes a write: the container is unhealthy (503) when it does not, so that it is restarted or looked at. */
+  async function health(): Promise<Reply> {
+    const probe = join(dataDir, `.health-${randomUUID()}.tmp`)
+    try {
+      await mkdir(dataDir, { recursive: true, mode: 0o700 })
+      await writeFile(probe, 'ok', { mode: 0o600 })
+      await rm(probe, { force: true })
+      return { status: 200, body: { status: 'ok', protocol: PROTOCOL, store: { writable: true } } }
+    } catch (error) {
+      const reason = (error as NodeJS.ErrnoException).code ?? 'error'
+      return { status: 503, body: { status: 'degraded', protocol: PROTOCOL, store: { writable: false, reason } } }
+    }
+  }
 
   async function run(body: unknown): Promise<Reply> {
     if (!isObject(body)) return failure(400, 'bad_request', 'the body must be a JSON object')
@@ -102,7 +119,7 @@ export function createNodeService({ registry, secret, dataDir, ports = {}, harne
     // nothing is said about the service to a caller without the secret
     if (!authorised(authorization)) return failure(401, 'unauthorised', 'missing or wrong secret')
     const route = path.split('?')[0]!
-    if (method === 'GET' && route === '/v1/health') return { status: 200, body: { status: 'ok', protocol: PROTOCOL } }
+    if (method === 'GET' && route === '/v1/health') return health()
     if (route.startsWith('/v1/harness/')) return harness.handle(method, route.slice('/v1/harness/'.length), text)
     if (method !== 'POST' || route !== '/v1/run') return failure(404, 'not_found', 'there is POST /v1/run, GET /v1/health and /v1/harness/*')
     const raw = await text()
@@ -139,22 +156,45 @@ export interface ListenOptions {
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 
-export async function listen(options: NodeServiceOptions, { port = 0, host = '127.0.0.1', allowRemote = false }: ListenOptions = {}): Promise<{ server: Server; url: string }> {
+export async function listen(
+  options: NodeServiceOptions,
+  { port = 0, host = '127.0.0.1', allowRemote = false }: ListenOptions = {},
+): Promise<{ server: Server; url: string; drain: (graceMs?: number) => Promise<void> }> {
   if (!allowRemote && !LOOPBACK.has(host)) throw new Error(`"${host}" is reachable from other machines; pass --allow-remote if that is meant`)
   const service = createNodeService(options)
+  const limit = options.requestTimeoutMs ?? 0
+  // calls in progress: a stopping service waits for them, so that the run files they write are complete
+  const inFlight = new Set<Promise<unknown>>()
   const server = createServer((request, response) => {
-    service
+    const work = service
       .handle(request.method ?? '', request.url ?? '', request.headers.authorization, () => readBody(request))
       .catch((error: unknown) => failure(500, 'failed', error instanceof Error ? error.message : String(error)))
-      .then(({ status, body }) => {
-        response.writeHead(status, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify(body))
-      })
+    inFlight.add(work)
+    void work.finally(() => inFlight.delete(work))
+    let timer: NodeJS.Timeout | undefined
+    const late = limit > 0 ? new Promise<Reply>((resolve) => (timer = setTimeout(() => resolve(failure(504, 'timeout', `the request took longer than ${limit} ms`)), limit))) : undefined
+    void Promise.race(late ? [work, late] : [work]).then(({ status, body }) => {
+      clearTimeout(timer)
+      if (response.destroyed) return
+      response.writeHead(status, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify(body))
+    })
   })
+  if (limit > 0) server.requestTimeout = limit
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(port, host, resolve)
   })
   const address = server.address() as { port: number }
-  return { server, url: `http://${host.includes(':') ? `[${host}]` : host}:${address.port}` }
+  /** Stops taking connections, waits (up to `graceMs`) for the calls in progress to finish writing, then closes what is left. */
+  async function drain(graceMs = 15_000): Promise<void> {
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+    server.closeIdleConnections()
+    let timer: NodeJS.Timeout | undefined
+    const grace = new Promise<void>((resolve) => (timer = setTimeout(resolve, graceMs)))
+    await Promise.race([Promise.allSettled([...inFlight]).then(() => closed), grace])
+    clearTimeout(timer)
+    server.closeAllConnections()
+  }
+  return { server, url: `http://${host.includes(':') ? `[${host}]` : host}:${address.port}`, drain }
 }

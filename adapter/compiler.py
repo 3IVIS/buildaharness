@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -27,6 +28,12 @@ _CHECKOUT_CLIENT_DIR = Path(__file__).resolve().parents[1] / "packages" / "compi
 _TIMEOUT_S = 30
 
 HARNESS_NODES_MODES = ("local", "service")
+# What a request or HARNESS_NODES_MODE may say. ``auto`` (also what an unset variable means) is "service when the node
+# service is configured, else local"; it is resolved here, so every caller below sees ``local`` or ``service``.
+HARNESS_NODES_CHOICES = ("auto", *HARNESS_NODES_MODES)
+
+_log = logging.getLogger(__name__)
+_warned_no_service = False
 
 
 class CompilerError(ValueError):
@@ -43,13 +50,66 @@ def safe_id(node_id: str) -> str:
 
 
 def harness_nodes_mode(requested: str | None = None) -> str:
-    """Where the harness canvas nodes of a compiled Python flow run: ``local`` (the in-process ``harness`` package, the
-    default) or ``service`` (the node service). The request's value wins, else ``HARNESS_NODES_MODE``, else
-    ``local``."""
-    mode = requested if requested else (os.environ.get("HARNESS_NODES_MODE") or "local")
-    if mode not in HARNESS_NODES_MODES:
-        raise CompilerError(f"harness_nodes must be 'local' or 'service', not {mode!r}")
-    return mode
+    """Where the harness canvas nodes of a compiled Python flow run: ``local`` (the in-process ``harness`` package) or
+    ``service`` (the node service). The request's value wins, else ``HARNESS_NODES_MODE``, else ``auto``.
+
+    ``auto`` is the default: ``service`` when ``NODE_SERVICE_URL`` and ``NODE_SERVICE_SECRET`` are both set in the
+    environment, otherwise ``local`` with a warning (once per process). An explicit ``local`` or ``service`` always
+    wins; ``HARNESS_NODES_MODE=local`` is the rollback. The TypeScript compiler's own default stays ``local``: this
+    function always sends it an explicit mode."""
+    global _warned_no_service
+    mode = requested if requested else (os.environ.get("HARNESS_NODES_MODE") or "auto")
+    if mode not in HARNESS_NODES_CHOICES:
+        raise CompilerError(f"harness_nodes must be 'auto', 'local' or 'service', not {mode!r}")
+    if mode != "auto":
+        return mode
+    if os.environ.get("NODE_SERVICE_URL") and os.environ.get("NODE_SERVICE_SECRET"):
+        return "service"
+    if not _warned_no_service:
+        _warned_no_service = True
+        _log.warning(
+            "harness_nodes is 'auto' and the node service is not configured (NODE_SERVICE_URL and "
+            "NODE_SERVICE_SECRET): harness nodes run in the in-process Python harness (local mode)."
+        )
+    return "local"
+
+
+def unserved_features(spec: dict) -> list[str]:
+    """What the flow uses that service mode refuses to compile (``list_processes``, ``load_process``,
+    ``get_current_step``, ``complete_step``, the Python harness state, a non-string ``input_key``); empty when the flow
+    compiles in service mode. Asked of the compiler itself (``check_service``), so there is one list."""
+    reply = _run({"check_service": True, "spec": spec}, _TIMEOUT_S)
+    if not reply.get("ok"):
+        raise CompilerError(reply.get("detail", "the compiler could not check the flow"))
+    return [item["feature"] for item in reply["unserved"]]
+
+
+def harness_nodes_mode_for(spec: dict, requested: str | None = None) -> str:
+    """The mode of one flow. An explicit ``local`` or ``service`` (the request or ``HARNESS_NODES_MODE``) is returned
+    as it is: ``service`` stays strict and refuses at compile time what the node service cannot run. ``auto`` is decided
+    per flow: ``service`` when the node service is configured AND the flow compiles in service mode, else ``local``; a
+    flow that falls back is named in one structured log line, with what it uses that the service does not serve. So
+    ``auto`` never makes a flow that worked before fail to compile."""
+    explicit = requested if requested else (os.environ.get("HARNESS_NODES_MODE") or "auto")
+    mode = harness_nodes_mode(requested)
+    if explicit != "auto" or mode != "service":
+        return mode
+    unserved = unserved_features(spec)
+    if not unserved:
+        return "service"
+    _log.warning(
+        "%s",
+        json.dumps(
+            {
+                "event": "harness_nodes_fallback",
+                "mode": "local",
+                "flow": str(spec.get("id") or spec.get("name") or ""),
+                "reason": "the node service does not serve what the flow uses",
+                "unserved": unserved,
+            }
+        ),
+    )
+    return "local"
 
 
 def prepare_service_mode() -> None:
@@ -81,7 +141,7 @@ def _request(
     request: dict[str, Any] = {"spec": spec, "runtime": runtime, "codegen_only": True}
     # The Python targets only: Mastra runs its harness in TypeScript and refuses the option. 'local' sends nothing, so
     # the request is what it always was.
-    if runtime != "mastra" and harness_nodes_mode(harness_nodes) == "service":
+    if runtime != "mastra" and harness_nodes_mode_for(spec, harness_nodes) == "service":
         request["harness_nodes"] = "service"
     if code_nodes is not None:
         # Mastra only: import the code steps from a module instead of calling the node service

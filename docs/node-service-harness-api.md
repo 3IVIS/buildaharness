@@ -15,9 +15,9 @@ Protocol version: **1** (the same as `POST /v1/run`). Everything is JSON over HT
 NODE_SERVICE_SECRET=<16 characters or more> node packages/node-service/dist/service.mjs serve --port 8790 \
   [--data dir] [--probe-tools]
 
-# Docker Compose (not started by a plain `docker compose up`)
-./scripts/setup-env.sh                                   # writes NODE_SERVICE_SECRET into .env
-docker compose --profile node-service up node-service   # http://node-service:8790 on the compose network
+# Docker Compose (started by a plain `docker compose up`)
+./scripts/setup-env.sh                                   # writes NODE_SERVICE_SECRET and NODE_SERVICE_URL into .env
+docker compose up node-service                           # http://node-service:8790 on the compose network
 ```
 
 - **Where it listens.** On loopback unless `--host` and `--allow-remote` are given. The compose service listens on all
@@ -30,7 +30,9 @@ docker compose --profile node-service up node-service   # http://node-service:87
   already keeps (`nodes/`, `approvals/`). Writes are atomic (temp file, then rename); files are readable by the service's
   user only.
 - **Model client** (`integration_mode: infer_beliefs` of `update_world_model`): set `NODE_SERVICE_MODEL_URL` (an
-  OpenAI-compatible base URL, e.g. LiteLLM's `http://litellm:4000`) and `NODE_SERVICE_MODEL_KEY`. The prompt is one user
+  OpenAI-compatible base URL, e.g. LiteLLM's `http://litellm:4000`) and `NODE_SERVICE_MODEL_KEY`. In compose the URL is
+  the repo's LiteLLM proxy and the key is `LITELLM_MASTER_KEY` (the key the adapter's own model calls use), unless
+  `NODE_SERVICE_MODEL_URL` / `NODE_SERVICE_MODEL_KEY` are set in `.env`. The prompt is one user
   message, temperature 0, the model is the request's `model`. **Without a model client no beliefs are inferred**, which is
   what Python does when its model call fails (the error is swallowed). A model error does the same. In code:
   `createNodeService({ harness: { complete } })`.
@@ -84,7 +86,8 @@ and the attached experience store.
   call.
 - **Ordering.** Calls on **one run are served one at a time, in arrival order**; calls on different runs run side by side.
   Parallel branches of a flow may share a run id safely; which branch's call comes first is the client's order of sending.
-- **Retention.** The newest 1000 runs are kept (`harness: { maxRuns }`), oldest by last write removed first. A run created
+- **Retention.** The newest 1000 runs are kept (`harness: { maxRuns }`; the service reads `NODE_SERVICE_RUN_LIMIT`, a whole
+  number of 1 or more, and refuses to start on anything else), oldest by last write removed first. A run created
   with `checkpointed: true` is never removed to make room (Python's rule: a checkpointed flow may be resumed at any time).
   `DELETE` removes one. A call on a run that was removed starts a new empty run: a client that resumes after retention
   has dropped its run gets Python's behaviour for a fresh run, not an error.
@@ -149,6 +152,8 @@ Runs one canvas node on a run.
   "appends_observations": true,        // does the flow state append `observations` itself (LangGraph's reducer)? default true
   "model": "gpt-4o-mini",              // model of an infer_beliefs call (default "gpt-4o-mini")
   "gate_node_id": "call_model",        // optional: run the action gate first, see Halt
+  "trace_id": "0af7651916cd43dd...",   // optional: the flow's Langfuse trace (see "Langfuse" below)
+  "parent_observation_id": "b7ad6b...", // optional: the observation inside that trace
   "experience_store": "none", "checkpointed": false }   // optional, first call of a run only
 ```
 
@@ -220,7 +225,43 @@ node. (`buildaharness_nodes.py` has no such exception yet: H3 adds it.)
 
 ## `GET /v1/health`
 
-`{ "status": "ok", "protocol": 1 }`, with the secret. This is the container's health check.
+`{ "status": "ok", "protocol": 1, "store": { "writable": true } }`, with the secret. This is the container's health check.
+Each call writes and removes one small file under the data directory. If that fails (disk full, read-only volume, wrong
+owner) the reply is **503** `{ "status": "degraded", "protocol": 1, "store": { "writable": false, "reason": "<errno code>" } }`,
+so the container is reported unhealthy.
+
+## Langfuse: the service's model call is a generation of the flow's trace
+
+`update_world_model` with `infer_beliefs` is the only node that calls a model. The service calls LiteLLM, and LiteLLM's own
+Langfuse callback records the call as a **generation** (cost, tokens, latency). The optional request fields `trace_id` and
+`parent_observation_id` (same character set as a run id; both optional, a request without them behaves as before; a
+malformed one is `400 bad_request`) tell the service which trace the call belongs to. The service then sends LiteLLM
+request metadata: `existing_trace_id` (the trace), `parent_observation_id` (when given), `generation_name`
+(`harness:<node type>`) and `harness_run_id`. With a trace id the generation is nested in the flow's trace; without one it
+is a top-level generation named `harness:<node type>`. The client (`buildaharness_harness_client`) sends the fields when
+it has a trace: the live Langfuse context of the calling code, else the trace the host gave it with `use_trace` (the web
+adapter does, from the job's trace); it sends nothing, and never fails, when there is none.
+
+## Operating it
+
+- **Request log.** One JSON line on stdout per `POST /v1/harness/node`:
+  `{"event":"harness_node","run_id":...,"node_type":...,"outcome":"ok|halt|error","status":200,"duration_ms":12,"model":"<name>"|null,"trace_id":"<id>"|null}`.
+  `model` is the model name when the node asked the model client (belief inference), `null` when it did not. No secret,
+  input or flow state is logged. The line is the service's own record of a call; the model call itself is a Langfuse
+  generation recorded by LiteLLM (see "Langfuse" above, and D9 in `docs/service-mode-differences.md`).
+- **Request timeout.** `NODE_SERVICE_REQUEST_TIMEOUT_MS` (default 120000; 0 = none). A request still running after it is
+  answered `504 timeout`; the work it started is **not cancelled** (a run file may still be written afterwards), so a
+  client that gets a 504 should read the run before assuming what happened. A request body that arrives slower than the
+  limit is dropped by the HTTP server.
+- **Shutdown.** On SIGTERM or SIGINT the service stops taking connections, waits up to `NODE_SERVICE_SHUTDOWN_GRACE_MS`
+  (default 15000) for the calls in progress (each writes its run file before it replies, so nothing is half written), then
+  exits 0. Compose gives it `stop_grace_period: 30s`. A kill -9 loses at most the call in progress: files are written
+  atomically.
+- **One process only.** Calls on one run are ordered by a queue **in the service's memory**, and recent runs are cached in
+  memory (64). Two service processes on the same data directory would not see each other's queues or caches: two calls on
+  one run could interleave (a lost update), and a stale cached run could be served. Run exactly one replica; the adapter
+  may have any number of workers (each call carries the run id and is ordered by the service). `POST /v1/run` nodes with
+  storage have the same single-process rule.
 
 ## What the client (H3) needs to do
 

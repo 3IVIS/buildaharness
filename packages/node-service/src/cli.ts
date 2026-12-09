@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { registry as shipped, type NodePorts, type NodeRegistry } from '@buildaharness/nodes'
 import { approvalStore } from './approvals'
+import { readSettings } from './config'
 import { chatCompletionClient, probeOnPath } from './harness-deps'
 import { listen } from './service'
 
@@ -56,12 +57,16 @@ async function main(argv: string[]): Promise<number> {
   if (command === 'serve') {
     const secret = process.env.NODE_SERVICE_SECRET ?? ''
     const modelUrl = process.env.NODE_SERVICE_MODEL_URL
-    const { url } = await listen(
+    const settings = readSettings()
+    const { url, drain } = await listen(
       {
         ...(await load(values.registry)),
         secret,
         dataDir,
+        requestTimeoutMs: settings.requestTimeoutMs,
         harness: {
+          maxRuns: settings.maxRuns,
+          log: (line) => console.info(line),
           complete: modelUrl ? chatCompletionClient(modelUrl, process.env.NODE_SERVICE_MODEL_KEY) : undefined,
           probeTool: values['probe-tools'] ? (tool) => probeOnPath(tool) : undefined,
         },
@@ -69,7 +74,18 @@ async function main(argv: string[]): Promise<number> {
       { port: Number(values.port), host: values.host, allowRemote: values['allow-remote'] },
     )
     console.info(`node service listening on ${url}`)
-    return new Promise<number>(() => {})
+    // docker stop sends SIGTERM: finish the calls in progress (their run files are written before the reply), then exit
+    return new Promise<number>((done) => {
+      let stopping = false
+      const stop = (signal: string) => {
+        if (stopping) return
+        stopping = true
+        console.info(`node service stopping on ${signal}`)
+        void drain(settings.shutdownGraceMs).then(() => done(0))
+      }
+      process.once('SIGTERM', () => stop('SIGTERM'))
+      process.once('SIGINT', () => stop('SIGINT'))
+    })
   }
 
   if (command === 'run') {

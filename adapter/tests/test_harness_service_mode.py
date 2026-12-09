@@ -322,6 +322,7 @@ def test_observations_reducer(live: str) -> None:
 
 def test_run_id_comes_from_the_env_then_the_flow_then_the_process(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("HARNESS_RUN_ID", raising=False)
+    client.use_run_id(None)  # a job id another test set in this context would make every new run share it
     assert client.harness_run_id("from-flow") == "from-flow"
     monkeypatch.setenv("HARNESS_RUN_ID", "from-env")
     assert client.harness_run_id("from-flow") == "from-env"

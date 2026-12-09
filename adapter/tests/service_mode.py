@@ -50,6 +50,7 @@ class _Model(http.server.ThreadingHTTPServer):
     respond: Any = None  # prompt -> reply text, when the reply depends on the prompt
     prompts: list[str]
     models: list[str]
+    metadata: list[Any]  # the request metadata of each call (LiteLLM's Langfuse keys), None when absent
 
 
 class _ModelHandler(http.server.BaseHTTPRequestHandler):
@@ -59,6 +60,7 @@ class _ModelHandler(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         self.server.prompts.append(body["messages"][0]["content"])
         self.server.models.append(body["model"])
+        self.server.__dict__.setdefault("metadata", []).append(body.get("metadata"))
         if self.server.respond is not None:
             self.server.reply = self.server.respond(body["messages"][0]["content"])
         if self.server.reply is None:
@@ -87,10 +89,12 @@ class ServiceSession:
         self.tmp: Path | None = None
 
 
-def start_service(tmp: Path, model_url: str, port: int = 0) -> tuple[subprocess.Popen[str], str]:
+def start_service(
+    tmp: Path, model_url: str, port: int = 0, extra_env: dict[str, str] | None = None
+) -> tuple[subprocess.Popen[str], str]:
     node = shutil.which("node")
     args = [str(node), str(SERVICE), "serve", "--data", str(tmp / "data"), "--port", str(port)]
-    env = {**os.environ, "NODE_SERVICE_SECRET": SECRET, "NODE_SERVICE_MODEL_URL": model_url}
+    env = {**os.environ, "NODE_SERVICE_SECRET": SECRET, "NODE_SERVICE_MODEL_URL": model_url, **(extra_env or {})}
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     assert proc.stdout is not None
     line = proc.stdout.readline()

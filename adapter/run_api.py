@@ -56,6 +56,7 @@ from compiler import (
     compile_maf,
     compile_mastra,
     harness_nodes_mode,
+    harness_nodes_mode_for,
     prepare_service_mode,
     safe_id,
 )
@@ -164,12 +165,13 @@ JobStatus = Literal["queued", "running", "paused", "done", "error"]
 class RunRequest(BaseModel):
     spec: dict
     inputs: dict = {}  # user-supplied initial state values; merged over schema defaults
-    # Where the harness canvas nodes of a LangGraph, CrewAI or MAF flow run: "local" (the in-process harness package) or
-    # "service" (the node service). Unset: HARNESS_NODES_MODE, else "local".
+    # Where the harness canvas nodes of a LangGraph, CrewAI or MAF flow run: "local" (the in-process harness package),
+    # "service" (the node service) or "auto". Unset: HARNESS_NODES_MODE, else "auto" (service when NODE_SERVICE_URL and
+    # NODE_SERVICE_SECRET are set, else local). The resolved mode is stored with a paused job, so a resume uses it.
     harness_nodes: str | None = None
 
 
-def _service_run(job_id: str, harness_nodes: str | None, attempt: int = 0) -> str:
+def _service_run(job_id: str, harness_nodes: str | None, attempt: int = 0, spec: dict | None = None) -> str:
     """The harness mode of a run, and in service mode what the run needs before its code is compiled and run: the
     client module importable, the node service's address and secret (NODE_SERVICE_URL, NODE_SERVICE_SECRET, read from
     the environment by the client), and the id of the harness run: the job's id, so that the run can be found from the
@@ -179,17 +181,23 @@ def _service_run(job_id: str, harness_nodes: str | None, attempt: int = 0) -> st
     Agent Framework resume runs the flow again from the start, and in-process that builds a fresh harness state; the
     same here: `attempt` (the number of answers given so far) gives each re-run its own run, ``<job>.r<attempt>``, so
     that the nodes that already ran do not add their evidence a second time to the run of the attempt before."""
-    mode = harness_nodes_mode(harness_nodes)
+    # `auto` is decided per flow (a flow the node service cannot run stays local); the resolved mode is what is stored
+    mode = harness_nodes_mode_for(spec, harness_nodes) if spec is not None else harness_nodes_mode(harness_nodes)
     if mode == "service":
         if not os.getenv("NODE_SERVICE_URL") or not os.getenv("NODE_SERVICE_SECRET"):
             raise RuntimeError(
                 "harness_nodes 'service' needs NODE_SERVICE_URL and NODE_SERVICE_SECRET in the adapter's environment "
-                "(docker compose --profile node-service up)."
+                "(docker compose up node-service). "
+                "HARNESS_NODES_MODE=local runs the nodes in the adapter's own process."
             )
         prepare_service_mode()
         import buildaharness_harness_client as _client
 
         _client.use_run_id(job_id if attempt == 0 else f"{job_id}.r{attempt}")
+        # the flow's Langfuse trace (this run is inside the adapter's observed run function): the service attaches its
+        # belief-inference model call to it, through LiteLLM's request metadata
+        trace_id, _ = _lf_trace_info()
+        _client.use_trace(trace_id)
     return mode
 
 
@@ -747,7 +755,7 @@ async def _run_crewai(
     writes: list = []  # node events scheduled by task callbacks
     try:
         require_listed_modules(spec)
-        mode = _service_run(job_id, harness_nodes)
+        mode = _service_run(job_id, harness_nodes, spec=spec)
         code, warnings = await asyncio.to_thread(compile_crewai, spec, mode)
         namespace: dict = {"_inputs": inputs or {}, "_subflows": await _crewai_subflows(job_id, spec, org_id, mode)}
         exec(compile(code, "<crewai_generated>", "exec"), namespace)
@@ -898,7 +906,7 @@ async def _run_maf(
 
     try:
         require_listed_modules(spec)
-        mode = _service_run(job_id, harness_nodes)
+        mode = _service_run(job_id, harness_nodes, spec=spec)
         code, warnings = await asyncio.to_thread(compile_maf, spec, mode)
         namespace: dict = {}
         exec(compile(code, "<maf_generated>", "exec"), namespace)
@@ -1029,7 +1037,8 @@ async def _resume_maf(job_id: str, resume_payload: dict, spec: dict, org_id: str
     try:
         stored = hitl_state_snap.get("_resume") or {}
         inputs: dict = stored.get("inputs") or {}
-        # The mode the run started in, so that a flow compiled again compiles the same (None: the environment's default)
+        # The mode the run started in (stored resolved), so that a flow compiled again compiles the same; an older
+        # job's None means the environment's default
         attempts = sum(len(v) for v in (stored.get("pause_answers") or {}).values()) + 1
         mode = _service_run(job_id, stored.get("harness_nodes"), attempts)
 
@@ -1333,7 +1342,7 @@ async def _run_langgraph(
 
     try:
         require_listed_modules(spec)
-        mode = _service_run(job_id, harness_nodes)
+        mode = _service_run(job_id, harness_nodes, spec=spec)
         code, warnings = await asyncio.to_thread(compile_langgraph, spec, mode)
         namespace: dict = {}
         exec(compile(code, "<langgraph_generated>", "exec"), namespace)

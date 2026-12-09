@@ -15,12 +15,21 @@ import {
 } from '@buildaharness/harness'
 import { runStore } from './run-store'
 
+/** What a model call carries besides the prompt: where it belongs, so that the proxy can attach it to the flow's trace. */
+export interface ModelCallMeta {
+  runId: string
+  nodeType: string
+  /** The flow's Langfuse trace, when the client sent one. */
+  traceId?: string
+  parentObservationId?: string
+}
+
 export const DEFAULT_MAX_FLOW_BYTES = 700_000
 const RUN_ID = /^[A-Za-z0-9._:@-]{1,128}$/
 
 export interface HarnessServiceOptions {
   /** One model call for `integration_mode: infer_beliefs`. Absent: no beliefs are inferred (Python's failure path). */
-  complete?: CanvasNodeDeps['complete']
+  complete?: (prompt: string, model: string, meta?: ModelCallMeta) => Promise<string>
   /** Whether a tool is installed, for the tool manifest. Absent: none is found. */
   probeTool?: CanvasNodeDeps['probeTool']
   /** Told once per warning, besides the `warnings` of the reply. */
@@ -33,6 +42,8 @@ export interface HarnessServiceOptions {
   maxRuns?: number
   /** Runs held in memory between calls. Default 64; 0 reads the file on every call. */
   cacheRuns?: number
+  /** One line per harness node call: run id, node type, outcome, duration, model used or none (JSON text). Absent: no line. */
+  log?: (line: string) => void
 }
 
 export interface Reply {
@@ -130,7 +141,7 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
   const haltBody = (halt: CanvasHalt) => ({ reason: halt.reason, missing_info: halt.missing_info, current_task_summary: halt.current_task_summary })
 
   async function runNode(body: Record<string, unknown>): Promise<Reply> {
-    const bad = unknownFields(body, ['protocol', 'run_id', 'node_type', 'config', 'flow', 'input_key', 'appends_observations', 'model', 'gate_node_id', ...CREATE_FIELDS])
+    const bad = unknownFields(body, ['protocol', 'run_id', 'node_type', 'config', 'flow', 'input_key', 'appends_observations', 'model', 'gate_node_id', 'trace_id', 'parent_observation_id', ...CREATE_FIELDS])
     if (bad) return failure(400, 'bad_request', bad)
     const { run_id: id, node_type: type, config = {}, flow = {}, input_key = 'input', appends_observations = true, model = 'gpt-4o-mini', gate_node_id: gate } = body
     if (!isRunId(id)) return failure(400, 'bad_request', 'run_id must be 1 to 128 characters of letters, digits and . _ : @ -')
@@ -141,10 +152,17 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
     }
     const bc = validCreate(body)
     if (bc) return failure(400, 'bad_request', bc)
+    for (const field of ['trace_id', 'parent_observation_id']) {
+      if (body[field] !== undefined && !isRunId(body[field])) return failure(400, 'bad_request', `${field} must be 1 to 128 characters of letters, digits and . _ : @ -`)
+    }
+    const traceId = body['trace_id'] as string | undefined
+    const parentObservationId = body['parent_observation_id'] as string | undefined
     const flowBytes = bytes(flow)
     if (flowBytes > maxFlowBytes) return failure(413, 'flow_too_large', `the flow slice holds ${flowBytes} bytes; at most ${maxFlowBytes}`)
 
-    return inTurn(id, async () => {
+    const started = Date.now()
+    let modelUsed: string | null = null
+    const reply = await inTurn(id, async () => {
       const made = await runFor(id, body)
       if ('status' in made && 'body' in made) return made
       const { run, created } = made
@@ -160,7 +178,12 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
           appendsObservations: appends_observations,
           model,
           deps: {
-            complete: options.complete,
+            complete: options.complete
+              ? (prompt: string, name: string) => {
+                  modelUsed = name
+                  return options.complete!(prompt, name, { runId: id, nodeType: type, traceId, parentObservationId })
+                }
+              : undefined,
             probeTool: options.probeTool ?? (() => false),
             warn: (m) => {
               warnings.push(m)
@@ -184,6 +207,11 @@ export function createHarnessApi(dataDirRuns: string, options: HarnessServiceOpt
         return failure(422, 'node_failed', error instanceof Error ? `${error.name}: ${error.message}` : String(error))
       }
     })
+    if (options.log) {
+      const outcome = reply.status !== 200 ? 'error' : (reply.body['halt'] ? 'halt' : 'ok')
+      options.log(JSON.stringify({ event: 'harness_node', run_id: id, node_type: type, outcome, status: reply.status, duration_ms: Date.now() - started, model: modelUsed, trace_id: traceId ?? null }))
+    }
+    return reply
   }
 
   async function actionGate(body: Record<string, unknown>): Promise<Reply> {

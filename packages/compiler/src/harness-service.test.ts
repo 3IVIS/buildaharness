@@ -10,7 +10,7 @@ import { compileLangGraph } from './langgraph'
 import { compileCrewAI } from './crewai'
 import { compileMaf } from './maf'
 import { compileSpec, generateCode } from './compile'
-import { serviceActionGate, serviceBody } from './harness-service'
+import { serviceActionGate, serviceBody, unservedFeatures } from './harness-service'
 import { SpecError } from './check-shape'
 import type { RawSpec } from './types'
 
@@ -104,6 +104,18 @@ describe('what service mode refuses at compile time', () => {
 
   it('a fn_ref to the harness state', () => {
     expect(() => compileLangGraph(base({ id: 't', type: 'transform', mode: 'fn_ref', fn_ref: 'mymod:harness_state' }), { harnessNodes: 'service' })).toThrow(SpecError)
+  })
+
+  it('unservedFeatures names what service mode refuses, and is empty for a flow that compiles in it', () => {
+    const refused = base({ id: 't', type: 'transform', mode: 'fn_ref', fn_ref: 'harness.process_tools:get_current_step' })
+    const found = unservedFeatures(refused as never)
+    expect(found).toHaveLength(1)
+    expect(found[0]!.feature).toContain("node 't' fn_ref")
+    expect(found[0]!.feature).toContain('get_current_step')
+    // the same text compileLangGraph refuses with
+    expect(() => compileLangGraph(refused, { harnessNodes: 'service' })).toThrow(found[0]!.message)
+    expect(unservedFeatures(base({ id: 'a', type: 'annotation' }) as never)).toEqual([])
+    expect(unservedFeatures({ harness_meta: { input_key: 3 } } as never).map((f) => f.feature)).toEqual(['harness_meta.input_key that is not a string'])
   })
 
   it('an unknown mode', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The contract of /v1/harness/* (docs/node-service-harness-api.md), called as the service's handler: no network.
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -42,7 +42,20 @@ describe('access and shape of a request', () => {
   })
 
   it('answers the health check with the protocol', async () => {
-    expect(await start().call('GET', '/v1/health')).toEqual({ status: 200, body: { status: 'ok', protocol: 1 } })
+    expect(await start().call('GET', '/v1/health')).toEqual({ status: 200, body: { status: 'ok', protocol: 1, store: { writable: true } } })
+  })
+
+  it('reports a data directory that takes no writes as degraded (503), and leaves no probe file behind', async () => {
+    const { call } = start()
+    expect((await call('GET', '/v1/health')).status).toBe(200)
+    expect((await readdir(dir)).filter((n) => n.startsWith('.health'))).toEqual([])
+    // a file where the directory should be: nothing can be written under it
+    const blocked = join(dir, 'blocked')
+    await writeFile(blocked, 'x')
+    const bad = await start({}, join(blocked, 'data')).call('GET', '/v1/health')
+    expect(bad.status).toBe(503)
+    expect(bad.body['status']).toBe('degraded')
+    expect(bad.body['store']['writable']).toBe(false)
   })
 
   it('refuses what it cannot read', async () => {
@@ -153,6 +166,26 @@ describe('run lifecycle', () => {
     expect((await readdir(join(dir, 'runs'))).length).toBe(3)
   })
 
+  it('logs one line per node call: run id, node type, outcome, duration, and the model used or none', async () => {
+    const lines: string[] = []
+    const asked: string[] = []
+    const { node } = start({ log: (l) => lines.push(l), complete: async (_p, model) => (asked.push(model), '[]') })
+    await node('log-1', 'gather_evidence', { flow: { tool_output: 'one' } })
+    await node('log-1', 'update_world_model', { config: { integration_mode: 'infer_beliefs' }, flow: { tool_output: 'x' }, model: 'm-logged' })
+    await node('log-1', 'gather_evidence', { config: { evidence_type: 'SYSTEM_ERROR', reliability_override: 'LOW' }, flow: { tool_output: 'two' } })
+    const parsed = lines.map((l) => JSON.parse(l) as Record<string, any>)
+    expect(parsed.map((l) => [l.event, l.run_id, l.node_type, l.outcome])).toEqual([
+      ['harness_node', 'log-1', 'gather_evidence', 'ok'],
+      ['harness_node', 'log-1', 'update_world_model', 'ok'],
+      ['harness_node', 'log-1', 'gather_evidence', 'error'],
+    ])
+    expect(parsed[0]!.model).toBeNull()
+    expect(asked).toEqual(['m-logged'])
+    expect(parsed[1]!.model).toBe('m-logged')
+    expect(typeof parsed[0]!.duration_ms).toBe('number')
+    expect(lines.join('')).not.toContain(SECRET)
+  })
+
   it('leaves a run as it was when the node fails (Python would have raised)', async () => {
     const { node, call } = start()
     await node('a', 'gather_evidence', { flow: { tool_output: 'one' } })
@@ -260,6 +293,41 @@ describe('injected dependencies and their defaults', () => {
     expect(await chatCompletionClient('http://llm.test/v1/', 'k', fetcher)('p', 'm')).toBe('hello')
     const failing = (async () => new Response('', { status: 500 })) as unknown as typeof fetch
     await expect(chatCompletionClient('http://llm.test/v1', undefined, failing)('p', 'm')).rejects.toThrow('500')
+  })
+
+  it('sends LiteLLM request metadata that nests the generation in the flow trace, and names it when there is no trace', async () => {
+    const bodies: Record<string, any>[] = []
+    const fetcher = (async (_u: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'x' } }] }))
+    }) as unknown as typeof fetch
+    const llm = chatCompletionClient('http://llm.test/v1', 'k', fetcher)
+    await llm('p', 'm', { runId: 'r1', nodeType: 'update_world_model', traceId: 'abc123', parentObservationId: 'span9' })
+    await llm('p', 'm', { runId: 'r1', nodeType: 'update_world_model', traceId: 'abc123' })
+    await llm('p', 'm', { runId: 'r1', nodeType: 'update_world_model' })
+    await llm('p', 'm')
+    expect(bodies[0]!['metadata']).toEqual({ generation_name: 'harness:update_world_model', existing_trace_id: 'abc123', parent_observation_id: 'span9', harness_run_id: 'r1' })
+    expect(bodies[1]!['metadata']).not.toHaveProperty('parent_observation_id')
+    expect(bodies[2]!['metadata']).toEqual({ generation_name: 'harness:update_world_model', harness_run_id: 'r1' })
+    expect(bodies[3]).not.toHaveProperty('metadata')
+  })
+
+  it('hands the trace fields of a node request to the model call and the log line, and refuses a malformed one', async () => {
+    const seen: unknown[] = []
+    const lines: string[] = []
+    const { node } = start({ log: (l) => lines.push(l), complete: async (_p, _m, meta) => (seen.push(meta), '[]') })
+    const infer = { integration_mode: 'infer_beliefs' }
+    await node('t1', 'gather_evidence', { flow: { tool_output: 'The sky is blue' } })
+    await node('t1', 'update_world_model', { config: infer, flow: {}, trace_id: 'tr-1', parent_observation_id: 'ob-2' })
+    await node('t2', 'gather_evidence', { flow: { tool_output: 'The sky is blue' } })
+    await node('t2', 'update_world_model', { config: infer, flow: {} })
+    expect(seen).toEqual([
+      { runId: 't1', nodeType: 'update_world_model', traceId: 'tr-1', parentObservationId: 'ob-2' },
+      { runId: 't2', nodeType: 'update_world_model', traceId: undefined, parentObservationId: undefined },
+    ])
+    expect(lines.map((l) => JSON.parse(l).trace_id)).toEqual([null, 'tr-1', null, null])
+    const bad = await node('t1', 'gather_evidence', { trace_id: 'has space' })
+    expect([bad.status, bad.body['code']]).toEqual([400, 'bad_request'])
   })
 })
 

@@ -71,6 +71,8 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedire
 _current: contextvars.ContextVar[str | None] = contextvars.ContextVar("_harness_run_id", default=None)
 _job: contextvars.ContextVar[str | None] = contextvars.ContextVar("_harness_job_run_id", default=None)
 _latest: str | None = None
+# the Langfuse trace of the job, for a host that knows it (the web adapter); see `trace_context`
+_trace: contextvars.ContextVar[tuple[str, str | None] | None] = contextvars.ContextVar("_harness_trace", default=None)
 
 
 def use_run_id(run_id: str | None) -> None:
@@ -80,6 +82,36 @@ def use_run_id(run_id: str | None) -> None:
     if run_id is not None and not _RUN_ID.match(run_id):
         raise HarnessServiceError(f"the harness run id {run_id!r} is not valid")
     _job.set(run_id)
+
+
+def use_trace(trace_id: str | None, parent_observation_id: str | None = None) -> None:
+    """For a host that knows the Langfuse trace of the flow it runs (the web adapter): the trace the node service's model
+    calls are attached to, when the code that calls a node has no Langfuse context of its own."""
+    _trace.set((trace_id, parent_observation_id) if trace_id else None)
+
+
+def trace_context() -> dict[str, str]:
+    """The Langfuse trace this call belongs to, as the request fields `trace_id` and `parent_observation_id`; empty when
+    there is none. The live context of the calling code wins (it has the exact observation); else what `use_trace` set.
+    Never raises: tracing must not break a flow."""
+    found: tuple[str | None, str | None] = (None, None)
+    if os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        try:
+            from langfuse import get_client
+
+            lf = get_client()
+            found = (lf.get_current_trace_id(), lf.get_current_observation_id())
+        except Exception:
+            found = (None, None)
+    if not found[0]:
+        found = _trace.get() or (None, None)
+    trace_id, observation_id = found
+    if not trace_id or not _RUN_ID.match(trace_id):
+        return {}
+    fields = {"trace_id": trace_id}
+    if observation_id and _RUN_ID.match(observation_id):
+        fields["parent_observation_id"] = observation_id
+    return fields
 
 
 def new_run() -> str:
@@ -138,7 +170,11 @@ def _post(path: str, body: dict[str, Any], what: str) -> dict[str, Any]:
             f"{what}: the node service refused ({exc.code}{' ' + code if code else ''}) {detail}".strip()
         ) from exc
     except (OSError, ValueError) as exc:
-        raise HarnessServiceError(f"{what}: the node service cannot be reached or answered unreadably: {exc}") from exc
+        raise HarnessServiceError(
+            f"{what}: the node service at NODE_SERVICE_URL={url} cannot be reached or answered unreadably: {exc}. "
+            "Start it (docker compose up node-service), fix NODE_SERVICE_URL, or set HARNESS_NODES_MODE=local to run the "
+            "harness nodes in the adapter instead."
+        ) from exc
     if status != 200 or not isinstance(answer, dict) or answer.get("status") != "ok":
         raise HarnessServiceError(f"{what}: the node service gave an answer that cannot be used (HTTP {status})")
     return answer
@@ -188,6 +224,7 @@ def harness_node(
     }
     if model is not None:
         body["model"] = model
+    body.update(trace_context())  # lets the service attach its model call (belief inference) to the flow's trace
     if checkpointed:
         body["checkpointed"] = True
     if gate_node_id is not None:
