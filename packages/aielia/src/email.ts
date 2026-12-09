@@ -49,10 +49,7 @@ export class EmailDeliveryError extends Error {
   }
 }
 
-/** Minimal RFC-5322-ish address check — a staged action with a malformed recipient is rejected before it is ever shown for approval. */
-export function isLikelyEmailAddress(value: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
-}
+export { isLikelyEmailAddress } from '@buildaharness/runtime'
 
 export interface ResendSenderOptions {
   apiKey: string

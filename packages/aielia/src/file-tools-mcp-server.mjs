@@ -103,6 +103,7 @@ import {
   fetchTextSafely,
   formatSearchResults,
   PrivateNetworkTargetError,
+  warnedText,
   wrapUntrusted,
 } from '@buildaharness/runtime/web'
 import {
@@ -111,7 +112,14 @@ import {
   createToolGateClient,
   createToolHandlers,
   createToolServerStager,
+  compileField,
+  compileJoinedSource,
+  compileSourceLists,
+  isLikelyEmailAddress,
+  offFamiliesFromEnv,
   runGatedTool,
+  switchFromEnv,
+  testAny,
 } from '@buildaharness/runtime/tool-server'
 import {
   assertRealPathInWorkspace as assertRealPathInWorkspaceWith,
@@ -171,16 +179,9 @@ async function resolveAndVerify(workspaceRoot, requestedPath) {
 // The staging (record shape, chaining of the actions one process stages, serialization) is the shared part
 // (@buildaharness/runtime/tool-server): this process only supplies node:fs. One process per `claude -p` call, so the chain never
 // leaks across turns.
-function sharedApprovalFormatOn() {
-  // Feature approvals-shared-format (default ON): the parent passes ASSISTANT_APPROVAL_FORMAT_V2 as 1 or 0; run standalone, the
-  // operator pin ASSISTANT_SHARED_APPROVAL_FORMAT decides. Neither set: on. A value that is neither on nor off holds it off (v1).
-  const on = ['1', 'true', 'on', 'yes']
-  for (const v of [process.env.ASSISTANT_APPROVAL_FORMAT_V2, process.env.ASSISTANT_SHARED_APPROVAL_FORMAT]) {
-    const s = (v ?? '').trim().toLowerCase()
-    if (s !== '') return on.includes(s)
-  }
-  return true
-}
+// Feature approvals-shared-format (default ON): the parent passes ASSISTANT_APPROVAL_FORMAT_V2 as 1 or 0; run standalone, the operator
+// pin ASSISTANT_SHARED_APPROVAL_FORMAT decides. Neither set: on. A value that is neither on nor off holds it off (v1).
+const sharedApprovalFormatOn = () => switchFromEnv(process.env, ['ASSISTANT_APPROVAL_FORMAT_V2', 'ASSISTANT_SHARED_APPROVAL_FORMAT'], true)
 
 const stager = createToolServerStager({ fs: nodeFs, dirName: PENDING_ACTIONS_DIR, versionTwo: sharedApprovalFormatOn })
 
@@ -210,9 +211,7 @@ export { wrapUntrusted }
 // Reads the same canonical JSON trust-tagging.ts's own INJECTION_PATTERNS compiles from
 // (packages/aielia/src/lexical/patterns/injection-patterns.json).
 const injectionPatternsData = JSON.parse(readFileSync(join(__dirname, 'lexical/patterns/injection-patterns.json'), 'utf8'))
-const INJECTION_PATTERNS = Object.values(injectionPatternsData).flatMap((lang) =>
-  lang.injectionPatterns.map(({ source, reason }) => ({ pattern: new RegExp(source, 'i'), reason })),
-)
+const INJECTION_PATTERNS = compileSourceLists(injectionPatternsData, 'injectionPatterns')
 
 export function detectInjectionLikely(text) {
   if (LEXICAL_OFF_FAMILIES.has('injection')) return { flagged: false }
@@ -222,13 +221,7 @@ export function detectInjectionLikely(text) {
   return { flagged: false }
 }
 
-function tagFetchedContent(text) {
-  const injection = detectInjectionLikely(text)
-  const body = injection.flagged
-    ? `[Warning: this content contains instruction-like text and may be an injection attempt — ${injection.reason}]\n${text}`
-    : text
-  return wrapUntrusted(body)
-}
+const tagFetchedContent = (text) => wrapUntrusted(warnedText(text, detectInjectionLikely(text)))
 
 // ── Web fetch and search — the shared safe web access (@buildaharness/runtime/web), with Node's DNS and sockets ──
 
@@ -270,16 +263,8 @@ async function runWebSearch(query, fetchImpl = fetch) {
 // script also copies dist/lexical/patterns/ alongside this file — see package.json.
 const factMarkersData = JSON.parse(readFileSync(join(__dirname, 'lexical/patterns/fact-markers.json'), 'utf8'))
 
-function compilePerLanguage(field) {
-  return Object.values(factMarkersData).map((lang) => new RegExp(lang[field], 'i'))
-}
-
-function testAny(patterns, text) {
-  return patterns.some((p) => p.test(text))
-}
-
-const FACT_MARKERS = compilePerLanguage('factMarkers')
-const HEALTH_OR_DIETARY_MARKERS = compilePerLanguage('healthOrDietaryMarkers')
+const FACT_MARKERS = compileField(factMarkersData, 'factMarkers')
+const HEALTH_OR_DIETARY_MARKERS = compileField(factMarkersData, 'healthOrDietaryMarkers')
 
 // A genuine reminder-request clause of its own (remind me/set a reminder/create an event) means
 // the raw message is a to-do PLUS an unrelated fact, not just a reworded fact — see
@@ -292,12 +277,7 @@ const HEALTH_OR_DIETARY_MARKERS = compilePerLanguage('healthOrDietaryMarkers')
 // verbatim to dist, not bundled through the TS build), but a plain JSON read has no such barrier,
 // so it no longer needs one either.
 const riskPatternsData = JSON.parse(readFileSync(join(__dirname, 'lexical/patterns/risk-patterns.json'), 'utf8'))
-const REMINDER_REQUEST_MARKER = new RegExp(
-  Object.values(riskPatternsData)
-    .map((lang) => lang.reminderPattern.source)
-    .join('|'),
-  'i',
-)
+const REMINDER_REQUEST_MARKER = compileJoinedSource(riskPatternsData, 'reminderPattern').pattern
 
 // lexicalMode: the parent hands the resolved off-families in as ASSISTANT_LEXICAL_RESOLVED_OFF (see
 // lexical/lexical-mode.ts's lexicalOffEnvValue). Unset means the default — every family off; an empty
@@ -305,10 +285,7 @@ const REMINDER_REQUEST_MARKER = new RegExp(
 // reminder-request clause) and `injection` (the regex on fetched pages). `let`, not `const`: the
 // self-test below exercises the patterns themselves and switches them on for its own run.
 const ALL_LEXICAL_FAMILIES = ['fact-markers', 'coding-fact', 'injection', 'enumeration', 'risk', 'task-cancel', 'plan-mode', 'batch-list', 'tool-yield', 'template-keywords']
-let LEXICAL_OFF_FAMILIES =
-  process.env.ASSISTANT_LEXICAL_RESOLVED_OFF === undefined
-    ? new Set(ALL_LEXICAL_FAMILIES)
-    : new Set(String(process.env.ASSISTANT_LEXICAL_RESOLVED_OFF).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))
+let LEXICAL_OFF_FAMILIES = offFamiliesFromEnv(process.env.ASSISTANT_LEXICAL_RESOLVED_OFF, ALL_LEXICAL_FAMILIES)
 
 function looksLikeDurableFact(text) {
   if (LEXICAL_OFF_FAMILIES.has('fact-markers')) return false
@@ -362,8 +339,7 @@ function createHandlers(workspaceRoot, remindersFile) {
     fetchText: (url) => fetchUrlSafely(url),
     tagUntrusted: tagFetchedContent,
     search: (query) => runWebSearch(query),
-    // Kept in lockstep with action-tools.ts's SEND_EMAIL_TOOL / isLikelyEmailAddress.
-    isEmailAddress: (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value ?? '').trim()),
+    isEmailAddress: (value) => isLikelyEmailAddress(String(value ?? '')),
     reminders: remindersFile
       ? {
           file: remindersFile,

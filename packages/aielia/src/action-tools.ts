@@ -8,7 +8,7 @@
  * Browser-safe (no static Node imports) — reachable from assistant.ts/index.ts.
  */
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
-import { requireNonEmptyStringArg, optionalStringArg as optionalStringArgOf } from '@buildaharness/runtime/tool-args'
+import { executeEmailTool } from '@buildaharness/runtime'
 import { stagePendingAction } from './file-tools.js'
 import { declaredToolDefinition } from './tool-declarations.js'
 import { checkOutgoingText } from './outgoing-text-check.js'
@@ -35,15 +35,7 @@ export interface ActionToolsContext extends ActionStagingContext {
   sendEmail: SendEmail
 }
 
-export type ActionToolResult = {
-  kind: 'staged_email'
-  id: string
-  to: string
-  subject: string
-  body: string
-  cc?: string
-  bcc?: string
-}
+export type { EmailToolResult as ActionToolResult } from '@buildaharness/runtime'
 
 export class InvalidEmailArgsError extends Error {
   constructor(detail: string) {
@@ -52,37 +44,11 @@ export class InvalidEmailArgsError extends Error {
   }
 }
 
-const requireStringArg = (input: Record<string, unknown>, key: string): string => requireNonEmptyStringArg(input, key, (m) => new InvalidEmailArgsError(m))
-const optionalStringArg = (input: Record<string, unknown>, key: string): string | undefined => optionalStringArgOf(input, key, (m) => new InvalidEmailArgsError(m))
-
 /**
- * Executes send_email by name. Never delivers anything itself — only stages, exactly like
- * write_file / run_shell_command. Validation (recipient address shape) runs unconditionally on the
- * call's own concrete arguments, independent of whatever risk-classifier.ts concluded about the
- * user's phrasing — see stagePendingAction's doc comment in file-tools.ts.
+ * Executes send_email by name (the shared `executeEmailTool`, parts.chat_action_tools). Never delivers anything itself: it only stages,
+ * exactly like write_file and run_shell_command. The argument checks run on the call's own concrete arguments, whatever the risk
+ * classifier concluded about the phrasing (see stagePendingAction in file-tools.ts).
  */
-export async function executeActionTool(
-  ctx: ActionStagingContext,
-  toolName: string,
-  input: Record<string, unknown>,
-): Promise<ActionToolResult> {
-  if (toolName !== 'send_email') throw new Error(`Unknown action tool: ${toolName}`)
-
-  const to = requireStringArg(input, 'to')
-  const subject = requireStringArg(input, 'subject')
-  const body = requireStringArg(input, 'body')
-  const cc = optionalStringArg(input, 'cc')
-  const bcc = optionalStringArg(input, 'bcc')
-
-  for (const [label, value] of [['to', to], ['cc', cc], ['bcc', bcc]] as const) {
-    if (value !== undefined && !isLikelyEmailAddress(value)) {
-      throw new InvalidEmailArgsError(`"${label}" is not a valid email address: ${value}`)
-    }
-  }
-
-  const problem = checkOutgoingText(subject, body)
-  if (problem) throw new InvalidEmailArgsError(problem.message)
-
-  const { id } = await stagePendingAction(ctx.backend, ctx.workspaceRoot, { kind: 'email', to, subject, body, cc, bcc })
-  return { kind: 'staged_email', id, to, subject, body, cc, bcc }
+export function executeActionTool(ctx: ActionStagingContext, toolName: string, input: Record<string, unknown>) {
+  return executeEmailTool(ctx, stagePendingAction, { invalid: (m) => new InvalidEmailArgsError(m), isAddress: isLikelyEmailAddress, outgoingProblem: checkOutgoingText }, toolName, input)
 }

@@ -1,12 +1,7 @@
 import type { FsBackend, ToolDefinition } from '@buildaharness/runtime'
-import { requireStringArg } from '@buildaharness/runtime/tool-args'
+import { executeShellTool as executeSharedShellTool, type ShellToolResult } from '@buildaharness/runtime'
 import { declaredToolDefinition } from './tool-declarations.js'
-import {
-  resolveInWorkspace,
-  assertRealPathInWorkspace,
-  stagePendingAction,
-  type ShellExecutionResult,
-} from './file-tools.js'
+import { stagePendingAction, type ShellExecutionResult } from './file-tools.js'
 
 /**
  * Executes a previously staged, already-sandboxed command for real — see shell-executor.ts's
@@ -84,32 +79,13 @@ export interface ShellToolsContext extends ShellStagingContext {
   executeCommand: ShellCommandExecutor
 }
 
-export type ShellToolResult = { kind: 'staged_shell'; id: string; command: string; cwd: string }
+export type { ShellToolResult }
 
 /**
- * Executes run_shell_command by name. Never spawns anything itself — only stages, exactly like
- * write_file does for file-tools, every time — no cached-result shortcut, since a command's real
- * output can change from one run to the next regardless of whether its text is identical.
- *
- * The cwd validation above and the stagePendingAction call below both run unconditionally on this
- * call's own concrete (command, cwd) arguments, regardless of what risk-classifier.ts concluded
- * about the user's message text — see stagePendingAction's doc comment in file-tools.ts for the
- * general "gate on the concrete tool call, not the free text" principle this follows.
+ * Executes run_shell_command by name (the shared `executeShellTool`, parts.chat_action_tools). Never spawns anything itself: it only
+ * stages, every time, with no cached-result shortcut. The cwd check and the staging run on this call's own concrete (command, cwd)
+ * arguments, whatever the risk classifier concluded about the message (see stagePendingAction in file-tools.ts).
  */
-export async function executeShellTool(
-  ctx: ShellStagingContext,
-  toolName: string,
-  input: Record<string, unknown>,
-): Promise<ShellToolResult> {
-  if (toolName !== 'run_shell_command') throw new Error(`Unknown shell tool: ${toolName}`)
-
-  const command = requireStringArg(input, 'command')
-  const requestedCwd = typeof input.cwd === 'string' ? input.cwd : '.'
-
-  // Validate now — a proposal for an out-of-scope cwd fails immediately rather than getting staged.
-  const resolvedCwd = resolveInWorkspace(ctx.workspaceRoot, requestedCwd)
-  await assertRealPathInWorkspace(ctx.backend, ctx.workspaceRoot, resolvedCwd)
-
-  const { id } = await stagePendingAction(ctx.backend, ctx.workspaceRoot, { kind: 'shell', command, cwd: resolvedCwd })
-  return { kind: 'staged_shell', id, command, cwd: resolvedCwd }
+export function executeShellTool(ctx: ShellStagingContext, toolName: string, input: Record<string, unknown>): Promise<ShellToolResult> {
+  return executeSharedShellTool(ctx, stagePendingAction, toolName, input)
 }

@@ -1,236 +1,46 @@
-import type { FsBackend } from '@buildaharness/runtime'
 import { sharedApprovalFormatEnabled } from './approvals-shared-format-flag.js'
 import {
-  looksBinary,
+  createChatUndoLog,
+  undoWorkspaceDiff,
   workspaceSnapshot,
-  diffSnapshots as sharedDiffSnapshots,
-  shellUndoOutcome,
-  revertPlanOf,
   SNAPSHOT_MAX_FILE_BYTES,
   SNAPSHOT_MAX_FILES,
   SNAPSHOT_EXCLUDED_DIRS,
-  fileLogStore,
-  chatUndoCodec,
-  type ChangeLogStore,
+  UNDO_LOG_MAX_ENTRIES,
+  type UndoLogEntry,
+  type UndoWorkspaceDiff,
+  type RevertPlan,
+  type SnapshotBeforeWriteResult,
   type WorkspaceSnapshot,
-} from '@buildaharness/runtime/changes'
+} from '@buildaharness/runtime'
 
 /*
- * Share-or-keep (owner rule, 2026-11-30): the workspace walk, the before/after diff, the binary check and the
- * path guard are the same job as the shared parts in `@buildaharness/runtime/changes` (`file-changes.ts`,
- * `workspace-path.ts`), which this file used to copy, so they are SHARED and re-exported here under the old
- * names. W10-C (rollout R1-R2 of plans/approvals_migration_plan.md): the `.undo-log/` files are now read and written by the shared
- * `fileLogStore` with `chatUndoCodec()` (retain 20), byte for byte (pinned by `stored-formats.test.ts`); the entry type below is
- * the codec's flat shape. KEPT in Chat until R3: the entry types, `buildRevertPlan` and the staged 'revert' kind, and the
- * promise of what undo checks (entries hold no after-state, so no "changed since" check); no `formatVersion` is written.
- * Behaviour is the same except two supersets that come with the shared part: a NUL byte also counts as binary, and `.changes`
- * is also an excluded directory.
+ * Share-or-keep (Step G group 105, owner rule 2026-12-02: in doubt, shared): the undo log is the shared part `createChatUndoLog`
+ * (`@buildaharness/runtime`, parts.chat_undo_log): the entry shapes, the `.undo-log/` files (retain 20, byte for byte, pinned by
+ * `stored-formats.test.ts`), the record taken before a write, the entry of a command from its before/after snapshots and the revert
+ * plan. The workspace walk and the before/after diff were already `@buildaharness/runtime/changes`. What stays here is this app's
+ * switch for format version 2 (`approvals-shared-format`) and the old names, which the rest of the package imports.
  */
+export type { UndoLogEntry, SnapshotBeforeWriteResult, RevertPlan, WorkspaceSnapshot }
+export type WorkspaceDiff = UndoWorkspaceDiff
 
-// T3 will add a 'revert'-kind variant (one-shot, never itself logged) to this union — out of
-// scope here.
-export type UndoLogEntry =
-  | {
-      id: string
-      appliedActionId: string
-      kind: 'write'
-      path: string
-      previousContent: string | null
-      appliedAt: string
-      undoable: true
-    }
-  | {
-      id: string
-      appliedActionId: string
-      kind: 'write'
-      path: string
-      appliedAt: string
-      undoable: false
-      reason: string
-    }
-  | {
-      id: string
-      appliedActionId: string
-      kind: 'shell'
-      command: string
-      appliedAt: string
-      undoable: true
-      added: string[]
-      modified: { path: string; previousContent: string }[]
-      deleted: { path: string; previousContent: string }[]
-      // Paths the diff saw change but couldn't capture (excluded dir, binary, oversized) —
-      // surfaced so a revert says "incomplete" instead of looking whole. Non-empty here still
-      // means undoable: true for the paths that WERE captured; see buildShellUndoLogEntry's doc
-      // comment for why only a truncated tree walk (the ceiling), not this, escalates to false.
-      unsnapshottableChanges: string[]
-    }
-  | {
-      id: string
-      appliedActionId: string
-      kind: 'shell'
-      command: string
-      appliedAt: string
-      undoable: false
-      reason: string
-    }
+export const undoLog = createChatUndoLog({ versionTwo: sharedApprovalFormatEnabled })
 
-export type SnapshotBeforeWriteResult =
-  | { previousContent: string | null; undoable: true }
-  | { previousContent?: undefined; undoable: false; reason: string }
+/** One shared cap across every entry kind (write, shell): not a per-kind cap. */
+export { UNDO_LOG_MAX_ENTRIES }
 
-/**
- * Reads a write_file target's current content before it gets overwritten, so an undo-log entry
- * can later restore it. `path` must already be resolved/verified against the workspace root by
- * the caller (file-tools.ts's applyPendingAction) — this does no path validation of its own.
- * `workspaceRoot` is accepted for signature parity with T2's snapshotWorkspaceTree, which does
- * need it for a recursive walk; a single-file read has no use for it.
- *
- * A read error other than "file doesn't exist" (FsBackend.readTextFile resolves `undefined` only
- * for that case) is intentionally left to propagate rather than caught here, so a genuine I/O
- * failure surfaces as a failed approval instead of silently producing a wrong/empty snapshot.
- */
-export async function snapshotBeforeWrite(
-  backend: FsBackend,
-  workspaceRoot: string,
-  path: string,
-): Promise<SnapshotBeforeWriteResult> {
-  void workspaceRoot
-  const existing = await backend.readTextFile(path)
-  if (existing === undefined) return { previousContent: null, undoable: true }
-  if (looksBinary(existing)) {
-    return { undoable: false, reason: 'existing file is binary, cannot capture its prior content' }
-  }
-  return { previousContent: existing, undoable: true }
-}
+export const snapshotBeforeWrite = undoLog.snapshotBeforeWrite
+export const recordUndoLogEntry = undoLog.record
+export const loadUndoLogEntry = undoLog.load
+export const listUndoLogEntries = undoLog.list
+export const deleteUndoLogEntry = undoLog.remove
+export const buildShellUndoLogEntry = undoLog.buildShellEntry
+export const buildRevertPlan = undoLog.revertPlan
+export const diffSnapshots = undoWorkspaceDiff
+export const snapshotWorkspaceTree = workspaceSnapshot
 
-const UNDO_LOG_DIR = '.undo-log'
-
-/** One shared cap across every entry kind (write, and later shell/revert) — not a per-kind cap. */
-export const UNDO_LOG_MAX_ENTRIES = 20
-
-function undoLogDir(workspaceRoot: string): string {
-  return `${workspaceRoot}/${UNDO_LOG_DIR}`
-}
-
-const undoCodec = chatUndoCodec()
-// Feature `approvals-shared-format` (default off): new entries get `formatVersion: 2` after `id`; nothing else changes.
-const undoCodecV2 = chatUndoCodec({ formatVersion: 2 })
-
-function undoStore(backend: FsBackend, workspaceRoot: string, codec: typeof undoCodec = undoCodec): ChangeLogStore {
-  return fileLogStore(backend, undoLogDir(workspaceRoot), { retain: UNDO_LOG_MAX_ENTRIES, ...codec })
-}
-
-/** The entry as stored: the codec's encoding of the shared record is the flat entry shape. */
-const entryOf = (record: Parameters<typeof undoCodec.encode>[0]): UndoLogEntry => undoCodec.encode(record) as UndoLogEntry
-
-/** Undo-log ids are UUIDs minted by this module; `/undo-action <id>` passes user text, so anything that could climb out of `.undo-log/` is rejected. */
-function isSafeUndoLogId(id: string): boolean {
-  return /^[A-Za-z0-9_-]+$/.test(id)
-}
-
-/**
- * Persists an undo-log entry, then prunes the oldest entries once UNDO_LOG_MAX_ENTRIES is
- * exceeded — mirrors the "cap it, don't let it grow forever" convention already used elsewhere
- * in this package (e.g. the batch-budget plan's ABSOLUTE_TURN_CEILING).
- */
-export async function recordUndoLogEntry(backend: FsBackend, workspaceRoot: string, entry: UndoLogEntry): Promise<void> {
-  if (!isSafeUndoLogId(entry.id)) throw new Error(`Invalid undo-log entry id "${entry.id}"`)
-  const record = undoCodec.decode(entry)
-  if (!record) throw new Error(`Undo-log entry "${entry.id}" has no stored shape`)
-  await undoStore(backend, workspaceRoot, sharedApprovalFormatEnabled() ? undoCodecV2 : undoCodec).put(record)
-}
-
-export async function loadUndoLogEntry(backend: FsBackend, workspaceRoot: string, id: string): Promise<UndoLogEntry | undefined> {
-  if (!isSafeUndoLogId(id)) return undefined
-  const record = await undoStore(backend, workspaceRoot).get(id)
-  return record && entryOf(record)
-}
-
-/** Newest first (by appliedAt) — feeds /undo-action's no-argument listing view (T3). A corrupted entry is skipped. */
-export async function listUndoLogEntries(backend: FsBackend, workspaceRoot: string): Promise<UndoLogEntry[]> {
-  const entries = (await undoStore(backend, workspaceRoot).list()).map(entryOf)
-  entries.sort((a, b) => b.appliedAt.localeCompare(a.appliedAt))
-  return entries
-}
-
-export async function deleteUndoLogEntry(backend: FsBackend, workspaceRoot: string, id: string): Promise<void> {
-  if (!isSafeUndoLogId(id)) return
-  await undoStore(backend, workspaceRoot).remove(id)
-}
-
-// ── Workspace-wide snapshot + diff for run_shell_command: shared part, old names kept ──
-
-/** Per-file cap — a file over this size is reported as skipped, never partially captured. */
+/** Per-file cap: a file over this size is reported as skipped, never partially captured. */
 export const UNDO_SNAPSHOT_MAX_FILE_BYTES = SNAPSHOT_MAX_FILE_BYTES
 /** Overall file-count ceiling for one walk; hitting it truncates the whole snapshot. */
 export const UNDO_SNAPSHOT_MAX_FILES = SNAPSHOT_MAX_FILES
 export const UNDO_SNAPSHOT_EXCLUDED_DIRS = SNAPSHOT_EXCLUDED_DIRS
-
-export type { WorkspaceSnapshot }
-export const snapshotWorkspaceTree = workspaceSnapshot
-
-export interface WorkspaceDiff {
-  added: string[]
-  modified: { path: string; previousContent: string }[]
-  deleted: { path: string; previousContent: string }[]
-  unsnapshottableChanges: string[]
-}
-
-/** The shared diff, without its `newContent` field: an undo-log entry stores only what to restore. */
-export function diffSnapshots(before: WorkspaceSnapshot, after: WorkspaceSnapshot): WorkspaceDiff {
-  const diff = sharedDiffSnapshots(before, after)
-  return { ...diff, modified: diff.modified.map(({ path, previousContent }) => ({ path, previousContent })) }
-}
-
-/**
- * Builds the undo-log entry for a completed run_shell_command approval from its before/after
- * workspace snapshots (T2 step 7).
- *
- * Deviation / judgment call: step 7's prose says a non-empty `unsnapshottableChanges` escalates
- * the whole entry to `undoable: false`, but the Files tab's own type-level doc comment on the
- * `undoable: true` shell variant says the opposite ("non-empty here still means undoable: true
- * for the paths that WERE captured"), and the Test Plan tab's cases for node_modules-only and
- * binary-file changes describe the command "executing normally" with the change merely
- * "reported in unsnapshottableChanges" — neither test expects undoable: false for those cases.
- * Following the type comment and the Test Plan tab (the more precise, mutually-consistent
- * sources) over the summary prose: only a *truncated* tree walk — meaning the before/after
- * picture itself is unreliable, not just a subset of paths within it — escalates to
- * `undoable: false`. A non-empty `unsnapshottableChanges` on an otherwise-complete walk keeps
- * `undoable: true`, offering a partial revert for the paths that were captured, with the
- * incompleteness surfaced on the entry for a later /undo-action to warn about (T3).
- */
-export function buildShellUndoLogEntry(
-  appliedActionId: string,
-  command: string,
-  before: WorkspaceSnapshot,
-  after: WorkspaceSnapshot,
-): UndoLogEntry {
-  const base = {
-    id: crypto.randomUUID(),
-    appliedActionId,
-    kind: 'shell' as const,
-    command,
-    appliedAt: new Date().toISOString(),
-  }
-  return { ...base, ...shellUndoOutcome(before, after) }
-}
-
-// ── Revert plan (T3) ────────────────────────────────────────────────────────────────────
-
-/**
- * The concrete filesystem operations a revert needs to perform, derived from one undo-log
- * entry: every path in `restore` gets its `content` written back; every path in `remove` gets
- * deleted (it didn't exist, or wasn't created, before the original action ran). Kept as its own
- * plain-data shape (rather than handing the raw UndoLogEntry to applyPendingAction) so the
- * staged `kind: 'revert'` PendingActionPayload carries exactly what it needs to apply, the same
- * way `kind: 'write'`/`kind: 'shell'` already carry their own complete, self-sufficient payload.
- */
-export interface RevertPlan {
-  restore: { path: string; content: string }[]
-  remove: string[]
-}
-
-/** `undefined` when `entry.undoable` is false — an undoable:false entry has nothing to revert (the shared `revertPlanOf`). */
-export function buildRevertPlan(entry: UndoLogEntry): RevertPlan | undefined {
-  return revertPlanOf(entry)
-}
