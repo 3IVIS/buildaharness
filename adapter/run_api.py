@@ -48,6 +48,8 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+# Harness-state endpoints and the process concept ids come from adapter/harness_state_schema.json (generated from TS).
+import harness_state_layer as _hs
 from auth import current_user
 from capability_manifest import required_capabilities
 from compiler import (
@@ -62,20 +64,12 @@ from compiler import (
 )
 from db import DATABASE_URL, Flow, Job, User, get_session
 from flow_modules import ModuleNotAllowedError, allowed_modules, require_listed_modules
+from harness_state_layer import concept_ids as _concept_ids
 from org_context import Org
 from org_context import current_org as _current_org
 from prompt_resolver import resolve_prompts
 from rate_limit import limiter
 from validate import validate_spec as _validate_spec
-
-# ── Process concept registry (P-PC) ──────────────────────────────────────────
-# Populated at import time from repo-root concepts/. Absent directory = no-op.
-try:
-    from harness.process_concept import ProcessConceptNotFoundError as _ProcessConceptNotFoundError
-    from harness.process_registry import DEFAULT_REGISTRY as _concept_registry
-except ImportError:
-    _concept_registry = None  # type: ignore[assignment]
-    _ProcessConceptNotFoundError = None  # type: ignore[assignment,misc]
 
 try:
     from langgraph.errors import GraphInterrupt as _GraphInterrupt
@@ -1643,15 +1637,11 @@ async def run_flow(
     # P-PC — reject unknown process_concept_id early (INV-PC-04: hard error)
     harness_meta = spec.get("harness_meta") or {}
     pc_id = harness_meta.get("process_concept_id")
-    if pc_id and _concept_registry is not None and _ProcessConceptNotFoundError is not None:
-        try:
-            _concept_registry.load(pc_id)
-        except _ProcessConceptNotFoundError:
-            raise HTTPException(
-                status_code=400,
-                detail=f"process_concept_id {pc_id!r} is not registered. "
-                "Check available concepts at GET /run/concepts.",
-            ) from None
+    if pc_id and pc_id not in _concept_ids():
+        raise HTTPException(
+            status_code=400,
+            detail=f"process_concept_id {pc_id!r} is not registered. Check available concepts at GET /run/concepts.",
+        )
 
     spec = await resolve_prompts(spec, org)
 
@@ -1840,13 +1830,8 @@ async def job_status(
 async def list_concepts(
     user: User = Depends(current_user),
 ):
-    """Return a list of all registered process concept IDs.
-
-    Returns an empty list when the concept registry is unavailable.
-    """
-    if _concept_registry is None:
-        return {"concepts": []}
-    return {"concepts": _concept_registry.list_available()}
+    """Return a list of all registered process concept IDs."""
+    return {"concepts": sorted(_concept_ids())}
 
 
 # ─── Harness state endpoints (P0.6) ──────────────────────────────────────────
@@ -1866,17 +1851,15 @@ async def get_harness_state(
 
     Returns 404 for non-harness runs — no empty-state response is leaked.
     """
-    from harness.state_store import load as _harness_load
-
     job = await _jobs_get_owned(job_id, str(user.id), db)
     if not job.is_harness_run:
         raise HTTPException(status_code=404, detail="No harness state for this run")
 
-    state = await _harness_load(job_id, db)
+    state = await _hs.load_state(job_id, db)
     if state is None:
         raise HTTPException(status_code=404, detail="No harness state for this run")
 
-    return state.to_dict()
+    return state
 
 
 @router.put("/{job_id}/harness-state", status_code=200)
@@ -1888,24 +1871,18 @@ async def put_harness_state(
 ):
     """Upsert harness run state for a job.
 
-    Merges the provided partial state dict with any existing state, then
-    persists. Marks the job as a harness run on first write.
+    Merges the provided partial state dict with any existing state, validates the result against the schema
+    generated from the TypeScript source of truth (422 on a violation), then persists. Marks the job as a
+    harness run on first write.
     """
-    from harness.state_store import HarnessRunState
-    from harness.state_store import load as _harness_load
-    from harness.state_store import save as _harness_save
-
     await _jobs_get_owned(job_id, str(user.id), db)
 
-    existing = await _harness_load(job_id, db)
-    if existing is None:
-        existing = HarnessRunState(run_id=job_id)
+    merged = _hs.merge_put(await _hs.load_state(job_id, db), req.state)
+    errors = _hs.validation_errors(merged)
+    if errors:
+        raise HTTPException(status_code=422, detail=errors[:10])
 
-    existing_dict = existing.to_dict()
-    existing_dict.update(req.state)
-    merged = HarnessRunState.from_dict(job_id, existing_dict)
-
-    await _harness_save(job_id, merged, db)
+    await _hs.save_state(job_id, merged, db)
 
     return {"job_id": job_id, "saved": True}
 
@@ -1946,47 +1923,24 @@ async def respond_to_escalation(
     outright rather than partially applied (fail-closed, per the Protected
     Invariants section of the ask-question/plan-mode plan).
     """
-    from harness.escalation import AskResponse, validate_ask_response
-    from harness.state_store import load as _harness_load
-    from harness.state_store import save as _harness_save
-
     job = await _jobs_get_owned(job_id, str(user.id), db)
     if not job.is_harness_run:
         raise HTTPException(status_code=404, detail="No harness state for this run")
 
-    state = await _harness_load(job_id, db)
+    state = await _hs.load_state(job_id, db)
     if state is None:
         raise HTTPException(status_code=404, detail="No harness state for this run")
 
-    if not state.escalation_pending:
+    if not state["escalation_pending"]:
         raise HTTPException(status_code=409, detail="Run is not currently escalated")
 
-    pending_questions = state.pending_escalation.questions if state.pending_escalation is not None else None
+    try:
+        payload = _hs.clarification_payload(state["pending_escalation"], req.clarification, req.answers)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    if pending_questions:
-        if req.answers is None:
-            raise HTTPException(
-                status_code=422,
-                detail="This escalation carries a batched question set — 'answers' is required",
-            )
-        try:
-            response = AskResponse.from_dict({"answers": req.answers})
-            validate_ask_response(pending_questions, response)
-        except (ValueError, KeyError, TypeError) as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        payload: dict = {
-            "clarification_answers": response.to_dict()["answers"],
-            # Q4 — carried alongside the answers so inject_clarification() can resolve each
-            # answer's question text (describe_ask_answer()) rather than falling back to the
-            # bare question id.
-            "ask_questions": [q.to_dict() for q in pending_questions],
-        }
-    else:
-        payload = dict(req.clarification)
+    state["pending_clarification"] = payload
 
-    payload.setdefault("update_type", "clarification")
-    state.pending_clarification = payload
-
-    await _harness_save(job_id, state, db)
+    await _hs.save_state(job_id, state, db)
 
     return {"job_id": job_id, "clarification_posted": True}

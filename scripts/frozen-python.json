@@ -81,6 +81,7 @@
   "adapter/harness/voi.py",
   "adapter/harness/world_model.py",
   "adapter/harness/world_model_ops.py",
+  "adapter/harness_state_layer.py",
   "adapter/main.py",
   "adapter/marketplace_api.py",
   "adapter/memory_api.py",
