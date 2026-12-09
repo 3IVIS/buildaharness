@@ -54,12 +54,13 @@ export type RecordPath = readonly string[]
 
 /**
  * Where one field's value comes from: the operation's argument at `arg` (`blankIsUndefined` trims a text to undefined when blank; `orItem` falls back to the
- * item's own field when the argument is undefined), a fixed `value`, the time now, the item's own field, the item's field looked up in a small map (itself when
+ * item's own field when the argument is undefined), a fixed `value`, `unset` (undefined, which is not a JSON value), the time now, the item's own field, the item's field looked up in a small map (itself when
  * not in the map), or an object of such sources.
  */
 export type FieldSource =
   | { arg: number; blankIsUndefined?: boolean; orItem?: string }
   | { value: unknown }
+  | { unset: true }
   | { now: true }
   | { item: string }
   | { mapItem: string; map: Record<string, unknown> }
@@ -99,6 +100,7 @@ function writePath<B>(root: B, path: RecordPath, value: unknown): B {
 
 function fieldValue(source: FieldSource, args: unknown[], item: Record<string, unknown>, ctx: DeclaredOpContext): unknown {
   if ('value' in source) return source.value
+  if ('unset' in source) return undefined
   if ('now' in source) return (ctx.now ?? (() => new Date().toISOString()))()
   if ('item' in source) return item[source.item]
   if ('mapItem' in source) {

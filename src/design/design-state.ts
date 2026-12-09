@@ -248,6 +248,8 @@ export type DesignAction =
   | { type: 'addRecords'; name: string }
   | { type: 'addExtractor'; name: string }
   | { type: 'addAppStep'; name: string }
+  | { type: 'addRecordOp'; name: string }
+  | { type: 'addAppModule'; name: string }
   | { type: 'addDecision'; name: string; operation: 'move' | 'undo' }
   /** Add a scalar property to a schema's `properties` object (a judgement entry, an app step's input or output). */
   | { type: 'addProperty'; path: (string | number)[]; name: string }
@@ -560,6 +562,17 @@ function apply(draft: Draft, action: DesignAction, state: DesignState): boolean 
         output: { type: 'object', properties: {} },
       }
       return true
+    case 'addRecordOp':
+      section(draft, 'record_ops')[action.name] = {
+        description: 'Say what this operation does.',
+        fn: { part: 'parts.article_ops', export: 'declaredOp' },
+        config: { kind: 'set_field', path: ['field'], arg: 0 },
+        args: [{ name: 'value', type: 'string' }],
+      }
+      return true
+    case 'addAppModule':
+      section(draft, 'app_modules')[action.name] = { path: `src/app/${action.name}.ts`, exports: ['run'] }
+      return true
     case 'addDecision': {
       const ports = isObject(draft.ports) ? Object.entries(draft.ports).filter(([, p]) => isObject(p) && p.kind === 'folder').map(([k]) => k) : []
       const moves = isObject(draft.decisions) ? Object.entries(draft.decisions).filter(([, d]) => isObject(d) && d.operation === 'move').map(([k]) => k) : []
@@ -844,6 +857,12 @@ export function explainRefusal(state: DesignState, action: DesignAction): string
     case 'addAppStep':
       if (!IDENT.test(action.name)) return 'A step name starts with a lower-case letter and uses letters, digits and _.'
       return names('app_steps').includes(action.name) ? `There is already a step "${action.name}".` : null
+    case 'addRecordOp':
+      if (!IDENT.test(action.name)) return 'An operation name starts with a lower-case letter and uses letters, digits and _.'
+      return names('record_ops').includes(action.name) || names('actions').includes(action.name) || names('custom_actions').includes(action.name) ? `There is already an operation or action "${action.name}".` : null
+    case 'addAppModule':
+      if (!IDENT.test(action.name)) return 'A module name starts with a lower-case letter and uses letters, digits and _.'
+      return names('app_modules').includes(action.name) ? `There is already a module "${action.name}".` : null
     case 'addDecision':
       if (!IDENT.test(action.name)) return 'A decision name starts with a lower-case letter and uses letters, digits and _.'
       return names('decisions').includes(action.name) ? `There is already a decision "${action.name}".` : null

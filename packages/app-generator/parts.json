@@ -4019,7 +4019,7 @@
         },
         {
           "export": "declaredOp",
-          "description": "An operation written as data, for the same table: set_field puts an argument at a path of the record; patch_item finds the item whose id is the first argument in the list at a path, sets the named fields (from an argument, trimmed to undefined when blank, or a fixed value) and throws the declared missing text when there is no such item. Both save and give no result.",
+          "description": "An operation written as data, for the same table: set_field puts an argument at a path of the record; patch_item finds the item whose id is the first argument in the list at a path, sets the named fields (from an argument, trimmed to undefined when blank, or a fixed value) and throws the declared missing text when there is no such item. remove_item takes the item with that id out of the list (and, with refs, out of the id lists the others keep); pick_index gives the entry at an index, saving nothing. The first three save and give no result. A design names it as the `fn` of a `record_ops` entry, with the declared operation as `config`.",
           "input": {
             "type": "object",
             "properties": {

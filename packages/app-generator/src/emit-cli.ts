@@ -285,6 +285,7 @@ export function mainFile(header: string): string {
 }
 
 export function indexFile(m: Model, header: string): string {
+  const recordOps = Object.keys(m.d.record_ops ?? {}).length ? "export { createAppRecordOps, recordOpsTable, type RecordOpsContext } from './record-ops.js'\n" : ''
   const features = m.hasFeatures ? "export { FEATURES, featureBudget, featureMode, featureOn, loadFeatureSet, type FeatureId, type FeatureSet } from './features.js'\n" : ''
-  return `${header}\n\nexport { createApp, type App } from './app.js'\nexport { runCli, type CliOptions } from './cli.js'\n${features}export { IDENTITY } from './identity.js'\nexport { settings, type Config } from './settings.js'\nexport { nodePlatform, type Platform } from './ports.js'\n`
+  return `${header}\n\nexport { createApp, type App } from './app.js'\nexport { runCli, type CliOptions } from './cli.js'\n${features}export { IDENTITY } from './identity.js'\nexport { settings, type Config } from './settings.js'\nexport { nodePlatform, type Platform } from './ports.js'\n${recordOps}`
 }

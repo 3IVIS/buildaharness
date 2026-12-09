@@ -136,6 +136,8 @@ One JSON file, `<id>.app.json`. Every object is **strict**: an unknown key is an
 | `actions` | what a person can ask for. Each: `description`, `stop` (`soft` stops after the current step, `hard` at once, `none`), a `flow`, `returns` (state keys that are the result), optional `decision` (staged when the flow ends) |
 | `cases` | folder of behaviour cases (section 7) |
 | `custom_actions` | an action you write by hand: name → `{description, stop?, input, output}`. The generator writes a stub you fill in (see "An action you write yourself"). |
+| `app_modules` | a hand-written module of the app that a `record_ops` entry may call: name → `{path, exports}` (see "Operations on a stored record"). Refused by exports. |
+| `record_ops` | operations on a stored record, each a function reference with declared arguments: name → `{description, fn, config?, args?, result?}`. The generator writes a typed table and the methods over a record store (`src/record-ops.ts`). |
 | `app_steps` | a step inside a flow that you will write by hand. The generator refuses it in this version: use a custom action. |
 
 ### The flow of an action
@@ -192,6 +194,33 @@ When no part does what an action needs, declare it. The design says what it take
 ```
 
 The generator writes `src/actions/archive-old.ts`: the input check, the result type and a stub that fails with "is not written yet", and wires it into the app, the command line (`--days`, `--dry`) and the README like any action. Write the body of `run` there. The file is yours: the generator writes it once, into a new project, and never overwrites anything. `buildaharness-generate design.json --check --out <project>` says whether the file is present. Input and output properties are scalars (string, boolean, number, integer, or an enum of strings), as for any action. A case may `run` it. Exports refuse a design that has one: an export is made from the design alone.
+
+### Operations on a stored record
+
+A design can name the functions its app calls, so that the app does not keep a table of them by hand. `record_ops` is a table of operations on one stored record (an article, a ticket): each is `(record, ...args) => outcome`, where the outcome says what to save (or nothing) and what to give back. The loading, the saving and the order are written once (`parts.article_ops`, `createRecordOps`); the entry says only what it computes.
+
+```json
+"app_modules": { "tidy": { "path": "src/app/tidy.ts", "exports": ["tidyUp"] } },
+"record_ops": {
+  "setCommentState": {
+    "description": "The writer marks a comment open, addressed or dismissed.",
+    "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+    "config": { "kind": "patch_item", "list": ["meta", "comments"], "set": { "state": { "arg": 1 } }, "missing": "No comment {id}." },
+    "args": [ { "name": "commentId", "type": "string" }, { "name": "state", "type": "string", "enum": ["open", "addressed", "dismissed"] } ]
+  },
+  "getVersion": { "description": "One saved version.", "fn": { "part": "parts.article_ops", "export": "declaredOp" },
+    "config": { "kind": "pick_index", "list": ["snapshots"], "missing": "No version {index}." },
+    "args": [ { "name": "index", "type": "number" } ], "result": "record" },
+  "tidy": { "description": "Tidy up by hand.", "fn": { "module": "tidy", "export": "tidyUp" }, "args": [ { "name": "strength", "type": "number", "optional": true } ], "result": "number" }
+}
+```
+
+- `fn` is `{part, export}` (an export the part's catalogue entry describes, such as `declaredOp` of `parts.article_ops`) or `{module, export}` (an export a module of `app_modules` declares). Any other reference is refused with its path.
+- `config`, when given, is what the function is built from: the entry is `fn(config)`. `declaredOp` needs it: `set_field` (`path`, `arg`), `patch_item` (`list`, `set`, `missing?`), `remove_item` (`list`, `refs?`) or `pick_index` (`list`, `missing`). A field of `set` comes from `{arg}` (`blankIsUndefined`, `orItem`), `{value}`, `{unset: true}` (undefined, which JSON cannot say), `{now: true}`, `{item}`, `{mapItem, map}` or `{object}`. The validator checks that every `arg` is a declared argument, that the first argument is the id (text) or the index (number), and that `result` fits (`record` for `pick_index`, otherwise `none`).
+- `args` are the method's arguments after the record id, in order: `string` (optionally one of `enum`), `number`, `boolean` or `string_list`; an argument after an optional one must be optional too.
+- `result` is `none` (default), `string`, `number`, `boolean` or `record` (the entry the operation picked).
+- The generator writes `src/record-ops.ts`: `recordOpsTable<B, E>(context)` (the typed table, one entry per operation, the argument names as written) and `createAppRecordOps<B, E>(port, context)` (the methods: `(id, ...args) => Promise<result>`), and exports them from `src/index.ts`. A module function is used as it is, so it must accept any record (be generic in it) or the project does not typecheck. Two modules that export one name are refused.
+- Exports refuse `app_modules` and an entry that calls a module function, like every hand-written part.
 
 ### A decision: move files, and undo them
 

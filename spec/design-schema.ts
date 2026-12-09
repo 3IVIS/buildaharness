@@ -536,6 +536,45 @@ const CustomAction = z
   })
   .strict()
 
+/** A function the design names: an export of a described part, or of an app module the design declares (`app_modules`). */
+const FnRef = z.union([
+  z.object({ part: z.string().min(1).describe('A part of the catalogue (`parts.article_ops`).'), export: z.string().min(1).describe('One of the part\'s exports (an operation the catalogue describes).') }).strict(),
+  z.object({ module: Ident.describe('An app module of `app_modules`.'), export: z.string().min(1).describe('One of the module\'s declared exports.') }).strict(),
+])
+
+/** One argument of a record operation, in order (the first is the record's id, or the index for an operation that picks one). */
+const RecordOpArg = z
+  .object({
+    name: Ident,
+    type: z.enum(['string', 'number', 'boolean', 'string_list']).describe('`string_list` is a list of texts.'),
+    enum: z.array(z.string().min(1)).min(1).optional().describe('A string argument that is one of these.'),
+    optional: z.boolean().optional().describe('The argument may be left out.'),
+  })
+  .strict()
+
+/**
+ * An operation on a stored record, written as a function reference: `fn` is called as `fn(config)` when `config` is given (a factory, such as
+ * `parts.article_ops` `declaredOp`) and used as it is otherwise; either way it is `(record, ...args) => outcome`. The generator writes a typed
+ * table of them (`src/record-ops.ts`) and the methods over a record store (`createRecordOps`), each taking the record id first, then `args`.
+ */
+const RecordOp = z
+  .object({
+    description: z.string().min(1),
+    fn: FnRef,
+    config: z.record(z.string(), z.unknown()).optional().describe('The data the function is built from (for `declaredOp`: the declared operation).'),
+    args: z.array(RecordOpArg).optional().describe('What the method takes after the record id, in order. For a `declaredOp` the first is the id of the item (or the index).'),
+    result: z.enum(['none', 'string', 'number', 'boolean', 'record']).optional().describe('What the method gives back. `none` (default); `record` is the entry the operation picked, typed by the record.'),
+  })
+  .strict()
+
+/** A hand-written module of the app, declared so that a design can refer to what it exports. Refused by exports. */
+const AppModule = z
+  .object({
+    path: z.string().min(1).describe('Relative to the project, ending `.ts` (`src/app/article-ops.ts`). The generator never writes it.'),
+    exports: z.array(z.string().min(1)).min(1).describe('What the module exports that the design may use.'),
+  })
+  .strict()
+
 /**
  * A tool the app's model may call: what it does to the world (`effect`, the tool gate's own classes), how the harness sees it
  * (`harness_class`), and what happens to its answer. An outward tool is staged for a person's approval by a named decision.
@@ -1273,6 +1312,8 @@ export const AppDesign = z
     decisions: z.record(Ident, Decision).optional(),
     actions: z.record(Kebab, Action),
     app_steps: z.record(Ident, AppStep).optional(),
+    app_modules: z.record(Ident, AppModule).optional().describe('Hand-written modules whose exports `record_ops` may call.'),
+    record_ops: z.record(Ident, RecordOp).optional().describe('Operations on a stored record, each a function reference with declared arguments: the generator writes the typed table and the methods (src/record-ops.ts).'),
     custom_actions: z.record(Kebab, CustomAction).optional().describe('Actions written by hand: the generator writes a stub for each that is never overwritten.'),
     cases: z.string().min(1).optional().describe('Folder of behaviour cases, relative to the project.'),
     exports: z.array(AdapterName).optional().describe('The frameworks the author wants exports for. Whether every part supports them is checked when exporting.'),
@@ -1283,6 +1324,8 @@ export const AppDesign = z
 export type AppDesign = z.infer<typeof AppDesign>
 export type DesignSetting = z.infer<typeof Setting>
 export type DesignConfig = z.infer<typeof Config>
+export type DesignRecordOp = z.infer<typeof RecordOp>
+export type DesignAppModule = z.infer<typeof AppModule>
 export type DesignFeature = z.infer<typeof Feature>
 export type DesignFolderPort = z.infer<typeof FolderPort>
 export type DesignExtractorPort = z.infer<typeof ExtractorPort>
